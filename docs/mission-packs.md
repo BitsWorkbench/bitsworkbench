@@ -102,7 +102,10 @@ the round trip, so goals, code and solution are written once.
 The student can switch between blocks and Python at any time, mid-objective: the program is the
 same, and the text, the CodeTrek and the palette follow the switch. But some Python has no
 block (a `def` that returns a value, lists and dicts, f-strings, `try`), and stays a grey Python
-block; an objective whose code is mostly grey blocks is Python in disguise. So each objective is
+block; an objective whose code is mostly grey blocks is Python in disguise. The imports at the
+top of a program never are: the blocks write their own, so a `code` of nothing but
+`from codex import *` opens as no blocks, and an import the grey Python uses goes with it and is
+written in the Python again. So each objective is
 **taught in blocks** or not. Unless its `blocks` field says, BitsWorkbench works it out from the
 program the objective builds toward (its `solution`, else its `code`, else its CodeTrek's
 chunks): taught in blocks when at most a quarter of its lines, not counting blank lines,

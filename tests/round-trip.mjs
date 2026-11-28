@@ -517,8 +517,14 @@ const types = (shape) => JSON.stringify(shape).match(/"type":"\w+"/g).map((s) =>
   }
   const own = await from('# Made with love 💚 for my class\n\nfrom botcore import *\n\nleds.user(0xFF)\n')
   check(own.back.includes('# Made with love 💚 for my class'), "a student's own comment that starts the same way stays")
+  // An import at the top is never a grey block of its own: one the grey Python uses goes with it.
   const kept = await from('import math\nprint(math.pi)\n')
-  check(kept.shape[0].inputs.DO.fields?.CODE === 'import math', 'an import the blocks do not make stays, as a Python block')
+  check(JSON.stringify(types(kept.shape)) === JSON.stringify(['ocb_on_start', 'ocb_print', 'ocb_python_value']), `an import at the top is no block of its own (${JSON.stringify(types(kept.shape))})`)
+  check(/^import math$/m.test(kept.back), 'and the Python that uses it still imports it')
+  const unused = await from('import math\nprint(1)\n')
+  check(!/import math/.test(unused.back), 'an import of a module the blocks write, which nothing uses, goes')
+  const theirs = await from('import utility\nprint(1)\n')
+  check(theirs.shape[0].inputs.DO.fields?.CODE === 'import utility', "the student's own module, with no grey Python to go with, stays a Python block")
 }
 {
   // Where to fix: the line the mistake is on.

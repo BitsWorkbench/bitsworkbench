@@ -75,14 +75,18 @@ export function pythonToBlocks(source, targetId, { imports = '' } = {}) {
   // The header the blocks make: pulled out now, put back below if the
   // blocks do not make it again.
   const header = []
+  const atTop = new Set() // the header lines before any code: the program's own top
   let seenCode = false
   top = top.filter((s) => {
     const text = ctx.text(s)
     const isHeader =
       s.name === 'ImportStatement' ||
       (!seenCode && (text === 'motors.enable(True)' || /^[A-Za-z_]\w* = None$/.test(text) || isPinSetupLine(text)))
+    // (A docstring opening the program is not code: the imports after it are still at its top.)
+    const docstring = !seenCode && s.name === 'ExpressionStatement' && /^[rRuU]?("""|'''|"|')[^]*\1$/.test(text)
     if (isHeader) header.push(s)
-    else seenCode = true
+    else if (!docstring) seenCode = true
+    if (isHeader && !seenCode) atTop.add(s)
     return !isHeader
   })
   // A CircuitPython pin the setup claims (`pin_LED = digitalio.DigitalInOut(board.LED)`) is the Pins blocks', not a variable.
@@ -130,9 +134,26 @@ export function pythonToBlocks(source, targetId, { imports = '' } = {}) {
   const coloursMade = made.has('from codex import *') || made.has('from codeair import *')
   const kept = header.filter((s) => {
     const line = ctx.text(s).replace(/\s+/g, ' ')
-    return !made.has(line) && !absorbed(ctx.text(s), made, greyCode) && !(coloursMade && line === 'from colors import *')
+    return (
+      !made.has(line) &&
+      !absorbed(ctx.text(s), made, greyCode) &&
+      !(coloursMade && line === 'from colors import *') &&
+      !(atTop.has(s) && unneeded(line, made, greyCode))
+    )
   })
-  start.unshift(...kept.map((s) => ctx.grey(s)))
+  // An import at the top the grey Python runs with goes with it, in each grey block's `data`,
+  // and is written in the header again (blocks/basics.js); never a grey block of its own. Only
+  // with no grey Python at all (`import utility` and blocks) does such a line stay a grey block,
+  // and an import further down, among the code, stays where the student put it.
+  const greys = greyBlocks([...defBlocks, ...start, foreverBlock])
+  const carried = greys.length
+    ? kept.filter((s) => atTop.has(s) && (s.name === 'ImportStatement' || ctx.text(s) === 'motors.enable(True)'))
+    : []
+  if (carried.length) {
+    const lines = carried.map((s) => ctx.text(s).replace(/\s+/g, ' ').trim())
+    for (const b of greys) b.data = JSON.stringify({ ...JSON.parse(b.data || '{}'), header: lines })
+  }
+  start.unshift(...kept.filter((s) => !carried.includes(s)).map((s) => ctx.grey(s)))
   return {
     ok: true,
     state: ctx.state(defBlocks, start, foreverBlock),
@@ -221,6 +242,55 @@ function absorbed(line, made, greyCode) {
   if (!m || !made.has(`import ${m[1]}`)) return false
   const names = m[2].split(',').map((p) => p.trim().split(/\s+as\s+/).pop())
   return names.every((n) => /^[A-Za-z_]\w*$/.test(n) && !new RegExp(`\\b${n}\\b`).test(greyCode))
+}
+
+/**
+ * Modules the blocks import themselves, whenever they need one: importing one
+ * does nothing else a program can see, so a line of them no Python left grey
+ * uses can go. (A student's own module, `import utility`, is not one: no block
+ * writes it, and it stays.)
+ */
+const BLOCK_MODULES = new Set([
+  'codex', 'botcore', 'codeair', 'colors', 'flight', 'songplayer', 'radio',
+  'time', 'random', 'math', 'machine', 'board', 'digitalio', 'analogio',
+])
+
+/**
+ * A header line nothing needs once the blocks are made: an import of a module
+ * the blocks write themselves that no Python left grey uses (a program of
+ * nothing but `from codex import *` is no blocks at all, and the blocks bring
+ * the import back as soon as one needs it); `from botcore import leds` where
+ * the blocks import all of botcore; `motors.enable(True)` where no grey Python
+ * drives the motors.
+ */
+function unneeded(line, made, greyCode) {
+  if (line === 'motors.enable(True)') return !/\bmotors\b/.test(greyCode)
+  const uses = (name) => new RegExp(`\\b${name}\\b`).test(greyCode)
+  const star = /^from ([A-Za-z_]\w*) import \*$/.exec(line)
+  if (star) return BLOCK_MODULES.has(star[1]) && !greyCode.trim()
+  const plain = /^import ([A-Za-z_]\w*(?:, ?[A-Za-z_]\w*)*)$/.exec(line)
+  if (plain) return plain[1].split(',').map((n) => n.trim()).every((n) => BLOCK_MODULES.has(n) && !uses(n))
+  const from = /^from ([A-Za-z_]\w*) import \(?([^()*]+?)\)?$/.exec(line)
+  if (!from || !BLOCK_MODULES.has(from[1])) return false
+  const parts = from[2].split(',').map((p) => p.trim()).filter(Boolean)
+  if (!parts.every((p) => /^[A-Za-z_]\w*(?: as [A-Za-z_]\w*)?$/.test(p))) return false
+  // The whole device module is imported already: its names come with it, under their own names.
+  const whole = `from ${from[1]} import *`
+  if (Object.values(DEVICE_IMPORT).includes(whole) && made.has(whole) && parts.every((p) => !p.includes(' as '))) return true
+  return parts.every((p) => !uses(p.split(' as ').pop()))
+}
+
+/** Every grey Python block among these blocks and the blocks in them. */
+function greyBlocks(blocks) {
+  const out = []
+  const walk = (b) => {
+    if (!b) return
+    if (b.type === 'ocb_python' || b.type === 'ocb_python_value') out.push(b)
+    for (const input of Object.values(b.inputs || {})) walk(input.block)
+    walk(b.next?.block)
+  }
+  blocks.forEach(walk)
+  return out
 }
 
 /** Where the last statement's code ends (a body's last statement, in turn). */

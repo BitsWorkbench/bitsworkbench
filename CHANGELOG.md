@@ -7,6 +7,10 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A program's imports no longer open as a gray "run Python" block. A mission
+  that starts from nothing but `from codex import *` opens with no blocks, and
+  an import that the remaining gray Python uses is written in the program's
+  Python again, without a block of its own.
 - About links the source code on GitHub and a new Licenses and notices page
   (licenses/), which says what each part of the app is licensed under.
 - The app's English is spelled the American way: color, gray.
