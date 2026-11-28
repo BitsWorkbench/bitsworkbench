@@ -7,6 +7,10 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A program's imports no longer open as a gray "run Python" block. A mission
+  that starts from nothing but `from codex import *` opens with no blocks, and
+  an import that the remaining gray Python uses is written in the program's
+  Python again, without a block of its own.
 - A tutorial's instructions no longer get in the way of a step: the bubble keeps clear
   of where a block goes, folds to a small chip with its − button (a tap brings it back),
   and fades out of the way while a block is dragged. On a phone, the blocks area slides

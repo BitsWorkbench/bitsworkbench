@@ -180,7 +180,7 @@ check(true, 'and a hint once the library is empty')
 await page.click('#btn-view') // back to the blocks
 await page.evaluate(() => {
   const app = window.openCodeBot
-  app.workspace.replaceBlocks(app.blocksFromPython('import math\nprint(1)\n').state)
+  app.workspace.replaceBlocks(app.blocksFromPython('import utility\nprint(1)\n').state)
 })
 await page.click('#btn-view') // and to their Python
 await page.waitForFunction(() => window.openCodeBot.pythonEditor.markedLines().length > 0)
@@ -188,7 +188,7 @@ const marked = await page.evaluate(() => {
   const ed = window.openCodeBot.pythonEditor
   return ed.markedLines().map((l) => ed.view.state.doc.line(l).text)
 })
-check(marked.join() === 'import math', `switching to Python marks its lines with no block, without typing (${marked.join()})`)
+check(marked.join() === 'import utility',`switching to Python marks its lines with no block, without typing (${marked.join()})`)
 await page.reload({ waitUntil: 'networkidle' })
 await page.waitForFunction(() => window.openCodeBot?.workspace.mode === 'text')
 await page.waitForFunction(() => window.openCodeBot.pythonEditor.markedLines().length > 0)

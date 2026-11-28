@@ -144,7 +144,10 @@ defineBlocks([
       nextStatement: null,
       style: 'python_blocks',
     },
-    python: (block) => `${block.getFieldValue('CODE')}\n`,
+    python: (block) => {
+      greyNeeds(block)
+      return `${block.getFieldValue('CODE')}\n`
+    },
   },
   // A step left for the student, from a mission's CodeTrek: a placeholder
   // that runs as nothing, saying what goes there. In Python, `pass  # TODO:
@@ -157,7 +160,11 @@ defineBlocks([
       nextStatement: null,
       style: 'trek_blocks',
     },
-    python: (block) => `pass  # TODO: ${block.getFieldValue('TEXT')}\n`,
+    // Where the student's own Python goes, on the board: it gets the board's import, as grey Python does.
+    python: (block) => {
+      need('python')
+      return `pass  # TODO: ${block.getFieldValue('TEXT')}\n`
+    },
   },
   {
     json: {
@@ -169,11 +176,30 @@ defineBlocks([
     // Bracketed where the code around it binds tighter, unless it is one
     // piece already (a name, a call, a string): `2 * (a + b)` stays right.
     python: (block) => {
+      greyNeeds(block)
       const code = block.getFieldValue('CODE')
       return [code, isAtom(code) ? Order.ATOMIC : Order.NONE]
     },
   },
 ])
+
+/**
+ * What a grey block's Python needs. It runs on the board, so it gets the
+ * board's own import (generate.js). And Python that came back to blocks keeps,
+ * in its `data`, the import lines at the top of the program it was in that it
+ * runs with (`from flight import *`): those are written in the header, never
+ * as a grey block of their own (convert/to-blocks.js).
+ */
+function greyNeeds(block) {
+  need('python')
+  let lines
+  try {
+    lines = JSON.parse(block.data || 'null')?.header
+  } catch {
+    return
+  }
+  if (Array.isArray(lines)) for (const line of lines) if (typeof line === 'string') need(`line:${line}`)
+}
 
 /** One piece of Python that never needs brackets around it. */
 function isAtom(code) {

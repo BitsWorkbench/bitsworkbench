@@ -37,6 +37,20 @@ export const DEVICE_IMPORT = {
 
 const NEED_FOR_DEVICE = { codex: 'codex', codebot: 'botcore', codeair: 'codeair' }
 
+/** The need that writes a header line, for the lines the blocks write themselves. */
+const NEED_FOR_LINE = {
+  ...Object.fromEntries(Object.entries(DEVICE_IMPORT).map(([board, line]) => [line, NEED_FOR_DEVICE[board]])),
+  'import radio': 'radio',
+  'from colors import *': 'colors',
+  'from flight import *': 'flight',
+  'from songplayer import song_player': 'songplayer',
+  'import board': 'board',
+  'import digitalio': 'digitalio',
+  'import analogio': 'analogio',
+  'import time': 'time',
+  'motors.enable(True)': 'motors_enable',
+}
+
 /** The board a program's imports name (`from botcore import *` is a CodeBot), or null. */
 export function boardOfPython(text) {
   for (const [board, module] of Object.entries(NEED_FOR_DEVICE)) {
@@ -53,12 +67,26 @@ export function generatePython(workspace, targetId) {
   // The blocks' Python, then the notes on no block.
   const program = [pythonGenerator.workspaceToCode(workspace).trim(), notesPython(workspace)].filter(Boolean).join('\n\n')
   const needs = allNeeds()
+  // Python with no block of its own (a grey block) is written for the board it runs on, as every
+  // CodeX, CodeBot and CodeAIR program is: it gets the board's own import, so that import never
+  // has to come back from Python as a grey block of its own (convert/to-blocks.js).
+  if (needs.has('python') && NEED_FOR_DEVICE[targetId]) needs.add(NEED_FOR_DEVICE[targetId])
+  // The header lines a grey block's Python runs with (basics.js): the ones the blocks write
+  // themselves as needs, in their place; any other (`from safety import *`) after those.
+  const extra = []
+  for (const key of [...needs]) {
+    if (!key.startsWith('line:')) continue
+    const line = key.slice('line:'.length)
+    if (NEED_FOR_LINE[line]) needs.add(NEED_FOR_LINE[line])
+    else extra.push(line)
+  }
+  const imports = importLines(needs)
 
   const header = [BANNER]
   const target = getTarget(targetId)
   if (target) header.push(`# Device: ${target.fullName}`)
   header.push('')
-  header.push(...importLines(needs))
+  header.push(...imports, ...extra.filter((line) => !imports.includes(line)))
   const setup = setupLines(needs)
 
   if (!program) {
