@@ -41,10 +41,9 @@ const PY_KINDS = new Set(['palette', 'palette-item', 'block', 'field', 'after', 
 /** A string or a number in a line of Python: what `field:` points at there. */
 const LITERAL = /(["'])(?:\\.|(?!\1).)*\1|(?<![\w.])\d+(?:\.\d+)?\b/
 
-/** Is a box's middle inside an area (none: not on screen)? */
-function within(box, area) {
+/** Is a box's middle (or the point across it at `x`) inside an area (none: not on screen)? */
+function within(box, area, x = box.x + box.w / 2) {
   if (!area) return false
-  const x = box.x + box.w / 2
   const y = box.y + Math.min(box.h, 40) / 2
   return x >= area.x && x <= area.x + area.w && y >= area.y && y <= area.y + area.h
 }
@@ -100,8 +99,8 @@ export class Places {
     if (py && PY_KINDS.has(kind)) return this._inPython(py, kind, arg)
     switch (kind) {
       case 'program': {
-        // Every block of the program, as one box, within the blocks area.
-        const area = boxOf(this.workspace.getParentSvg?.())
+        // Every block of the program, as one box, within the part of the blocks area in sight.
+        const area = this.blocksArea()
         const boxes = this.workspace.getTopBlocks(false).map((b) => boxOf(b.getSvgRoot())).filter(Boolean)
         const box = area && clip(union(boxes), area)
         return box && { box, el: this.workspace.getParentSvg(), side: 'right' }
@@ -133,8 +132,10 @@ export class Places {
         if (!whole) return null
         // The block's own row, not the blocks inside it or after it.
         const own = { ...whole, h: Math.min(whole.h, block.height * this.workspace.scale || whole.h) }
-        // Scrolled out of the blocks area, it is not on screen (reveal brings it back).
-        if (!within(own, boxOf(this.workspace.getParentSvg?.()))) return null
+        // Scrolled out of the blocks area, or under the palette's categories (on a phone they cover a
+        // third of it), it is not on screen: reveal brings it back. A block goes in under another at
+        // its left edge, so for `after:` that is what must be in sight.
+        if (!within(own, this.blocksArea(), kind === 'after' ? own.x + 16 : undefined)) return null
         if (kind === 'block') return { box: own, el: svg, block }
         if (kind === 'after') return { box: { x: own.x, y: own.y + own.h - 4, w: Math.max(own.w, 160), h: Math.max(own.h, 36) }, el: null, block }
         // The block's own text field, or one in a block plugged into it (a text value is a block of its own).
@@ -225,7 +226,23 @@ export class Places {
       return
     }
     const block = this.programBlock(arg)
-    if (block && boxOf(this.workspace.getParentSvg?.())) this.workspace.centerOnBlock?.(block.id)
+    if (!block || !this.blocksArea()) return
+    // Its top left in sight, clear of the categories, with room under it for a block to go in
+    // (a block wider than the area shows from its left edge, where blocks join).
+    const ws = this.workspace
+    if (ws.scrollBoundsIntoView) {
+      const r = block.getBoundingRectangle()
+      const room = kind === 'after' ? 48 : 0
+      ws.scrollBoundsIntoView(new Blockly.utils.Rect(r.top, Math.min(r.bottom, r.top + block.height) + room, r.left, Math.min(r.right, r.left + 240)), 16)
+    } else ws.centerOnBlock?.(block.id)
+  }
+
+  /** The part of the blocks area the student can see and reach: right of the palette's categories. */
+  blocksArea() {
+    const area = boxOf(this.workspace.getParentSvg?.())
+    const toolbox = this.workspace.getToolbox?.()
+    const left = toolbox?.isVisible?.() !== false ? (toolbox?.getWidth?.() ?? 0) : 0
+    return area && left < area.w ? { ...area, x: area.x + left, w: area.w - left } : area
   }
 
   /** Every box a place names: each part on its own for `part:`, else the one box (or none). */
