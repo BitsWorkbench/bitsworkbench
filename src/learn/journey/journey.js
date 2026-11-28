@@ -13,6 +13,7 @@ import { esc } from '../esc.js'
 import { Coach } from './coach.js'
 
 export const FINISHED = '$done' // in a journey's progress: the finish was reached
+const PAN_TIP = 'opencodebot.journey.panTip.v1' // set once the tip on sliding the blocks area has shown
 
 /** A title as a Python file's stem: "Light Show" is light_show. */
 const stemOf = (title) => {
@@ -187,21 +188,11 @@ export class Journey extends EventTarget {
     // What the step points at, on screen first: the controller, not the student, has the screen now.
     this.stage?.(s.ask ? null : s)
     if (!s.ask) this.places.reveal?.(s.point)
+    // And where its block goes, so the student can reach it (on a phone the categories can cover it).
+    if (!s.ask && s.to) this.places.reveal?.(s.to)
     this._strip()
     if (s.ask) return this._ask()
-    this.coach.step({
-      doneBefore: this.done.has(s.id),
-      index: i,
-      count: this.steps.length,
-      html: this.md(s.say, this.mode),
-      locate: () => this._locate(s),
-      hints: s.hints?.length ?? 0,
-      skippable: !!s.skippable,
-      showMe: !!this.effects?.hasHelp?.(s),
-      // A step with nothing to do is one to read: Next, at once.
-      read: !s.do,
-      fresh,
-    })
+    this.coach.step({ ...this._view(s), tip: this._panTip(s), fresh })
     if (fresh) this.coach.announce(`${t('journey.stepOf', { n: i + 1, m: this.steps.length })}. ${this._plain(s.say)}`)
     // A block in a category: open it, so the ring lands on the block itself.
     // (Not in Python: its palette's cards cover the code a step may ask to click first; the ring is on the category instead.)
@@ -212,11 +203,56 @@ export class Journey extends EventTarget {
     this.watcher.start([{ md: '', check: s.do }])
   }
 
+  /** The coach's view of the step on show. */
+  _view(s) {
+    return {
+      doneBefore: this.done.has(s.id),
+      index: this.index,
+      count: this.steps.length,
+      html: this.md(s.say, this.mode),
+      locate: () => this._locate(s),
+      avoid: () => this._keepClear(s),
+      hints: s.hints?.length ?? 0,
+      skippable: !!s.skippable,
+      showMe: !!this.effects?.hasHelp?.(s),
+      // A step with nothing to do is one to read: Next, at once.
+      read: !s.do,
+    }
+  }
+
+  /**
+   * What the bubble must not cover besides the step's place: where its block
+   * goes (`to`); for a block from the palette with nowhere named, the program,
+   * where it will be dropped.
+   */
+  _keepClear(s) {
+    if (s.to) return this.places.boxes(s.to)
+    if (s.point?.startsWith('palette-item:')) return this.places.boxes('program')
+    return []
+  }
+
+  /**
+   * Once in this browser, on the first step about the student's blocks: how
+   * to slide the blocks area, so they can move their blocks out from under
+   * anything in the way. Blocks only: Python's editor scrolls like any page.
+   */
+  _panTip(s) {
+    if (this.mode !== 'blocks' || !/^(program|block|field|after|palette-item)(:|$)/.test(s.point || '')) return ''
+    try {
+      if (localStorage.getItem(PAN_TIP)) return ''
+      localStorage.setItem(PAN_TIP, '1')
+    } catch {
+      // No storage (a private window): the tip shows each time, which does no harm.
+    }
+    return esc(t('journey.panTip'))
+  }
+
   /** Where a step points now: its place; a palette block's category while that is closed. */
   _locate(s) {
     const found = this.places.resolve(s.point) || (s.palette ? this.places.resolve(`palette:${s.palette}`) : null)
     // Gone from the screen (the simulator closed, a block scrolled away): put it back, now and then.
-    if (!found && s.point && !this.coach?.good && Date.now() - (this._staged ?? 0) > 1500) {
+    // Never while something is dragged: the blocks area must not slide under the student's hand.
+    if (!found && s.point && !this.coach?.good && !this.coach?.passing && Date.now() - (this._staged ?? 0) > 1500) {
       this._staged = Date.now()
       this.stage?.(s)
       this.places.reveal?.(s.point)
@@ -320,7 +356,7 @@ export class Journey extends EventTarget {
         return this._go(this.index + 1)
       case 'hint':
         this.hint = true
-        return this.coach.step({ index: this.index, count: this.steps.length, html: this.md(s.say, this.mode), locate: () => this._locate(s), hints: s.hints.length, hintShown: this.md(s.hints[0], this.mode), skippable: !!s.skippable, showMe: !!this.effects?.hasHelp?.(s), read: !s.do, fresh: false, doneBefore: this.done.has(s.id) })
+        return this.coach.step({ ...this._view(s), hintShown: this.md(s.hints[0], this.mode), fresh: false })
       case 'show-me':
         return this.effects?.waiting?.(s, { again: true })
       case 'answer': {

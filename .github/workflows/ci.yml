@@ -75,6 +75,41 @@ jobs:
           path: tests/screenshots/
           if-no-files-found: ignore
 
+  # Every built-in tutorial and the Square Dance mission played with real drags,
+  # on a Chromebook's screen and a Pixel 7's, to see the coach's bubble never
+  # covers the step (tests/learn-bubble.mjs). Its own job, beside build-and-test,
+  # as it takes some six minutes and build-and-test's suite needs most of its 20.
+  tutorial-bubble:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install the browser the tests drive
+        run: npx playwright install chromium
+
+      - name: Top up the browser's system libraries
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          for attempt in 1 2 3; do
+            npx playwright install-deps chromium && exit 0
+            echo "install-deps failed (attempt $attempt), retrying"
+            sleep $((attempt * 10))
+          done
+          exit 1
+
+      - run: npm run build
+
+      - run: npm run test:bubble
+
   # The simulator as browsers without JSPI run it (Safari, so every iPad, and
   # Firefox): the Asyncify build of MicroPython (sim/DESIGN.md, section 1). Its
   # own job, beside build-and-test, so neither waits on the other.
