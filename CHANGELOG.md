@@ -11,6 +11,11 @@ adds a line under **Unreleased**.
   that starts from nothing but `from codex import *` opens with no blocks, and
   an import that the remaining gray Python uses is written in the program's
   Python again, without a block of its own.
+- A tutorial's instructions no longer get in the way of a step: the bubble keeps clear
+  of where a block goes, folds to a small chip with its − button (a tap brings it back),
+  and fades out of the way while a block is dragged. On a phone, the blocks area slides
+  so the drop spot is not hidden under the categories, and the first tutorial says once
+  how to slide the blocks area yourself.
 - About links the source code on GitHub and a new Licenses and notices page
   (licenses/), which says what each part of the app is licensed under.
 - The app's English is spelled the American way: color, gray.

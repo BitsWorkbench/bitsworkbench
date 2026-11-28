@@ -9,14 +9,29 @@
  * palette scrolls, a block is dragged, the window resizes), so while a step is
  * up the coach looks again a few times a second.
  *
+ * The bubble must never stop the student doing the step. It sits clear of the
+ * place and of what the step names to keep clear (where a block is dropped),
+ * on whatever side has room. Its − button folds it to a small chip (one tap
+ * brings it back), and while anything is dragged it fades and lets the pointer
+ * through, holding still, so even where there is no room it cannot block a
+ * drop. Folding was chosen over moving it by hand: one tap works the same by
+ * mouse, touch and keyboard, needs no aim on a phone, and the bubble then
+ * never sits where a student left it, over the next step's place.
+ *
  * Keyboard and screen readers: the bubble is a labelled region whose words are
  * announced when a step opens and when it is met; when it is met, focus moves
- * to Next. Nothing moves on its own; Escape folds the bubble down to the strip.
+ * to Next. Nothing moves on its own; Escape folds the bubble, as − does.
  */
 import { t } from '../../i18n/index.js'
 import { esc } from '../esc.js'
 
 const FOLLOW_MS = 250
+const DRAG_PX = 6 // a press that moves this far is a drag: the bubble lets it through
+const KEEP_MARGIN = 16 // around a place the bubble keeps clear of: room for a fingertip
+
+/** The area two boxes share (0 when they do not meet). */
+const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y))
+const grow = (b, m) => ({ x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m })
 
 export class Coach extends EventTarget {
   /** `md(text)`: Markdown to HTML, in the student's mode. */
@@ -27,7 +42,10 @@ export class Coach extends EventTarget {
     this.layer.className = 'journey-layer'
     this.layer.innerHTML = `<div class="journey-ring" aria-hidden="true"></div>
       <div class="journey-strip" role="status"></div>
-      <section class="journey-bubble" role="region" aria-label="${esc(t('journey.guide'))}" hidden><span class="journey-arrow" aria-hidden="true"></span><div class="journey-body"></div></section>
+      <section class="journey-bubble" role="region" aria-label="${esc(t('journey.guide'))}" hidden><span class="journey-arrow" aria-hidden="true"></span>
+        <button type="button" class="journey-fold" data-journey="fold" aria-label="${esc(t('journey.hide'))}" title="${esc(t('journey.hide'))}"><span aria-hidden="true">−</span></button>
+        <button type="button" class="journey-chip" data-journey="unfold"><span class="journey-chip-n"></span><span class="journey-chip-open">${esc(t('journey.unhide'))}</span></button>
+        <div class="journey-body"></div></section>
       <aside class="journey-card" hidden></aside>
       <section class="journey-centre" role="dialog" aria-modal="false" hidden></section>
       <div class="journey-live sr-only" aria-live="polite"></div>`
@@ -43,7 +61,46 @@ export class Coach extends EventTarget {
         this.dispatchEvent(new CustomEvent('action', { detail: { action: 'fold' } }))
       }
     })
-    addEventListener('resize', () => this.follow())
+    this._resize = () => this.follow()
+    addEventListener('resize', this._resize)
+    this._watchDrags()
+  }
+
+  /**
+   * Any drag on the page (a block from the palette, the blocks area, the
+   * simulator's view, a Python card) fades the bubble and lets the pointer
+   * through until it ends. Listened for in the capture phase, before Blockly
+   * or the simulator see the press.
+   */
+  _watchDrags() {
+    let press = null
+    let html = false // an HTML drag (a Python card): it ends with dragend, not the pointer
+    const end = () => {
+      press = null
+      if (this.passing && !html) this.pass(false)
+    }
+    this._drags = {
+      pointerdown: (e) => (press = this.layer.contains(e.target) ? null : { x: e.clientX, y: e.clientY }),
+      pointermove: (e) => press && !this.passing && Math.hypot(e.clientX - press.x, e.clientY - press.y) > DRAG_PX && this.pass(true),
+      pointerup: end,
+      pointercancel: end,
+      dragstart: () => {
+        html = true
+        this.pass(true)
+      },
+      dragend: () => {
+        html = false
+        end()
+      },
+    }
+    for (const [type, fn] of Object.entries(this._drags)) document.addEventListener(type, fn, true)
+  }
+
+  /** While something is dragged: the bubble faint, the pointer through it, and it holds still. */
+  pass(on) {
+    this.passing = on
+    this.layer.classList.toggle('passing', on)
+    if (!on) this.follow()
   }
 
   get reduced() {
@@ -63,26 +120,36 @@ export class Coach extends EventTarget {
     if (!over) return
     Object.assign(s.style, { left: `${over.x}px`, top: `${over.y}px`, width: `${over.w}px` })
     const dots = Array.from({ length: count }, (_, i) => `<i class="${done.has(i) ? 'done' : i === index ? 'here' : ''}"></i>`).join('')
-    s.innerHTML = `<span class="journey-strip-title">${esc(title)}</span><span class="journey-dots" aria-hidden="true">${dots}</span><span>${index >= 0 && index < count ? esc(t('journey.stepOf', { n: index + 1, m: count })) : ''}</span>
-      <button type="button" class="journey-strip-open" data-journey="unfold">${esc(t('journey.show'))}</button>`
-    s.querySelector('.journey-strip-open').hidden = !this.folded
+    s.innerHTML = `<span class="journey-strip-title">${esc(title)}</span><span class="journey-dots" aria-hidden="true">${dots}</span><span>${index >= 0 && index < count ? esc(t('journey.stepOf', { n: index + 1, m: count })) : ''}</span>`
+  }
+
+  /** The bubble shown, unfolded, its chip saying which step it is. */
+  _open(index, count) {
+    const b = this.$('.journey-bubble')
+    b.hidden = false
+    this.folded = false
+    b.classList.remove('folded')
+    b.querySelector('.journey-chip-n').textContent = `💬 ${t('journey.stepOf', { n: index + 1, m: count })}`
+    return b
   }
 
   /**
    * A step: its words in the bubble beside `locate()`'s place (a function, as
-   * the place moves), the ring on it, and buttons for help.
+   * the place moves), the ring on it, and buttons for help. `avoid()` gives
+   * the boxes the bubble must keep clear of besides the place (where the
+   * step's block is dropped); `tip`, a line of help under the words.
    */
-  step({ index, count, html, locate, hints = 0, hintShown = null, skippable = false, showMe = false, read = false, fresh = true, doneBefore = false }) {
+  step({ index, count, html, locate, avoid = null, tip = '', hints = 0, hintShown = null, skippable = false, showMe = false, read = false, fresh = true, doneBefore = false }) {
     this.locate = locate
+    this.avoid = avoid
     this.lastBox = null
     this.good = false
-    this.folded = false
-    const b = this.$('.journey-bubble')
-    b.hidden = false
+    const b = this._open(index, count)
     b.classList.remove('good')
     b.classList.toggle('pop', fresh && !this.reduced)
     b.querySelector('.journey-body').innerHTML = `<p class="journey-n">${esc(t('journey.stepOf', { n: index + 1, m: count }))}</p>
       <div class="journey-say">${html}</div>
+      ${tip ? `<p class="journey-tip">${tip}</p>` : ''}
       ${hintShown ? `<div class="journey-hint">💡 ${hintShown}</div>` : ''}
       <div class="journey-row">
         ${showMe ? `<button type="button" class="btn-plain journey-link" data-journey="show-me">${esc(t('journey.showMe'))}</button>` : ''}
@@ -101,6 +168,9 @@ export class Coach extends EventTarget {
   met({ html }) {
     this.good = true
     const b = this.$('.journey-bubble')
+    // Folded or not, the cheer and Next show: the student has something new to press.
+    this.folded = false
+    b.classList.remove('folded')
     b.classList.add('good')
     b.querySelector('.journey-body').innerHTML = `<p class="journey-n">✓ ${esc(t('journey.done'))}</p>
       <div class="journey-say">${html || ''}</div>
@@ -114,11 +184,11 @@ export class Coach extends EventTarget {
   /** A question in the bubble, over the simulator; `picked` maps answer to right or wrong. */
   ask({ index, count, html, answers, picked, over, cheer }) {
     this.locate = () => over && { box: { x: over.x + over.w / 2 - 1, y: over.y + 40, w: 2, h: 2 } }
+    this.avoid = null
     const right = answers.findIndex((a) => a.correct)
     const solved = picked.has(right)
     this.good = solved
-    const b = this.$('.journey-bubble')
-    b.hidden = false
+    const b = this._open(index, count)
     b.classList.toggle('good', solved)
     b.querySelector('.journey-body').innerHTML = `<p class="journey-n">${esc(t('journey.stepOf', { n: index + 1, m: count }))}</p>
       <div class="journey-say">${html}</div>
@@ -157,12 +227,19 @@ export class Coach extends EventTarget {
     if (focus) (c.querySelector('h2') || c.querySelector('button'))?.focus({ preventScroll: true })
   }
 
-  /** Fold the bubble away (Escape): only the strip stays, with a button to bring it back. */
+  /**
+   * Fold the bubble (−, or Escape) to a chip that says the step and brings it
+   * back, placed clear of the step's places like the bubble; the ring stays on
+   * the place. (The chip is the way back: the strip over the simulator, short of room on a
+   * phone, gets no button of its own.)
+   */
   fold(folded) {
+    const b = this.$('.journey-bubble')
+    if (b.hidden) return
     this.folded = folded
-    this.$('.journey-bubble').hidden = folded
-    this.$('.journey-ring').hidden = folded || this.good
-    this.$('.journey-strip-open') && (this.$('.journey-strip-open').hidden = !folded)
+    b.classList.toggle('folded', folded)
+    this.follow()
+    b.querySelector(folded ? '.journey-chip' : '.journey-fold').focus({ preventScroll: true })
   }
 
   hide() {
@@ -198,43 +275,65 @@ export class Coach extends EventTarget {
     // A met step's place can go (the block the student changed no longer matches): the bubble stays where it was.
     const box = found?.box ?? (this.good ? this.lastBox : null)
     if (found?.box) this.lastBox = found.box
-    ring.hidden = !found?.box || this.good || this.folded
+    ring.hidden = !found?.box || this.good
     if (box) {
       Object.assign(ring.style, { left: `${box.x - 5}px`, top: `${box.y - 5}px`, width: `${box.w + 10}px`, height: `${box.h + 10}px` })
     }
-    if (b.hidden) return
-    const W = Math.min(290, innerWidth - 16)
-    b.style.width = `${W}px`
-    const H = b.offsetHeight || 140
+    // While something is dragged the bubble holds still (faint, the pointer through it): no jumping under the hand.
+    if (b.hidden || this.passing) return
+    const W = this.folded ? 0 : Math.min(290, innerWidth - 16)
+    b.style.width = W ? `${W}px` : ''
+    const w = W || b.offsetWidth || 150
+    const H = b.offsetHeight || (this.folded ? 44 : 140)
     const at = box || { x: innerWidth / 2, y: 70, w: 0, h: 0 }
     // A place may ask for a side (a line of code: to its right, past the line's end, so the code stays in sight).
     if (found) this.lastSide = found.side ? { side: found.side, beside: found.beside ?? found.box } : null
     const prefer = box && this.lastSide
     const by = prefer?.beside ?? at
-    const sides = [
-      ['below', at.x + at.w / 2 - W / 2, at.y + at.h + 14],
-      ['above', at.x + at.w / 2 - W / 2, at.y - H - 14],
-      ['right', by.x + by.w + 14, at.y + at.h / 2 - H / 2],
-      ['left', at.x - W - 14, at.y + at.h / 2 - H / 2],
+    const around = (a, beside = a) => [
+      ['below', a.x + a.w / 2 - w / 2, a.y + a.h + 14],
+      ['above', a.x + a.w / 2 - w / 2, a.y - H - 14],
+      ['right', beside.x + beside.w + 14, a.y + a.h / 2 - H / 2],
+      ['left', a.x - w - 14, a.y + a.h / 2 - H / 2],
     ]
+    const sides = around(at, by)
     if (prefer) sides.sort((a, b) => (b[0] === prefer.side) - (a[0] === prefer.side))
-    const fits = ([, l, tp]) => l >= 6 && tp >= 6 && l + W <= innerWidth - 6 && tp + H <= innerHeight - 6
+    // What the bubble must not cover: the place itself, and what the step keeps clear (where its block goes).
+    // (Beside the place the bubble sits 14px off it, its arrow between; around the rest, a fingertip's room.)
+    const keep = [box, ...(this.avoid?.() ?? []).map((k) => grow(k, KEEP_MARGIN))].filter(Boolean)
+    // Beside the place first, the arrow pointing at it; else beside what is kept clear, on its far side
+    // from the place, or in a corner of the screen; those point at nothing.
+    const away = keep.slice(1).flatMap((k) => around(k).map(([, l, tp]) => ['none', l, tp]))
+    const corners = [[6, 6], [innerWidth - w - 6, 6], [6, innerHeight - H - 6], [innerWidth - w - 6, innerHeight - H - 6]].map(([l, tp]) => ['none', l, tp])
+    const fits = ([, l, tp]) => l >= 6 && tp >= 6 && l + w <= innerWidth - 6 && tp + H <= innerHeight - 6
+    const inside = ([side, l, tp]) => [side, Math.max(6, Math.min(l, innerWidth - w - 6)), Math.max(6, Math.min(tp, innerHeight - H - 6))]
     // Clear of the card beside the simulator when it can be: the card must not cover the bubble's Next.
     const card = this.$('.journey-card')
-    const c = card.hidden ? null : card.getBoundingClientRect()
-    const clear = ([, l, tp]) => !c || l + W <= c.left || l >= c.right || tp + H <= c.top || tp >= c.bottom
-    let [side, l, tp] = sides.find((s) => fits(s) && clear(s)) || sides.find(fits) || sides[0]
-    l = Math.max(6, Math.min(l, innerWidth - W - 6))
-    tp = Math.max(6, Math.min(tp, innerHeight - H - 6))
+    const cr = card.hidden ? null : card.getBoundingClientRect()
+    const c = cr && { x: cr.left, y: cr.top, w: cr.width, h: cr.height }
+    // Best: covering nothing kept, then fitting where it was put, then clear of the card, then in order.
+    const score = (s, i) => {
+      const [, l, tp] = inside(s)
+      const me = { x: l, y: tp, w, h: H }
+      return [keep.reduce((sum, k) => sum + overlap(me, k), 0), fits(s) ? 0 : 1, c ? overlap(me, c) : 0, i]
+    }
+    const ranked = [...sides, ...away, ...corners].map((s, i) => ({ s, key: score(s, i) }))
+    ranked.sort((a, b) => {
+      const k = a.key.findIndex((v, j) => v !== b.key[j])
+      return k < 0 ? 0 : a.key[k] - b.key[k]
+    })
+    const [side, l, tp] = inside(ranked[0].s)
     Object.assign(b.style, { left: `${l}px`, top: `${tp}px` })
-    b.dataset.side = box ? side : 'none'
+    b.dataset.side = box && !this.folded ? side : 'none'
     const arrow = b.querySelector('.journey-arrow')
-    arrow.style.setProperty('--ax', `${Math.max(14, Math.min(at.x + at.w / 2 - l - 8, W - 30))}px`)
+    arrow.style.setProperty('--ax', `${Math.max(14, Math.min(at.x + at.w / 2 - l - 8, w - 30))}px`)
     arrow.style.setProperty('--ay', `${Math.max(14, Math.min(at.y + at.h / 2 - tp - 8, H - 30))}px`)
   }
 
   dispose() {
     clearInterval(this.timer)
+    removeEventListener('resize', this._resize)
+    for (const [type, fn] of Object.entries(this._drags)) document.removeEventListener(type, fn, true)
     this.layer.remove()
   }
 }

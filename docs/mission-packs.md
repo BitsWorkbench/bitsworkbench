@@ -129,6 +129,13 @@ the moment the student does it, checked as goals are; and the bubble turns green
 and Next. A strip over the simulator shows where the student is. Starting a journey from the
 drawer puts the drawer away; leaving it, or finishing, brings the drawer back at what follows.
 
+The bubble never stops the student doing the step. It sits clear of the place it points at
+and of where a step's block goes (its `to`; for a palette block with no `to`, the program), on
+whatever side has room, and the coach slides the blocks area so that place is in sight, clear
+of the palette's categories. Its − folds it to a small chip that a tap brings back (Escape does
+the same), and while anything is dragged it fades and lets the pointer through. The first step
+about the student's blocks also says, once, how to slide the blocks area.
+
 ```json
 {
   "type": "journey",
