@@ -920,6 +920,9 @@ kbd {
 .toast-body { min-width: 0; }
 .toast-title { display: block; }
 .toast-detail { display: block; font-weight: 600; color: var(--ink-soft); font-size: 12.5px; margin-top: 2px; }
+.toast-detail[hidden] { display: none; }
+.toast-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.toast-actions .btn-ghost { color: var(--green-deep); }
 
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(8px) scale(0.98); }

@@ -14,7 +14,10 @@ function start() {
   translatePage()
   window.openCodeBot = new App()
   // After the app restored the student's work, so a reload saves that work, not an empty one.
-  followNewBuilds(() => window.openCodeBot.workspace.save())
+  followNewBuilds({
+    save: () => window.openCodeBot.workspace.save(),
+    costs: () => window.openCodeBot.reloadCosts(),
+  })
   // Handy from the browser console, and used by the automated smoke tests.
   window.openCodeBotInternals = { Blockly, toolboxFor, generatePython, missingMembers }
 }

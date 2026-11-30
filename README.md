@@ -32,7 +32,7 @@ examples for each board and the first missions of Firia Labs' courses, free.
 | 🧩 **Friendly blocks** | Chunky, colourful, emoji-labelled blocks for screens, lights, motors, flight, sound, sensors and radio. |
 | 🐍 **Real Python** | Every block maps to the documented [Firia Labs API](https://docs.firialabs.com/). The 🧩 Blocks / 🐍 Python switch over the program shows it either way, and the Python is always yours to edit in a real editor (colours, auto-indent, undo, find and replace), with the blocks' palette beside it as Python to drag in. Switch back and your Python becomes blocks again; any Python with no block of its own stays as it is, in a grey Python block, and a grey mark beside the line says so while you type. Save a grey Python block to ⭐ My blocks (right-click it) to use it again in any project; your library stays in this browser. On a small screen, the « button at the palette's foot shrinks both palettes to their colours and emoji (» brings the names back). |
 | 💬 **A real terminal** | A full REPL to the device: tab completion, arrow-key history and colour all work, because bytes pass straight through. |
-| ✈️ **Works offline** | Once the page has loaded it keeps working with no internet at all. Nothing is uploaded anywhere. |
+| ✈️ **Works offline** | Once the page has loaded it keeps working with no internet at all. Nothing is uploaded anywhere. When a new version is out while it is open, in a tab or as an installed app, a small notice says so, and Update moves to it when you choose; your program is kept. |
 | 💾 **Nothing to lose** | Every program is a Python `.py` file, even one made of blocks, and it saves itself as you go. Click its name over the program for your files: open another, make files and folders, rename or delete them. Files are kept in this browser, or in Chrome and Edge in a folder on your computer. A file made of blocks opens again just as you left it. Run also puts the other `.py` files in your program's folder on the board (or the simulator), so `import safety` finds your `safety.py`; never a name the board needs itself, such as `boot.py` or a library module. |
 | 🧭 **Learn** | The top bar's first button. Two quick starts for each board, then more examples folded beneath: five or six short programs per board, easiest first, each with a goal. Open one and it becomes a new file; the one you had stays. Then mission packs ([the format](docs/mission-packs.md)): open a pack file and it shows a mission at a time, kept in this browser for next time. While a pack is open, a narrow rail at the right edge shows the mission and its steps (green once their goals are met); 🧭 on the rail, or a step, slides the mission out as a drawer over the simulator and terminal, and Run puts it away so the simulator is in view. Made for small screens: Chromebooks and iPads. |
 
@@ -138,6 +138,10 @@ npm run preview  # serve dist/ locally
   work and reloads once onto the new build (`src/ui/new-build.js`); a deploy
   alone never reloads a working page. This checks that reload, that the work
   survives it, and that it never repeats within a minute.
+- **`tests/update-notice.mjs`**: a deploy while the app is open. Coming back to
+  the tab finds the new version and a small notice offers it; Update reloads
+  onto it with the work kept, Later puts it away, a connected board is warned
+  about first, and offline nothing shows.
 - **`tests/privacy.mjs`**: walks the app (the palette, a run, the simulator in
   every room, the boards page) recording every request, from the page, its
   workers and its service worker, and fails on any that goes anywhere but the

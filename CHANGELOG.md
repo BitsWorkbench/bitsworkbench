@@ -7,6 +7,10 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A new version that comes out while the app is open, in a tab or as an installed
+  app, is offered with a small notice: Update moves to it when you choose, your
+  program kept, after a word on what it would stop (a running program, a connected
+  board). Later puts the notice away.
 - A program's imports no longer open as a gray "run Python" block. A mission
   that starts from nothing but `from codex import *` opens with no blocks, and
   an import that the remaining gray Python uses is written in the program's
