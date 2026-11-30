@@ -134,6 +134,18 @@ export default {
   'files.reopenDetail': 'Vuelve a permitir la carpeta {folder}: presiona el botón de la barra.',
   'files.savedTitle': 'Guardado',
   'files.savedDetail': '{file} está guardado en {folder}.',
+
+  // Una versión nueva, publicada con la app abierta (ui/new-build.js)
+  'update.title': 'Hay una versión nueva de {app}',
+  'update.detail': 'Actualiza para empezar a usarla. Tu programa se conserva.',
+  'update.now': 'Actualizar',
+  'update.later': 'Más tarde',
+  'update.costTitle': '¿Actualizar ahora?',
+  'update.costRunning': 'Tu programa se detendrá.',
+  'update.costBoard': 'Tu {device} se desconectará. Después de actualizar, pulsa Conectar de nuevo.',
+  'update.board': 'placa',
+  'update.costFile': 'Tus últimos cambios en {file} no se pudieron guardar en su carpeta.',
+  'update.anyway': 'Actualizar de todos modos',
   'files.deleteTitle': '¿Borrar {name}?',
   'files.deleteFolderTitle': '¿Borrar la carpeta {name}?',
   'files.deleteBodyHtml': '<p>{name} se borrará para siempre. Esto no se puede deshacer.</p>',

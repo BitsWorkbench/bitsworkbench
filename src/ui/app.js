@@ -1393,6 +1393,19 @@ export class App {
     })
   }
 
+  /**
+   * Before the page reloads onto a new version: save the open file, and say,
+   * a sentence each, what a reload would still cost (none: nothing).
+   */
+  async reloadCosts() {
+    const costs = []
+    const d = this.device
+    if (d.isConnected && d.state === State.RUNNING) costs.push(t('update.costRunning'))
+    if (d.isConnected && !d.simulating) costs.push(t('update.costBoard', { device: getTarget(d.targetId)?.name ?? t('update.board') }))
+    if (this.openFile && !this._readOnly && !(await this._save(false).catch(() => false))) costs.push(t('update.costFile', { file: baseName(this.openFile.path) }))
+    return costs
+  }
+
   /** Ctrl+S, or the bar's button after a failed save: save now, and say so. */
   async _saveNow() {
     if (await this._save(true)) {

@@ -163,6 +163,18 @@ export default {
   'files.reopenDetail': 'Allow the folder {folder} again: press the button in the bar.',
   'files.savedTitle': 'Saved',
   'files.savedDetail': '{file} is saved in {folder}.',
+
+  // A new version, live while the app is open (ui/new-build.js)
+  'update.title': 'A new version of {app} is ready',
+  'update.detail': 'Update to start using it. Your program is kept.',
+  'update.now': 'Update',
+  'update.later': 'Later',
+  'update.costTitle': 'Update now?',
+  'update.costRunning': 'Your program will stop.',
+  'update.costBoard': 'Your {device} will disconnect: connect it again after the update.',
+  'update.board': 'board',
+  'update.costFile': 'Your latest changes to {file} could not be saved in its folder.',
+  'update.anyway': 'Update anyway',
   'palette.label': 'Python palette',
   'palette.hint': 'Drag it into your program, or press Enter to add it where the cursor is.',
   'palette.smaller': 'Make the palette smaller',

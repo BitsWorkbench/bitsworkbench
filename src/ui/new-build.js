@@ -1,24 +1,32 @@
 /**
- * Mends a page left on an old build by a deploy.
+ * Keeps a page that is open across a deploy on the right build.
  *
- * The service worker keeps the site for offline use. After a deploy, a
- * returning visitor's page still starts from the build it kept; the new
- * service worker then takes over and drops that build's files. A part the
- * page loads only when it is first needed (the simulator's picture, its
- * worker, their styles) is then gone, and the simulator would stop before it
- * started.
+ * The service worker keeps the site for offline use. A new build's service
+ * worker takes over as soon as it is installed, so the next visit, or the
+ * installed app's next start, is the new build. A page already open stays on
+ * the build it started from.
  *
- * The page does not reload just because a new build took over: in a class,
- * that would reload every open tab at once, dropping a connected CodeBot and
- * a running program, on pages that were working. It reloads only when a part
- * it needs is missing, so it is already broken: it saves the student's work
- * and reloads once onto the new build. A reload within the last minute is not
- * repeated, so a part that is really missing can never make the page reload
- * over and over.
+ * While the page is open it asks for a new service worker when the student
+ * comes back to it, when it is back online, and every half hour; offline, the
+ * question fails quietly. When a new build takes over the page, a small
+ * notice says a new version is ready, and Update reloads onto it, the work
+ * saved first. If a reload would cost something (a running program, a
+ * connected board, a file that could not be saved), Update says so and waits
+ * for Update anyway. In a class, a deploy never reloads every open tab at once.
+ *
+ * Until then, a part the page loads only when it is first needed (the
+ * simulator's picture, its worker, their styles) may be gone with the old
+ * build, and the simulator would stop before it started. The page then is
+ * already broken: it saves the student's work and reloads once onto the new
+ * build. A reload within the last minute is not repeated, so a part that is
+ * really missing can never make the page reload over and over.
  */
+import { t } from '../i18n/index.js'
+import { notice } from './notify.js'
 
 const LAST_RELOAD = 'opencodebot.newBuildReload'
 const QUIET_MS = 60_000
+const CHECK_EVERY_MS = 30 * 60_000
 
 // Chrome, Firefox and Safari say a module failed to load in these words.
 const MISSING_PART = /dynamically imported module|Importing a module script failed|error loading dynamically imported module/i
@@ -54,10 +62,12 @@ export function reloadIfStale() {
 }
 
 /**
- * @param {() => void} save  puts the student's work where a reload finds it
- * @param {{ reload?: () => void }} [opts]  for tests
+ * @param {{ save: () => void, costs: () => Promise<string[]>, reload?: () => void }} app
+ *   save puts the student's work where a reload finds it; costs saves what
+ *   else it can and says, a sentence each, what a reload would still cost;
+ *   reload is for tests
  */
-export function followNewBuilds(save, { reload = () => location.reload() } = {}) {
+export function followNewBuilds({ save, costs, reload = () => location.reload() }) {
   reloadOnce = () => {
     try {
       if (Date.now() - Number(sessionStorage.getItem(LAST_RELOAD) || 0) < QUIET_MS) return false
@@ -69,6 +79,8 @@ export function followNewBuilds(save, { reload = () => location.reload() } = {})
     reload()
     return true
   }
+
+  offerNewBuilds({ save, costs, reload })
 
   // A late part's module or its styles (Vite's loader says which). The server
   // is asked first: a part that failed on a flaky network, or offline, is not
@@ -105,4 +117,66 @@ export function followNewBuilds(save, { reload = () => location.reload() } = {})
   }
   if (document.readyState === 'complete') checkSheets()
   else window.addEventListener('load', checkSheets, { once: true })
+}
+
+/** Asks for new builds while the page is open, and offers the reload when one takes over. */
+function offerNewBuilds({ save, costs, reload }) {
+  const sw = navigator.serviceWorker
+  if (!sw) return
+  // A worker that takes the page over is a new build once one was here when
+  // the page started: it served the page, or (after a hard reload, which
+  // skips it) it was installed. On a first visit, the first is the site itself.
+  let known = !!sw.controller
+  sw.getRegistration()
+    .then((r) => {
+      if (r?.active) known = true
+    })
+    .catch(() => {})
+  let shown = null
+
+  // Update, and Update anyway: reload, once the student has been told every
+  // cost there is now (a board plugged in, a program started, since the last word).
+  const update = async (told = []) => {
+    const owed = await costs()
+    if (owed.some((c) => !told.includes(c))) {
+      shown.say({
+        kind: 'update',
+        title: t('update.costTitle'),
+        detail: owed.join(' '),
+        actions: [
+          { label: t('update.anyway'), primary: true, run: () => update(owed) },
+          { label: t('update.later') },
+        ],
+      })
+      return true
+    }
+    save()
+    reload()
+  }
+
+  sw.addEventListener('controllerchange', () => {
+    const isNew = known
+    known = true
+    if (!isNew) return
+    shown?.close()
+    shown = notice({
+      kind: 'update',
+      title: t('update.title'),
+      detail: t('update.detail'),
+      actions: [
+        { label: t('update.now'), primary: true, run: () => update() },
+        { label: t('update.later') },
+      ],
+    })
+  })
+
+  const check = () => {
+    if (document.hidden) return
+    sw.getRegistration()
+      .then((r) => r?.update())
+      .catch(() => {}) // offline, or the site unreachable: ask again later
+  }
+  document.addEventListener('visibilitychange', check)
+  window.addEventListener('online', check)
+  setInterval(check, CHECK_EVERY_MS)
 }

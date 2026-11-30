@@ -27,6 +27,58 @@ export function toast({ kind = 'info', title, detail } = {}) {
 }
 
 /**
+ * A toast that stays until the student acts on it: a title, a line, and a
+ * button per action, the last of them closing it. It never takes the
+ * keyboard. `say()` changes its words and actions in place; `close()` removes
+ * it. An action's `run` returning true keeps it open.
+ * @param {{kind: string, title: string, detail?: string, actions: {label: string, primary?: boolean, run?: () => any}[]}} content
+ */
+export function notice(content) {
+  const stack = document.getElementById('toast-stack')
+  const el = document.createElement('div')
+  el.className = 'toast toast-notice'
+  el.innerHTML = `
+    <span class="toast-emoji" aria-hidden="true">${EMOJI.info}</span>
+    <span class="toast-body">
+      <strong class="toast-title"></strong>
+      <span class="toast-detail"></span>
+      <span class="toast-actions"></span>
+    </span>`
+  const close = () => el.remove()
+  const say = ({ kind, title, detail = '', actions }) => {
+    // A keyboard on a button that is replaced moves to the new first one.
+    const hadFocus = el.contains(document.activeElement)
+    el.dataset.kind = kind
+    el.querySelector('.toast-title').textContent = title
+    el.querySelector('.toast-detail').textContent = detail
+    el.querySelector('.toast-detail').hidden = !detail
+    const row = el.querySelector('.toast-actions')
+    row.replaceChildren()
+    for (const a of actions) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.className = a.primary ? 'btn btn-small' : 'btn btn-ghost btn-small'
+      b.textContent = a.label
+      b.addEventListener('click', async () => {
+        let keep
+        try {
+          keep = await a.run?.()
+        } catch (err) {
+          console.error(err)
+          keep = true // the action did not happen: the notice stays to be tried again
+        }
+        if (!keep) close()
+      })
+      row.append(b)
+    }
+    if (hadFocus) row.firstElementChild?.focus()
+  }
+  say(content)
+  stack?.appendChild(el)
+  return { say, close }
+}
+
+/**
  * The dialog with a button per choice: resolves with the `value` of the one
  * pressed, or null when it was closed another way (Escape). The `primary`
  * choice is the green one, and takes the focus.
