@@ -3,7 +3,7 @@
 .sim-region[hidden] { display: none; }
 .sim-host { display: contents; }
 .sim-stage { position: relative; min-height: 0; overflow: hidden; background: var(--paper-2); }
-.sim-view { position: absolute; inset: 0; }
+.sim-view { position: absolute; inset: 0; container: sim-view / size; }
 .sim-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .sim-stage[data-off='true'] .sim-view { display: none; }
 
@@ -94,6 +94,14 @@
 .sim-rotate-btn { height: 30px; padding: 0; font-size: 18px; line-height: 1; }
 .sim-rotate-reset { padding: 3px 6px; }
 .sim-rotate :focus-visible { outline: 3px solid var(--sky); outline-offset: 1px; }
+/* A short view (a phone's): the widget in one row along the bottom, so the
+   middle of the view stays free to drag the camera round. */
+@container sim-view (max-height: 420px) {
+  .sim-rotate { display: flex; align-items: center; gap: 6px; padding: 4px 6px; right: 8px; width: max-content; max-width: calc(100% - 16px); }
+  .sim-rotate-title { display: none; }
+  .sim-rotate-row { grid-template-columns: 28px 14px 28px; gap: 2px; }
+  .sim-rotate-btn { height: 28px; font-size: 16px; }
+}
 
 /* CodeX's keys in the bar: its direction pad, then B and A. */
 .cx-pad { display: inline-flex; gap: 2px; margin-right: 4px; }

@@ -24,6 +24,7 @@ const FIGURES = { codebot: CodeBotFigure, codeair: CodeAIRFigure, codex: CodeXFi
 const SKY = 0xdfe8ef
 const ROBOT_CLOSEST = 0.12      // m, the nearest the camera comes to a robot
 const ORBIT = Math.PI / 4       // turned this far, the student has looked around
+const GLIDE_MS = 1500           // a drag's turn still counts this long after it ends
 
 export class SimView {
   // `buttons`, for a board whose buttons the view presses (every board):
@@ -99,16 +100,20 @@ export class SimView {
     const key = (e) => {
       if (this.buttons && this._buttonKey(e)) return
       const before = this._offset()
-      if (this.rig.key(e)) this._turned(this._offset().angleTo(before))
+      if (this.rig.key(e)) this._turned(turnBetween(before, this._offset()))
     }
-    // A drag that turns the camera, a step at a time.
+    // A drag that turns the camera, a step at a time, and the glide after it
+    // (the controls' damping carries on turning once the pointer is up, and
+    // on a slow machine most of the turn comes then).
     let last = null
-    this.controls.addEventListener('start', () => { last = this._offset() })
-    this.controls.addEventListener('end', () => { last = null })
+    let glide = 0                   // when the glide after a drag is over
+    this.controls.addEventListener('start', () => { last = this._offset(); glide = Infinity })
+    this.controls.addEventListener('end', () => { glide = performance.now() + GLIDE_MS })
     this.controls.addEventListener('change', () => {
       if (!last) return
+      if (performance.now() > glide) { last = null; return }
       const now = this._offset()
-      this._turned(now.angleTo(last))
+      this._turned(turnBetween(last, now))
       last = now
     })
     this._turnedBy = 0
@@ -133,7 +138,8 @@ export class SimView {
     this._raf = requestAnimationFrame(this._loop)
   }
 
-  // The way the camera looks at what it turns round, as a unit vector.
+  // The way the camera looks at what it turns round, as a unit vector
+  // (turnBetween measures a turn from one to another).
   _offset() {
     return this.camera.position.clone().sub(this.controls.target).normalize()
   }
@@ -696,4 +702,18 @@ function lerpSnap(a, b, f) {
     heading: a.heading + dh * f,
     wheelAngle: b.wheelAngle && a.wheelAngle ? b.wheelAngle.map((w, i) => a.wheelAngle[i] + (w - a.wheelAngle[i]) * f) : b.wheelAngle,
   }
+}
+
+// How far the camera turned between two of its directions (unit vectors from
+// what it looks at): round the vertical, plus up or down. Not the angle
+// between them: looking down steeply (CodeX's camera), a quarter turn round
+// the board moves the direction by far less than a quarter turn.
+const _sa = new THREE.Spherical(), _sb = new THREE.Spherical()
+export function turnBetween(a, b) {
+  _sa.setFromVector3(a)
+  _sb.setFromVector3(b)
+  let round = _sb.theta - _sa.theta
+  if (round > Math.PI) round -= 2 * Math.PI
+  if (round < -Math.PI) round += 2 * Math.PI
+  return Math.abs(round) + Math.abs(_sb.phi - _sa.phi)
 }
