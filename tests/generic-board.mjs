@@ -226,6 +226,20 @@ console.log('A board running its own program when it connects, left alone')
   check('the interrupt is not a program error', b.errors.length === 0, JSON.stringify(b.errors))
 }
 
+console.log('A CodeX that boots as it connects, then runs its main.py')
+{
+  const manager = new DeviceManager()
+  const board = new FakeBoard(manager, 'micropython')
+  manager.link = { supported: true, isOpen: true, anyPort: true, send: async (data) => board.receive(data) }
+  manager.repl.link = manager.link
+  manager._onConnected('codex')
+  board.mode = 'busy'
+  board.say('FiriaLabs IoT Python 3.2.1 on 2024-05-01; CodeX with ESP32S3\r\n')
+  check('its firmware is known from the banner', await until(() => !!manager.firmware), JSON.stringify(manager.firmware))
+  check('its program is stopped with Ctrl-C after the wait', await until(() => board.received.includes('\x03'), 4000), JSON.stringify(board.received))
+  check('and it is ready at its prompt', await until(() => board.mode === 'friendly' && manager.state === 'ready', 3000), `${board.mode} ${manager.state}`)
+}
+
 console.log('A CircuitPython drive the computer has')
 {
   const b = await connected('circuitpython', { readOnly: true })
