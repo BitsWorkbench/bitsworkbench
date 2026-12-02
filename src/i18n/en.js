@@ -9,14 +9,8 @@ export default {
   'app.name': BRAND.name,
   'app.description': 'An open coding and learning environment for CodeBot, CodeX, CodeAIR, and more!',
   'app.tagline': 'Dream it, build it',
-  'app.beta': 'Beta',
-  'app.betaTitle': 'An early public release: see About',
-  // The browser tab's title. Drop " Beta" here, in pageTitle and in index.html's link
-  // preview tags (og:title, twitter:title) when the Beta ends.
-  'app.title': '{app} Beta',
-  // In the language menu, while a language translated by machine is in use
-  // (OFFERED in index.js), and at the top of About.
-  'lang.improve': 'Help us improve this translation',
+  // The browser tab's title, and index.html's link preview tags (og:title, twitter:title).
+  'app.title': '{app}',
 
   // The top bar
   'chip.pick': 'Pick a device',
@@ -32,7 +26,7 @@ export default {
   'run.controlsLabel': 'Run your program',
   'btn.more': 'More',
   'project.default': 'My project',
-  'project.pageTitle': '{name} · {app} Beta',
+  'project.pageTitle': '{name} · {app}',
   'menu.examples': '📚 Examples… (in Learn)',
   'menu.import': '📂 Open a file from your computer…',
   'menu.exportPy': '🐍 Download Python',
@@ -57,7 +51,6 @@ export default {
   'term.greetingHint': 'Plug a device in, press Connect, and start typing.',
   'term.connected': '{device} connected, firmware {version} ({date})',
   'term.disconnected': 'Device disconnected.',
-  'term.sending': 'Sending your program…',
 
   // The status bar
   'status.offline': 'Not connected',
@@ -320,23 +313,19 @@ export default {
     <p>{app} is Firia Labs' free, open-source editor and simulator for the
     <strong>CodeBot</strong>, <strong>CodeX</strong> and <strong>CodeAIR</strong>:
     blocks, and the real Python they make, one click apart.</p>
-    <p>Your programs run as real CircuitPython on the device, using the same
-    libraries documented at
-    <a href="https://docs.firialabs.com/" target="_blank" rel="noreferrer">docs.firialabs.com</a>.</p>
+    <p>Your simulated programs run as real CircuitPython, just as they do on the
+    device, using the same libraries documented at
+    <a href="https://docs.firialabs.com/" target="_blank" rel="noreferrer">docs.firialabs.com</a>.
+    {app} is built on CircuitPython, by Adafruit and its community.</p>
     <p>Found a bug, or want a block that is missing? Contributions are very
     welcome <a href="{source}" target="_blank" rel="noreferrer">on GitHub</a>.</p>
     <p>The code is open source under the MIT license; the simulator's artwork and
     models are under CC BY-NC 4.0.
     <a href="licenses/" target="_blank" rel="noreferrer">Licenses and notices</a>.</p>`,
-  'about.betaHtml': `
-    <p><strong>Beta:</strong> this is an early public release, so some things
-    may change or not work yet. If something goes wrong, please
+  'about.reportHtml': `
+    <p>If something goes wrong, please
     <a href="{issues}" target="_blank" rel="noreferrer">report
     a problem on GitHub</a> and tell us what you were doing.</p>`,
-  'about.machineHtml': `
-    <p><strong>Machine-translated:</strong> this language was translated by machine
-    and not yet checked by a person, so some words may be odd or wrong. Please
-    <a href="{issues}" target="_blank" rel="noreferrer">help us improve it</a>.</p>`,
   'about.privacyHtml': `
     <h3>Your privacy</h3>
     <p>{app} has no accounts, no ads and no tracking. Your programs stay with
@@ -457,7 +446,7 @@ export default {
 
   // Learn: quick starts, then a board's other examples (src/examples)
   'btn.learn': 'Learn',
-  'btn.learnTitle': 'Quick starts and examples to open and run',
+  'btn.learnTitle': 'Sample programs, demos, and full tutorial courses',
   'btn.exitTutorial': 'Exit tutorial',
   'btn.exitTutorialTitle': 'Leave the mission pack. Your progress is kept for next time.',
   'learn.title': 'Learn',
@@ -504,6 +493,13 @@ export default {
   'journey.panTip': "✋ Tip: drag an empty spot in the blocks area to slide all your blocks (one finger on a touch screen). Press − to fold this guide away.",
   'journey.begin': "Let's go",
   'journey.finished': "Mission complete!",
+  // One line, picked at random, under Mission complete! A line each; keep them short and loud.
+  'journey.cheers': `Nailed it! Your robot, your rules.
+Look at you go! Your code made that happen.
+Boom! Real code, real results.
+That was all you. Imagine what you'll make next!
+Mission crushed! Engineers everywhere are nodding with respect.
+You just told a machine what to do, and it listened. Keep going!`,
   'journey.pausedTitle': "Guide paused",
   'journey.paused': "This mission is in {mode}. Your program is the same either way; switch back to carry on.",
   'journey.switchBack': "Back to {mode}",
@@ -550,7 +546,7 @@ export default {
   'guide.missionButton': "Mission {n}: {title}. Show the missions",
   'guide.objectives': "Objectives",
   'guide.packDoneTitle': "You finished {title}!",
-  'guide.packDone': "Every mission is done. Well done!",
+  'guide.packDone': "Every mission done! You're officially unstoppable. Pick your next pack from Learn.",
   'guide.seePython': "🐍 See it in Python",
   'guide.againPython': "🐍 Try it in Python",
   'learn.goals': 'Goals',
@@ -577,7 +573,6 @@ export default {
   'examples.boards': 'Board',
   'examples.listLabel': 'Examples for {device}',
   'examples.close': 'Close',
-  'examples.opened': 'Opened “{name}”. Goal: {goal}',
   'example.text.done': 'Done!',
   'example.text.hello': 'Hello!',
   'example.text.go': 'Go',
@@ -654,8 +649,6 @@ export default {
   'sim.keysCodex': 'Arrow keys press its direction pad, A and B its buttons; Shift and the arrow keys tilt it, Home sets it level; plus and minus zoom, F goes full screen. Drag the rotation arrows to tilt it.',
   'sim.keys3d': 'Arrow keys turn or move the camera, plus and minus zoom.',
   'sim.viewLabel': 'Simulated {device}. {keys}',
-  'sim.hello': 'Simulated {device}.',
-  'sim.helloInRoom': 'Simulated {device} in the {room}.',
   'sim.ready': 'Simulator ready. Press Run!',
   'sim.closed': 'Simulator closed.',
   'sim.running': 'Your program is running in the simulator!',

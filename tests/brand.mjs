@@ -48,7 +48,8 @@ for (const file of sources) {
 
 if (existsSync('dist/index.html')) {
   const page = readFileSync('dist/index.html', 'utf8')
-  check(page.includes(`<title data-i18n="app.title">${BRAND.name} Beta</title>`), 'the built page is titled with the name, in Beta')
+  check(page.includes(`<title data-i18n="app.title">${BRAND.name}</title>`), 'the built page is titled with the name alone')
+  check(!/\bBeta\b/.test(page), 'and calls it a beta nowhere')
   check(readFileSync('dist/boards.html', 'utf8').includes(`>${BRAND.name} boards</title>`), 'and so is the boards page')
   check(!/%[A-Z_]+%/.test(page), 'no placeholder is left in the built page')
   // The link preview (Slack, social sites): crawlers read the HTML alone.
@@ -56,7 +57,7 @@ if (existsSync('dist/index.html')) {
   const description = (await import('../src/i18n/en.js')).default['app.description']
   check(meta('name', 'description') === description && meta('property', 'og:description') === description &&
     meta('name', 'twitter:description') === description, 'the description and its og: and twitter: copies are en.js\'s')
-  check(meta('property', 'og:title') === `${BRAND.name} Beta` && meta('name', 'twitter:title') === `${BRAND.name} Beta`, 'the preview is titled as the page is')
+  check(meta('property', 'og:title') === BRAND.name && meta('name', 'twitter:title') === BRAND.name, 'the preview is titled as the page is')
   const image = `${BRAND.site}/social-card.png`
   check(/^https:\/\/[^/]+$/.test(BRAND.site) && meta('property', 'og:image') === image && meta('name', 'twitter:image') === image,
     'the preview picture is an absolute address on the site')

@@ -273,10 +273,11 @@ check(
 )
 await page.keyboard.press('Escape')
 
-// The Beta mark is real text in the heading, and About says how to report a problem.
+// The heading is the name alone (no Beta mark), and About says how to report a problem
+// and credits CircuitPython.
 check(
-  await page.evaluate(() => /Beta/.test(document.querySelector('h1 .beta-badge')?.textContent || '')),
-  'the heading carries a "Beta" mark',
+  await page.evaluate(() => !/Beta/.test(document.querySelector('h1')?.textContent || '')),
+  'the heading carries no "Beta" mark',
 )
 await page.click('#btn-menu')
 await page.click('[data-action="about"]')
@@ -284,6 +285,10 @@ await audit('About dialog')
 check(
   await page.evaluate(() => !!document.querySelector('#modal a[href$="/bitsworkbench/issues"]')),
   'About links to GitHub issues for reporting a problem',
+)
+check(
+  await page.evaluate(() => /built on CircuitPython, by Adafruit and its community/.test(document.getElementById('modal').textContent.replace(/\s+/g, ' '))),
+  'About credits CircuitPython to Adafruit and its community',
 )
 await page.keyboard.press('Escape')
 
