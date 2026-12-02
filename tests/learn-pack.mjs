@@ -223,6 +223,14 @@ console.log('The packs that come with the app')
     const answered = pack.missions.flatMap((m) => m.flow.filter((o) => 'solution' in o).map((o) => o.id))
     check(`${entry.file} carries no answer key (solution)`, answered.length === 0, answered.slice(0, 5).join(', '))
     check(`${entry.file} is named in the folder's LICENSE`, readFileSync(new URL('LICENSE', dir), 'utf8').includes(entry.file))
+    const own = pack.assets?.[pack.avatar]?.split(',')[1]
+    let copied = null
+    try {
+      copied = readFileSync(new URL(entry.avatar, dir)).toString('base64')
+    } catch {
+      // no file
+    }
+    check(`${entry.file}'s picture in Learn (${entry.avatar}) is the pack's own avatar`, !!own && copied === own)
   }
 }
 

@@ -367,10 +367,12 @@ it is kept by id.
 `public/learn/packs/` holds the packs BitsWorkbench offers in Learn, beside `index.json`, their list:
 
 ```json
-[{ "id": "PWR", "file": "PWR.json", "title": "Coding with Robots", "brief": "One line", "board": "codebot" }]
+[{ "id": "PWR", "file": "PWR.json", "title": "Coding with Robots", "brief": "One line", "board": "codebot", "avatar": "avatars/PWR.png" }]
 ```
 
-`id`, `title`, `brief` and `board` are the pack's own (a test checks they match). Opening one
+`id`, `title`, `brief` and `board` are the pack's own (a test checks they match). `avatar` is
+the pack's own picture (its `avatar` asset), copied out to `avatars/` so Learn can show it
+without fetching the pack. Learn lists a board's packs under that board. Opening one
 fetches it and keeps it in the browser, as a pack opened from a file is kept, so a newer
 version on the site replaces the one kept before, progress stays, and it opens offline once it
 has been opened online. The app does not download the packs themselves until one is opened.
