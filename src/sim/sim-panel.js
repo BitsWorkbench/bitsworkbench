@@ -123,6 +123,17 @@ export class SimPanel {
       this.barOpen = !this.barOpen
       this.fold()
     })
+    // The keyboard (or a click from a script) reaching a control past the first line opens the rest.
+    this.bar.addEventListener('focusin', (e) => {
+      if (this.bar.dataset.fold !== 'folded') return
+      const items = [...this.bar.children]
+      const item = items.find((el) => el.contains(e.target))
+      const top = items.find((el) => el.offsetParent !== null)?.offsetTop ?? 0
+      if (item && item !== this.more && item.offsetTop > top + 4) {
+        this.barOpen = true
+        this.fold()
+      }
+    })
     // Folding changes the bar's height, never its width: only a new width is a reason to measure again.
     new ResizeObserver(([e]) => {
       const w = Math.round(e.contentRect.width)
@@ -145,6 +156,7 @@ export class SimPanel {
     const first = shown.filter((el) => el.offsetTop <= top + 4).map((el) => el.offsetHeight)
     bar.style.setProperty('--sim-row', `${Math.max(30, ...first)}px`)
     bar.dataset.fold = !wraps ? '' : this.barOpen ? 'open' : 'folded'
+    bar.scrollTop = 0
     this.more.hidden = !wraps
     const label = t(this.barOpen ? 'simPanel.fewer' : 'simPanel.more')
     this.more.textContent = this.barOpen ? '⌃' : '⌄'
