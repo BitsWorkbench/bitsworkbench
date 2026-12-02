@@ -354,7 +354,7 @@ export default {
   'device.generic.tagline': 'Cualquier placa con un intérprete de Python por USB, como una Raspberry Pi Pico',
   'flavor.label': 'Habla',
   'flavor.micropython': 'MicroPython',
-  'flavor.circuitpython': 'Python',
+  'flavor.circuitpython': 'CircuitPython',
   'flavor.followTitle': 'Una placa {flavor}',
   'flavor.followDetail': 'Los bloques de Pines ahora escriben {flavor}.',
   'kind.serial': 'Cable USB',

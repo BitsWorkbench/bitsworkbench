@@ -125,7 +125,7 @@ async function flavor(name) {
     const i = { micropython: 0, circuitpython: 1 }[f]
     document.querySelectorAll('#device-menu .dm-flavor button')[i].click()
   }, name)
-  await page.waitForFunction((f) => window.openCodeBot._blocksPython().includes('# Device:') && document.querySelector(`#device-menu .dm-flavor button[aria-pressed="true"]`)?.textContent === f, { micropython: 'MicroPython', circuitpython: 'Python' }[name])
+  await page.waitForFunction((f) => window.openCodeBot._blocksPython().includes('# Device:') && document.querySelector(`#device-menu .dm-flavor button[aria-pressed="true"]`)?.textContent === f, { micropython: 'MicroPython', circuitpython: 'CircuitPython' }[name])
 }
 
 // ------------------------------------------------- every block, every choice
