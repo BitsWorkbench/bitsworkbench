@@ -36,9 +36,12 @@ const PIXELS = 240
 const ACTIVE_MM = 27.72
 
 // The six red LEDs: 0 to 3 in a row under the screen (the model's LED_0 to
-// LED_3), and B and A (4 and 5) by the diode marks above their keys, where
-// the model has none: drawn as copies of LED_0, in model millimetres.
-const LED_AB = { 4: [34.6, -10.4], 5: [24.6, -10.4] }
+// LED_3), and B and A (4 and 5) just above their keys. The model draws B and
+// A only as part of its unnamed parts (the same package as LED_0, turned a
+// quarter turn): each is drawn as a copy of LED_0, turned so and laid over
+// that part, centred at [x, z] in model millimetres.
+const LED_AB = { 4: [36.04, -7.55], 5: [26.01, -7.55] }
+const LED_AB_OVER = 1.04            // the copy a little larger than the part, over it
 const LED_RED = new THREE.Color(1, 0.07, 0.03)
 
 // The rotation arrows: arcs of this radius (m), a tenth of a turn long and
@@ -110,9 +113,12 @@ export class CodeXFigure {
       if (!mesh) {
         mesh = led0.clone()
         const [x, z] = LED_AB[n]
-        // the copy's mesh is centred elsewhere: move its centre to the mark
-        const c = centre(led0)
-        mesh.position.add(new THREE.Vector3(x - c.x, 0, z - c.z))
+        mesh.rotation.y += Math.PI / 2
+        mesh.scale.multiplyScalar(LED_AB_OVER)
+        // the copy's mesh is centred elsewhere: move its centre (turned and
+        // scaled with it) to the part's, keeping LED_0's height
+        const c = centre(mesh)
+        mesh.position.add(new THREE.Vector3(x - c.x, centre(led0).y - c.y, z - c.z))
         model.add(mesh)
       }
       this.leds[n] = this._light(mesh, 7)
@@ -122,7 +128,8 @@ export class CodeXFigure {
       const part = node(`Neo_${n}`)
       this.pixels[n] = neoPixel(part.parent, part)
     }
-    wear(this.lights, 'codex')
+    wear(this.leds, 'codex')
+    wear(this.pixels, 'codex-neopixels')
 
     // The screen: a texture of the program's pixels over the active area,
     // drawn as the backlight lights it.
