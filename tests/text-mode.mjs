@@ -53,12 +53,12 @@ const shows = () =>
 let view = await shows()
 check(view.blocks && !view.python, 'the blocks show at first, not the Python')
 check(!(await page.isVisible('.tab[data-tab="python"]')), 'there is no Python tab beside the device')
-// The editor bar: the file on its left, the blocks/Python switch on its right,
-// over the blocks and over the Python alike.
+// The editor bar: the file on its left, the blocks/Python switch and then the
+// panel's hide button on its right, over the blocks and over the Python alike.
 const box = (sel) => page.locator(sel).first().boundingBox()
 const barLayout = async () => {
-  const [bar, file, toggle, main] = await Promise.all([box('#editor-bar'), box('#btn-files'), box('#btn-view'), box('.editor-main')])
-  return file.x < bar.x + 40 && toggle.x + toggle.width > bar.x + bar.width - 40 && bar.y + bar.height <= main.y + 1
+  const [bar, file, toggle, side, main] = await Promise.all([box('#editor-bar'), box('#btn-files'), box('#btn-view'), box('#btn-side'), box('.editor-main')])
+  return file.x < bar.x + 40 && toggle.x > bar.x + bar.width / 2 && side.x >= toggle.x + toggle.width && side.x + side.width > bar.x + bar.width - 40 && bar.y + bar.height <= main.y + 1
 }
 check(await barLayout(), 'with the blocks, the bar sits over them: the file on the left, the switch on the right')
 check(!(await page.isVisible('#btn-mode')) && !(await page.isVisible('#btn-new')) && !(await page.isVisible('#project-name')), 'no Edit as Python, New or name field')
