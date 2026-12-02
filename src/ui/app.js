@@ -23,7 +23,7 @@ import { companionsOf, CopiedFiles, copyable } from '../files/companions.js'
 import { createMyBlocksStore } from '../my-blocks/store.js'
 import { installMyBlocks } from '../my-blocks/blocks.js'
 import { FilesPanel } from './files-panel.js'
-import { Learn, DEMO_PACK } from '../learn/learn.js'
+import { Learn, DEMO_PACK, DEMO_BOARD } from '../learn/learn.js'
 import { fileOf } from '../learn/journey/journey.js'
 import { installCodeTrek } from '../learn/trek-blocks.js'
 import { trekSnippets } from '../learn/trek.js'
@@ -1904,8 +1904,9 @@ export class App {
   // ------------------------------------------------------------- examples
 
   /**
-   * The Learn drawer: a board switch, then that board's quick starts (its two
-   * easiest examples) and, folded away, the rest of its examples; then its
+   * The Learn drawer: a board switch, then the guided demo (for its board, the
+   * same demo as the welcome's), that board's quick starts (its two easiest
+   * examples) and, folded away, the rest of its examples; then its
    * mission packs, each with its picture: those that come with the app and
    * those kept in this browser from a file (marked so, and `fresh` marked as
    * just added), and a button to open a pack file.
@@ -1935,6 +1936,7 @@ export class App {
     ]
     return `<h3 class="learn-head">${esc(t('learn.boardTitle'))}</h3>
       <div class="ex-boards" role="group" aria-label="${esc(t('examples.boards'))}">${boards}</div>
+      ${device === DEMO_BOARD ? `<button type="button" class="ex-item demo-card" data-demo><span class="demo-icon" aria-hidden="true">▶</span><span class="ex-text"><span class="ex-title">${esc(t('welcome.demo'))}</span><span class="ex-goal">${esc(t('learn.demoGoal'))}</span></span></button>` : ''}
       <h3 class="learn-head">${esc(t('learn.quickTitle'))}</h3>
       <p>${esc(t('learn.quickIntro'))}</p>
       <ol class="ex-list" aria-label="${esc(t('learn.quickLabel', { device: name }))}">${quick}</ol>
@@ -1998,8 +2000,13 @@ export class App {
     if (drawer.contains(document.activeElement)) $('btn-learn').focus()
   }
 
-  /** A click in the Learn drawer: a board, an example, a pack, or a pack file. */
+  /** A click in the Learn drawer: a board, the demo, an example, a pack, or a pack file. */
   _learnClick(e) {
+    if (e.target.closest('[data-demo]')) {
+      this._setLearnDrawer(false)
+      this.learn.openDemo().catch((err) => console.warn('learn: demo', err))
+      return
+    }
     const board = e.target.closest('[data-ex-device]')
     if (board) {
       this._learnOn.device = board.dataset.exDevice

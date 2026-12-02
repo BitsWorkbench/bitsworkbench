@@ -1009,6 +1009,12 @@ kbd {
   font-size: 11.5px; font-weight: 800; color: var(--sky-strong-dark, #1d4f7a); background: var(--sky-soft);
 }
 .pack-card.is-fresh { border-color: var(--gold-dark); box-shadow: 0 0 0 3px var(--gold-soft); }
+/* The guided demo, first under the board switch. */
+.ex-item.demo-card { padding: 10px 12px; margin-bottom: 6px; border-color: var(--gold-dark); background: var(--gold-soft); }
+.demo-icon {
+  display: grid; place-items: center; width: 38px; height: 38px; flex: none;
+  border-radius: 50%; background: var(--gold); box-shadow: 0 2px 0 var(--gold-dark); font-size: 16px; color: var(--ink);
+}
 
 /* The example picker: a board switch, then a numbered list, easiest first. */
 .ex-boards { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 12px; }

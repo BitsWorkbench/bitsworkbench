@@ -25,6 +25,8 @@ import { esc } from './esc.js'
 
 /** The demo's pack id (public/learn/demo/DEMO.json). */
 export const DEMO_PACK = 'DEMO'
+/** The board the demo drives (its pack's `board`). */
+export const DEMO_BOARD = 'codebot'
 
 const OPEN = 'opencodebot.learn.v1' // { id, drawer: false when the student closed it }
 
