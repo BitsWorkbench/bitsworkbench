@@ -315,10 +315,9 @@ export default {
     <p>{app} is Firia Labs' free, open-source editor and simulator for the
     <strong>CodeBot</strong>, <strong>CodeX</strong> and <strong>CodeAIR</strong>:
     blocks, and the real Python they make, one click apart.</p>
-    <p>Your simulated programs run as real CircuitPython, just as they do on the
+    <p>Your simulated programs run as real Python, just as they do on the
     device, using the same libraries documented at
-    <a href="https://docs.firialabs.com/" target="_blank" rel="noreferrer">docs.firialabs.com</a>.
-    {app} is built on CircuitPython, by Adafruit and its community.</p>
+    <a href="https://docs.firialabs.com/" target="_blank" rel="noreferrer">docs.firialabs.com</a>.</p>
     <p>Found a bug, or want a block that is missing? Contributions are very
     welcome <a href="{source}" target="_blank" rel="noreferrer">on GitHub</a>.</p>
     <p>The code is open source under the MIT license; the simulator's artwork and
@@ -369,12 +368,12 @@ export default {
   'device.codeair.tagline': 'Flying drone: take off, fly, light up the sky',
   'device.codebot_cb2.fullName': 'CodeBot CB2 (older model)',
   'device.codebot_cb2.tagline': 'Older CodeBot, not supported by {app} yet',
-  'device.generic.fullName': 'MicroPython / CircuitPython board',
+  'device.generic.fullName': 'Other Python board',
   'device.generic.tagline': 'Any board with a Python prompt over USB, such as a Raspberry Pi Pico',
   // The device menu's switch for that board, and the toast when a board sets it.
   'flavor.label': 'Speaks',
   'flavor.micropython': 'MicroPython',
-  'flavor.circuitpython': 'CircuitPython',
+  'flavor.circuitpython': 'Python',
   'flavor.followTitle': 'A {flavor} board',
   'flavor.followDetail': 'The Pins blocks now write {flavor}.',
   'kind.serial': 'USB cable',
@@ -1035,7 +1034,7 @@ You just told a machine what to do, and it listened. Keep going!`,
   'block.radio_receive.message0': '🛜 radio message (or nothing)',
   'block.radio_receive.tooltip': 'Takes the next waiting message, or gives back nothing.',
 
-  // Pins, on a MicroPython / CircuitPython board
+  // Pins, on another Python board
   'block.pins_write.message0': '📌 set pin %1 to %2',
   'block.pins_write.tooltip': 'Turn a pin on (true) or off (false): an LED on it lights up. Type the pin by the name your board knows it by, such as LED, GP15 or D5.',
   'block.pins_read.message0': '📌 pin %1 is on',

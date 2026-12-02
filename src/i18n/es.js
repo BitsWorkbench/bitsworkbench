@@ -307,10 +307,9 @@ export default {
     <p>{app} es el editor y simulador gratuito y de código abierto de Firia Labs para
     <strong>CodeBot</strong>, <strong>CodeX</strong> y <strong>CodeAIR</strong>:
     bloques, y el Python real que generan, a un clic de distancia.</p>
-    <p>Tus programas simulados se ejecutan como CircuitPython real, igual que en el
+    <p>Tus programas simulados se ejecutan como Python real, igual que en el
     dispositivo, con las mismas bibliotecas que se documentan en
-    <a href="https://docs.firialabs.com/" target="_blank" rel="noreferrer">docs.firialabs.com</a>.
-    {app} está construido sobre CircuitPython, de Adafruit y su comunidad.</p>
+    <a href="https://docs.firialabs.com/" target="_blank" rel="noreferrer">docs.firialabs.com</a>.</p>
     <p>¿Encontraste un error o quieres un bloque que falta? Las contribuciones son muy
     bienvenidas <a href="{source}" target="_blank" rel="noreferrer">en GitHub</a>.</p>
     <p>El código es abierto, con licencia MIT; los dibujos y modelos del simulador
@@ -351,11 +350,11 @@ export default {
   'device.codeair.tagline': 'Dron volador: despega, vuela, ilumina el cielo',
   'device.codebot_cb2.fullName': 'CodeBot CB2 (modelo anterior)',
   'device.codebot_cb2.tagline': 'CodeBot anterior, {app} todavía no lo admite',
-  'device.generic.fullName': 'Placa MicroPython / CircuitPython',
+  'device.generic.fullName': 'Otra placa Python',
   'device.generic.tagline': 'Cualquier placa con un intérprete de Python por USB, como una Raspberry Pi Pico',
   'flavor.label': 'Habla',
   'flavor.micropython': 'MicroPython',
-  'flavor.circuitpython': 'CircuitPython',
+  'flavor.circuitpython': 'Python',
   'flavor.followTitle': 'Una placa {flavor}',
   'flavor.followDetail': 'Los bloques de Pines ahora escriben {flavor}.',
   'kind.serial': 'Cable USB',

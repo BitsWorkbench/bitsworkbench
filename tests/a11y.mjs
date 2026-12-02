@@ -280,7 +280,7 @@ check(
 await page.keyboard.press('Escape')
 
 // The heading is the name alone (no Beta mark), and About says how to report a problem
-// and credits CircuitPython.
+// and names no other project's Python.
 check(
   await page.evaluate(() => !/Beta/.test(document.querySelector('h1')?.textContent || '')),
   'the heading carries no "Beta" mark',
@@ -293,8 +293,8 @@ check(
   'About links to GitHub issues for reporting a problem',
 )
 check(
-  await page.evaluate(() => /built on CircuitPython, by Adafruit and its community/.test(document.getElementById('modal').textContent.replace(/\s+/g, ' '))),
-  'About credits CircuitPython to Adafruit and its community',
+  await page.evaluate(() => !/CircuitPython|Adafruit/.test(document.getElementById('modal').textContent)),
+  'About says Python, not CircuitPython',
 )
 await page.keyboard.press('Escape')
 
