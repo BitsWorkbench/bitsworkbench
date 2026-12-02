@@ -27,10 +27,6 @@ export default {
   'btn.more': 'More',
   'project.default': 'My project',
   'project.pageTitle': '{name} · {app}',
-  'menu.examples': '📚 Examples… (in Learn)',
-  'menu.import': '📂 Open a file from your computer…',
-  'menu.exportPy': '🐍 Download Python',
-  'menu.copyPy': '📋 Copy Python',
   'menu.help': '❓ Help & shortcuts',
   'menu.about': '💚 About {app}',
   'menu.language': 'Language',
@@ -38,7 +34,12 @@ export default {
   // The work area
   'blocks.hint': 'Drag blocks from the left to build your program!',
   'splitter.label': 'Resize panels. Use the arrow keys.',
-  'term.title': 'Talk to device',
+  'side.hide': 'Hide the simulator and terminal, for more room to code',
+  'side.show': 'Show the simulator and terminal',
+  'term.title': 'Terminal',
+  'term.copy': "Copy all the terminal's text",
+  'term.copied': 'Terminal text copied',
+  'term.copyFailed': 'Could not copy the terminal text',
   'view.blocks': '🧩 Blocks',
   'view.python': '🐍 Python',
   'view.label': 'Show the program as Python',
@@ -106,6 +107,9 @@ export default {
   'files.thisBrowser': 'This browser',
   'files.browserLabel': 'Files kept in this browser',
   'files.newFolder': 'New folder',
+  'files.import': 'Open a file from your computer',
+  'files.download': 'Download',
+  'files.downloadNamed': 'Download {name}',
   'files.newFileIn': 'New file in {place}',
   'files.newFolderIn': 'New folder in {place}',
   'files.newFileHere': 'New file in this folder',
@@ -203,11 +207,6 @@ export default {
   'text.notParsedTitle': 'Fix the Python first',
   'text.notParsedDetail': 'Line {line} has a mistake, so it cannot become blocks yet. The cursor is on it.',
 
-  'pySaved.title': 'Python saved',
-  'pySaved.detail': 'Look in your Downloads folder for main.py.',
-  'pyCopied.title': 'Python copied!',
-  'pyCopyFailed.title': 'Could not copy',
-  'pyCopyFailed.detail': 'Press 🐍 Python and select the code there instead.',
   'help.title': 'Help & shortcuts',
   'about.title': 'About {app}',
   // Under "Your privacy" in About: the two pages the build makes (vite.config.js, src/i18n/pages/).
@@ -249,10 +248,9 @@ export default {
     </ul>
     <h3>No device?</h3>
     <ul>
-      <li>Press <strong>🎮 Simulate</strong> to run your program on a simulated device,
+      <li>Press <strong>Simulate</strong> to run your program on a simulated device,
         then <strong>Run</strong>. Press <strong>Stop simulator</strong> to go back to a real device.</li>
-      <li>For a ready-made program, open the <strong>⋯</strong> menu and choose
-        <strong>Start from an example</strong>.</li>
+      <li>For a ready-made program, press <strong>Learn</strong> and pick an example.</li>
     </ul>
     <h3>Running your program</h3>
     <ul>
@@ -522,7 +520,7 @@ You just told a machine what to do, and it listened. Keep going!`,
   'journey.doneBefore': "Done before",
   'guide.runTitle': "How will you run this mission?",
   'guide.runBody': "Use the simulator to see {device} right here on screen, or plug your own {device} in with a USB cable. You can change this later from the list of missions.",
-  'guide.runSim': "🎮 Simulator",
+  'guide.runSim': "Simulator",
   'guide.runUsb': "🔌 My {device} on USB",
   'guide.runningSim': "Missions run in the simulator.",
   'guide.runningUsb': "Missions run on your {device} over USB.",

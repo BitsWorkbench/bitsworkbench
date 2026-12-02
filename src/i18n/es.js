@@ -22,10 +22,6 @@ export default {
   'btn.more': 'Más',
   'project.default': 'Mi proyecto',
   'project.pageTitle': '{name} · {app}',
-  'menu.examples': '📚 Ejemplos… (en Aprender)',
-  'menu.import': '📂 Abrir un archivo de tu computadora…',
-  'menu.exportPy': '🐍 Descargar Python',
-  'menu.copyPy': '📋 Copiar Python',
   'menu.help': '❓ Ayuda y atajos',
   'menu.about': '💚 Acerca de {app}',
   'menu.language': 'Idioma',
@@ -33,10 +29,15 @@ export default {
   // El área de trabajo
   'blocks.hint': '¡Arrastra bloques desde la izquierda para armar tu programa!',
   'splitter.label': 'Cambiar el tamaño de los paneles. Usa las flechas.',
+  'side.hide': 'Ocultar el simulador y la terminal, para tener más espacio para programar',
+  'side.show': 'Mostrar el simulador y la terminal',
+  'term.copy': 'Copiar todo el texto de la terminal',
+  'term.copied': 'Texto de la terminal copiado',
+  'term.copyFailed': 'No se pudo copiar el texto de la terminal',
   'term.hide': 'Cerrar la terminal',
   'term.show': 'Abrir la terminal',
   'term.resizeLabel': 'Cambiar el tamaño de la terminal. Usa las flechas arriba y abajo.',
-  'term.title': 'Consola',
+  'term.title': 'Terminal',
   'view.blocks': '🧩 Bloques',
   'view.python': '🐍 Python',
   'view.label': 'Mostrar el programa como Python',
@@ -106,6 +107,9 @@ export default {
   'files.folderLabel': 'Archivos en {name}',
   'files.newFile': 'Archivo nuevo',
   'files.newFolder': 'Carpeta nueva',
+  'files.import': 'Abrir un archivo de tu computadora',
+  'files.download': 'Descargar',
+  'files.downloadNamed': 'Descargar {name}',
   'files.newFileIn': 'Archivo nuevo en {place}',
   'files.newFolderIn': 'Carpeta nueva en {place}',
   'files.newFileHere': 'Archivo nuevo en esta carpeta',
@@ -197,11 +201,6 @@ export default {
   'text.notParsedTitle': 'Primero corrige el Python',
   'text.notParsedDetail': 'La línea {line} tiene un error, así que todavía no puede convertirse en bloques. El cursor está en ella.',
 
-  'pySaved.title': 'Python guardado',
-  'pySaved.detail': 'Busca main.py en tu carpeta de Descargas.',
-  'pyCopied.title': '¡Python copiado!',
-  'pyCopyFailed.title': 'No se pudo copiar',
-  'pyCopyFailed.detail': 'Mejor presiona 🐍 Python y selecciona el código ahí.',
   'help.title': 'Ayuda y atajos',
   'about.title': 'Acerca de {app}',
   'about.legalHtml': `
@@ -241,11 +240,10 @@ export default {
     </ul>
     <h3>¿No tienes dispositivo?</h3>
     <ul>
-      <li>Presiona <strong>🎮 Simular</strong> para ejecutar tu programa en un dispositivo
+      <li>Presiona <strong>Simular</strong> para ejecutar tu programa en un dispositivo
         simulado y luego <strong>Ejecutar</strong>. Presiona <strong>Detener simulador</strong> para
         volver a un dispositivo real.</li>
-      <li>Para un programa ya hecho, abre el menú <strong>⋯</strong> y elige
-        <strong>Empezar con un ejemplo</strong>.</li>
+      <li>Para un programa ya hecho, presiona <strong>Aprender</strong> y elige un ejemplo.</li>
     </ul>
     <h3>Ejecutar tu programa</h3>
     <ul>
@@ -503,7 +501,7 @@ Le acabas de decir a una máquina qué hacer, y te hizo caso. ¡Sigue así!`,
   'journey.doneBefore': "Ya hecho",
   'guide.runTitle': "¿Cómo vas a ejecutar esta misión?",
   'guide.runBody': "Usa el simulador para ver {device} aquí mismo en la pantalla, o conecta tu propio {device} con un cable USB. Puedes cambiarlo después desde la lista de misiones.",
-  'guide.runSim': "🎮 Simulador",
+  'guide.runSim': "Simulador",
   'guide.runUsb': "🔌 Mi {device} por USB",
   'guide.runningSim': "Las misiones se ejecutan en el simulador.",
   'guide.runningUsb': "Las misiones se ejecutan en tu {device} por USB.",

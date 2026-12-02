@@ -180,6 +180,15 @@ await nameIt('tune')
 await until(() => document.getElementById('file-name').textContent === 'tune.py')
 check((await readFile('songs/tune.py')) === '' && (await page.evaluate(() => window.openCodeBot.openFile.path)) === 'songs/tune.py', 'a new file in a folder goes in it')
 
+// ------------------------------------------------------------ download, and open from the computer
+await page.hover(row('folder', 'my_program.py'))
+const [download] = await Promise.all([
+  page.waitForEvent('download', { timeout: 5000 }).catch(() => null),
+  page.click(`${row('folder', 'my_program.py')} [data-act="download"]`),
+])
+check(download?.suggestedFilename() === 'my_program.py', `a file's Download saves it to the computer under its name (${download?.suggestedFilename()})`)
+check(await page.isVisible('#files-panel .files-section[data-store="browser"] .files-head [data-act="import"]'), 'and this browser\'s files offer to open one from the computer')
+
 // ------------------------------------------------------------ rename and delete
 await page.click(`${row('folder', 'dance.py')} .files-item`)
 await until(() => document.getElementById('file-name').textContent === 'dance.py')
@@ -463,7 +472,7 @@ await p3.waitForTimeout(1200)
 check((await p2.evaluate(() => localStorage.getItem('opencodebot.project.v1'))) === savedBefore, 'and saves nothing over the first tab\'s work')
 await p3.setInputFiles('#file-input', { name: 'imported.py', mimeType: 'text/x-python', buffer: Buffer.from('print("from the computer")\n') })
 await p3.waitForTimeout(800)
-check((await read2('imported.py')) === null, 'nor a file opened from the computer through the ⋯ menu')
+check((await read2('imported.py')) === null, 'nor a file opened from the computer')
 if (await p3.isVisible('#btn-use-tab')) await p3.click('#btn-use-tab')
 await p3.waitForFunction(() => !!window.openCodeBot && document.getElementById('tab-elsewhere').hidden, null, { timeout: 10000 }).catch(() => {})
 await p2.waitForSelector('#tab-elsewhere:not([hidden])', { timeout: 5000 }).catch(() => {})

@@ -22,7 +22,8 @@ export class FilesPanel {
    *           create: (store: string, path: string, kind: 'file' | 'dir') => Promise<string | null>,
    *           rename: (store: string, from: string, to: string) => Promise<string | null>,
    *           remove: (store: string, path: string, kind: 'file' | 'dir') => Promise<void>,
-   *           attach: () => Promise<void>, reopen: () => Promise<void> }} actions
+   *           attach: () => Promise<void>, reopen: () => Promise<void>,
+ *           download: (store: string, path: string) => Promise<void>, importFile: () => void }} actions
    */
   constructor(host, actions) {
     Object.assign(this, actions)
@@ -58,17 +59,19 @@ export class FilesPanel {
         <button type="button" class="btn btn-small${again ? ' btn-ghost' : ''}" data-act="attach">${tHtml('files.openFolder')}</button>
       </div>`
     }
-    this.host.innerHTML = top + this._section('browser', `💻 ${tHtml('files.thisBrowser')}`, t('files.browserLabel'), false)
+    this.host.innerHTML = top + this._section('browser', `💻 ${tHtml('files.thisBrowser')}`, t('files.browserLabel'), false, true)
     for (const list of this.host.querySelectorAll('.files-tree')) await this._fill(list, list.dataset.store, '')
     if (this.form) this._placeForm()
   }
 
-  _section(store, title, label, other) {
+  /** `other`: a way to use another folder; `upload`: a way to open a file from the computer. */
+  _section(store, title, label, other, upload = false) {
     return `<section class="files-section" data-store="${store}">
       <div class="files-head">
         <span class="files-folder">${title}</span>
         <button type="button" class="btn-icon" data-act="new-file" title="${attr(t('files.newFile'))}" aria-label="${attr(t('files.newFileIn', { place: label }))}">📄<span aria-hidden="true">+</span></button>
         <button type="button" class="btn-icon" data-act="new-dir" title="${attr(t('files.newFolder'))}" aria-label="${attr(t('files.newFolderIn', { place: label }))}">📁<span aria-hidden="true">+</span></button>
+        ${upload ? `<button type="button" class="btn-icon" data-act="import" title="${attr(t('files.import'))}" aria-label="${attr(t('files.import'))}">📥</button>` : ''}
         ${other ? `<button type="button" class="btn-icon" data-act="attach" title="${attr(t('files.openOther'))}" aria-label="${attr(t('files.openOther'))}">⋯</button>` : ''}
       </div>
       <ul class="files-tree" data-store="${store}" aria-label="${attr(label)}"></ul>
@@ -117,7 +120,7 @@ export class FilesPanel {
               ${current ? 'aria-current="true"' : ''}><span aria-hidden="true">${icon}</span> ${esc(e.name)}</button>
             <span class="files-actions">
               ${e.kind === 'dir' ? a('new-file', '📄', 'files.newFileHere') : ''}
-              ${a('rename', '✏️', 'files.rename')}${a('delete', '🗑️', 'files.delete')}
+              ${e.kind === 'file' ? a('download', '⬇️', 'files.download') : ''}${a('rename', '✏️', 'files.rename')}${a('delete', '🗑️', 'files.delete')}
             </span>
           </div>
           ${e.kind === 'dir' ? `<ul class="files-sub"${open ? '' : ' hidden'}></ul>` : ''}
@@ -145,6 +148,8 @@ export class FilesPanel {
     }
     if (act === 'rename') return this._openForm({ act, store: row.dataset.store, path: row.dataset.path, kind: row.dataset.kind })
     if (act === 'delete') return this.remove(row.dataset.store, row.dataset.path, row.dataset.kind)
+    if (act === 'download') return this.download(row.dataset.store, row.dataset.path)
+    if (act === 'import') return this.importFile()
 
     const item = e.target.closest('.files-item')
     if (!item || item.getAttribute('aria-disabled') === 'true') return

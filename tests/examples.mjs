@@ -167,13 +167,13 @@ check(
   'the program\'s own words are Spanish',
 )
 
-// The examples were in the ⋯ menu before Learn: that way in still leads to them.
+// The ⋯ menu holds only Help, About and Language: the examples are in Learn.
 await page.keyboard.press('Escape')
 await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()))
 await page.click('#btn-menu')
-await page.click('#app-menu [data-action="examples"]')
-await page.waitForFunction(() => document.getElementById('modal')?.open && document.querySelector('#modal [data-example]'), null, { timeout: 10000 })
-  .then(() => check(true, 'the ⋯ menu\'s Examples opens Learn, at the examples'), () => check(false, 'the ⋯ menu\'s Examples opens Learn, at the examples'))
+const menu = await page.$$eval('#app-menu [data-action]', (items) => items.map((i) => i.dataset.action))
+check(!menu.some((a) => ['examples', 'open', 'export-py', 'copy-py'].includes(a)), `the ⋯ menu leaves the examples and files to Learn and the file browser (${menu.join(', ')})`)
+await page.keyboard.press('Escape')
 
 await browser.close()
 server?.kill()

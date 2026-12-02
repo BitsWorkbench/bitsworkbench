@@ -122,6 +122,19 @@ export class TerminalPanel {
     this.term.clear()
   }
 
+  /** Everything the terminal holds, scrolled-back lines included, as plain text. */
+  text() {
+    const buffer = this.term.buffer.active
+    const lines = []
+    for (let i = 0; i < buffer.length; i++) {
+      const line = buffer.getLine(i)
+      // A long line the terminal wrapped is one line of text.
+      if (line?.isWrapped && lines.length) lines[lines.length - 1] += line.translateToString(true)
+      else lines.push(line?.translateToString(true) ?? '')
+    }
+    return lines.join('\n').trimEnd()
+  }
+
   focus() {
     this.term.focus()
   }
