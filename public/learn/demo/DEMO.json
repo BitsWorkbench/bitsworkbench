@@ -20,7 +20,7 @@
           "id": "DEMO_Drive_J",
           "title": "Drive CodeBot",
           "file": "demo.py",
-          "sim": { "camera": { "mode": "chase", "turn": 145, "height": 0.13, "distance": 0.4 } },
+          "sim": { "camera": { "mode": "chase", "turn": 155, "height": 0.2, "distance": 0.34 } },
           "promise": "Meet CodeBot! In a few steps you will make it drive and light up, right here on screen.",
           "chapters": [
             {
