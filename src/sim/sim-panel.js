@@ -64,7 +64,7 @@ export class SimPanel {
         <span class="sim-group sim-buttons" data-for="codex" role="group" aria-label="${tHtml('simPanel.buttons')}">
           ${codexButtonsHtml()}
         </span>
-        <button type="button" class="icon-btn sim-full" data-for="codex" ${both('codex.fullTitle')}>⛶</button>
+        <button type="button" class="icon-btn sim-full" data-for="codex" aria-pressed="false" ${both('codex.fullTitle')}>⛶</button>
         <a class="sim-chip sim-boards" data-for="codex codeair" href="./boards.html" target="_blank" rel="noopener" title="${tHtml('simPanel.moreBoardsTitle')}">${tHtml('simPanel.moreBoards')}</a>
         <button type="button" class="sim-chip sim-reset" data-for="codebot codeair" title="${tHtml('simPanel.reset')}"><span aria-hidden="true">↺</span> ${tHtml('simPanel.resetShort')}</button>
         <button type="button" class="icon-btn sim-gear" ${both('settings.open')}>⚙️</button>
@@ -112,7 +112,9 @@ export class SimPanel {
       const n = Number(b.dataset.b)
       holdButton(b, (down) => sim.press(n, down))
     }
-    q('.sim-full').addEventListener('click', () => sim.view?.fullScreen?.())
+    // the CodeX's screen alone, filling the view (view.js lcdView), and back
+    q('.sim-full').addEventListener('click', () => sim.view?.lcdView?.())
+    this.stage.addEventListener('lcdview', (e) => q('.sim-full').setAttribute('aria-pressed', String(e.detail)))
 
     sim.addEventListener('state', () => this.refresh())
     sim.addEventListener('device', () => this.refresh())
