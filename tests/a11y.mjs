@@ -272,12 +272,20 @@ await page.keyboard.press('Escape')
 
 await page.click('#btn-menu')
 await page.click('[data-action="help"]')
-await audit('Help dialog')
+await page.waitForFunction(() => document.getElementById('help-drawer').dataset.open === 'true')
+await page.waitForTimeout(300)
+await audit('Help drawer')
+for (const topic of ['code', 'sim', 'usb', 'keys']) {
+  await page.keyboard.press('ArrowDown')
+  await audit(`Help drawer, ${topic}`)
+}
 check(
-  await page.evaluate(() => document.getElementById('modal').textContent.includes('Using the keyboard')),
-  'Help explains keyboard use',
+  await page.evaluate(() => document.activeElement.id === 'help-tab-keys' && /No mouse/.test(document.getElementById('help-page-keys').textContent)),
+  'Help explains keyboard use, its tabs reached with the arrow keys',
 )
 await page.keyboard.press('Escape')
+await page.waitForTimeout(300)
+check(await page.evaluate(() => document.activeElement.id === 'btn-menu' && !document.getElementById('app').inert), 'Esc puts Help away, back to the ⋯ menu')
 
 // The heading is the name alone (no Beta mark), and About says how to report a problem
 // and names no other project's Python.

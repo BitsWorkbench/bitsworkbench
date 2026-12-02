@@ -269,73 +269,66 @@ export default {
       <li>Ejecútalo en un dispositivo real por USB, o en uno simulado aquí mismo en la pantalla.</li>
       <li>Gratis y de código abierto, de Firia Labs. Hecho para CodeBot, CodeX y CodeAIR, y abierto a dispositivos de la comunidad.</li>
     </ul>`,
-  'help.bodyHtml': `
-    <h3>Cómo conectarte</h3>
+  'help.close': 'Cerrar la ayuda',
+  'help.tabs': 'Temas de ayuda',
+  'help.tab.start': '🚀 Empezar',
+  'help.tab.code': '🧩 Bloques y Python',
+  'help.tab.sim': '🤖 Simulador',
+  'help.tab.usb': '🔌 Dispositivo real',
+  'help.tab.keys': '⌨️ Atajos',
+  'help.startHtml': `
+    <h3>Tu primer programa</h3>
+    <ol class="help-steps">
+      <li>Arrastra bloques de la paleta a tu programa.</li>
+      <li>Pulsa <strong>▶ Ejecutar</strong>. ¡Míralo funcionar!</li>
+      <li>Cambia algo y ejecútalo otra vez.</li>
+    </ol>
     <ul>
-      <li>Usa Chrome o Edge en una computadora o Chromebook. Pueden comunicarse con dispositivos USB.</li>
-      <li>Conecta el dispositivo, abre el botón <strong>Simulación</strong> y elige <strong>USB</strong>; luego elige el dispositivo de la lista que muestra el navegador.</li>
-      <li>Si el dispositivo deja de responder, desconéctalo, vuelve a conectarlo y elige USB otra vez.</li>
-    </ul>
-    <h3>¿No tienes dispositivo?</h3>
+      <li>¿Buscas ideas? <strong>Aprender</strong> tiene ejemplos y misiones.</li>
+      <li>Tu trabajo se guarda solo. Haz clic en el nombre de tu programa para ver tus archivos.</li>
+    </ul>`,
+  'help.codeHtml': `
+    <h3>Bloques y Python</h3>
     <ul>
-      <li>Tu programa corre en un dispositivo simulado hasta que eliges USB: presiona <strong>Ejecutar</strong> y observa.
-        Desde un dispositivo real, elige <strong>Simulación</strong> en el mismo botón para volver.</li>
-      <li>Para un programa ya hecho, presiona <strong>Aprender</strong> y elige un ejemplo.</li>
-    </ul>
-    <h3>Ejecutar tu programa</h3>
+      <li><strong>🧩 Bloques | 🐍 Python</strong> muestra el mismo programa de las dos formas.</li>
+      <li>En Python, escribe, o arrastra una tarjeta de la paleta.</li>
+      <li>Un bloque gris es Python que no tiene bloque propio.</li>
+      <li>Si una línea tiene un error, te quedas en Python, en esa línea, hasta arreglarla.</li>
+    </ul>`,
+  'help.simHtml': `
+    <h3>El simulador</h3>
     <ul>
-      <li><strong>▶ Ejecutar</strong> envía tu programa al dispositivo y lo inicia. Mientras funciona,
-        <strong>■ Detener</strong> ocupa el lugar de Ejecutar.</li>
-      <li>En el simulador también puedes ponerlo en <strong>⏸ Pausa</strong>. En pausa,
-        <strong>⤵ Paso</strong> lo avanza una línea a la vez, y esa línea se marca en su bloque y en el Python.
-        <strong>▶ Continuar</strong> lo deja seguir. Detenlo para volver a Ejecutar.</li>
-    </ul>
-    <h3>La pantalla</h3>
+      <li>¿Sin dispositivo? <strong>▶ Ejecutar</strong> usa el simulador.</li>
+      <li>Arrastra la vista para mirar alrededor.</li>
+      <li><strong>⏸ Pausa</strong> y luego <strong>⤵ Paso</strong>: una línea cada vez.</li>
+      <li><strong>↺ Volver al inicio</strong> lo devuelve a donde empezó.</li>
+      <li>Haz clic en <strong>Terminal</strong> para ver lo que escribe tu programa.</li>
+    </ul>`,
+  'help.usbHtml': `
+    <h3>Un dispositivo real</h3>
+    <ol class="help-steps">
+      <li>Usa Chrome o Edge.</li>
+      <li>Conecta tu dispositivo por USB.</li>
+      <li>Abre <strong>Simulación ▾</strong>, elige <strong>USB</strong> y luego tu dispositivo.</li>
+    </ol>
     <ul>
-      <li><strong>Consola</strong>, a la derecha, es una consola de Python en vivo en el dispositivo o en el simulador,
-        y donde aparecen los mensajes de tu programa. ¡Escribe en ella!
-        Presiona <kbd>Tab</kbd> para completar un nombre y <kbd>Ctrl</kbd>+<kbd>C</kbd> para detener un programa.</li>
-      <li>Mientras el simulador está encendido, se muestra encima de la Consola. Arrastra la barra
-        entre ellos (o usa las flechas sobre ella) para cambiar su tamaño, y presiona <strong>▾</strong>
-        para cerrar la Consola hasta su título.</li>
-      <li><strong>🧩 Bloques | 🐍 Python</strong>, a la derecha de la barra sobre tu programa, lo muestra
-        como bloques o como Python. El Python es tuyo para editar; al volver, se convierte en bloques
-        (el Python sin bloque propio se vuelve un bloque gris de Python). Una línea con un error te
-        deja en Python, en esa línea, hasta que la arregles.
-        La paleta al lado del Python tiene las mismas categorías que la de los bloques, con cada bloque
-        como su Python: arrastra uno a tu programa, o haz clic en él para agregarlo donde está el cursor.
-        Arrastra un bucle o un <code>if</code> sobre parte de tu código y ese código queda dentro
-        (lo que va a tomar se sombrea mientras arrastras).</li>
-      <li>Cada programa es un archivo de Python, aunque esté hecho de bloques. Su nombre está a la izquierda
-        de la barra: haz clic en él para ver tus archivos. Ahí puedes abrir otro archivo, crear archivos y
-        carpetas, y cambiarles el nombre o borrarlos. Tu trabajo se guarda solo un momento después de cada
-        cambio. Los archivos se guardan en este navegador o (en Chrome o Edge) en una carpeta de tu
-        computadora. Un punto junto al nombre indica un cambio que todavía no se guardó.</li>
-    </ul>
+      <li>¿No responde? Desconéctalo, vuelve a conectarlo y elige USB otra vez.</li>
+      <li>Para volver al simulador: <strong>USB ▾</strong>, luego <strong>Simulación</strong>.</li>
+    </ul>`,
+  'help.keysHtml': `
     <h3>Atajos</h3>
+    <dl class="help-keys">
+      <dt><kbd>Ctrl</kbd>+<kbd>Enter</kbd></dt><dd>Ejecutar</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Detener</dd>
+      <dt><kbd>Ctrl</kbd>+<kbd>S</kbd></dt><dd>Guardar ya</dd>
+      <dt><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></dt><dd>Deshacer / rehacer</dd>
+      <dt><kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd></dt><dd>Sangría, en Python</dd>
+      <dt><kbd>Ctrl</kbd>+<kbd>/</kbd></dt><dd>Comentar una línea, en Python</dd>
+    </dl>
+    <h3>Sin ratón</h3>
     <ul>
-      <li><kbd>Ctrl</kbd>+<kbd>Enter</kbd>: ejecutar tu programa</li>
-      <li><kbd>Esc</kbd>: detener un programa en ejecución</li>
-      <li><kbd>Ctrl</kbd>+<kbd>S</kbd>: guardar ahora (también se guarda solo)</li>
-    </ul>
-    <h3>Escribir Python</h3>
-    <ul>
-      <li><kbd>Tab</kbd> y <kbd>Shift</kbd>+<kbd>Tab</kbd>: agregar o quitar sangría a la línea</li>
-      <li><kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Y</kbd>: deshacer, rehacer</li>
-      <li><kbd>Ctrl</kbd>+<kbd>F</kbd>: buscar (y reemplazar)</li>
-      <li><kbd>Ctrl</kbd>+<kbd>/</kbd>: convertir líneas en comentarios, o al revés</li>
-      <li><kbd>Esc</kbd> y luego <kbd>Tab</kbd>: salir del editor</li>
-    </ul>
-    <h3>Usar el teclado</h3>
-    <p>Todo funciona sin ratón. <kbd>Tab</kbd> pasa de una parte de la pantalla a otra.</p>
-    <ul>
-      <li><kbd>T</kbd>: ir a la paleta de bloques. <kbd>W</kbd>: ir a tu programa.</li>
-      <li>Las flechas te mueven por todo. <kbd>Enter</kbd> o <kbd>Espacio</kbd> agrega un bloque o abre un menú.</li>
-      <li><kbd>M</kbd> toma un bloque para moverlo; las flechas lo mueven, <kbd>Enter</kbd> lo suelta, <kbd>Esc</kbd> cancela.</li>
-      <li><kbd>Supr</kbd> borra un bloque, <kbd>D</kbd> lo duplica, <kbd>Shift</kbd>+<kbd>F10</kbd> abre su menú.</li>
-      <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace, <kbd>Ctrl</kbd>+<kbd>Y</kbd> rehace.</li>
-      <li>La división entre los bloques y el panel lateral se mueve con las flechas.</li>
-      <li>En una misión, <kbd>Esc</kbd> guarda la misión; el botón 🧭 del borde derecho la vuelve a mostrar.</li>
+      <li><kbd>T</kbd> va a la paleta, <kbd>W</kbd> a tu programa.</li>
+      <li>Las flechas te mueven, <kbd>Enter</kbd> agrega un bloque, <kbd>M</kbd> mueve uno.</li>
     </ul>`,
   'about.bodyHtml': `
     <p>{app} es el editor y simulador gratuito y de código abierto de Firia Labs para

@@ -170,9 +170,16 @@ await page.click('body', { position: { x: 700, y: 880 } })
 for (const action of ['help', 'about']) {
   await page.click('#btn-menu')
   await page.click(`#app-menu [data-action="${action}"]`)
-  await page.waitForFunction(() => document.getElementById('modal')?.open)
-  await sweep(`the ${action} dialog`)
+  await page.waitForFunction((action) => (action === 'help' ? document.getElementById('help-drawer').dataset.open === 'true' : document.getElementById('modal')?.open), action)
+  if (action === 'help') {
+    // every topic's page, each in turn
+    for (const topic of ['start', 'code', 'sim', 'usb', 'keys']) {
+      await page.click(`#help-tab-${topic}`)
+      await sweep(`Help, ${topic}`)
+    }
+  } else await sweep(`the ${action} dialog`)
   await page.keyboard.press('Escape')
+  await page.waitForTimeout(300)
 }
 
 await page.click('#btn-conn')
