@@ -223,11 +223,19 @@ export class Journey extends EventTarget {
   /**
    * What the bubble must not cover besides the step's place: where its block
    * goes (`to`); for a block from the palette with nowhere named, the program,
-   * where it will be dropped.
+   * where it will be dropped, or with no program yet, the open blocks area.
    */
   _keepClear(s) {
+    // Pointing at where the block goes (after a drop elsewhere): that is the place itself, not one to shy from.
+    if (this._atSlot) return []
     if (s.to) return this.places.boxes(s.to)
-    if (s.point?.startsWith('palette-item:')) return this.places.boxes('program')
+    if (s.point?.startsWith('palette-item:')) {
+      const program = this.places.boxes('program')
+      if (program.length) return program
+      // No program yet: the block goes into the open blocks area, about a third of the way in.
+      const a = this.places.blocksArea()
+      return a ? [{ x: a.x + a.w / 3 - 48, y: a.y + a.h / 3 - 48, w: 96, h: 96 }] : []
+    }
     return []
   }
 
@@ -247,9 +255,20 @@ export class Journey extends EventTarget {
     return esc(t('journey.panTip'))
   }
 
-  /** Where a step points now: its place; a palette block's category while that is closed. */
+  /**
+   * Where a step points now: its place; once its block is dropped somewhere
+   * else, where the block goes (`to`); else a palette block's category while
+   * that is closed.
+   */
   _locate(s) {
-    const found = this.places.resolve(s.point) || (s.palette ? this.places.resolve(`palette:${s.palette}`) : null)
+    const [kind, arg] = (s.point || '').split(/:(.*)/s)
+    const own = this.places.resolve(s.point)
+    const dropped = !own && kind === 'palette-item' && s.to && !this.places.python?.() && this.places.looseBlock(arg)
+    const slot = dropped && this.places.resolve(s.to)
+    // The ring on the dashed slot itself, as wide as the block that goes there.
+    if (slot && this.effects?.slotSize) slot.box = { ...slot.box, ...this.effects.slotSize }
+    this._atSlot = !!slot
+    const found = own || slot || (s.palette ? this.places.resolve(`palette:${s.palette}`) : null)
     // Gone from the screen (the simulator closed, a block scrolled away): put it back, now and then.
     // Never while something is dragged: the blocks area must not slide under the student's hand.
     if (!found && s.point && !this.coach?.good && !this.coach?.passing && Date.now() - (this._staged ?? 0) > 1500) {
@@ -360,6 +379,11 @@ export class Journey extends EventTarget {
         this.hint = true
         return this.coach.step({ ...this._view(s), hintShown: this.md(s.hints[0], this.mode), fresh: false })
       case 'show-me':
+        // The ghost flies from the block in its category: open it first (a drop elsewhere closed it).
+        if (s.palette && !this.places.resolve(s.point)) {
+          this.places.openPalette(s.palette)
+          await new Promise((r) => setTimeout(r, 350))
+        }
         return this.effects?.waiting?.(s, { again: true })
       case 'answer': {
         const i = Number(value)

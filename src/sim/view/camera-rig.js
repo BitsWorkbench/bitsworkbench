@@ -50,11 +50,16 @@ export class CameraRig {
     this._bindLook(canvas)
   }
 
-  // `turn`: for chase, degrees round from behind the robot it starts at (180
-  // looks at its front).
-  setMode(mode, { turn = null } = {}) {
+  // For chase, where it starts: `turn`, degrees round from behind the robot
+  // (180 looks at its front); `height` above it and `distance` out from it, in m.
+  setMode(mode, { turn = null, height = null, distance = null } = {}) {
     this.mode = mode
-    this.chase = { ...CHASE, ...(turn === null ? {} : { turn: THREE.MathUtils.degToRad(turn) }) }
+    this.chase = {
+      ...CHASE,
+      ...(turn === null ? {} : { turn: THREE.MathUtils.degToRad(turn) }),
+      ...(height === null ? {} : { height }),
+      ...(distance === null ? {} : { radius: distance }),
+    }
     this._follow = null
     this.held.clear()
     const orbit = mode === 'rotate' || mode === 'chase'
