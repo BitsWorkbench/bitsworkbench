@@ -205,10 +205,11 @@ restitution and a random sideways kick; free fall with the motors off. Blocking 
 one of the two rotation arrows beside the model (the arc under it turns the right edge down
 or up, the arc at its right the bottom edge), or Shift and the arrow keys with the view
 focused (5 degrees a press; Home sets it level), up to 90 degrees either way. A phone's own
-orientation is not read (it never was). The program reads proper acceleration along the
-silkscreen's axes (x to the right, y down the board, z into it; -1 g in z lying face up), so
-an edge going down reads below zero on its axis (`bridge/codex.js`, through the KXTJ3
-driver's sign conversion and axis swap).
+orientation is not read (it never was). The program reads gravity along the silkscreen's
+axes, as a CodeX does (x to the right, y down the board, z out of the face; -1 g in z lying
+face up), so an edge going down reads above zero on its axis: turned so the x arrow points
+straight down reads x +16384 (`bridge/codex.js`, through the KXTJ3 driver's sign conversion
+and axis swap).
 
 It is drawn as Firia Labs' simulator draws it: its model (`codex.glb`, from
 `sim/assets/CodeX.glb`) standing 10 cm over the floor of the showroom, a black floor a metre
