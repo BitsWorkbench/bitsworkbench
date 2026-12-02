@@ -524,9 +524,10 @@ export class App {
     $('btn-learn-close').addEventListener('click', () => this._setLearnDrawer(false))
     $('learn-scrim').addEventListener('click', () => this._setLearnDrawer(false))
     $('learn-drawer-body').addEventListener('click', (e) => this._learnClick(e))
-    $('learn-drawer').addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return
-      e.stopPropagation()
+    // Escape puts Learn away, wherever the keyboard is (a dialog over it closes first).
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || $('learn-drawer').dataset.open !== 'true' || $('modal').open) return
+      e.stopImmediatePropagation()
       this._setLearnDrawer(false)
     })
     const conn = $('btn-conn')
@@ -1971,6 +1972,8 @@ export class App {
     const drawer = $('learn-drawer')
     if (open === !drawer.hidden && open === (drawer.dataset.open === 'true')) return
     $('btn-learn').setAttribute('aria-expanded', String(open))
+    // The page under the drawer is out of reach of the keyboard and screen readers while it is out.
+    $('app').inert = open
     if (open) {
       drawer.hidden = false
       $('learn-scrim').hidden = false

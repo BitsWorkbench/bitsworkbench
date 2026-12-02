@@ -51,15 +51,15 @@ async function fresh(lang = 'en') {
 
 /** Open Learn on a board, with its other examples unfolded; returns every example it lists. */
 async function openPicker(device) {
-  await page.click('#btn-learn')
-  await page.waitForFunction(() => document.getElementById('modal')?.open)
-  await page.click(`#modal [data-ex-device="${device}"]`)
+  if ((await page.getAttribute('#learn-drawer', 'data-open')) !== 'true') await page.click('#btn-learn')
+  await page.waitForSelector('#learn-drawer[data-open="true"] .ex-boards')
+  await page.click(`#learn-drawer [data-ex-device="${device}"]`)
   await page.evaluate(() => {
-    const more = document.querySelector('#modal .ex-more')
+    const more = document.querySelector('#learn-drawer .ex-more')
     if (more) more.open = true
   })
   // The examples only: Learn lists mission packs below them, as cards too.
-  return page.$$eval('#modal .ex-item[data-example]', (items) =>
+  return page.$$eval('#learn-drawer .ex-item[data-example]', (items) =>
     items.map((b) => ({
       id: b.dataset.example,
       title: b.querySelector('.ex-title').textContent,
@@ -71,8 +71,8 @@ async function openPicker(device) {
 /** Pick one example: it opens as a new file, never asking (the open file is kept). */
 async function pick(id) {
   const was = await page.evaluate(() => window.openCodeBot.openFile?.path)
-  await page.click(`#modal [data-example="${id}"]`)
-  // The dialog shuts at once; its close event, which opens the example, comes a moment later.
+  await page.click(`#learn-drawer [data-example="${id}"]`)
+  // The drawer goes at once; the example opens a moment later.
   await page.waitForFunction((was) => window.openCodeBot.openFile?.path !== was, was, { timeout: 5000 })
   return was
 }
@@ -87,7 +87,7 @@ for (const device of ['codebot', 'codex', 'codeair']) {
     list.every((e) => e.title && e.goal && e.goal.length < 120),
     `${device}: each has a title and a one-line goal`,
   )
-  const quick = await page.$$eval('#modal .ex-item[data-example]:not(.ex-more .ex-item)', (items) => items.map((b) => b.dataset.example))
+  const quick = await page.$$eval('#learn-drawer .ex-item[data-example]:not(.ex-more .ex-item)', (items) => items.map((b) => b.dataset.example))
   check(
     quick.length === 2 && quick.join() === list.slice(0, 2).map((e) => e.id).join(),
     `${device}: Learn shows its two easiest as quick starts, the rest folded away (${quick.join(' ')})`,
@@ -153,7 +153,7 @@ for (const device of ['codebot', 'codex', 'codeair']) {
 
 // An example never asks: the program open stays in its own file.
 await openPicker('codex')
-await page.click('#modal [data-example="hello"]')
+await page.click('#learn-drawer [data-example="hello"]')
 await page.waitForTimeout(300)
 check(!(await page.evaluate(() => document.getElementById('modal')?.open)), 'opening an example over existing blocks does not ask')
 

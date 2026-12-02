@@ -86,6 +86,7 @@ for (const [name, width, height, touch] of SIZES) {
   }, sel)
 
   await page.setInputFiles('#pack-input', { name: 'drawer.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(PACK)) })
+  await page.click('#learn-drawer .pack-card.is-fresh')
   await page.waitForFunction(() => !document.getElementById('learn-pane').hidden)
   await page.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove()))
   check((await drawer()) === 'open', 'a pack opens with its drawer out')

@@ -220,11 +220,12 @@ await audit('device menu open')
 await page.keyboard.press('Escape')
 
 await page.click('#btn-learn')
-await page.waitForFunction(() => document.getElementById('modal')?.open)
-await page.evaluate(() => (document.querySelector('#modal .ex-more').open = true))
+await page.waitForSelector('#learn-drawer[data-open="true"] .ex-boards')
+await page.evaluate(() => (document.querySelector('#learn-drawer .ex-more').open = true))
+await page.waitForTimeout(300)
 await audit('Learn panel')
 check(
-  await page.evaluate(() => document.querySelector('#modal [data-ex-device][aria-pressed="true"]')?.textContent === 'CodeBot'),
+  await page.evaluate(() => document.querySelector('#learn-drawer [data-ex-device][aria-pressed="true"]')?.textContent === 'CodeBot'),
   'the Learn panel says which board it shows (aria-pressed)',
 )
 await page.keyboard.press('Escape')
@@ -250,6 +251,9 @@ await page.keyboard.press('Escape')
     ],
   }
   await page.setInputFiles('#pack-input', { name: 'pack.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(pack)) })
+  await page.waitForSelector('#learn-drawer[data-open="true"] .pack-card.is-fresh')
+  await audit('Learn, a pack from a file added')
+  await page.click('#learn-drawer .pack-card.is-fresh')
   await page.waitForFunction(() => !document.getElementById('learn-pane').hidden)
   await page.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove()))
   await audit('tutorial pane, a pack')
