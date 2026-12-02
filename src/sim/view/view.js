@@ -22,9 +22,12 @@ import * as tuner from './led-tuner.js'
 
 const FIGURES = { codebot: CodeBotFigure, codeair: CodeAIRFigure, codex: CodeXFigure }
 const SKY = 0xdfe8ef
-// The showroom's sky: a folder in sim-assets/ with the six faces of a cube
-// (px.jpg, nx.jpg, py.jpg and so on), or null for the plain sky drawn here.
-const SHOWROOM_SKY = null
+// The showroom's sky: a panorama in sim-assets/ (equirectangular, its
+// source in sim/assets/showroom/, sim/tools/showroom-sky.mjs), or null for
+// the plain sky drawn here. A Chinese garden, after CodeSpace's Sumo Garden.
+const SHOWROOM_SKY = 'env/showroom/sky.jpg'
+// Half the showroom's mat (m): the grid under the board, the garden round it.
+const MAT = 0.15
 // The room's axes in the view's upper right corner: this many CSS pixels
 // square, this far in from the corner.
 const COMPASS_PX = 130
@@ -192,15 +195,15 @@ export class SimView {
     this._touch()
   }
 
-  // The showroom, CodeX's room: a pale floor two metres square with a
-  // Cartesian grid on it, centred under the board (a line every centimetre
-  // near it, every 10 cm across the floor, its origin's lines darker), the
+  // The showroom, CodeX's room: a pale mat 30 cm square (MAT either way) with
+  // a Cartesian grid on it, centred under the board (a line every centimetre
+  // near it, every 10 cm across the mat, its origin's lines darker), the
   // room's axes in the view's corner (_compass), and a sky
   // (SHOWROOM_SKY), lit as a photographer's studio (_studio).
   _showroom() {
     const room = new THREE.Group()
     room.userData.sky = this._showroomSky()
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.86, 0.85, 0.8, THREE.SRGBColorSpace), roughness: 0.95 }))
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(2 * MAT, 2 * MAT), new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.86, 0.85, 0.8, THREE.SRGBColorSpace), roughness: 0.95 }))
     floor.rotation.x = -Math.PI / 2
     room.add(floor)
     const lines = (coords, rgb, lift) => {
@@ -220,10 +223,10 @@ export class SimView {
       }
       return out
     }
-    lines(grid(0.01, 0.2, 10), [0.72, 0.71, 0.66], 0.0004)
-    lines(grid(0.1, 1), [0.45, 0.45, 0.42], 0.0005)
-    // the room's x and y axes across the floor, under the board
-    lines([-1, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 1], [0.2, 0.2, 0.2], 0.0006)
+    lines(grid(0.01, MAT, 10), [0.72, 0.71, 0.66], 0.0004)
+    lines(grid(0.1, MAT), [0.45, 0.45, 0.42], 0.0005)
+    // the room's x and y axes across the mat, under the board
+    lines([-MAT, 0, 0, MAT, 0, 0, 0, 0, -MAT, 0, 0, MAT], [0.2, 0.2, 0.2], 0.0006)
     room.userData.compass = true
     return room
   }
@@ -263,16 +266,24 @@ export class SimView {
     r.autoClear = true
   }
 
-  // The showroom's sky: a picture of one when SHOWROOM_SKY names it (six
-  // faces of a cube, in sim-assets/), else a plain sky, blue overhead and
-  // pale at the horizon, drawn here.
+  // The showroom's sky: the panorama SHOWROOM_SKY names, else (or until it
+  // loads, or if it cannot) a plain sky, blue overhead and pale at the
+  // horizon, drawn here.
   _showroomSky() {
+    const plain = this._plainSky()
     if (SHOWROOM_SKY) {
-      const faces = ['px', 'nx', 'py', 'ny', 'pz', 'nz'].map((f) => `${this.assetsBase}${SHOWROOM_SKY}/${f}.jpg`)
-      const sky = new THREE.CubeTextureLoader().load(faces, () => this._touch())
-      sky.colorSpace = THREE.SRGBColorSpace
-      return sky
+      new THREE.TextureLoader().load(`${this.assetsBase}${SHOWROOM_SKY}`, (sky) => {
+        sky.mapping = THREE.EquirectangularReflectionMapping
+        sky.colorSpace = THREE.SRGBColorSpace
+        if (this.scene.background === plain) this.scene.background = sky
+        if (this.room?.userData.sky === plain) this.room.userData.sky = sky
+        this._touch()
+      }, undefined, () => {})
     }
+    return plain
+  }
+
+  _plainSky() {
     const c = document.createElement('canvas')
     c.width = 4
     c.height = 256
