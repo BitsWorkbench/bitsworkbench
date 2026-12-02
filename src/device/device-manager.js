@@ -173,12 +173,23 @@ export class DeviceManager extends EventTarget {
       setTimeout(() => {
         if (!this._sawPrompt && !this.firmware) this.link.send('\r')
       }, BOOT_NUDGE_MS),
-      setTimeout(async () => {
-        if (this._sawPrompt || this.firmware) return
-        // Board is probably already running a program — that's fine, let it.
-        this._setState(State.RUNNING, t('usb.alreadyRunning'))
+      setTimeout(() => {
+        if (!this.firmware) this._stopOwnProgram()
       }, BOOT_WAIT_MS),
     )
+  }
+
+  /**
+   * Still no prompt: the board is running a program of its own (its main.py
+   * or code.py, since before it connected or since it booted). Stop it, as
+   * Stop does, so the prompt shows and the board is ready at once; one that
+   * does not answer is left running.
+   */
+  async _stopOwnProgram() {
+    if (this._sawPrompt || this.busy || !this.isConnected) return
+    this._setState(State.RUNNING, t('usb.alreadyRunning'))
+    const stopped = await this.stop({ quiet: true }).catch(() => false)
+    if (!stopped && this.isConnected) this._setState(State.RUNNING, t('usb.alreadyRunning'))
   }
 
   _onDisconnected() {
@@ -282,6 +293,8 @@ export class DeviceManager extends EventTarget {
         if (m) {
           this.firmware = { version: m[1], date: m[2] }
           this._clearBootTimers()
+          // Booted just now: its main.py runs next, unless a prompt comes first.
+          this._bootTimers.push(setTimeout(() => this._stopOwnProgram(), BOOT_WAIT_MS))
           this.dispatchEvent(
             new CustomEvent('device', {
               detail: { targetId: this.targetId, target: this.target, firmware: this.firmware },

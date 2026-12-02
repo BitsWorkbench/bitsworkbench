@@ -1,11 +1,13 @@
 /**
- * A program's companion files: the other `.py` files in its folder, which Run
- * puts on the board (or the simulator's drive) first, so that `import safety`
- * finds the student's safety.py, as on CodeSpace.
+ * A program's companion files: the other `.py` files in its folder that it
+ * imports, which Run puts on the board (or the simulator's drive) first, so
+ * that `import safety` finds the student's safety.py, as on CodeSpace.
+ * Connecting copies nothing; Run copies only what the program imports.
  *
  * It writes to a real board, so it is careful:
- * - only `.py` files directly in the program's folder, by their own names, at
- *   the top of the board's drive (never into lib/ or a subfolder);
+ * - only `.py` files directly in the program's folder that the program
+ *   imports (or a file it imports does), by their own names, at the top of
+ *   the board's drive (never into lib/ or a subfolder);
  * - never a name the board needs for itself, in any case (the drive is FAT):
  *   main.py (Run's own), boot.py, code.py, or a module the board has
  *   (botcore.py, codex.py, colors.py, time.py, ...), which a student's file of
@@ -53,24 +55,52 @@ export function copyable(name) {
 }
 
 /**
- * The companions of the program at `path` in `store`: { files: [{ name, text }],
- * refused: [name] }, the other `.py` files beside it.
+ * The modules a program imports at the top of a package (`import a, b.c as d`
+ * and `from e.f import g` give a, b and e), lowercase, as module() names them.
  */
-export async function companionsOf(store, path) {
+export function importsOf(code) {
+  const names = new Set()
+  for (const m of code.matchAll(/^[ \t]*(?:from[ \t]+([A-Za-z_]\w*)[\w.]*[ \t]+import\b|import[ \t]+([^\n#;]+))/gm)) {
+    const parts = m[1] ? [m[1]] : m[2].split(',')
+    for (const part of parts) {
+      const name = /^\s*([A-Za-z_]\w*)/.exec(part)?.[1]
+      if (name) names.add(name.toLowerCase())
+    }
+  }
+  return names
+}
+
+/**
+ * The companions of the program `code` at `path` in `store`: { files:
+ * [{ name, text }], refused: [name] }, the other `.py` files beside it that
+ * it imports, and those they import in turn. A file it does not import is
+ * neither copied nor named.
+ */
+export async function companionsOf(store, path, code) {
   const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
   const own = path.split('/').pop()
   const entries = (await store.list(dir)).filter((e) => e.kind === 'file' && isPython(e.name) && e.name !== own)
   // On the board's drive, names differing only by case are one file: both are refused.
   const count = new Map()
   for (const e of [...entries, { name: own }]) count.set(module(e.name), (count.get(module(e.name)) || 0) + 1)
+  const wanted = importsOf(code)
   const files = []
   const refused = []
-  for (const e of entries) {
-    if (!copyable(e.name) || count.get(module(e.name)) > 1) {
-      refused.push(e.name)
-      continue
+  const seen = new Set()
+  for (let more = true; more; ) {
+    more = false
+    for (const e of entries) {
+      if (seen.has(e.name) || !wanted.has(module(e.name))) continue
+      seen.add(e.name)
+      if (!copyable(e.name) || count.get(module(e.name)) > 1) {
+        refused.push(e.name)
+        continue
+      }
+      const text = await store.read(e.path)
+      files.push({ name: e.name, text })
+      // What it imports comes along too.
+      for (const name of importsOf(text)) if (!wanted.has(name)) (wanted.add(name), (more = true))
     }
-    files.push({ name: e.name, text: await store.read(e.path) })
   }
   return { files, refused }
 }

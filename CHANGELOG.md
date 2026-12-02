@@ -7,6 +7,10 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A board on USB that is running a program when it connects is stopped, as
+  Stop would, so its prompt shows and it is ready at once. Run copies to the
+  board only the files beside the program that it imports, and says nothing
+  of the others (an example opened beside it, say).
 - BitsWorkbench is no longer called a beta: the mark beside the name and the
   word in the page's title are gone. About credits CircuitPython, by Adafruit
   and its community, and Learn's tooltip says what is inside.

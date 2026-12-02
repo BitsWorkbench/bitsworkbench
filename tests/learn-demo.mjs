@@ -81,7 +81,7 @@ for (const [name, width, height, touch] of SIZES) {
   const s = await page.evaluate(() => ({ sim: window.openCodeBot.device.simulating, board: window.openCodeBot.device.targetId, learn: document.querySelector('#btn-learn .btn-text').textContent }))
   check(s.sim && s.board === 'codebot', `CodeBot comes up in the simulator, nothing asked (${s.board})`)
   check(s.learn === 'Exit tutorial', 'in tutorial mode')
-  check(await page.evaluate(() => window.openCodeBot.device.sim.cameraMode === 'chase' && window.openCodeBot.device.sim.cameraOpts.turn === 145 && window.openCodeBot.device.sim.cameraOpts.height === 0.13), 'the chase camera, low and oblique at CodeBot\'s front')
+  check(await page.evaluate(() => window.openCodeBot.device.sim.cameraMode === 'chase' && window.openCodeBot.device.sim.cameraOpts.turn === 155 && window.openCodeBot.device.sim.cameraOpts.height === 0.2), 'the chase camera, a three-quarter view of CodeBot\'s front from a little above')
   check((await page.evaluate(() => window.openCodeBot.openFile.path)) === 'demo/demo.py', 'the demo works in demo/demo.py')
   // The bubble about the simulator: to its left, pointing right, clear of its buttons and the terminal (where there is room).
   const beside = () => page.evaluate(() => {
@@ -140,8 +140,23 @@ for (const [name, width, height, touch] of SIZES) {
   // 3: Run
   check((await at()) === 'DEMO_run' && (await pointed()), 'step 3 points at Run')
   check(!/These blocks/.test(await page.locator('.journey-bubble .journey-say').innerText()), 'and talks of Run, not the blocks')
+  // Examples opened from Learn beside demo.py (names no program can import): Run leaves them be, and says nothing of them.
+  await page.evaluate(async () => {
+    const store = window.openCodeBot.stores.browser
+    for (const name of ['fly-a-square.py', 'lights-and-a-beep.py', 'spirit-level.py']) await store.write(`demo/${name}`, 'print("an example")\n')
+    window.__toasts = []
+    window.__written = []
+    const sim = window.openCodeBot.device.sim
+    const write = sim.writeFile.bind(sim)
+    sim.writeFile = (name, text) => (window.__written.push(name), write(name, text))
+    new MutationObserver(() => document.querySelectorAll('#toast-stack .toast').forEach((t) => window.__toasts.push(t.innerText))).observe(document.body, { childList: true, subtree: true })
+  })
   await run()
   check(await met(), 'running meets it')
+  const said = await page.evaluate(() => window.__toasts.filter((t) => /not copied/i.test(t)))
+  check(said.length === 0, `with examples beside it, Run says nothing of copying them (${said.join(' / ')})`)
+  const written = await page.evaluate(() => window.__written)
+  check(!written.some((n) => /-/.test(n)), `nor copies them (${written.join(', ') || 'nothing'})`)
   // The goals HUD over the simulator, and the rail: the pack, the mission, the objectives.
   const hud = await page.evaluate(() => {
     const h = document.querySelector('#panel-sim .goals-hud:not([hidden])')

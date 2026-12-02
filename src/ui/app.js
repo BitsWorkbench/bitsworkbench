@@ -424,7 +424,7 @@ export class App {
       ? { code: this.workspace.pythonText, blockAt: {} }
       : generateWithLines(this.workspace.workspace, this.workspace.targetId)
     this._ran = { code, blockAt, text: textMode }
-    if (!(await this._copyCompanions())) return
+    if (!(await this._copyCompanions(code))) return
     // The mission drawer gets out of the way of the simulator and the terminal; the rail brings it back.
     this.learn.collapse()
     await this.device.run(code)
@@ -433,10 +433,11 @@ export class App {
   /**
    * The open program's companion files (files/companions.js) onto the board
    * or the simulator's drive, before it runs: the other .py files in its
-   * folder, the ones changed since they were last copied there. Says what it
-   * copied and what it would not. False if a copy failed (the run waits).
+   * folder that `code` imports, the ones changed since they were last copied
+   * there. Says what it copied and what it would not. False if a copy failed
+   * (the run waits). Nothing else copies files to a board.
    */
-  async _copyCompanions() {
+  async _copyCompanions(code) {
     const f = this.openFile
     const store = f && this.stores[f.store]
     // With no board, Run itself says so.
@@ -446,7 +447,7 @@ export class App {
     // anyway: nothing is copied there. Say so once, if there was anything to copy.
     if (this.device.targetId === 'generic') {
       if (!this._saidNoCopy) {
-        const { files } = await companionsOf(store, f.path).catch(() => ({ files: [] }))
+        const { files } = await companionsOf(store, f.path, code).catch(() => ({ files: [] }))
         if (files.length) {
           this._saidNoCopy = true
           toast({ kind: 'info', title: t('run.genericNoCopyTitle'), detail: t('run.genericNoCopyDetail', { files: files.map((x) => x.name).join(', ') }) })
@@ -456,7 +457,7 @@ export class App {
     }
     let found
     try {
-      found = await companionsOf(store, f.path)
+      found = await companionsOf(store, f.path, code)
     } catch (err) {
       // The folder cannot be read (a folder on the computer not allowed again yet): the
       // program runs, but say its other files were not copied.
