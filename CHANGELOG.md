@@ -24,7 +24,8 @@ adds a line under **Unreleased**.
   "Mission Packs - Tutorial Learning Path", each with its picture. A pack
   begun before offers Resume or Start over (which warns that the progress
   goes and the code stays). A pack opened from a file lands in Learn's list,
-  marked Local file, to start from there.
+  marked Local file, to start from there. With CodeBot chosen, Try a Demo!
+  is first under the board switch: the welcome's guided demo, any time.
 - One connection button takes the place of Connect and Simulate: it says
   where programs run, Simulation or USB, and its menu switches between them.
   There is no unconnected mode: with no board on USB, or once one is
