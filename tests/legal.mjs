@@ -47,7 +47,9 @@ try {
     await context.addInitScript(() => localStorage.setItem('opencodebot.welcome.v1', 'off'))
     const page = await context.newPage()
     const elsewhere = new Set()
-    context.on('request', (r) => { if (!r.url().startsWith(new URL(BASE).origin) && !r.url().startsWith('data:')) elsewhere.add(r.url()) })
+    // A blob: of the page's own origin is made in the page (the simulator's textures), not fetched.
+    const origin = new URL(BASE).origin
+    context.on('request', (r) => { if (!r.url().startsWith(origin) && !r.url().startsWith(`blob:${origin}`) && !r.url().startsWith('data:')) elsewhere.add(r.url()) })
     await page.goto(`${BASE}?lang=${lang}`, { waitUntil: 'networkidle' })
     await page.evaluate(() => navigator.serviceWorker.ready)
     // From About, as a person would, past the service worker that now runs the site.
