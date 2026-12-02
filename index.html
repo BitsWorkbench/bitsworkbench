@@ -200,6 +200,15 @@
       </div>
       <div class="learn-drawer-body" id="learn-drawer-body"></div>
     </div>
+    <!-- Help: a quick-start sheet in a drawer from the right, as Learn's (help-drawer.js). -->
+    <div class="learn-scrim" id="help-scrim" hidden></div>
+    <div class="learn-drawer help-drawer" id="help-drawer" role="dialog" aria-modal="true" aria-labelledby="help-drawer-title" hidden>
+      <div class="learn-drawer-head">
+        <h2 class="learn-drawer-title" id="help-drawer-title"><span aria-hidden="true">❓</span> <span data-i18n="help.title"></span></h2>
+        <button type="button" class="icon-btn learn-drawer-close" id="btn-help-close" data-i18n-attr="title=help.close;aria-label=help.close">✕</button>
+      </div>
+      <div class="help-body" id="help-drawer-body"></div>
+    </div>
     <dialog id="modal" class="modal"></dialog>
     <input type="file" id="file-input" accept=".py,.ocb,.json,text/x-python" hidden />
     <input type="file" id="pack-input" accept=".json,application/json" hidden />
