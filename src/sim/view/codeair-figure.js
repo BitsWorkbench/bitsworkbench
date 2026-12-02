@@ -87,7 +87,8 @@ export class CodeAIRFigure {
     // the NeoPixels lit in the cup in each one's top (led.js), four on top
     // and four under the board, their cups facing down
     this.pixels = PIXELS.map((name) => neoPixel(this.body, node(name), name.endsWith('b') ? -1 : 1))
-    wear(this.lights, 'codeair')
+    wear(this.leds, 'codeair')
+    wear(this.pixels, 'codeair-neopixels')
 
     const c = document.createElement('canvas')
     c.width = c.height = 64

@@ -23,8 +23,9 @@ import * as THREE from 'three'
 const LENS = new THREE.Color(0.956, 0.921, 0.721)
 const GLOW = 0.85                // the glow's strength at its middle, lit full
 
-// How a lit light looks, for each board: the numbers the LED tuner
-// (led-tuner.js, ?tune=leds) sets live, and shows to copy back here.
+// How a lit light looks, for each board's LEDs and, apart from them, its
+// NeoPixels (`codex-neopixels`, `codeair-neopixels`): the numbers the LED
+// tuner (led-tuner.js, ?tune=leds) sets live, and shows to copy back here.
 //   colour    how much of the light's colour its body has as a painted
 //             surface (lit by the room), 0 none: a light is its own light
 //   emissive  how bright its body glows, 1 its colour at full; past 1 it
@@ -36,11 +37,13 @@ const GLOW = 0.85                // the glow's strength at its middle, lit full
 //   toneMap   the lit body through the room's tone curve (false: its colour
 //             as the program set it)
 export const LOOK_DEFAULTS = Object.freeze({
-  codebot: Object.freeze({ colour: 0, emissive: 1.4, opacity: 0.7, glow: 1.6, size: 1.6, add: false, toneMap: false }),
-  codex: Object.freeze({ colour: 0, emissive: 1.4, opacity: 0.7, glow: 1.6, size: 1.6, add: false, toneMap: false }),
+  codebot: Object.freeze({ colour: 0, emissive: 1.4, opacity: 0.7, glow: 1.6, size: 0.9, add: false, toneMap: false }),
+  codex: Object.freeze({ colour: 0, emissive: 1.4, opacity: 0.65, glow: 1.05, size: 0.6, add: false, toneMap: false }),
+  'codex-neopixels': Object.freeze({ colour: 0, emissive: 1.4, opacity: 0.7, glow: 1.6, size: 1.6, add: false, toneMap: false }),
   codeair: Object.freeze({ colour: 0, emissive: 1.4, opacity: 0.7, glow: 1.6, size: 1.6, add: false, toneMap: false }),
+  'codeair-neopixels': Object.freeze({ colour: 0, emissive: 1.4, opacity: 0.7, glow: 1.6, size: 1.6, add: false, toneMap: false }),
 })
-// The looks in use, by board: the defaults, changed only by the tuner.
+// The looks in use, by name: the defaults, changed only by the tuner.
 export const LOOKS = Object.fromEntries(Object.entries(LOOK_DEFAULTS).map(([k, v]) => [k, { ...v }]))
 
 // A light's look: `mat` its body's material (a lens, or the part's own),
@@ -108,10 +111,10 @@ export class Light {
   }
 }
 
-// A board's lights take its look (LOOKS), drawn at once in it.
-export function wear(lights, board) {
+// Lights take a look (LOOKS, by name), drawn at once in it.
+export function wear(lights, name) {
   for (const l of lights) {
-    l.look = LOOKS[board]
+    l.look = LOOKS[name]
     l.refresh()
   }
 }

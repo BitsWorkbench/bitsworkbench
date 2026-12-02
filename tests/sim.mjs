@@ -736,6 +736,18 @@ await test('a lit NeoPixel keeps the colour the program set, bright or dim', asy
   assert.equal(light.halo.visible, false)
 })
 
+await test("a board's NeoPixels have a look of their own, apart from its LEDs", async () => {
+  for (const board of ['codex', 'codeair']) {
+    const leds = LOOKS[board], pixels = LOOKS[`${board}-neopixels`]
+    assert.ok(pixels && pixels !== leds, `${board}: a NeoPixel look of its own`)
+    assert.deepEqual(Object.keys(pixels), Object.keys(leds), `${board}: the same numbers to tune`)
+    const was = pixels.glow
+    leds.glow += 1
+    assert.equal(pixels.glow, was, `${board}: tuning the LEDs leaves the NeoPixels as they were`)
+    leds.glow -= 1
+  }
+})
+
 await test("an LED's lens turns with its part on the board", async () => {
   const frame = new THREE.Group()
   frame.rotation.y = Math.PI / 2            // a figure's model frame, itself turned
