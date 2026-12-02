@@ -1,7 +1,8 @@
 /**
  * The LED tuner: a hidden panel for setting how lit LEDs and NeoPixels look
  * (led.js, LOOKS), live, board by board, and copying the numbers out to make
- * them the defaults (LOOK_DEFAULTS).
+ * them the defaults (LOOK_DEFAULTS). A board's NeoPixels have a look of their
+ * own, apart from its LEDs ("CodeX NeoPixels" under Board).
  *
  * Not in the app's menus. It opens with `?tune=leds` in the page's address,
  * or Ctrl+Alt+Shift+L anywhere in the app with the simulator open (the same
@@ -23,10 +24,24 @@ const CHECKS = [
   ['add', 'Glow added as light (not laid over)'],
   ['toneMap', 'Body through the tone curve'],
 ]
+// The looks the tuner offers, as the Board choice names them: each board's
+// LEDs, and apart from them the NeoPixels of a board that has them.
+const NAMES = {
+  codebot: 'CodeBot',
+  codex: 'CodeX',
+  'codex-neopixels': 'CodeX NeoPixels',
+  codeair: 'CodeAIR',
+  'codeair-neopixels': 'CodeAIR NeoPixels',
+}
 // A program that lights every light on the board, and keeps them lit until Stop.
+const LIGHT_CODEX = 'from codex import *\nimport time\nleds.set(0x3F)\nfor n, c in enumerate([(255, 0, 0), (255, 165, 0), (0, 255, 0), (0, 80, 255)]):\n    pixels.set(n, c)\nwhile True:\n    time.sleep(1)\n'
+const LIGHT_CODEAIR = 'from codeair import *\nimport time\nleds.set_mask(0xFF, 255)\nleds.set_status(255)\nfor n, c in enumerate([(255, 0, 0), (255, 165, 0), (0, 255, 0), (0, 80, 255)] * 2):\n    pixels.set(n, c, 100)\nwhile True:\n    time.sleep(1)\n'
 const LIGHT_ALL = {
   codebot: 'from botcore import *\nimport time\nleds.user(0xFF)\nleds.ls(0x1F)\nleds.prox(3)\nleds.pwr(True)\nwhile True:\n    time.sleep(1)\n',
-  codex: 'from codex import *\nimport time\nleds.set(0x3F)\nfor n, c in enumerate([(255, 0, 0), (255, 165, 0), (0, 255, 0), (0, 80, 255)]):\n    pixels.set(n, c)\nwhile True:\n    time.sleep(1)\n',
+  codex: LIGHT_CODEX,
+  'codex-neopixels': LIGHT_CODEX,
+  codeair: LIGHT_CODEAIR,
+  'codeair-neopixels': LIGHT_CODEAIR,
 }
 
 /** Whether the page asked for the tuner (`?tune=leds`). */
@@ -114,7 +129,7 @@ export function open(view) {
     .led-tuner .note { color: var(--ink-soft, #666); font-size: 11px; margin: 6px 0 0; }
   </style>
   <h2>LED tuner <button type="button" data-t="close" aria-label="Close">✕</button></h2>
-  <label>Board <select data-t="board">${Object.keys(LOOKS).map((b) => `<option value="${b}">${b}</option>`).join('')}</select></label>
+  <label>Board <select data-t="board">${Object.keys(LOOKS).map((b) => `<option value="${b}">${NAMES[b] ?? b}</option>`).join('')}</select></label>
   ${SLIDERS.map(([k, name, min, max, step]) => `<label>${name}<span class="row"><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}"><output data-o="${k}"></output></span></label>`).join('')}
   ${CHECKS.map(([k, name]) => `<label><input type="checkbox" data-k="${k}"> ${name}</label>`).join('')}
   <div class="buttons">
