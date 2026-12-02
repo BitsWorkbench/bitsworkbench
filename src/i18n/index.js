@@ -157,7 +157,8 @@ const ACCENTED = {
  */
 export function pseudo(s) {
   if (typeof s !== 'string' || !s.trim()) return s
-  const body = s.replace(/(\{\w+\}|%\{\w+\}|%\d+|<[^>]*>|&#?\w+;)|([A-Za-z])/g, (m, keep, letter) =>
+  // Kept as they are: placeholders, markup, a mission's view markers (--Blocks--) and `code`.
+  const body = s.replace(/(\{\w+\}|%\{\w+\}|%\d+|<[^>]*>|&#?\w+;|--\/?(?:Blocks|Python)--|`[^`]*`)|([A-Za-z])/g, (m, keep, letter) =>
     keep ?? ACCENTED[letter],
   )
   return `⟦${body}⟧`

@@ -3,10 +3,29 @@
  * Welcome back with Resume), always with Try a Demo!; the demo is a small
  * guided CodeBot mission in blocks, in the simulator without asking, in a file
  * of its own, played to its end, which offers the program in Python. At a
- * Chromebook's size and a phone's. Run after `npm run build`.
+ * Chromebook's size and a phone's, in English and in Spanish: every word the
+ * demo says is the language's own (src/i18n). Run after `npm run build`.
  */
 import { spawn } from 'node:child_process'
 import { chromium } from 'playwright'
+import en from '../src/i18n/en.js'
+import es from '../src/i18n/es.js'
+import { BRAND } from '../src/brand.js'
+
+const TABLES = { en, es }
+const LANGS = (process.env.OCB_LANGS || 'en,es').split(',')
+/** The words a key shows in a language, for one view ('blocks' or 'python'), as the bubble reads them (no ** or `). */
+const words = (lang, key, mode = 'blocks') => {
+  const keep = mode === 'blocks' ? 'Blocks' : 'Python'
+  const drop = keep === 'Blocks' ? 'Python' : 'Blocks'
+  return (TABLES[lang][key] ?? en[key])
+    .replace(/\{app\}/g, BRAND.name)
+    .replace(new RegExp(`--${drop}--[\\s\\S]*?--/${drop}--`, 'g'), '')
+    .replace(new RegExp(`--/?${keep}--`, 'g'), '')
+    .replace(/\*\*|`/g, '')
+    .trim()
+}
+const plain = (s) => s.replace(/\s+/g, ' ').trim()
 
 const BASE = process.env.OCB_URL || 'http://localhost:4173/'
 
@@ -35,11 +54,15 @@ const SIZES = [
 ]
 
 const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePath: process.env.OCB_CHROMIUM } : {})
-for (const [name, width, height, touch] of SIZES) {
+for (const lang of LANGS) for (const [size, width, height, touch] of SIZES) {
+  const name = `${size}, ${lang}`
   console.log(name)
+  const W = (key, mode) => words(lang, key, mode)
   // No service worker: a part missing from the server is missing (as for a page left on an old build).
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, serviceWorkers: 'block' })
+  await context.addInitScript((lang) => localStorage.setItem('opencodebot.lang.v1', lang), lang)
   const page = await context.newPage()
+  const say = async () => plain(await page.locator('.journey-bubble .journey-say').innerText())
   page.on('pageerror', (e) => problems.push(`${name}: page error: ${e.message}`))
   const welcome = () => page.waitForSelector('#modal[open] button[value="choice:demo"]', { timeout: 10000 }).then(() => true, () => false)
   const title = () => page.locator('#modal[open] h2').innerText()
@@ -51,17 +74,19 @@ for (const [name, width, height, touch] of SIZES) {
   // A first visit.
   await page.goto(BASE, { waitUntil: 'networkidle' })
   check(await welcome(), 'the first visit is welcomed, with Try a Demo!')
-  check((await title()) === 'Welcome to BitsWorkbench!', 'Welcome to BitsWorkbench!')
-  const body = await page.locator('#modal[open] .modal-body').innerText()
-  check(/Blocks or Python/.test(body) && /simulated/.test(body) && /open source, from Firia Labs/.test(body) && /community/.test(body), 'it says Blocks or Python, real or simulated, open source from Firia Labs, open to the community')
-  check((await page.locator('#modal[open] button[value="choice:go"]').innerText()) === "Let's go!", "and Let's go!")
+  if (lang === 'en') {
+    check((await title()) === 'Welcome to BitsWorkbench!', 'Welcome to BitsWorkbench!')
+    const body = await page.locator('#modal[open] .modal-body').innerText()
+    check(/Blocks or Python/.test(body) && /simulated/.test(body) && /open source, from Firia Labs/.test(body) && /community/.test(body), 'it says Blocks or Python, real or simulated, open source from Firia Labs, open to the community')
+    check((await page.locator('#modal[open] button[value="choice:go"]').innerText()) === "Let's go!", "and Let's go!")
+  }
   check(await onScreen('#modal[open] button[value="choice:demo"]'), 'its buttons are on screen')
   await page.click('#modal[open] button[value="choice:go"]')
 
   // Every visit after.
   await page.reload({ waitUntil: 'networkidle' })
   check(await welcome(), 'it shows again on the next visit')
-  check((await title()) === 'Welcome back to BitsWorkbench' && (await page.locator('#modal[open] button[value="choice:go"]').innerText()) === 'Resume', 'as Welcome back, with Resume')
+  if (lang === 'en') check((await title()) === 'Welcome back to BitsWorkbench' && (await page.locator('#modal[open] button[value="choice:go"]').innerText()) === 'Resume', 'as Welcome back, with Resume')
 
   // The demo, in one click: a page that reloads on its way there (onto a new build) goes straight in.
   // As after a deploy: the simulator's picture is gone from the server, so the page reloads onto the new build.
@@ -77,10 +102,10 @@ for (const [name, width, height, touch] of SIZES) {
   // Straight into the first step: no opening card to click past.
   await page.waitForSelector('.journey-bubble:not([hidden])', { timeout: 30000 })
   check(await page.locator('.journey-centre').isHidden(), 'no opening card: the demo opens at its first step')
-  check(/^Meet CodeBot/.test(await page.locator('.journey-bubble .journey-say').innerText()), 'Meet CodeBot, in the first step')
+  check((await say()) === W('demoPack.look.say'), `the first step, in the language's words (${await say()})`)
   const s = await page.evaluate(() => ({ sim: window.openCodeBot.device.simulating, board: window.openCodeBot.device.targetId, learn: document.querySelector('#btn-learn .btn-text').textContent }))
   check(s.sim && s.board === 'codebot', `CodeBot comes up in the simulator, nothing asked (${s.board})`)
-  check(s.learn === 'Exit tutorial', 'in tutorial mode')
+  check(s.learn === W('btn.exitTutorial'), 'in tutorial mode')
   check(await page.evaluate(() => window.openCodeBot.device.sim.cameraMode === 'chase' && window.openCodeBot.device.sim.cameraOpts.turn === 155 && window.openCodeBot.device.sim.cameraOpts.height === 0.2), 'the chase camera, a three-quarter view of CodeBot\'s front from a little above')
   check((await page.evaluate(() => window.openCodeBot.openFile.path)) === 'demo/demo.py', 'the demo works in demo/demo.py')
   // The bubble about the simulator: to its left, pointing right, clear of its buttons and the terminal (where there is room).
@@ -135,11 +160,11 @@ for (const [name, width, height, touch] of SIZES) {
   }
   // 2: the blocks, to read
   check((await at()) === 'DEMO_program' && (await pointed()), 'step 2 points at the blocks')
-  check(/top down/.test(await page.locator('.journey-bubble .journey-say').innerText()), 'and says what they do')
+  check((await say()) === W('demoPack.program.say'), `and says what they do, in the language's words (${await say()})`)
   await next()
   // 3: Run
   check((await at()) === 'DEMO_run' && (await pointed()), 'step 3 points at Run')
-  check(!/These blocks/.test(await page.locator('.journey-bubble .journey-say').innerText()), 'and talks of Run, not the blocks')
+  check((await say()) === W('demoPack.run.say'), `and talks of Run, not the blocks (${await say()})`)
   // Examples opened from Learn beside demo.py (names no program can import): Run leaves them be, and says nothing of them.
   await page.evaluate(async () => {
     const store = window.openCodeBot.stores.browser
@@ -163,10 +188,10 @@ for (const [name, width, height, touch] of SIZES) {
     return h && { text: h.textContent, done: h.querySelectorAll('.goals-hud-box[data-done="true"]').length, boxes: h.querySelectorAll('.goals-hud-box').length }
   })
   // (A phone's view, under the coach, is too short for it.)
-  if (!touch) check(!!hud && /Objective 1:\s*Drive/.test(hud.text) && hud.boxes === 5 && hud.done === 3, `the goals HUD shows the objective and its goals, three met (${JSON.stringify(hud)})`)
+  if (!touch) check(!!hud && plain(hud.text).includes(`${W('hud.objective').replace('{n}', '1')} ${W('demoPack.drive')}`) && hud.boxes === 5 && hud.done === 3, `the goals HUD shows the objective and its goals, three met (${JSON.stringify(hud)})`)
   const rail = await page.evaluate(() => [...document.querySelectorAll('#learn-rail [data-rail="missions"], #learn-rail [data-rail-chapter]')].map((b) => `${b.querySelector('img') ? 'img ' : ''}${b.title}|${b.textContent.trim()}|${b.dataset.locked ?? ''}`))
-  check(rail.length === 4 && rail[0] === 'img BitsWorkbench demo||' && rail[1] === 'img Drive CodeBot||', `the rail: the pack's picture and name, the mission's picture and name, no mission number (${rail.join(' / ')})`)
-  check(rail[2] === 'Drive|1|false' && rail[3] === 'Lights|2🔒|true', `then every objective's number, its name, the locked one with a lock (${rail.slice(2).join(' / ')})`)
+  check(rail.length === 4 && rail[0] === `img ${W('demoPack.title')}||` && rail[1] === `img ${W('demoPack.mission')}||`, `the rail: the pack's picture and name, the mission's picture and name, no mission number (${rail.join(' / ')})`)
+  check(rail[2] === `${W('demoPack.drive')}|1|false` && rail[3] === `${W('demoPack.lights')}|2🔒|true`, `then every objective's number, its name, the locked one with a lock (${rail.slice(2).join(' / ')})`)
   await next()
   // 3: full power
   check((await at()) === 'DEMO_power' && (await pointed()), 'step 3 points at the power in the drive block')
@@ -228,7 +253,7 @@ for (const [name, width, height, touch] of SIZES) {
   await next()
   await page.waitForSelector('.journey-centre [data-journey="finish"]', { timeout: 5000 })
   const finish = await page.locator('.journey-centre').innerText()
-  check(/few blocks and you've got lights and motion/.test(finish), 'the finish, in words for blocks')
+  check(plain(finish).includes(W('demoPack.finish')), `the finish, in words for blocks (${plain(finish)})`)
   check(!!(await page.$('.journey-centre .journey-cheer strong')), 'with a cheer under Mission complete!')
   check(await onScreen('.journey-centre [data-journey="finish"]'), 'the finish card, on screen')
   await page.click('.journey-centre [data-journey="finish"]')
@@ -257,7 +282,7 @@ for (const [name, width, height, touch] of SIZES) {
   check(await met(), 'Python: running meets it')
   await next()
   check((await at()) === 'DEMO_power' && (await pointed()), 'Python: the step points at the 50 in the editor')
-  check(/both/.test(await page.locator('.journey-bubble .journey-say').innerText()), 'Python: in Python\'s words')
+  check((await say()) === W('demoPack.power.say', 'python'), `Python: in Python's words (${await say()})`)
   const py = await page.evaluate(() => window.openCodeBot._currentPython())
   await type(py.replaceAll(', 50)', ', 100)'))
   check(await met(), 'Python: typing 100 for both meets it')
@@ -293,7 +318,7 @@ for (const [name, width, height, touch] of SIZES) {
     }
   })
   check(drop.line && drop.arrow && drop.under && drop.start && drop.toEdge && drop.beside, `Python: a drop line under the program's last line, across the editor, an arrow pointing to it (${JSON.stringify(drop)})`)
-  check(/leds\.user/.test(drop.say) && /end of your program/.test(drop.say) && !/block/.test(drop.say), `Python: the step in Python's words (${drop.say})`)
+  check(plain(drop.say ?? '') === W('demoPack.leds.say', 'python'), `Python: the step in Python's words (${drop.say})`)
   check(await page.evaluate(() => document.querySelectorAll('.journey-fx-ghost').length === 0), 'Python: no flying block (that is for blocks)')
   // The card goes in where the cursor is: at the end, as a drag there would put it.
   await page.evaluate(() => {
@@ -304,7 +329,7 @@ for (const [name, width, height, touch] of SIZES) {
   // The card writes the byte in binary, a digit for each LED.
   await page.locator('#py-palette .snippet').filter({ hasText: /^leds\.user\(0b11111111\)$/ }).click()
   check(await met(), 'Python: the card goes in under the last line, and meets it')
-  check((await page.locator('.journey-bubble .journey-say').innerText()).trim() === 'Code added.', 'Python: Code added.')
+  check((await say()) === W('demoPack.leds.cheer', 'python'), `Python: Code added, in the language's words (${await say()})`)
   check((await page.evaluate(() => window.openCodeBot._currentPython())).trimEnd().endsWith('leds.user(0b11111111)'), 'Python: at the end of the program, in binary')
   check(await page.evaluate(() => !document.querySelector('.journey-fx-drop, .journey-fx-drop-arrow')), 'Python: the drop line and arrow go when the step is met')
   await next()
@@ -313,12 +338,13 @@ for (const [name, width, height, touch] of SIZES) {
   await page.waitForSelector('#btn-run:not([hidden])', { timeout: 15000 })
   await next()
   const ask = await page.locator('.journey-bubble').innerText()
-  check(/Which line moves CodeBot\?/.test(ask) && ask.includes('leds.user(0b11111111)') && !/0x/i.test(ask), `Python: "Which line moves CodeBot?", the LED line in binary (${ask.replace(/\s+/g, ' ')})`)
+  check(plain(ask).includes(W('demoPack.ask')) && ask.includes('leds.user(0b11111111)') && !/0x/i.test(ask), `Python: "Which line moves CodeBot?", the LED line in binary (${plain(ask)})`)
   await page.click('.journey-answers [data-value="1"]')
   check(await met(), 'Python: the question')
-  check(!/blocks in/.test(await page.locator('.journey-bubble').innerText()), 'Python: no words about blocks under it')
+  const cheer = plain(await page.locator('.journey-bubble').innerText())
+  check(!(lang === 'en' && /blocks in/.test(cheer)) && !cheer.includes(plain(W('demoPack.complete', 'blocks'))), `Python: no words about blocks under it (${cheer})`)
   await next()
-  check(/few lines of Python and you've got lights and motion/.test(await page.locator('.journey-centre').innerText()), 'Python: the finish, in words for Python')
+  check(plain(await page.locator('.journey-centre').innerText()).includes(W('demoPack.finish', 'python')), 'Python: the finish, in words for Python')
   await page.click('.journey-centre [data-journey="finish"]')
   check(await page.waitForSelector('#modal[open] button[value="choice:exit"]', { timeout: 5000 }).then(() => true, () => false), 'done in Python: the way out')
   await page.click('#modal[open] button[value="choice:exit"]')
@@ -337,7 +363,7 @@ for (const [name, width, height, touch] of SIZES) {
   check(await page.locator('#learn-drawer [data-demo]').count() === 0, 'Learn: no demo for CodeX')
   await page.click('#learn-drawer [data-ex-device="codebot"]')
   const card = page.locator('#learn-drawer [data-demo]')
-  check(await card.count() === 1 && /Try a Demo!/.test(await card.innerText()), 'Learn: Try a Demo! for CodeBot')
+  check(await card.count() === 1 && (await card.innerText()).includes(W('welcome.demo')), 'Learn: Try a Demo! for CodeBot')
   // The demo is kept as a pack once run, but Try a Demo! is its way in: no card for it among the packs.
   const keptDemo = await page.evaluate(async () => (await window.openCodeBot.learn.packs()).some((p) => p.id === 'DEMO'))
   const packCards = await page.locator('#learn-drawer .pack-card').allInnerTexts()
@@ -359,7 +385,7 @@ for (const [name, width, height, touch] of SIZES) {
   check((await at()) === 'DEMO_program', 'a step on')
   await demo()
   check(await asked(), 'Try a Demo! again, part way through: asked whether to start over')
-  check(/Start the demo over\?/.test(await page.locator('#modal[open] h2').innerText()) && (await page.locator('#modal[open] button[value="choice:resume"]').count()) === 1, 'Start over, or Carry on')
+  check((await page.locator('#modal[open] h2').innerText()) === W('demo.againTitle') && (await page.locator('#modal[open] button[value="choice:resume"]').count()) === 1, 'Start over, or Carry on')
   await page.click('#modal[open] button[value="choice:resume"]')
   await page.waitForSelector('.journey-bubble:not([hidden])')
   await page.waitForTimeout(400)

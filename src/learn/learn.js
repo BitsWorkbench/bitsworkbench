@@ -10,6 +10,7 @@ import { toast, showModal, choose } from '../ui/notify.js'
 import { getTarget } from '../device/targets.js'
 import { isGuided, speaksPython, journeyOf, chapterStates, missionStates, firstToDo, runOn, setRunOn, runChoice, missionsHtml, unlockWarning, chapterUnlocked, MISSION_UNLOCKED } from './guide.js'
 import { Library } from './library.js'
+import { packWords } from './words.js'
 import { PackError, named } from './pack.js'
 import { Tutorial, loadMarkdown } from './tutorial.js'
 import { GoalWatcher } from './goals.js'
@@ -65,7 +66,7 @@ export class Learn {
     this.workarea = workarea
     this.onResize = onResize
     this.onTrek = onTrek
-    this.library = new Library()
+    this.library = new Library({ words: packWords })
     const offered = new WeakMap() // objective: taught in blocks? Packs do not change once read.
     this.tutorial = new Tutorial(pane, {
       offersBlocks: (objective, board) => {

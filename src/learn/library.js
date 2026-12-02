@@ -12,16 +12,24 @@ const PLACES = 'places' // { id, mission, step }
 const DONE = 'done' // { key: 'pack/objective', goals: [met?] }
 
 export class Library {
+  /**
+   * `words`: a pack's text with the app's words put in (words.js), each time
+   * it is read, so a kept pack follows the app's language. Kept as written.
+   */
+  constructor({ words = (text) => text } = {}) {
+    this.words = words
+  }
+
   /** Every pack kept, joined with its rest where it has one, by title. */
   async list() {
     const all = await tx(PACKS, 'readonly', (s) => s.getAll())
-    return all.map(joined).sort((a, b) => a.title.localeCompare(b.title))
+    return all.map((e) => this._joined(e)).sort((a, b) => a.title.localeCompare(b.title))
   }
 
   /** One pack by id, or null. */
   async get(id) {
     const entry = await tx(PACKS, 'readonly', (s) => s.get(id))
-    return entry ? joined(entry) : null
+    return entry ? this._joined(entry) : null
   }
 
   /**
@@ -40,15 +48,26 @@ export class Library {
       const rest = readRest(text)
       const entry = await tx(PACKS, 'readonly', (s) => s.get(rest.id))
       if (!entry) throw new PackError([`this is the rest of pack ${rest.id}: open the pack itself first`])
-      const pack = joinRest(readPack(entry.text), rest)
+      const pack = joinRest(readPack(this.words(entry.text)), rest)
       await tx(PACKS, 'readwrite', (s) => s.put({ ...entry, rest: text }))
       return pack
     }
-    const pack = readPack(text)
+    const pack = readPack(this.words(text))
     const old = await tx(PACKS, 'readonly', (s) => s.get(pack.id))
     const entry = { id: pack.id, text, ...(old?.rest ? { rest: old.rest } : {}) }
     await tx(PACKS, 'readwrite', (s) => s.put(entry))
-    return joined(entry)
+    return this._joined(entry)
+  }
+
+  /** A kept pack, with its rest if the rest still follows it. */
+  _joined(entry) {
+    const pack = readPack(this.words(entry.text))
+    if (!entry.rest) return pack
+    try {
+      return joinRest(pack, readRest(entry.rest))
+    } catch {
+      return pack
+    }
   }
 
   /** Where the student is in a pack: { mission, step }, or null at the pack's start. */
@@ -96,17 +115,6 @@ export class Library {
       }
     }
     return out
-  }
-}
-
-/** A kept pack, with its rest if the rest still follows it. */
-function joined(entry) {
-  const pack = readPack(entry.text)
-  if (!entry.rest) return pack
-  try {
-    return joinRest(pack, readRest(entry.rest))
-  } catch {
-    return pack
   }
 }
 
