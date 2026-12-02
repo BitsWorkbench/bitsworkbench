@@ -166,7 +166,7 @@ export class CodeXFigure {
       arrow.traverse((o) => { if (o.material) Object.assign(o.material, { depthTest: false, transparent: true, toneMapped: false }) })
       arrow.renderOrder = 10
       this.axes.add(arrow)
-      const label = textSprite(name, AXIS_COLORS[name], 0.012)
+      const label = textSprite(name, AXIS_COLORS[name], 0.009)
       label.position.set(...dir).multiplyScalar(AXIS_LEN + 0.008)
       this.axes.add(label)
     }

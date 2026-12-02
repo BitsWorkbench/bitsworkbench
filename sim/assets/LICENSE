@@ -30,6 +30,12 @@ commissioned by Firia Labs; credit it as "Music by Kid Fears (Atlanta),
 commissioned by Firia Labs". The simulator shows a track's credit in its
 settings panel while the track plays.
 
+The showroom's sky, showroom/sky.jpg (CodeX's room in the simulator), is
+not Firia Labs' work and not under the licence above: it is "Chinese
+Garden" by Andreas Mischok, from Poly Haven (polyhaven.com), released
+under CC0 1.0 (public domain); tone mapped and scaled to 4096 x 2048 here.
+Credited anyway, with thanks.
+
 The code of this project is MIT licensed (see LICENSE at the top of the
 repository); that licence does not cover these files, and this one does not
 cover the code.

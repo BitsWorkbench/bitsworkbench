@@ -12,7 +12,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { CodeBotFigure } from './codebot-figure.js'
 import { CodeAIRFigure } from './codeair-figure.js'
 import { CodeXFigure, DEVICE_AXES } from './codex-figure.js'
-import { AXIS_COLORS } from './axes.js'
+import { AXIS_COLORS, worldAxes } from './axes.js'
 import { t } from '../../i18n/index.js'
 import { courseMesh } from './course-mesh.js'
 import { CameraRig } from './camera-rig.js'
@@ -22,6 +22,16 @@ import * as tuner from './led-tuner.js'
 
 const FIGURES = { codebot: CodeBotFigure, codeair: CodeAIRFigure, codex: CodeXFigure }
 const SKY = 0xdfe8ef
+// The showroom's sky: a panorama in sim-assets/ (equirectangular, its
+// source in sim/assets/showroom/, sim/tools/showroom-sky.mjs), or null for
+// the plain sky drawn here. A Chinese garden, after CodeSpace's Sumo Garden.
+const SHOWROOM_SKY = 'env/showroom/sky.jpg'
+// Half the showroom's mat (m): the grid under the board, the garden round it.
+const MAT = 0.15
+// The room's axes in the view's upper right corner: this many CSS pixels
+// square, this far in from the corner.
+const COMPASS_PX = 130
+const COMPASS_INSET = 6
 const ROBOT_CLOSEST = 0.12      // m, the nearest the camera comes to a robot
 const ORBIT = Math.PI / 4       // turned this far, the student has looked around
 const GLIDE_MS = 1500           // a drag's turn still counts this long after it ends
@@ -182,36 +192,119 @@ export class SimView {
     if (id !== 'showroom') room.scale.setScalar(0.1)
     this.scene.background = id === 'showroom' ? room.userData.sky : new THREE.Color(SKY)
     this.scene.environment = id === 'showroom' ? this._studio() : null
+    this.compass = room.userData.compass ? (this.compass ?? this._compass()) : null
+    if (this.compassName) this.compassName.hidden = !this.compass
     this.scene.add(this.room)
     this._realism()
     this.roomId = id
     this._touch()
   }
 
-  // The showroom, CodeSpace's room for a board held up to look at: a black
-  // floor a metre square with a teal grid at 10 cm (brighter on its centre
-  // lines), under a slate sky, lit as a photographer's studio (_studio).
+  // The showroom, CodeX's room: a pale mat 30 cm square (MAT either way) with
+  // a Cartesian grid on it, centred under the board (a line every centimetre
+  // near it, every 10 cm across the mat, its origin's lines darker), the
+  // room's axes in the view's corner (_compass), and a sky
+  // (SHOWROOM_SKY), lit as a photographer's studio (_studio).
   _showroom() {
     const room = new THREE.Group()
-    room.userData.sky = new THREE.Color().setRGB(0.2, 0.2, 0.3, THREE.SRGBColorSpace)
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x000000 }))
+    room.userData.sky = this._showroomSky()
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(2 * MAT, 2 * MAT), new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.86, 0.85, 0.8, THREE.SRGBColorSpace), roughness: 0.95 }))
     floor.rotation.x = -Math.PI / 2
     room.add(floor)
-    const lines = (coords, color) => {
+    const lines = (coords, rgb, lift) => {
       const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(coords, 3))
-      const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: new THREE.Color().setRGB(...color, THREE.SRGBColorSpace), toneMapped: false }))
-      l.position.y = 0.0005
+      const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: new THREE.Color().setRGB(...rgb, THREE.SRGBColorSpace), toneMapped: false }))
+      l.position.y = lift
       room.add(l)
     }
-    const minor = [], major = []
-    for (let i = -5; i <= 5; i++) {
-      const at = i / 10
-      const to = i === 0 ? major : minor
-      to.push(at, 0, -0.5, at, 0, 0.5, -0.5, 0, at, 0.5, 0, at)
+    // lines along x and along z at `step` (m), out to `half` either way
+    const grid = (step, half, skip = 0) => {
+      const out = []
+      const n = Math.round(half / step)
+      for (let i = -n; i <= n; i++) {
+        if (i === 0 || (skip && i % skip === 0)) continue
+        const at = i * step
+        out.push(at, 0, -half, at, 0, half, -half, 0, at, half, 0, at)
+      }
+      return out
     }
-    lines(minor, [0, 0.29, 0.29])
-    lines(major, [0, 0.9, 0.9])
+    lines(grid(0.01, MAT, 10), [0.72, 0.71, 0.66], 0.0004)
+    lines(grid(0.1, MAT), [0.45, 0.45, 0.42], 0.0005)
+    // the room's x and y axes across the mat, under the board
+    lines([-MAT, 0, 0, MAT, 0, 0, 0, 0, -MAT, 0, 0, MAT], [0.2, 0.2, 0.2], 0.0006)
+    room.userData.compass = true
     return room
+  }
+
+  // The room's own axes (axes.js worldAxes), drawn in the view's upper right
+  // corner over the picture, turned as the camera sees the room: a scene of
+  // their own, and a camera that looks at them from the main camera's side.
+  _compass() {
+    const scene = new THREE.Scene()
+    scene.add(worldAxes(1, 0.42))
+    // its name over it, in the page
+    const name = document.createElement('div')
+    name.className = 'sim-compass'
+    name.textContent = t('sim.worldAxes')
+    this.host.appendChild(name)
+    this.compassName = name
+    const camera = new THREE.OrthographicCamera(-1.8, 1.8, 1.8, -1.8, 0.1, 10)
+    return { scene, camera }
+  }
+
+  // The picture: the scene, then the room's axes in their corner.
+  _render() {
+    const r = this.renderer
+    r.render(this.scene, this.camera)
+    if (!this.compass) return
+    const { scene, camera } = this.compass
+    camera.position.copy(this.camera.position).sub(this.controls.target).setLength(4)
+    camera.up.copy(this.camera.up)
+    camera.lookAt(0, 0, 0)
+    const w = this.host.clientWidth, h = this.host.clientHeight
+    const px = Math.min(COMPASS_PX, w / 3, h / 3)
+    r.autoClear = false
+    r.clearDepth()
+    r.setViewport(w - px - COMPASS_INSET, h - px - COMPASS_INSET, px, px)
+    r.render(scene, camera)
+    r.setViewport(0, 0, w, h)
+    r.autoClear = true
+  }
+
+  // The showroom's sky: the panorama SHOWROOM_SKY names, else (or until it
+  // loads, or if it cannot) a plain sky, blue overhead and pale at the
+  // horizon, drawn here.
+  _showroomSky() {
+    const plain = this._plainSky()
+    if (SHOWROOM_SKY) {
+      new THREE.TextureLoader().load(`${this.assetsBase}${SHOWROOM_SKY}`, (sky) => {
+        sky.mapping = THREE.EquirectangularReflectionMapping
+        sky.colorSpace = THREE.SRGBColorSpace
+        if (this.scene.background === plain) this.scene.background = sky
+        if (this.room?.userData.sky === plain) this.room.userData.sky = sky
+        this._touch()
+      }, undefined, () => {})
+    }
+    return plain
+  }
+
+  _plainSky() {
+    const c = document.createElement('canvas')
+    c.width = 4
+    c.height = 256
+    const g = c.getContext('2d')
+    const grad = g.createLinearGradient(0, 0, 0, 256)
+    grad.addColorStop(0, '#5b8fd6')
+    grad.addColorStop(0.45, '#a9c8ec')
+    grad.addColorStop(0.5, '#e8eef2')
+    grad.addColorStop(0.53, '#9fae8f')
+    grad.addColorStop(1, '#55664a')
+    g.fillStyle = grad
+    g.fillRect(0, 0, 4, 256)
+    const sky = new THREE.CanvasTexture(c)
+    sky.mapping = THREE.EquirectangularReflectionMapping
+    sky.colorSpace = THREE.SRGBColorSpace
+    return sky
   }
 
   // Studio light for metal and glass to reflect: the showroom's, and the
@@ -545,7 +638,7 @@ export class SimView {
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
     this._touch()
-    if (this.host.isConnected && this.host.clientWidth) this.renderer.render(this.scene, this.camera)
+    if (this.host.isConnected && this.host.clientWidth) this._render()
   }
 
   dispose() {
@@ -559,6 +652,7 @@ export class SimView {
     this.renderer.dispose()
     this.renderer.domElement.remove()
     this.rotateEl?.remove()
+    this.compassName?.remove()
   }
 
   // Draw the device where it was at the playout clock: a simulated time a
@@ -628,7 +722,7 @@ export class SimView {
     // parts is not cut away, and stays as far out as it may for depth
     const near = Math.min(0.01, Math.max(0.001, this.camera.position.distanceTo(this.controls.target) * 0.1))
     if (near !== this.camera.near) { this.camera.near = near; this.camera.updateProjectionMatrix() }
-    this.renderer.render(this.scene, this.camera)
+    this._render()
     this._govern(now)
   }
 

@@ -231,6 +231,17 @@ POSSIBILITY OF SUCH DAMAGE.
 - **Licence:** Apache License 2.0, copyright Google LLC
   (<https://www.apache.org/licenses/LICENSE-2.0>).
 
+### The showroom's sky: "Chinese Garden"
+
+- **Files:** `sim/assets/showroom/sky.jpg`, and the copy the build serves at
+  `sim-assets/env/showroom/sky.jpg` (the sky over CodeX in the simulator).
+- **Origin:** "Chinese Garden" by Andreas Mischok, from Poly Haven
+  (<https://polyhaven.com/a/chinese_garden>), its tone-mapped panorama scaled to
+  4096 x 2048.
+- **Licence:** CC0 1.0 Universal, public domain dedication
+  (<https://creativecommons.org/publicdomain/zero/1.0/>). Credited with thanks, though
+  CC0 asks for none.
+
 ### CodeBot, CodeX and CodeAIR's own Python
 
 - **Files:** `src/sim/python/`.
