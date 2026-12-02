@@ -78,8 +78,9 @@ for (const name of ENGINES) {
     await page.waitForFunction(() => !!window.openCodeBot)
 
     await page.click('#btn-learn')
-    await page.waitForFunction(() => document.getElementById('modal')?.open)
-    await page.click(`#modal [data-builtin="${pack.id}"]`)
+    await page.waitForSelector('#learn-drawer[data-open="true"] .ex-boards')
+    await page.click(`#learn-drawer [data-ex-device="${pack.board}"]`)
+    await page.click(`#learn-drawer [data-builtin="${pack.id}"]`)
     // A guided pack (every mission one journey) has no drawer: its controller asks how the
     // missions run, brings the board up, and opens the first mission (tests/learn-guided.mjs).
     if (pack.missions.every((mi) => mi.flow.length === 1 && mi.flow[0].type === 'journey')) {

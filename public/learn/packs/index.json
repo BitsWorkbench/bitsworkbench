@@ -4,27 +4,31 @@
     "file": "PWR.json",
     "title": "Coding with Robots",
     "brief": "Use the CodeBot to build real-world projects with code.",
-    "board": "codebot"
+    "board": "codebot",
+    "avatar": "avatars/PWR.png"
   },
   {
     "id": "CTE",
     "file": "CTE.json",
     "title": "Python Level 1 with CodeBot",
     "brief": "Learn Python with robotics challenges on CodeBot, real or simulated.",
-    "board": "codebot"
+    "board": "codebot",
+    "avatar": "avatars/CTE.png"
   },
   {
     "id": "LCX",
     "file": "LCX.json",
     "title": "Python with CodeX",
     "brief": "Learn Python fundamentals through fun projects with the CodeX.",
-    "board": "codex"
+    "board": "codex",
+    "avatar": "avatars/LCX.png"
   },
   {
     "id": "FLY",
     "file": "FLY.json",
     "title": "Fly with Python",
     "brief": "Learn Python fundamentals as you explore the world of autonomous drones with CodeAIR",
-    "board": "codeair"
+    "board": "codeair",
+    "avatar": "avatars/FLY.jpg"
   }
 ]

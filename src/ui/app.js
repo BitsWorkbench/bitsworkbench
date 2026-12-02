@@ -132,7 +132,7 @@ export class App {
     this.trek = null
     this.codeTrek = installCodeTrek(this.workspace, { used: () => this.learn.event('trek-used') })
     $('pack-input').addEventListener('change', (e) => {
-      this.learn.openFile(e.target.files?.[0])
+      this._packFile(e.target.files?.[0])
       e.target.value = ''
     })
 
@@ -516,7 +516,20 @@ export class App {
 
   _bindChrome() {
     // While a mission pack is open, Learn is the way out of it.
-    $('btn-learn').addEventListener('click', () => (this.learn.isOpen && this.learn.guided ? this.learn.close() : this._openLearn()))
+    $('btn-learn').addEventListener('click', () => {
+      if (this.learn.isOpen && this.learn.guided) return this.learn.close()
+      if (!$('learn-drawer').hidden && $('learn-drawer').dataset.open === 'true') return this._setLearnDrawer(false)
+      this._openLearn()
+    })
+    $('btn-learn-close').addEventListener('click', () => this._setLearnDrawer(false))
+    $('learn-scrim').addEventListener('click', () => this._setLearnDrawer(false))
+    $('learn-drawer-body').addEventListener('click', (e) => this._learnClick(e))
+    // Escape puts Learn away, wherever the keyboard is (a dialog over it closes first).
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || $('learn-drawer').dataset.open !== 'true' || $('modal').open) return
+      e.stopImmediatePropagation()
+      this._setLearnDrawer(false)
+    })
     const conn = $('btn-conn')
     const connMenu = $('conn-menu')
     conn.addEventListener('click', () => this._togglePopover(conn, connMenu))
@@ -1891,12 +1904,13 @@ export class App {
   // ------------------------------------------------------------- examples
 
   /**
-   * The Learn panel: a board switch, then that board's quick starts (its two
-   * easiest examples) and, folded away, the rest of its examples; then the
-   * mission packs that come with the app, those kept in this browser from
-   * a file, and a button to open a pack file.
+   * The Learn drawer: a board switch, then that board's quick starts (its two
+   * easiest examples) and, folded away, the rest of its examples; then its
+   * mission packs, each with its picture: those that come with the app and
+   * those kept in this browser from a file (marked so, and `fresh` marked as
+   * just added), and a button to open a pack file.
    */
-  _learnHtml(device, moreOpen, { kept, builtins }) {
+  _learnHtml(device, moreOpen, { kept, builtins }, fresh = null) {
     const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
     const name = getTarget(device)?.name || device
     const boards = EXAMPLE_DEVICES.map(
@@ -1908,78 +1922,159 @@ export class App {
     const all = examplesFor(device)
     const quick = all.slice(0, QUICK_STARTS).map(item).join('')
     const more = all.slice(QUICK_STARTS).map((ex, i) => item(ex, QUICK_STARTS + i)).join('')
-    return `<h3 class="learn-head">${esc(t('learn.quickTitle'))}</h3>
-      <p>${esc(t('learn.quickIntro'))}</p>
+    const ours = new Set(builtins.map((p) => p.id))
+    // A pack's picture: a built-in one's beside its list, a kept one's from its own assets; else a book.
+    const picture = (src) =>
+      src ? `<img class="pack-avatar" src="${esc(src)}" alt="" width="44" height="44" loading="lazy">` : '<span class="pack-avatar pack-avatar-none" aria-hidden="true">📘</span>'
+    const builtinSrc = (p) => (typeof p.avatar === 'string' && /^avatars\/[\w-]+\.(png|jpg|svg)$/.test(p.avatar) ? `learn/packs/${p.avatar}` : '')
+    const card = (attr, p, src, local) =>
+      `<li><button type="button" class="ex-item pack-card${p.id === fresh ? ' is-fresh' : ''}" ${attr}="${esc(p.id)}">${picture(src)}<span class="ex-text"><span class="ex-title">${esc(p.title)}${local ? ` <span class="pack-badge">${esc(t('learn.localBadge'))}</span>` : ''}</span><span class="ex-goal">${esc(p.brief || '')}</span></span></button></li>`
+    const cards = [
+      ...builtins.filter((p) => p.board === device).map((p) => card('data-builtin', p, builtinSrc(p), false)),
+      ...kept.filter((p) => !ours.has(p.id) && p.board === device).map((p) => card('data-pack', p, p.assets?.[p.avatar] || '', true)),
+    ]
+    return `<h3 class="learn-head">${esc(t('learn.boardTitle'))}</h3>
       <div class="ex-boards" role="group" aria-label="${esc(t('examples.boards'))}">${boards}</div>
+      <h3 class="learn-head">${esc(t('learn.quickTitle'))}</h3>
+      <p>${esc(t('learn.quickIntro'))}</p>
       <ol class="ex-list" aria-label="${esc(t('learn.quickLabel', { device: name }))}">${quick}</ol>
       ${more ? `<details class="ex-more"${moreOpen ? ' open' : ''}><summary>${esc(t('learn.more', { device: name }))}</summary>
       <ol class="ex-list" start="${QUICK_STARTS + 1}" aria-label="${esc(t('examples.listLabel', { device: name }))}">${more}</ol></details>` : ''}
-      <h3 class="learn-head learn-packs-head">${esc(t('learn.packsTitle'))}</h3>
-      <p>${esc(t('learn.packsIntro'))}</p>
-      ${(() => {
-        const card = (attr, id, title, goal) =>
-          `<li><button type="button" class="ex-item" ${attr}="${esc(id)}"><span class="ex-num" aria-hidden="true">📘</span><span class="ex-text"><span class="ex-title">${esc(title)}</span><span class="ex-goal">${esc(goal)}</span></span></button></li>`
-        const ours = new Set(builtins.map((p) => p.id))
-        const cards = [
-          ...builtins.map((p) => card('data-builtin', p.id, p.title, t('learn.builtinGoal', { device: getTarget(p.board)?.name || p.board, brief: p.brief }))),
-          ...kept.filter((p) => !ours.has(p.id)).map((p) => card('data-pack', p.id, p.title, p.brief)),
-        ]
-        return cards.length ? `<ul class="ex-list" aria-label="${esc(t('learn.packsTitle'))}">${cards.join('')}</ul>` : ''
-      })()}
-      <button type="button" class="btn btn-small btn-quiet learn-open-file" data-pack-file>${esc(t('learn.openFile'))}</button>`
+      <section class="learn-packs" aria-labelledby="learn-packs-title">
+        <h3 class="learn-packs-title" id="learn-packs-title"><span class="learn-packs-icon" aria-hidden="true">🎓</span> ${esc(t('learn.packsTitle'))}</h3>
+        <p>${esc(t('learn.packsIntro'))}</p>
+        ${cards.length ? `<ul class="ex-list" aria-label="${esc(t('learn.packsFor', { device: name }))}">${cards.join('')}</ul>` : `<p class="learn-packs-none">${esc(t('learn.packsNone', { device: name }))}</p>`}
+        <button type="button" class="btn btn-small btn-quiet learn-open-file" data-pack-file>${esc(t('learn.openFile'))}</button>
+      </section>`
   }
 
   /**
-   * The Learn panel. A picked example opens as a new file beside the open one;
-   * a picked pack opens in the tutorial pane.
+   * Learn: a drawer that flies out from the right, half the screen or more.
+   * The board first, then its quick starts and examples, then its mission
+   * packs. A picked example opens as a new file beside the open one; a picked
+   * pack opens in the tutorial pane. `device` and `fresh` (a pack just opened
+   * from a file, marked in the list) say where to open it.
    */
-  async _openLearn() {
-    let device = this.workspace.targetId || this.pickedTarget
+  async _openLearn({ device = null, fresh = null } = {}) {
+    device ??= this.workspace.targetId || this.pickedTarget
     if (!EXAMPLE_DEVICES.includes(device)) device = EXAMPLE_DEVICES[0]
     const [kept, builtins] = await Promise.all([this.learn.packs().catch((err) => (console.warn('learn', err), [])), this.learn.builtins()])
-    const packs = { kept, builtins }
-    let chosen = null
-    let pack = null
-    let builtin = null
-    const closed = showModal({ title: t('learn.title'), bodyHtml: this._learnHtml(device, false, packs), confirmText: t('examples.close') })
-    const dialog = $('modal')
-    const onClick = (e) => {
-      const board = e.target.closest('[data-ex-device]')
-      if (board) {
-        device = board.dataset.exDevice
-        const moreOpen = !!dialog.querySelector('.ex-more')?.open
-        dialog.querySelector('.modal-body').innerHTML = this._learnHtml(device, moreOpen, packs)
-        dialog.querySelector(`[data-ex-device="${device}"]`).focus()
-        return
-      }
-      const item = e.target.closest('[data-example]')
-      if (item) {
-        chosen = item.dataset.example
-        dialog.close('example')
-      }
-      const keptCard = e.target.closest('[data-pack]')
-      if (keptCard) {
-        pack = keptCard.dataset.pack
-        dialog.close('pack')
-      }
-      const ours = e.target.closest('[data-builtin]')
-      if (ours) {
-        builtin = builtins.find((p) => p.id === ours.dataset.builtin)
-        dialog.close('pack')
-      }
-      if (e.target.closest('[data-pack-file]')) {
-        // Within the click, so the browser lets the file picker open.
-        $('pack-input').click()
-        dialog.close('pack-file')
+    this._learnOn = { device, packs: { kept, builtins }, fresh }
+    this._renderLearn(false)
+    this._setLearnDrawer(true)
+  }
+
+  _renderLearn(moreOpen) {
+    const { device, packs, fresh } = this._learnOn
+    $('learn-drawer-body').innerHTML = this._learnHtml(device, moreOpen, packs, fresh)
+  }
+
+  /** The Learn drawer out or away; away, the keyboard goes back to the Learn button. */
+  _setLearnDrawer(open) {
+    const drawer = $('learn-drawer')
+    if (open === !drawer.hidden && open === (drawer.dataset.open === 'true')) return
+    $('btn-learn').setAttribute('aria-expanded', String(open))
+    // The page under the drawer is out of reach of the keyboard and screen readers while it is out.
+    $('app').inert = open
+    if (open) {
+      drawer.hidden = false
+      $('learn-scrim').hidden = false
+      // On the next frame, so it slides in from the edge.
+      requestAnimationFrame(() => {
+        drawer.dataset.open = 'true'
+        $('learn-scrim').dataset.open = 'true'
+        drawer.querySelector('[data-ex-device][aria-pressed="true"]')?.focus({ preventScroll: true })
+      })
+      return
+    }
+    drawer.dataset.open = 'false'
+    $('learn-scrim').dataset.open = 'false'
+    clearTimeout(this._learnHideTimer)
+    this._learnHideTimer = setTimeout(() => {
+      if (drawer.dataset.open === 'true') return
+      drawer.hidden = true
+      $('learn-scrim').hidden = true
+    }, 250)
+    if (drawer.contains(document.activeElement)) $('btn-learn').focus()
+  }
+
+  /** A click in the Learn drawer: a board, an example, a pack, or a pack file. */
+  _learnClick(e) {
+    const board = e.target.closest('[data-ex-device]')
+    if (board) {
+      this._learnOn.device = board.dataset.exDevice
+      this._renderLearn(!!$('learn-drawer-body').querySelector('.ex-more')?.open)
+      $('learn-drawer-body').querySelector(`[data-ex-device="${this._learnOn.device}"]`).focus()
+      return
+    }
+    if (e.target.closest('[data-pack-file]')) {
+      // Within the click, so the browser lets the file picker open; the drawer stays, to show the pack once it is in.
+      $('pack-input').click()
+      return
+    }
+    const item = e.target.closest('[data-example]')
+    const kept = e.target.closest('[data-pack]')
+    const ours = e.target.closest('[data-builtin]')
+    if (!item && !kept && !ours) return
+    this._setLearnDrawer(false)
+    if (item) return this._openExample(this._learnOn.device, item.dataset.example)
+    if (kept) return this._startPack(kept.dataset.pack)
+    const builtin = this._learnOn.packs.builtins.find((p) => p.id === ours.dataset.builtin)
+    if (builtin) return this._startPack(builtin.id, builtin)
+  }
+
+  /**
+   * A pack picked in Learn. One the student has been in before offers to
+   * Resume, or to Start over (after a word that its progress goes and their
+   * code stays); one never begun just opens.
+   */
+  async _startPack(id, builtin = null) {
+    if (await this.learn.begun(id)) {
+      const title = builtin?.title ?? this._learnOn?.packs.kept.find((p) => p.id === id)?.title ?? id
+      const how = await choose({
+        title: t('learn.resumeTitle', { title }),
+        bodyHtml: t('learn.resumeBodyHtml'),
+        choices: [
+          { value: 'over', label: t('learn.startOver') },
+          { value: 'resume', label: t('learn.resume'), primary: true },
+        ],
+      })
+      if (!how) return
+      if (how === 'over') {
+        const sure = await showModal({
+          title: t('learn.startOverTitle', { title }),
+          bodyHtml: t('learn.startOverBodyHtml'),
+          confirmText: t('learn.startOver'),
+          cancelText: t('learn.keepProgress'),
+        })
+        if (!sure) return
+        await this.learn.startOver(id)
       }
     }
-    dialog.addEventListener('click', onClick)
-    await closed
-    dialog.removeEventListener('click', onClick)
-    if (pack) return this.learn.open(pack)
-    if (builtin) return this.learn.openBuiltin(builtin)
-    if (!chosen || !this._canWrite()) return
+    return builtin ? this.learn.openBuiltin(builtin) : this.learn.open(id)
+  }
 
+  /**
+   * A pack file the student picked: kept, then shown in Learn, marked as from
+   * a file, for them to start. The rest of the pack open now (its second file)
+   * just reopens it where they are.
+   */
+  async _packFile(file) {
+    const pack = await this.learn.keepFile(file)
+    if (!pack) return
+    if (this.learn.packId === pack.id) {
+      this._setLearnDrawer(false)
+      await this.learn.open(pack.id)
+      toast({ kind: 'info', title: t('learn.opened', { title: pack.title }) })
+      return
+    }
+    toast({ kind: 'info', title: t('learn.added', { title: pack.title }) })
+    await this._openLearn({ device: pack.board, fresh: pack.id })
+  }
+
+  /** An example, as a new file beside the open one. */
+  async _openExample(device, chosen) {
+    if (!this._canWrite()) return
     const project = exampleProject(device, chosen)
     const goal = t(`example.${device}.${chosen}.goal`)
     if (!(await this._openAsNewFile(project, fileNameFor(project.name, 'py')))) return

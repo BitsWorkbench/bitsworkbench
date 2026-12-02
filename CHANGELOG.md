@@ -19,6 +19,12 @@ adds a line under **Unreleased**.
 - The terminal is called Terminal, with an icon, a copy button that puts its
   text on the clipboard, and a trash can to clear it. The simulator button has
   an icon of its own, and the file name a document icon.
+- Learn is a drawer that flies out from the right, half the screen or more.
+  The board comes first, and its mission packs follow its examples under
+  "Mission Packs - Tutorial Learning Path", each with its picture. A pack
+  begun before offers Resume or Start over (which warns that the progress
+  goes and the code stays). A pack opened from a file lands in Learn's list,
+  marked Local file, to start from there.
 - One connection button takes the place of Connect and Simulate: it says
   where programs run, Simulation or USB, and its menu switches between them.
   There is no unconnected mode: with no board on USB, or once one is

@@ -70,6 +70,19 @@ export class Library {
     await tx(DONE, 'readwrite', (s) => s.put({ key: `${packId}/${objectiveId}`, goals }))
   }
 
+  /** Whether the student has been in a pack: a place in it, or any goal met. */
+  async begun(id) {
+    if (await this.place(id)) return true
+    const all = await tx(DONE, 'readonly', (s) => s.getAll(IDBKeyRange.bound(`${id}/`, `${id}/￿`)))
+    return all.some((d) => d.goals?.some?.(Boolean))
+  }
+
+  /** Start a pack over: its place and every goal met are forgotten (the pack itself, and the student's files, stay). */
+  async forget(id) {
+    await tx(PLACES, 'readwrite', (s) => s.delete(id))
+    await tx(DONE, 'readwrite', (s) => s.delete(IDBKeyRange.bound(`${id}/`, `${id}/￿`)))
+  }
+
   /** Every objective of a pack with all its goals met, by id. */
   async finished(pack) {
     const all = await tx(DONE, 'readonly', (s) => s.getAll(IDBKeyRange.bound(`${pack.id}/`, `${pack.id}/￿`)))

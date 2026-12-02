@@ -117,6 +117,7 @@ for (const [name, width, height, touch, motion = 'no-preference'] of SIZES) {
   await page.waitForFunction(() => !!window.openCodeBot.device.sim.view?.partBox, null, { timeout: 20000 })
 
   await page.setInputFiles('#pack-input', { name: 'journey.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(PACK)) })
+  await page.click('#learn-drawer .pack-card.is-fresh')
   await page.waitForFunction(() => !document.getElementById('learn-pane').hidden)
   await page.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove()))
   await page.click('#learn-pane [data-mission="0"]')

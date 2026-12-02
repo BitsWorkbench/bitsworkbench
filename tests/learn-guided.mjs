@@ -127,6 +127,8 @@ for (const [name, width, height, touch] of SIZES) {
   const oldFiles = () => page.evaluate(async (names) => Promise.all(names.map((n) => window.openCodeBot.stores.browser.read(n).catch(() => null))), Object.keys(OLD))
 
   await page.setInputFiles('#pack-input', { name: 'guided.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(PACK)) })
+  // The pack lands in Learn's list; starting it from there:
+  await page.click('#learn-drawer .pack-card.is-fresh')
   check(await modal('choice:sim'), 'opening a guided pack asks how its missions run')
   await page.click('#modal[open] button[value="choice:sim"]')
   await page.waitForSelector('.journey-centre [data-journey="begin"]', { timeout: 30000 })
