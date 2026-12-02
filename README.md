@@ -74,8 +74,7 @@ modules of ours, and no simulator.
   prompt, or just before the first Run if it was busy with its own program),
   and the Pins blocks write that Python (`src/device/flavor.js`):
   `machine.Pin`, `ADC` and `time.ticks_ms` on MicroPython; `board`,
-  `digitalio`, `analogio` and `time.monotonic` on the others (Python, in the
-  device menu). Before a
+  `digitalio`, `analogio` and `time.monotonic` on CircuitPython. Before a
   board is connected it is MicroPython, or whatever was set by hand in the
   device menu. Seconds since start and Title Case write
   MicroPython's own forms there too (it has neither `time.monotonic` nor

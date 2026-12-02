@@ -13,9 +13,9 @@ adds a line under **Unreleased**.
   of the others (an example opened beside it, say).
 - BitsWorkbench is no longer called a beta: the mark beside the name and the
   word in the page's title are gone, and Learn's tooltip says what is inside.
-- The app says Python, or MicroPython where the board's own kind matters: the
-  board for any other Python prompt is "Other Python board", speaking
-  MicroPython or Python.
+- The app says Python: the board for any other Python prompt is "Other
+  Python board", and its switch names the firmware it speaks, MicroPython or
+  CircuitPython.
 - The terminal shows only what the device says: no more "Sending your program"
   or the simulator's hello line.
 - A finished mission celebrates louder, with a cheer of its own each time.
