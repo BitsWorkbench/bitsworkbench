@@ -422,14 +422,15 @@ await page.screenshot({ path: `${SHOT_DIR}/ocb-sim.png` })
     const r = el.getBoundingClientRect()
     const shown = [...el.children].filter((c) => c !== more && c.offsetParent)
     const cut = shown.filter((c) => c.getBoundingClientRect().top >= r.bottom - 1).length
-    return { fold: el.dataset.fold, more: !more.hidden, expanded: more.getAttribute('aria-expanded'), label: more.getAttribute('aria-label'), cut, height: Math.round(r.height) }
+    const keys = [...el.querySelectorAll('.sim-buttons')].find((g) => g.offsetParent)?.getBoundingClientRect()
+    return { fold: el.dataset.fold, more: !more.hidden, expanded: more.getAttribute('aria-expanded'), label: more.getAttribute('aria-label'), cut, height: Math.round(r.height), keys: !!keys && keys.bottom <= r.bottom }
   })
   await again.waitForTimeout(300)
   // (the gear, on its second line, opened the bar when it took the focus above)
   if ((await bar()).fold === 'open') await again.click('.sim-more')
   await again.waitForTimeout(200)
   const folded = await bar()
-  if (folded.fold !== 'folded' || !folded.more || folded.expanded !== 'false' || folded.label !== 'More controls' || folded.cut === 0) problems.push(`sim bar: at phone width not folded to its first line: ${JSON.stringify(folded)}`)
+  if (folded.fold !== 'folded' || !folded.more || folded.expanded !== 'false' || folded.label !== 'More controls' || folded.cut === 0 || !folded.keys) problems.push(`sim bar: at phone width not folded to its first line, with the board's buttons on it: ${JSON.stringify(folded)}`)
   await again.click('.sim-more')
   await again.waitForTimeout(200)
   const unfolded = await bar()

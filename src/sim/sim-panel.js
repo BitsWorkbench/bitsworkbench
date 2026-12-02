@@ -130,7 +130,7 @@ export class SimPanel {
       if (this.bar.dataset.fold !== 'folded') return
       const items = [...this.bar.children]
       const item = items.find((el) => el.contains(e.target))
-      const top = items.find((el) => el.offsetParent !== null)?.offsetTop ?? 0
+      const top = Math.min(...items.filter((el) => el !== this.more && el.offsetParent !== null).map((el) => el.offsetTop))
       if (item && item !== this.more && item.offsetTop > top + 4) {
         this.barOpen = true
         this.fold()
@@ -153,10 +153,11 @@ export class SimPanel {
     const phone = matchMedia(PHONE).matches
     bar.dataset.fold = phone ? 'measure' : ''
     const shown = [...bar.children].filter((el) => el !== this.more && el.offsetParent !== null)
-    const top = shown[0]?.offsetTop ?? 0
+    // (the first line on screen: on a phone the board's buttons are ordered first)
+    const top = shown.length ? Math.min(...shown.map((el) => el.offsetTop)) : 0
     const wraps = phone && shown.some((el) => el.offsetTop > top + 4)
     const first = shown.filter((el) => el.offsetTop <= top + 4).map((el) => el.offsetHeight)
-    bar.style.setProperty('--sim-row', `${Math.max(30, ...first)}px`)
+    bar.style.setProperty('--sim-row', `${first.length ? Math.max(...first) : 30}px`)
     bar.dataset.fold = !wraps ? '' : this.barOpen ? 'open' : 'folded'
     bar.scrollTop = 0
     this.more.hidden = !wraps
