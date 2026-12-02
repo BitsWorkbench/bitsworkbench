@@ -151,6 +151,15 @@ const mistakes = [
   const j = pack.missions[0].flow.at(-1)
   check('a journey reads, with its xp and board filled in', j.type === 'journey' && j.xp === 5 && j.board === raw.board && j.chapters[0].steps.length === 2)
 }
+// A step's place in Python (pyTo) when it is not the one `to` names: `end` is under the program's last line.
+{
+  const raw = good()
+  raw.missions[0].flow.push(journey({ to: 'after:time.sleep(...)', pyTo: 'end', fx: ['ghost'] }))
+  check('a step with pyTo: end reads', problemsOf(raw).length === 0, JSON.stringify(problemsOf(raw)))
+  const bad = good()
+  bad.missions[0].flow.push(journey({ pyTo: 'banana' }))
+  check('a pyTo that is no place is a problem', problemsOf(bad).some((p) => /pyTo/.test(p)), JSON.stringify(problemsOf(bad)))
+}
 
 for (const [label, expected, change, rawText] of mistakes) {
   let problems

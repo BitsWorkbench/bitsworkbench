@@ -14,6 +14,7 @@ import { Coach } from './coach.js'
 
 export const FINISHED = '$done' // in a journey's progress: the finish was reached
 const PAN_TIP = 'opencodebot.journey.panTip.v1' // set once the tip on sliding the blocks area has shown
+const DROP_ROOM = 56 // px under where a block goes: the block, and the hand dropping it
 
 /** A title as a Python file's stem: "Light Show" is light_show. */
 const stemOf = (title) => {
@@ -228,7 +229,8 @@ export class Journey extends EventTarget {
   _keepClear(s) {
     // Pointing at where the block goes (after a drop elsewhere): that is the place itself, not one to shy from.
     if (this._atSlot) return []
-    if (s.to) return this.places.boxes(s.to)
+    // Where the block goes, and the room it takes under that spot as the hand lets it go.
+    if (s.to) return this.places.boxes(s.to).map((b) => ({ ...b, h: b.h + DROP_ROOM }))
     if (s.point?.startsWith('palette-item:')) {
       const program = this.places.boxes('program')
       if (program.length) return program

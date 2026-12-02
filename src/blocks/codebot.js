@@ -168,9 +168,11 @@ defineBlocks([
       nextStatement: null,
       style: 'lights_blocks',
     },
+    // The byte in binary, one digit for each LED, so a student can change one.
+    // (The dropdown's values stay as projects saved them.)
     python: (block) => {
       bot()
-      return `leds.user(${block.getFieldValue('ON')})\n`
+      return `leds.user(${block.getFieldValue('ON') === '0x00' ? '0b00000000' : '0b11111111'})\n`
     },
   },
   {

@@ -1232,8 +1232,13 @@ function sameLeaf(a, b) {
     const x = decode(a.text)
     return x !== null && x === decode(b.text)
   }
+  // Whole numbers by value, however written: a student's 0xFF or 255 is the block's 0b11111111.
+  if (a.name === 'Number' && b.name === 'Number' && INT.test(a.text) && INT.test(b.text)) return Number(a.text.replace(/_/g, '')) === Number(b.text.replace(/_/g, ''))
   return a.text === b.text
 }
+
+/** A Python integer literal: decimal, hex, octal or binary. */
+const INT = /^(?:0[xX][\da-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|[1-9][\d_]*|0[0_]*)$/
 
 /**
  * The value of a plain Python string literal, or null for one this does not

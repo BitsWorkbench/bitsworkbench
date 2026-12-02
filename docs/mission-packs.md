@@ -184,6 +184,7 @@ Each step is either something to do or a question:
 | `point` | Where the coach points: a place (below). Left out, the bubble sits over the simulator. |
 | `palette` | For a `palette-item`: its category's id, opened for the student when the step starts. |
 | `to` | For a block to drag: where it goes, as a place (`after:display.show(...)`). |
+| `pyTo` | In Python, where the card goes, if not the line `to` names: a place, such as `end` (under the program's last line). A `ghost` step marks it with a drop line and an arrow. |
 | `do` | What meets the step: any check (above), including two events for journeys: `orbit` (the student turned the simulator's camera 45 degrees, by dragging or with the arrow keys) and `palette` (opened a category; `"name"` its id). In blocks, a step's checks see only the blocks snapped into the program (hanging from its start, a function or an event): a block still being dragged, or dropped loose beside the program, does not meet it. Left out, the step is one to read: its bubble has Next at once. |
 | `ask`, `answers` | Instead of `say`, `point` and `do`: a question in the bubble, as in a quiz. |
 | `goal` | Markdown, a few words: the step as a goal in the goals HUD over the simulator ("Run your program"). Left out, the first sentence of `say`. |

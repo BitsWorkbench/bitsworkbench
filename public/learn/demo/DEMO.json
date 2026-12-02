@@ -53,6 +53,7 @@
                   "point": "palette-item:leds.user(...)",
                   "palette": "lights",
                   "to": "after:time.sleep(...)",
+                  "pyTo": "end",
                   "do": { "has": "leds.user(...)" },
                   "fx": ["ghost"],
                   "cheer": "--Blocks--Snapped in.--/Blocks----Python--Code added.--/Python--"
@@ -61,8 +62,8 @@
                 {
                   "id": "DEMO_ask",
                   "mode": "python",
-                  "ask": "Which line drives CodeBot?",
-                  "answers": [{ "a": "`leds.user(0xFF)`" }, { "a": "`motors.run(LEFT, 100)`", "correct": true }, { "a": "`import time`" }]
+                  "ask": "Which line moves CodeBot?",
+                  "answers": [{ "a": "`leds.user(0b11111111)`" }, { "a": "`motors.run(LEFT, 100)`", "correct": true }, { "a": "`import time`" }]
                 }
               ]
             }
