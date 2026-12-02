@@ -660,6 +660,8 @@ Le acabas de decir a una máquina qué hacer, y te hizo caso. ¡Sigue así!`,
 
   // El panel del simulador
   'simPanel.bar': 'Simulador',
+  'simPanel.more': 'Más controles',
+  'simPanel.fewer': 'Menos controles',
   'simPanel.camera': 'Cámara',
   'simPanel.cam.rotate': 'Girar',
   'simPanel.cam.chase': 'Seguir',

@@ -414,6 +414,31 @@ await page.screenshot({ path: `${SHOT_DIR}/ocb-sim.png` })
   })
   if (fit.left < 0 || fit.right > fit.width || fit.scroll > fit.width || fit.height < 200 || !fit.onTop) problems.push(`settings: at phone width ${JSON.stringify(fit)}`)
   await again.screenshot({ path: `${SHOT_DIR}/ocb-sim-settings-phone.png` })
+  await again.keyboard.press('Escape')
+  // a phone: the bar under the view wraps, so it shows its first line and a button for the rest
+  const bar = () => again.evaluate(() => {
+    const el = document.querySelector('.sim-bar')
+    const more = el.querySelector('.sim-more')
+    const r = el.getBoundingClientRect()
+    const shown = [...el.children].filter((c) => c !== more && c.offsetParent)
+    const cut = shown.filter((c) => c.getBoundingClientRect().top >= r.bottom - 1).length
+    return { fold: el.dataset.fold, more: !more.hidden, expanded: more.getAttribute('aria-expanded'), label: more.getAttribute('aria-label'), cut, height: Math.round(r.height) }
+  })
+  await again.waitForTimeout(300)
+  const folded = await bar()
+  if (folded.fold !== 'folded' || !folded.more || folded.expanded !== 'false' || folded.label !== 'More controls' || folded.cut === 0) problems.push(`sim bar: at phone width not folded to its first line: ${JSON.stringify(folded)}`)
+  await again.click('.sim-more')
+  await again.waitForTimeout(200)
+  const unfolded = await bar()
+  if (unfolded.fold !== 'open' || unfolded.expanded !== 'true' || unfolded.label !== 'Fewer controls' || unfolded.cut !== 0 || unfolded.height <= folded.height) problems.push(`sim bar: the button does not show the rest: ${JSON.stringify(unfolded)}`)
+  await again.click('.sim-more')
+  await again.waitForTimeout(200)
+  if ((await bar()).fold !== 'folded') problems.push('sim bar: the button does not fold it again')
+  await again.setViewportSize({ width: 1440, height: 900 })
+  await again.waitForTimeout(400)
+  const wide = await bar()
+  if (wide.fold !== '' || wide.more || wide.cut !== 0) problems.push(`sim bar: on a wide screen it shows all of itself, with no button: ${JSON.stringify(wide)}`)
+  else console.log('sim-ui: at phone width the bar shows its first line, and its button opens and folds the rest')
   await again.close()
 
   // back to the defaults for what follows

@@ -9,6 +9,8 @@ import { SettingsPanel } from './settings-panel.js'
 import { t, tHtml } from '../i18n/index.js'
 
 const SPEEDS = [0.5, 1, 2, 4]
+// A phone's width, where the bar folds to its first line (the app's own breakpoint).
+const PHONE = '(max-width: 600px)'
 
 // CodeSpace's icons for the room, the camera and centring it (Material Icons,
 // Apache License 2.0: filter_hdr, videocam, center_focus_strong).
@@ -66,6 +68,7 @@ export class SimPanel {
         <a class="sim-chip sim-boards" data-for="codex codeair" href="./boards.html" target="_blank" rel="noopener" title="${tHtml('simPanel.moreBoardsTitle')}">${tHtml('simPanel.moreBoards')}</a>
         <button type="button" class="sim-chip sim-reset" data-for="codebot codeair" title="${tHtml('simPanel.reset')}"><span aria-hidden="true">↺</span> ${tHtml('simPanel.resetShort')}</button>
         <button type="button" class="icon-btn sim-gear" ${both('settings.open')}>⚙️</button>
+        <button type="button" class="icon-btn sim-more" aria-expanded="false" hidden></button>
       </div>`
     const q = (s) => host.querySelector(s)
     this.stage = q('.sim-stage')
@@ -113,6 +116,41 @@ export class SimPanel {
 
     sim.addEventListener('state', () => this.refresh())
     sim.addEventListener('device', () => this.refresh())
+
+    // A bar too long for one line (a phone) shows its first, and a button for the rest.
+    this.more = q('.sim-more')
+    this.more.addEventListener('click', () => {
+      this.barOpen = !this.barOpen
+      this.fold()
+    })
+    // Folding changes the bar's height, never its width: only a new width is a reason to measure again.
+    new ResizeObserver(([e]) => {
+      const w = Math.round(e.contentRect.width)
+      if (w === this.barWidth) return
+      this.barWidth = w
+      requestAnimationFrame(() => this.fold())
+    }).observe(this.bar)
+  }
+
+  /** On a phone, one line of the bar or all of it: folded when it wraps, unless the student opened it. */
+  fold() {
+    const bar = this.bar
+    if (bar.hidden) return
+    // Measured with room kept for the button, so showing it does not change the answer.
+    const phone = matchMedia(PHONE).matches
+    bar.dataset.fold = phone ? 'measure' : ''
+    const shown = [...bar.children].filter((el) => el !== this.more && el.offsetParent !== null)
+    const top = shown[0]?.offsetTop ?? 0
+    const wraps = phone && shown.some((el) => el.offsetTop > top + 4)
+    const first = shown.filter((el) => el.offsetTop <= top + 4).map((el) => el.offsetHeight)
+    bar.style.setProperty('--sim-row', `${Math.max(30, ...first)}px`)
+    bar.dataset.fold = !wraps ? '' : this.barOpen ? 'open' : 'folded'
+    this.more.hidden = !wraps
+    const label = t(this.barOpen ? 'simPanel.fewer' : 'simPanel.more')
+    this.more.textContent = this.barOpen ? '⌃' : '⌄'
+    this.more.title = label
+    this.more.setAttribute('aria-label', label)
+    this.more.setAttribute('aria-expanded', String(!!this.barOpen))
   }
 
   refresh() {
@@ -124,5 +162,6 @@ export class SimPanel {
     if (on) this.roomSelect.value = this.sim.room ?? KINDS[this.sim.targetId]?.env
     if (!on) this.settings.close({ focus: false })
     this.settings.refresh()
+    requestAnimationFrame(() => this.fold())
   }
 }

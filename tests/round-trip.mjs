@@ -222,6 +222,20 @@ const types = (shape) => JSON.stringify(shape).match(/"type":"\w+"/g).map((s) =>
   const types = JSON.stringify(bot.shape)
   check(['codebot_led_set', 'codebot_ls_led_set', 'codebot_ls_leds_pattern', 'codebot_motors_enable'].every((t) => types.includes(`"${t}"`)) && !types.includes('ocb_python'), 'LEDs by a variable, a line sensor pattern and motor power are blocks')
   check(bot.back.includes('leds.ls(0b01110)'), 'and the pattern stays binary')
+  // The top LEDs' byte is written in binary, a digit for each LED; typed in hex or as a
+  // number it is the same block, and comes back in binary.
+  for (const [typed, back, type] of [
+    ['0b11111111', '0b11111111', 'codebot_leds_all'],
+    ['0xFF', '0b11111111', 'codebot_leds_all'],
+    ['255', '0b11111111', 'codebot_leds_all'],
+    ['0b00000000', '0b00000000', 'codebot_leds_all'],
+    ['0x00', '0b00000000', 'codebot_leds_all'],
+    ['0b10100101', '0b10100101', 'codebot_leds_pattern'],
+  ]) {
+    const r = await from(`from botcore import *\nleds.user(${typed})\n`)
+    const block = r.shape[0].inputs.DO
+    check(block?.type === type && r.back.includes(`leds.user(${back})`), `leds.user(${typed}) is ${type} and comes back as leds.user(${back}) (${block?.type}: ${r.back.match(/leds\.user\(.*\)/)?.[0]})`)
+  }
   await board('codex')
   const cx = await from('from codex import *\ndisplay.show(pics.HEART)\naudio.mp3("sounds/africa")\n')
   const cxt = JSON.stringify(cx.shape)
@@ -336,11 +350,11 @@ const types = (shape) => JSON.stringify(shape).match(/"type":"\w+"/g).map((s) =>
 }
 {
   // Comments go on blocks, and a note's own name is not a comment.
-  const r = await from('from botcore import *\n# lights on\nleds.user(0xFF)  # all of them\nspkr.pitch(440)\n# the end\n')
+  const r = await from('from botcore import *\n# lights on\nleds.user(0b11111111)  # all of them\nspkr.pitch(440)\n# the end\n')
   const leds = r.shape[0].inputs.DO
   check(leds.comment === 'lights on\nall of them', 'comments above and at the end of a line go on that line\'s block')
   check(!leds.next.comment, 'a comment after the last line is on no block')
-  check(r.back.includes('# lights on\nleds.user(0xFF)  # all of them\n'), `and come back where they were, above and at the end of the line${r.back.includes('# all of them') ? '' : ': ' + r.back}`)
+  check(r.back.includes('# lights on\nleds.user(0b11111111)  # all of them\n'), `and come back where they were, above and at the end of the line${r.back.includes('# all of them') ? '' : ': ' + r.back}`)
   const notes = await page.evaluate(() => window.openCodeBot.workspace.workspace.getTopComments().map((c) => c.getText()))
   check(JSON.stringify(notes) === '["the end"]', `it is a note on the workspace (${JSON.stringify(notes)})`)
   check(r.back.endsWith('spkr.pitch(440)\n\n# the end\n'), 'written after the program')

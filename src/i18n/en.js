@@ -680,6 +680,8 @@ You just told a machine what to do, and it listened. Keep going!`,
 
   // The simulator's panel
   'simPanel.bar': 'Simulator',
+  'simPanel.more': 'More controls',
+  'simPanel.fewer': 'Fewer controls',
   'simPanel.camera': 'Camera',
   'simPanel.cam.rotate': 'Rotate',
   'simPanel.cam.chase': 'Chase',

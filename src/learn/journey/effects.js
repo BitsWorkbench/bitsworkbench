@@ -4,7 +4,9 @@
  * moment, drawn in a layer of its own over the app that never takes a click.
  *
  *   ghost                   while a block step waits: the block flies from
- *                           the palette to where it goes (`to`), with a hand
+ *                           the palette to where it goes (`to`), with a hand;
+ *                           in Python, an arrow at the line where the card
+ *                           goes (`pyTo`, else `to`), marked as a drop line
  *   beam <place> > <place>  once met: a line of light from one place to
  *                           another (to each part, for `part:`)
  *   zoom <place>            once met: a magnifier on the board's screen
@@ -71,6 +73,8 @@ export class Effects {
   /** A step waits for the student: its waiting effects; `again`, played on request. */
   waiting(step, { again = false } = {}) {
     if (again) this.clear()
+    // In Python a card goes where the program's text says: a drop line there, and an arrow at it.
+    if (this._python() && step.fx?.some((f) => name(f) === 'ghost')) this.dropLine(step)
     for (const fx of step.fx || []) {
       if (!WAITING.includes(name(fx)) || !this._plays(fx)) continue
       if (name(fx) === 'ghost') this.slot(step)
@@ -98,6 +102,29 @@ export class Effects {
     place()
     clearInterval(this.slotTimer)
     this.slotTimer = setInterval(() => (el.isConnected ? place() : clearInterval(this.slotTimer)), 250)
+  }
+
+  /**
+   * Where a Python card goes: a dashed line between the program's lines, and
+   * an arrow pointing at it from the left, for as long as the step waits,
+   * following the line as the editor scrolls.
+   */
+  dropLine(step) {
+    const where = step.pyTo || step.to
+    if (!where) return
+    const line = this._add('div', 'journey-fx-drop', { x: 0, y: 0, w: 0, h: 0 })
+    const arrow = this._add('div', 'journey-fx-drop-arrow', { x: 0, y: 0, w: 0, h: 0 })
+    arrow.textContent = '➜'
+    const place = () => {
+      const to = this.places.resolve(where)?.box
+      line.hidden = arrow.hidden = !to
+      if (!to) return
+      Object.assign(line.style, { left: `${to.x}px`, top: `${to.y - 2}px`, width: `${Math.max(to.w, 200)}px`, height: '4px' })
+      Object.assign(arrow.style, { left: `${to.x - 30}px`, top: `${to.y - 14}px`, width: '26px', height: '26px' })
+    }
+    place()
+    clearInterval(this.slotTimer)
+    this.slotTimer = setInterval(() => (line.isConnected ? place() : clearInterval(this.slotTimer)), 250)
   }
 
   /** A step is met: the effects that answer it. */

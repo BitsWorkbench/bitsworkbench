@@ -3,22 +3,24 @@
  * of the block palette and the Python palette shows only its colour and its
  * emoji. A small category keeps its name for screen readers, and shows it as
  * a tooltip. One button at the palettes' foot switches both; this browser
- * remembers which.
+ * remembers which. Until the student chooses, a phone's palettes start small.
  */
 import { t } from '../i18n/index.js'
 
-const KEY = 'opencodebot.palette.v1' // 'small', or nothing for full
+const KEY = 'opencodebot.palette.v1' // 'small' or 'full'; nothing: small on a phone, else full
+const PHONE = '(max-width: 600px)'
 
 /**
  * `root`, the element holding both palettes; `button`, the switch;
  * `onChange()` after the size changes, for the editor to fit again.
  */
 export function installPaletteSize({ root, button, onChange }) {
-  let small = false
+  let small = matchMedia(PHONE).matches
   try {
-    small = localStorage.getItem(KEY) === 'small'
+    const chosen = localStorage.getItem(KEY)
+    if (chosen) small = chosen === 'small'
   } catch {
-    // Storage blocked: full size, every time.
+    // Storage blocked: by the screen's size, every time.
   }
 
   // The categories are drawn again when the board, a CodeTrek or My blocks changes.
@@ -52,8 +54,7 @@ export function installPaletteSize({ root, button, onChange }) {
   button.addEventListener('click', () => {
     small = !small
     try {
-      if (small) localStorage.setItem(KEY, 'small')
-      else localStorage.removeItem(KEY)
+      localStorage.setItem(KEY, small ? 'small' : 'full')
     } catch {
       // Storage blocked: it holds until the page reloads.
     }

@@ -20,7 +20,8 @@
  * The same places work in Python, so a step is written once: there `palette:`
  * is the Python palette's category, `palette-item:` its card, `block:` the
  * editor's line whose statement matches, `field:` the first string or number
- * in it, and `after:` the line under it.
+ * in it, and `after:` the line under it. `end` is Python's only: the line
+ * under the program's last, where a card dropped at the end goes.
  */
 import * as Blockly from 'blockly/core'
 import { generatePython, generateWithLines } from '../../blocks/generate.js'
@@ -37,7 +38,7 @@ function boxOf(el) {
 }
 
 /** The places that are the editor's or the Python palette's in Python. */
-const PY_KINDS = new Set(['palette', 'palette-item', 'block', 'field', 'after', 'program'])
+const PY_KINDS = new Set(['palette', 'palette-item', 'block', 'field', 'after', 'program', 'end'])
 /** A string or a number in a line of Python: what `field:` points at there. */
 const LITERAL = /(["'])(?:\\.|(?!\1).)*\1|(?<![\w.])\d+(?:\.\d+)?\b/
 
@@ -181,6 +182,17 @@ export class Places {
       for (let n = 1; n <= doc.lines; n++) right = Math.max(right, view.coordsAtPos(doc.line(n).to)?.right ?? 0)
       const box = clip({ x: first.left, y: first.top, w: right - first.left, h: last.bottom - first.top }, area)
       return box && { box, el: view.contentDOM, side: 'right' }
+    }
+    if (kind === 'end') {
+      // The line under the program's last line of code, where a card dropped at the end goes.
+      const doc = view?.state.doc
+      if (!doc) return null
+      let n = doc.lines
+      while (n > 1 && !doc.line(n).text.trim()) n--
+      const last = view.coordsAtPos(doc.line(n).from)
+      if (!last) return null
+      const box = { x: last.left, y: last.bottom, w: 160, h: last.bottom - last.top }
+      return within(box, boxOf(view.scrollDOM)) ? { box, el: null, side: 'right' } : null
     }
     const at = view && this._pyStatement(view, arg)
     if (!at) return null

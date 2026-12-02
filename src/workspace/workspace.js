@@ -120,8 +120,23 @@ export class BlockWorkspace extends EventTarget {
     const before = this._places()
     Blockly.serialization.workspaces.load(state, this.workspace)
     this._keepPlaces(before, state)
-    this.workspace.scrollCenter()
+    this.showProgram()
     this.dispatchEvent(new CustomEvent('change'))
+  }
+
+  /**
+   * The program in view: centred, but a program wider or taller than the view
+   * (a phone's) shows its left edge and its top, where it starts.
+   */
+  showProgram() {
+    const ws = this.workspace
+    ws.scrollCenter()
+    const box = ws.getBlocksBoundingBox()
+    const view = ws.getMetricsManager().getViewMetrics(true)
+    const margin = 12
+    const dx = Math.max(0, view.left + margin - box.left) * ws.scale
+    const dy = Math.max(0, view.top + margin - box.top) * ws.scale
+    if (dx || dy) ws.scroll(ws.scrollX + dx, ws.scrollY + dy)
   }
 
   /** The stacks and notes on the canvas, top to bottom. */
