@@ -186,7 +186,7 @@ export class App {
     // A board that is already plugged in and paired can just come back.
     this._autoConnecting = this.device.autoConnect().catch(() => false)
     // The simulator comes back if it was on when the page went (a board plugged in takes over, as ever).
-    if (kind === 'sim' || panels().sim) this._useSim({ show: kind === 'sim', quiet: true })
+    if (kind === 'sim' || (this.alwaysOn && panels().sim)) this._useSim({ show: kind === 'sim', quiet: true })
   }
 
   /** Nothing connected (a board on USB unplugged, or none paired): the simulator takes over. */
