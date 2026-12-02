@@ -95,6 +95,13 @@
 .sim-rotate-reset { padding: 3px 6px; }
 .sim-rotate :focus-visible { outline: 3px solid var(--sky); outline-offset: 1px; }
 
+/* The name over the room's axes in the view's upper right (view.js _compass). */
+.sim-compass {
+  position: absolute; right: 6px; top: 4px; width: min(130px, 33%); z-index: 2; pointer-events: none;
+  text-align: center; font: 700 12px var(--font-body, system-ui, sans-serif); color: var(--ink);
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff;
+}
+
 /* CodeX's keys in the bar: its direction pad, then B and A. */
 .cx-pad { display: inline-flex; gap: 2px; margin-right: 4px; }
 .cx-btn { min-width: 30px; padding: 3px 6px; }
