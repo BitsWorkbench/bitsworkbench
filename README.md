@@ -5,8 +5,8 @@
 from [Firia Labs](https://firialabs.com)
 
 BitsWorkbench lets a teacher plug in a **CodeBot**, **CodeX** or **CodeAIR**, snap
-some blocks together, and press Run. No board yet? Press Simulate and the
-program runs on a simulated one. No install, no accounts, no setup: just a
+some blocks together, and press Run. No board yet? The program runs on a
+simulated one until a board is picked on USB. No install, no accounts, no setup: just a
 web page, and a USB cable when there is a board.
 
 **▶ [Open BitsWorkbench](https://bitsworkbench.org/)**: nothing to
@@ -37,7 +37,10 @@ examples for each board and the first missions of Firia Labs' courses, free.
 
 ## No device? Simulate one
 
-Press **🎮 Simulate** to run your program on a simulated CodeBot (it drives,
+The connection button in the top bar says where programs run: **Simulation**,
+or **USB** for a board plugged in; its menu switches between them. There is no
+unconnected mode: with no board on USB (or once one is unplugged) programs run
+on a simulated CodeBot (it drives,
 sees lines and walls, lights up and beeps), CodeX (its screen, buttons, lights
 and sound; the screen goes full screen for a class, with the arrow keys and A
 and B as its buttons) or CodeAIR (it flies; the published site is built with
@@ -63,7 +66,7 @@ not one a browser can open.
 ### A MicroPython / CircuitPython board
 
 Pick **MicroPython / CircuitPython board** for any board with a Python prompt
-over USB, such as a Raspberry Pi Pico. Connect then lists every serial port.
+over USB, such as a Raspberry Pi Pico. Picking USB then lists every serial port.
 The app expects nothing of the board but its REPL: no firmware, files or
 modules of ours, and no simulator.
 
@@ -101,10 +104,10 @@ Chromebook**, served over `https://` (or `http://localhost` while developing).
 The simulator runs in current Chrome, Edge, Safari (so on an iPad) and Firefox.
 Where the browser has WebAssembly's JavaScript Promise Integration (JSPI; Chrome
 and Edge 137 and later) it runs on that; elsewhere it fetches a larger build of
-the same MicroPython the first time Simulate is pressed (`src/sim/support.js`,
+the same MicroPython the first time the simulator starts (`src/sim/support.js`,
 `sim/DESIGN.md` section 1). Safari and Firefox cannot connect to a device. A
 browser with WebAssembly turned off (Safari's Lockdown Mode) can still build
-blocks and show the Python, and pressing Simulate says why it cannot start.
+blocks and show the Python, and picking Simulation says why it cannot start.
 
 ## Running it yourself
 

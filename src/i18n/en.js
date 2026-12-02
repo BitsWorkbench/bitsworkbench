@@ -15,8 +15,12 @@ export default {
   // The top bar
   'chip.pick': 'Pick a device',
   'chip.menuHead': 'I am using a…',
-  'btn.connect': 'Connect',
-  'btn.disconnect': 'Disconnect',
+  'conn.title': 'Where your program runs: the simulator, or a device on USB',
+  'conn.sim': 'Simulation',
+  'conn.simSub': 'A simulated device, right here on screen',
+  'conn.usb': 'USB',
+  'conn.usbSub': 'A real device, plugged into this computer',
+  'conn.usbOff': 'USB, not connected',
   'btn.run': 'Run',
   'btn.stop': 'Stop',
   'btn.pause': 'Pause',
@@ -49,7 +53,7 @@ export default {
   'term.resizeLabel': 'Resize the terminal. Use the up and down arrow keys.',
   'term.hintHtml': 'Type here to chat with your device. <kbd>Ctrl</kbd>+<kbd>C</kbd> stops a program.',
   'term.greeting': 'Hi! This is a live Python prompt on your device.',
-  'term.greetingHint': 'Plug a device in, press Connect, and start typing.',
+  'term.greetingHint': 'Type here and press Enter. For a real device, pick USB from the Simulation button.',
   'term.connected': '{device} connected, firmware {version} ({date})',
   'term.disconnected': 'Device disconnected.',
 
@@ -60,7 +64,7 @@ export default {
   'status.loading': 'Sending',
   'status.running': 'Running',
   'status.error': 'Oops',
-  'status.start': 'Plug in your device with a USB cable, then press Connect. No device? Press Simulate.',
+  'status.start': 'Your programs run in the simulator. For a real device, plug it in and pick USB from the Simulation button.',
   'status.sendingPct': 'Sending your program… {pct}%',
   'status.programError': '{name}: {message}',
 
@@ -88,7 +92,7 @@ export default {
   'run.wrongDetail': 'Your project uses {names} blocks, but a {device} is plugged in.',
   'error.atLine': '(Python line {line})',
   'pick.otherTitle': 'A different device is plugged in',
-  'pick.otherDetail': 'Unplug the {device} first, or press Connect again after swapping.',
+  'pick.otherDetail': 'Unplug the {device} first, or pick USB again after swapping.',
   'leave.boardTitle': 'Disconnect the {device}?',
   'leave.simTitle': 'Close the {device} simulator?',
   'leave.bodyHtml': '<p>One device at a time: switching disconnects the {device}.</p>',
@@ -243,13 +247,13 @@ export default {
     <h3>Getting connected</h3>
     <ul>
       <li>Use Chrome or Edge on a computer or Chromebook. They can talk to USB devices.</li>
-      <li>Plug the device in, press <strong>Connect</strong>, then choose it from the list the browser shows.</li>
-      <li>If the device stops answering, unplug it, plug it back in, and press Connect again.</li>
+      <li>Plug the device in, open the <strong>Simulation</strong> button and pick <strong>USB</strong>, then choose the device from the list the browser shows.</li>
+      <li>If the device stops answering, unplug it, plug it back in, and pick USB again.</li>
     </ul>
     <h3>No device?</h3>
     <ul>
-      <li>Press <strong>Simulate</strong> to run your program on a simulated device,
-        then <strong>Run</strong>. Press <strong>Stop simulator</strong> to go back to a real device.</li>
+      <li>Your program runs on a simulated device until you pick USB: press <strong>Run</strong> and watch.
+        From a real device, pick <strong>Simulation</strong> from the same button to go back.</li>
       <li>For a ready-made program, press <strong>Learn</strong> and pick an example.</li>
     </ul>
     <h3>Running your program</h3>
@@ -393,12 +397,12 @@ export default {
   'usb.ready': 'Ready when you are!',
   'usb.finished': 'Program finished.',
   'usb.notConnectedTitle': 'No device connected',
-  'usb.notConnectedDetail': 'Press Connect and pick your board first.',
+  'usb.notConnectedDetail': 'Pick USB from the connection button, and choose your board, first.',
   'usb.sending': 'Sending your program…',
   'usb.running': 'Your program is running!',
   'usb.stopped': 'Stopped.',
   'usb.notAnsweringTitle': "Your {device} isn't answering",
-  'usb.notAnsweringDetail': 'Unplug the USB cable, plug it back in, then press Connect again.',
+  'usb.notAnsweringDetail': 'Unplug the USB cable, plug it back in, then pick USB again.',
   'usb.loadFailedTitle': "That program didn't load",
   'usb.tryAgain': 'Please try again.',
   'usb.saved': 'Saved {file}.',
@@ -625,9 +629,6 @@ You just told a machine what to do, and it listened. Keep going!`,
   'example.generic.button.goal': 'Light the LED while a button wired from pin GP14 to ground is pressed.',
 
   // The simulator, in the app
-  'btn.simulate': 'Simulate',
-  'btn.simulateTitle': 'Try your program on a simulated device',
-  'btn.stopSimulator': 'Stop simulator',
   'sim.regionLabel': 'Simulator',
   'kind.sim': 'Simulator',
   'sim.noneYetDetail': 'The simulator has CodeBot, CodeX and CodeAIR so far.',

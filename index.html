@@ -51,12 +51,22 @@
           <button id="btn-learn" class="btn btn-learn" type="button" data-i18n-attr="title=btn.learnTitle">
             <span class="btn-emoji" aria-hidden="true">🧭</span><span class="btn-text" data-i18n="btn.learn"></span>
           </button>
-          <button id="btn-connect" class="btn btn-connect">
-            <span class="btn-emoji" aria-hidden="true">🔌</span><span class="btn-text" data-i18n="btn.connect"></span>
-          </button>
-          <button id="btn-sim" class="btn btn-sim" data-i18n-attr="title=btn.simulateTitle">
-            <span class="btn-emoji" aria-hidden="true"><img class="sim-icon" src="./icons/simulator.svg" alt="" width="20" height="20" /></span><span class="btn-text" data-i18n="btn.simulate"></span>
-          </button>
+          <!-- One connection: the simulator or a device on USB, picked from its menu. -->
+          <div class="conn-wrap">
+            <button id="btn-conn" class="btn btn-conn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="conn-menu" data-i18n-attr="title=conn.title">
+              <span class="btn-emoji conn-icon" aria-hidden="true"><img class="sim-icon" src="./icons/simulator.svg" alt="" width="20" height="20" /><span class="usb-icon" hidden>🔌</span></span><span class="btn-text" id="conn-label" data-i18n="conn.sim"></span><span class="conn-dot" aria-hidden="true"></span><span class="conn-caret" aria-hidden="true">▾</span>
+            </button>
+            <div id="conn-menu" class="device-menu conn-menu" role="menu" data-i18n-attr="aria-label=conn.title" hidden>
+              <button id="btn-sim" type="button" role="menuitemradio" aria-checked="false">
+                <img class="conn-item-icon" src="./icons/simulator.svg" alt="" width="22" height="22" />
+                <span><span class="dm-title" data-i18n="conn.sim"></span><span class="dm-sub" data-i18n="conn.simSub"></span></span>
+              </button>
+              <button id="btn-connect" type="button" role="menuitemradio" aria-checked="false">
+                <span class="conn-item-icon" aria-hidden="true">🔌</span>
+                <span><span class="dm-title" data-i18n="conn.usb"></span><span class="dm-sub" id="conn-usb-sub" data-i18n="conn.usbSub"></span></span>
+              </button>
+            </div>
+          </div>
           <!-- At rest only Run shows; running, Stop (and in the simulator Pause);
                once paused, Step too, until the program stops. -->
           <div class="run-controls" role="group" data-i18n-attr="aria-label=run.controlsLabel">

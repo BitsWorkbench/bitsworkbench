@@ -60,6 +60,7 @@ const clearToasts = () => page.evaluate(() => document.querySelectorAll('.toast'
 console.log('On a board (loopback)')
 await page.goto(`${BASE}?device=loopback&board=codex`, { waitUntil: 'networkidle' })
 await page.waitForFunction(() => !!window.openCodeBot)
+await page.click('#btn-conn')
 await page.click('#btn-connect')
 await page.waitForFunction(() => window.openCodeBot.device.isConnected)
 // Every file the board is sent, in order.

@@ -157,7 +157,7 @@ for (const [name, width, height, touch] of SIZES) {
   check((await state()).current === 1, 'and keeping in order stays where the student was')
 
   // The controller has the screen: the simulator closed comes back.
-  await page.click('#btn-sim')
+  await page.evaluate(() => window.openCodeBot.device.disconnect())
   await page.waitForFunction(() => window.openCodeBot.device.simulating, null, { timeout: 20000 }).catch(() => {})
   check((await state()).sim, 'the simulator closed during a mission comes back')
   const ringBack = await page.waitForFunction(() => !document.querySelector('.journey-ring').hidden, null, { timeout: 10000 }).then(() => true, () => false)

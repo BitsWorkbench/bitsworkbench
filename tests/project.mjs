@@ -110,10 +110,17 @@ await page.evaluate(() => {
 })
 const blockTypes = () => page.evaluate(() => window.openCodeBot.workspace.workspace.getAllBlocks(true).map((b) => b.type).join())
 const mine = await blockTypes()
+// Every toast, as it comes: the simulator, on by itself, reloads for the new board, which can outlast one.
+await page.evaluate(() => {
+  window.__toasts = []
+  new MutationObserver(() => {
+    for (const t of document.querySelectorAll('.toast')) if (!window.__toasts.includes(t.textContent)) window.__toasts.push(t.textContent)
+  }).observe(document.getElementById('toast-stack'), { childList: true, subtree: true })
+})
 await pick('codebot')
 check(!(await modalOpen()), 'picking another board with blocks of mine does not ask')
 check((await blockTypes()) === mine, 'my program stays as it was')
-check(await page.evaluate(() => [...document.querySelectorAll('.toast')].some((t) => /CodeX/.test(t.textContent))), 'a toast names the CodeX blocks a CodeBot cannot run')
+check(await page.evaluate(() => window.__toasts.some((t) => /CodeX/.test(t))), 'a toast names the CodeX blocks a CodeBot cannot run')
 
 await browser.close()
 server?.kill()

@@ -19,6 +19,10 @@ adds a line under **Unreleased**.
 - The terminal is called Terminal, with an icon, a copy button that puts its
   text on the clipboard, and a trash can to clear it. The simulator button has
   an icon of its own, and the file name a document icon.
+- One connection button takes the place of Connect and Simulate: it says
+  where programs run, Simulation or USB, and its menu switches between them.
+  There is no unconnected mode: with no board on USB, or once one is
+  unplugged, programs run in the simulator.
 - Each file in the file browser has a Download button, and the browser's own
   files have an Open from the computer button. The ⋯ menu keeps only Help,
   About and Language: the examples are in Learn.

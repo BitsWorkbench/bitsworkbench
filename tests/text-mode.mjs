@@ -105,6 +105,7 @@ await page.keyboard.press('Tab')
 check(!(await page.evaluate(() => document.getElementById('python-editor').contains(document.activeElement))), 'Escape, then Tab, leaves the editor')
 
 // Run sends the typed code
+await page.click('#btn-conn')
 await page.click('#btn-connect')
 await page.waitForFunction(() => window.openCodeBot.device.state === 'ready')
 await page.keyboard.press('Control+Enter')
@@ -227,6 +228,7 @@ const keeps = (p) =>
 {
   // The board that plugs in is a CodeX, while the project was for CodeBot.
   const p = await freshTyped(`${BASE}?device=loopback&board=codex`, TYPED)
+  await p.click('#btn-conn')
   await p.click('#btn-connect')
   await p.waitForFunction(() => window.openCodeBot.device.state === 'ready')
   await p.waitForTimeout(300)

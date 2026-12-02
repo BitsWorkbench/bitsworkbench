@@ -56,8 +56,13 @@ async function openBoard(context, kind, touch) {
   }, kind)
   await page.goto(`${BASE}?lang=en`, { waitUntil: 'networkidle' })
   const t0 = Date.now()
-  if (touch) await page.tap('#btn-sim')
-  else await page.click('#btn-sim')
+  if (touch) {
+    await page.tap('#btn-conn')
+    await page.tap('#btn-sim')
+  } else {
+    await page.click('#btn-conn')
+    await page.click('#btn-sim')
+  }
   await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 60000 })
   const startMs = Date.now() - t0
   await page.evaluate(() => {

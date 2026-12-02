@@ -99,8 +99,8 @@ await page.addInitScript((realism) => {
   // Medium, as Auto started everywhere before it guessed from the graphics chip (it would start this software renderer at Low). OCB_REALISM picks another.
 }, process.env.OCB_REALISM || 'medium')
 await page.goto(URL, { waitUntil: 'networkidle' })
-await page.click('#btn-sim')
-await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 20000 })
+// With no board on USB the simulator starts by itself.
+await page.waitForFunction(() => window.openCodeBot.device.simulating && window.openCodeBot.device.state === 'ready', null, { timeout: 20000 })
 
 // Collect what the simulated board says and the errors it reports.
 await page.evaluate(() => {
@@ -733,10 +733,7 @@ if (!first.n || !first.block || !second.n || second.n === first.n || !second.blo
 
 // CodeX: switch boards, run every CodeX block, draw, and press a button
 // with the keyboard.
-await page.click('#btn-sim')                                   // stop simulating CodeBot
-await page.evaluate(() => { window.openCodeBot._pickTarget('codex') })
-await page.waitForTimeout(300)
-await page.click('#btn-sim')
+await page.evaluate(() => { window.openCodeBot._pickTarget('codex') })   // CodeX takes CodeBot's place
 await page.waitForFunction(() => window.openCodeBot.device.state === 'ready' && window.openCodeBot.device.targetId === 'codex', null, { timeout: 20000 })
 await page.evaluate(() => {
   const d = window.openCodeBot.device
@@ -898,10 +895,7 @@ const FLIGHT = await fetch(new globalThis.URL('licenses/GPL-2.0.txt', URL).href)
   .then((r) => r.text(), () => '').then((s) => s.includes('GNU GENERAL PUBLIC LICENSE'))
 if (FLIGHT) {
   // CodeAIR: switch boards, run every CodeAIR block, and fly.
-  await page.click('#btn-sim')
   await page.evaluate(() => { window.openCodeBot._pickTarget('codeair') })
-  await page.waitForTimeout(300)
-  await page.click('#btn-sim')
   await page.waitForFunction(() => window.openCodeBot.device.state === 'ready' && window.openCodeBot.device.targetId === 'codeair', null, { timeout: 20000 })
   await page.evaluate(() => {
     const d = window.openCodeBot.device
@@ -1246,6 +1240,7 @@ while True:
   await page.evaluate(() => window.openCodeBot.device.disconnect())
   await page.evaluate(() => { window.openCodeBot._pickTarget('codeair') })
   await page.waitForTimeout(300)
+  await page.click('#btn-conn')
   await page.click('#btn-sim')
   await page.waitForTimeout(500)
   if (!(await page.evaluate(() => document.body.innerText.includes('Flight simulation is coming')))) problems.push('no flight: picking CodeAIR did not say flight simulation is coming')
