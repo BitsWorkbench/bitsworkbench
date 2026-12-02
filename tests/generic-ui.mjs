@@ -80,7 +80,8 @@ const picker = await page.evaluate(() => ({
   myBlocks: window.openCodeBot.workspace.workspace.options.languageTree.contents.some((c) => c.toolboxitemid === 'my-blocks'),
 }))
 check(picker.target === 'generic', 'the MicroPython / CircuitPython board can be picked')
-check(picker.item.includes('MicroPython / CircuitPython board'), 'it is one entry in the device menu')
+check(picker.item.includes('Other Python board'), 'it is one entry in the device menu, as Other Python board')
+check(!(await page.evaluate(() => /CircuitPython/.test(document.getElementById('device-menu').textContent))), 'the menu does not say CircuitPython')
 check(picker.pins?.contents.map((b) => b.type).join() === 'pins_write,pins_read,pins_analog,pins_ms', 'its palette has the four Pins blocks')
 check(picker.myBlocks, 'and the student\'s own blocks')
 check(picker.chip === 'MicroPython' && (await pressed()) === 'MicroPython', 'before a board is connected it speaks MicroPython')
@@ -94,7 +95,7 @@ check(
 )
 check(!/import board|digitalio/.test(mp), 'and none of CircuitPython')
 
-await pick('CircuitPython')
+await pick('Python')
 await page.waitForFunction(() => window.openCodeBot._blocksPython().includes('import board'))
 const cp = await python()
 // One pin set and read back (a toggle) is claimed once, as an output.
@@ -105,7 +106,7 @@ await pick('MicroPython')
 await page.waitForFunction(() => window.openCodeBot._blocksPython().includes('machine'))
 const mpToggle = await python()
 check(mpToggle.includes("pin_LED = Pin('LED', Pin.OUT)") && mpToggle.includes('pin_LED.value(not pin_LED.value())') && !mpToggle.includes('PULL_UP'), 'and on MicroPython')
-await pick('CircuitPython')
+await pick('Python')
 await page.waitForFunction(() => window.openCodeBot._blocksPython().includes('import board'))
 await load(blink)
 check(
@@ -113,7 +114,7 @@ check(
   'set to CircuitPython, they write CircuitPython',
 )
 check(!cp.includes('machine'), 'and none of MicroPython')
-check((await page.evaluate(() => document.getElementById('device-chip-label').textContent)) === 'CircuitPython', 'the chip says which')
+check((await page.evaluate(() => document.getElementById('device-chip-label').textContent)) === 'Python', 'the chip says which')
 
 // Both ways back: the CircuitPython program, as Python, is the same blocks.
 const back = await page.evaluate(() => {
@@ -142,9 +143,9 @@ await load(blink)
 await page.click('#btn-conn')
 await page.click('#btn-connect')
 await page.waitForFunction(() => window.openCodeBot.device.state === 'ready')
-await page.waitForFunction(() => document.getElementById('device-chip-label').textContent === 'CircuitPython')
-check((await pressed()) === 'CircuitPython', 'a CircuitPython board connected sets CircuitPython')
-check((await toasts()).includes('A CircuitPython board'), 'and says so')
+await page.waitForFunction(() => document.getElementById('device-chip-label').textContent === 'Python')
+check((await pressed()) === 'Python', 'a CircuitPython board connected sets CircuitPython')
+check((await toasts()).includes('A Python board'), 'and says so')
 
 await page.click('#btn-run')
 await page.waitForFunction(() => window.openCodeBot.device.board.runs.length === 1)

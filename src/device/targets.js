@@ -57,7 +57,7 @@ export const TARGETS = {
   generic: {
     id: 'generic',
     get name() {
-      return genericFlavor() === 'circuitpython' ? 'CircuitPython' : 'MicroPython'
+      return t(`flavor.${genericFlavor()}`)
     },
     fullName: t('device.generic.fullName'),
     tagline: t('device.generic.tagline'),

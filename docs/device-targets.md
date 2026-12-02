@@ -37,7 +37,7 @@ page in the simulator.
 | `supported`   | boolean                                | False if this browser cannot use this kind at all. The UI then disables Connect. |
 | `isConnected` | boolean                                | True between a successful `connect()` and a disconnect. |
 | `state`       | `'offline' \| 'connecting' \| 'ready' \| 'loading' \| 'running'` | Current state. Always change it through a `state` event. |
-| `targetId`    | `'codebot' \| 'codex' \| 'codeair' \| 'generic' \| null` | Which board this is (device identity). Keys of `TARGETS` in `targets.js`. `'generic'` is any MicroPython or CircuitPython board; which of the two it speaks is `device/flavor.js`. |
+| `targetId`    | `'codebot' \| 'codex' \| 'codeair' \| 'generic' \| null` | Which board this is (device identity). Keys of `TARGETS` in `targets.js`. `'generic'` is any other Python board, MicroPython or not; which of the two it speaks is `device/flavor.js`. |
 | `firmware`    | `{ version, date } \| null`            | Optional, shown in the terminal when known. |
 
 ### Methods
@@ -47,7 +47,7 @@ page in the simulator.
 | `connect()` | `Promise<boolean>` | Called straight from a click, so it may open a browser picker. Set `targetId`, dispatch `device`, then reach `ready` (or `running` if a program is already going). |
 | `disconnect()` | `Promise<void>` | Dispatch `device` with `targetId: null` and go `offline`. |
 | `autoConnect()` | `Promise<boolean>` | Optional. Reconnect without a click if possible (serial: an already paired board). |
-| `run(source)` | `Promise<boolean>` | `source` is a complete CircuitPython program. Store it as `main.py`, start it, go `loading` then `running`. When it ends on its own, go `ready`. |
+| `run(source)` | `Promise<boolean>` | `source` is a complete Python program. Store it as `main.py`, start it, go `loading` then `running`. When it ends on its own, go `ready`. |
 | `stop()` | `Promise<boolean>` | Stop the program, leave nothing moving, go `ready`. Accepts `{ quiet }` (suppress notices). |
 | `sendRaw(data)` | void | REPL bytes typed in the terminal (string or `Uint8Array`). `\x03` (Ctrl-C) means interrupt. |
 | `writeFile(name, contents)` | `Promise<boolean>` | Save a file without running it. |
