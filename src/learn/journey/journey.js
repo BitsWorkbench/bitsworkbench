@@ -223,13 +223,19 @@ export class Journey extends EventTarget {
   /**
    * What the bubble must not cover besides the step's place: where its block
    * goes (`to`); for a block from the palette with nowhere named, the program,
-   * where it will be dropped.
+   * where it will be dropped, or with no program yet, the open blocks area.
    */
   _keepClear(s) {
     // Pointing at where the block goes (after a drop elsewhere): that is the place itself, not one to shy from.
     if (this._atSlot) return []
     if (s.to) return this.places.boxes(s.to)
-    if (s.point?.startsWith('palette-item:')) return this.places.boxes('program')
+    if (s.point?.startsWith('palette-item:')) {
+      const program = this.places.boxes('program')
+      if (program.length) return program
+      // No program yet: the block goes into the open blocks area, about a third of the way in.
+      const a = this.places.blocksArea()
+      return a ? [{ x: a.x + a.w / 3 - 48, y: a.y + a.h / 3 - 48, w: 96, h: 96 }] : []
+    }
     return []
   }
 
