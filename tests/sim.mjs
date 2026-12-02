@@ -323,6 +323,32 @@ await test('the accelerometer reads as the CB3 does, flat and still', async () =
   assert.equal(r.output.trim(), 'True True True')
 })
 
+// CodeX's silkscreen: x to the right, y down the board, z out of the face
+// toward the user. An axis pointing straight down reads +1 g (16384) on it,
+// as a CodeX does: turned so the x arrow points down, x +16384; lying on its
+// back, face to the sky, z -16384.
+await test('the CodeX accelerometer reads +1 g on whichever axis points down', async () => {
+  const q = Math.PI / 2
+  const poses = [
+    ['face up', 0, 0, [0, 0, -1]],
+    ['face down', 2 * q, 0, [0, 0, 1]],
+    ['x arrow down (turned right)', q, 0, [1, 0, 0]],
+    ['x arrow up (turned left)', -q, 0, [-1, 0, 0]],
+    ['y arrow down (bottom edge down)', 0, q, [0, 1, 0]],
+    ['y arrow up (top edge down)', 0, -q, [0, -1, 0]],
+    ['halfway: right and bottom edges down', q / 2, 0, [Math.SQRT1_2, 0, -Math.SQRT1_2]],
+  ]
+  for (const [name, tx, ty, want] of poses) {
+    const r = await runHeadless({
+      kind: 'codex', seconds: 2,
+      setup: (world, cx) => { cx.tiltX = tx; cx.tiltY = ty },
+      source: 'from codex import *\nprint(*accel.read())',
+    })
+    const got = r.output.trim().split(/\s+/).map(Number)
+    want.forEach((w, i) => assert.ok(Math.abs(got[i] - w * 16384) < 400, `${name}: read ${got}, want ${want.map((v) => Math.round(v * 16384))}`))
+  }
+})
+
 await test('the device modules are the CB3\'s own, on the CircuitPython layer', async () => {
   const r = await runHeadless({ source: 'import botcore, botservices, board, digitalio, busio\nprint(botcore.System.__name__, hasattr(botcore, \'__doc__\'))\nprint(board.I2C().scan())' })
   assert.equal(r.output.trim(), 'System False\n[14, 28]')

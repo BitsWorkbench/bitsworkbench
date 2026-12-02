@@ -865,11 +865,11 @@ while True:
   const cam0 = (await tiltNow()).cam
   await drag('x', 60, 0)               // the arc under it, to the right: right edge down
   await page.waitForFunction(() => Math.abs(window.openCodeBot.device.sim.lastFrame.devices[0].tilt[0] - 0.6) < 0.05, null, { timeout: 15000 }).catch(() => {})
-  // (readings are along the silkscreen's axes, x right and y down, and
-  // against gravity: an edge down reads below zero on its axis)
-  await reads('x < -7000', 'a drag to the right on the lower arrow did not read right edge down')
+  // (readings are gravity along the silkscreen's axes, x right and y down,
+  // as a CodeX reads: an edge down reads above zero on its axis)
+  await reads('x > 7000', 'a drag to the right on the lower arrow did not read right edge down')
   await drag('y', 0, 40)               // the arc at its right, down: bottom edge down
-  await reads('x < -6000 && y < -4000', 'a drag down on the right arrow did not read bottom edge down')
+  await reads('x > 6000 && y > 4000', 'a drag down on the right arrow did not read bottom edge down')
   const t = await tiltNow()
   if (Math.abs(t.world[0] - 0.6) > 0.05 || Math.abs(t.world[1] - 0.4) > 0.05) problems.push(`tilt: dragged to ${t.world}, not 0.6, 0.4`)
   if (Math.abs(t.model[0] - t.world[0]) > 0.01 || Math.abs(t.model[1] - t.world[1]) > 0.01) problems.push(`tilt: the model turned to ${t.model}, the board is at ${t.world}`)
@@ -880,7 +880,7 @@ while True:
   await reads('Math.abs(x) < 1500 && Math.abs(y) < 1500', 'Home did not set it level')
   await page.keyboard.press('Shift+ArrowLeft')
   await page.keyboard.press('Shift+ArrowLeft')
-  await reads('x > 2000 && Math.abs(y) < 1500', 'Shift+Left did not tilt the left edge down')
+  await reads('x < -2000 && Math.abs(y) < 1500', 'Shift+Left did not tilt the left edge down')
   const k = await tiltNow()
   if (Math.abs(k.world[0] + Math.PI / 18) > 0.01) problems.push(`tilt: two Shift+Left presses gave ${k.world}`)
   await page.keyboard.press('Home')

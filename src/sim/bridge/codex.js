@@ -24,11 +24,12 @@ export function codexBridge(cx) {
   const tca = { ptr: 0, regs: [0, 0, 0, 0, 0, 0, 0xff, 0xff] }
   // What the KXTJ3's registers hold. kxtj3.py negates each value as it reads
   // it (its sign conversion), then gives (-y, -x, z): so the program reads
-  // (reg y, reg x, -reg z). A program reads proper acceleration (gravity's
-  // opposite) along the silkscreen's axes: x to the right, y down the board,
-  // z into it, so -1 g in z lying face up, and right edge down reads x below
-  // zero. gravity() is gravity itself, x right, y down, z out of the face.
-  const kx = new KXTJ3(() => { const [x, y, z] = cx.gravity(); return [-y, -x, -z] })
+  // (reg y, reg x, -reg z). A program reads gravity along the silkscreen's
+  // axes, as a CodeX does: x to the right, y down the board, z out of the
+  // face toward the user, an axis pointing down reading +1 g. So lying face
+  // up reads z -16384, and turned so the x arrow points down reads x +16384.
+  // gravity() is that same vector, so the registers hold (y, x, -z).
+  const kx = new KXTJ3(() => { const [x, y, z] = cx.gravity(); return [y, x, -z] })
   const als = { ptr: 0, contr: 0, regs: new Uint8Array(256) }
   als.regs[0x87] = 0x05; als.regs[0x86] = 0xa0
 
