@@ -11,8 +11,7 @@ import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '.
 import { TerminalPanel } from './terminal.js'
 import { toast, showModal, choose } from './notify.js'
 import { examplesFor, exampleProject, EXAMPLE_DEVICES } from '../examples/index.js'
-import { t, listOf, LANGUAGES, language, languageName, machineNote, setLanguage } from '../i18n/index.js'
-import { BRAND } from '../brand.js'
+import { t, listOf, LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
 import { DeviceSwitch } from '../sim/device-switch.js'
 import { SimDevice } from '../sim/sim-device.js'   // registers the 'sim' kind
 import { SimPanel } from '../sim/sim-panel.js'
@@ -367,7 +366,6 @@ export class App {
     if (!(await this._copyCompanions())) return
     // The mission drawer gets out of the way of the simulator and the terminal; the rail brings it back.
     this.learn.collapse()
-    this.terminal.say(t('term.sending'))
     await this.device.run(code)
   }
 
@@ -1763,7 +1761,7 @@ export class App {
       case 'about':
         showModal({
           title: t('about.title'),
-          bodyHtml: (machineNote(language) ? t('about.machineHtml') : '') + t('about.betaHtml') + t('about.bodyHtml') + t('about.privacyHtml') + t('about.legalHtml') + t('about.versionHtml', { version: APP_VERSION, build: APP_BUILD }),
+          bodyHtml: t('about.bodyHtml') + t('about.reportHtml') + t('about.privacyHtml') + t('about.legalHtml') + t('about.versionHtml', { version: APP_VERSION, build: APP_BUILD }),
         })
         break
       default:
@@ -1771,11 +1769,7 @@ export class App {
     }
   }
 
-  /**
-   * One item per language in the ⋯ menu, each named in its own language, and
-   * one translated by machine saying so under its name, in its own language.
-   * While that language is in use, a link to help improve it follows.
-   */
+  /** One item per language in the ⋯ menu, each named in its own language. */
   _renderLanguages() {
     const group = $('lang-menu')
     for (const lang of LANGUAGES) {
@@ -1785,25 +1779,7 @@ export class App {
       item.dataset.action = `lang:${lang}`
       item.lang = lang
       item.textContent = languageName(lang)
-      const note = machineNote(lang)
-      if (note) {
-        const small = document.createElement('span')
-        small.className = 'lang-note'
-        small.textContent = note
-        item.append(' ', small)
-      }
       group.append(item)
-    }
-    if (machineNote(language)) {
-      const link = document.createElement('a')
-      link.setAttribute('role', 'menuitem')
-      link.className = 'lang-improve'
-      link.href = BRAND.issues
-      link.target = '_blank'
-      link.rel = 'noreferrer'
-      link.dataset.action = 'improve-translation' // closes the menu, as any item does
-      link.textContent = `${t('lang.improve')} ↗`
-      group.append(link)
     }
   }
 
@@ -1906,7 +1882,6 @@ export class App {
     localStorage.setItem(PICKED_DEVICE, device)
     this._renderDevicePicker()
     this._refreshDeviceChip()
-    this.terminal.say(t('examples.opened', { name: project.name, goal }))
     toast({ kind: 'info', title: t('opened.title'), detail: goal })
   }
 

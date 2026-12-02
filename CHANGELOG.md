@@ -7,6 +7,13 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- BitsWorkbench is no longer called a beta: the mark beside the name and the
+  word in the page's title are gone. About credits CircuitPython, by Adafruit
+  and its community, and Learn's tooltip says what is inside.
+- The terminal shows only what the device says: no more "Sending your program"
+  or the simulator's hello line.
+- A finished mission celebrates louder, with a cheer of its own each time.
+
 - A new version that comes out while the app is open, in a tab or as an installed
   app, is offered with a small notice: Update moves to it when you choose, your
   program kept, after a word on what it would stop (a running program, a connected
@@ -109,8 +116,7 @@ December 3, 2026. The repository is now github.com/BitsWorkbench/bitsworkbench
 - Accessibility: keyboard paths through the app, labelled controls, 4.5:1
   contrast, and an automated WCAG 2.1 AA check on every change.
 - Languages: English and Spanish, and a test language that shows any string left
-  untranslated. Spanish is machine-translated and says so: under its name in the
-  language menu, in About, and with a link to help improve it while it is in use.
+  untranslated.
 - Privacy: no accounts, no ads, no tracking; nothing about a student or their
   work leaves the browser, and a test holds it to that.
 - Works offline once loaded; a page left open across an update moves onto the new

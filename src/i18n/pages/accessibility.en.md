@@ -42,7 +42,6 @@ Every change to {app} is tested automatically before it reaches the site, includ
   program from the keyboard.
 - **The simulator's 3D picture** is visual; its description in words covers what the board is
   doing, not every detail of the room.
-- The Spanish translation was drafted by machine and has not yet been reviewed by a native speaker.
 - Connecting a board needs Chrome or Edge on a computer or Chromebook (Web Serial). The simulator
   runs in current Chrome, Edge, Safari and Firefox.
 

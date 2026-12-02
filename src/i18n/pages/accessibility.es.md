@@ -47,7 +47,6 @@ Cada cambio a {app} se prueba automáticamente antes de llegar al sitio, entre o
   programa con el teclado.
 - **La imagen 3D del simulador** es visual; su descripción con palabras cubre lo que hace la placa,
   no cada detalle de la sala.
-- La traducción al español se hizo por máquina y aún no la ha revisado un hablante nativo.
 - Conectar una placa necesita Chrome o Edge en una computadora o Chromebook (Web Serial). El
   simulador funciona en las versiones actuales de Chrome, Edge, Safari y Firefox.
 

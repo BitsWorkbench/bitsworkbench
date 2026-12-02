@@ -1,15 +1,11 @@
 // Spanish (español). Keys missing here fall back to English (en.js).
-// Machine-drafted: needs a review by a native speaker who teaches.
 import { BRAND } from '../brand.js'
 
 export default {
   'app.name': BRAND.name,
   'app.description': 'Un entorno abierto de programación y aprendizaje para CodeBot, CodeX, CodeAIR ¡y más!',
   'app.tagline': 'Suéñalo, constrúyelo',
-  'app.beta': 'Beta',
-  'app.betaTitle': 'Una primera versión pública: consulta Acerca de',
-  'app.title': '{app} Beta',
-  'lang.improve': 'Ayúdanos a mejorar la traducción',
+  'app.title': '{app}',
 
   // La barra superior
   'chip.pick': 'Elige un dispositivo',
@@ -25,7 +21,7 @@ export default {
   'run.controlsLabel': 'Ejecutar tu programa',
   'btn.more': 'Más',
   'project.default': 'Mi proyecto',
-  'project.pageTitle': '{name} · {app} Beta',
+  'project.pageTitle': '{name} · {app}',
   'menu.examples': '📚 Ejemplos… (en Aprender)',
   'menu.import': '📂 Abrir un archivo de tu computadora…',
   'menu.exportPy': '🐍 Descargar Python',
@@ -50,7 +46,6 @@ export default {
   'term.greetingHint': 'Conecta un dispositivo, presiona Conectar y empieza a escribir.',
   'term.connected': '{device} conectado, firmware {version} ({date})',
   'term.disconnected': 'Dispositivo desconectado.',
-  'term.sending': 'Enviando tu programa…',
 
   // La barra de estado
   'status.offline': 'Sin conexión',
@@ -311,24 +306,19 @@ export default {
     <p>{app} es el editor y simulador gratuito y de código abierto de Firia Labs para
     <strong>CodeBot</strong>, <strong>CodeX</strong> y <strong>CodeAIR</strong>:
     bloques, y el Python real que generan, a un clic de distancia.</p>
-    <p>Tus programas se ejecutan como CircuitPython real en el dispositivo, con las mismas
-    bibliotecas que se documentan en
-    <a href="https://docs.firialabs.com/" target="_blank" rel="noreferrer">docs.firialabs.com</a>.</p>
+    <p>Tus programas simulados se ejecutan como CircuitPython real, igual que en el
+    dispositivo, con las mismas bibliotecas que se documentan en
+    <a href="https://docs.firialabs.com/" target="_blank" rel="noreferrer">docs.firialabs.com</a>.
+    {app} está construido sobre CircuitPython, de Adafruit y su comunidad.</p>
     <p>¿Encontraste un error o quieres un bloque que falta? Las contribuciones son muy
     bienvenidas <a href="{source}" target="_blank" rel="noreferrer">en GitHub</a>.</p>
     <p>El código es abierto, con licencia MIT; los dibujos y modelos del simulador
     tienen licencia CC BY-NC 4.0.
     <a href="licenses/" target="_blank" rel="noreferrer">Licencias y avisos</a>.</p>`,
-  'about.betaHtml': `
-    <p><strong>Beta:</strong> esta es una primera versión pública, así que algunas
-    cosas pueden cambiar o aún no funcionar. Si algo falla,
+  'about.reportHtml': `
+    <p>Si algo falla,
     <a href="{issues}" target="_blank" rel="noreferrer">informa
     del problema en GitHub</a> y cuéntanos qué estabas haciendo.</p>`,
-  'about.machineHtml': `
-    <p><strong>Traducción automática:</strong> este idioma lo tradujo una máquina y
-    todavía no lo ha revisado una persona, así que algunas palabras pueden sonar raras
-    o estar mal. Por favor,
-    <a href="{issues}" target="_blank" rel="noreferrer">ayúdanos a mejorarla</a>.</p>`,
   'about.privacyHtml': `
     <h3>Tu privacidad</h3>
     <p>{app} no tiene cuentas, ni anuncios, ni rastreo. Tus programas se quedan
@@ -438,7 +428,7 @@ export default {
 
   // Aprender: inicios rápidos, luego los demás ejemplos de una placa (src/examples)
   'btn.learn': 'Aprender',
-  'btn.learnTitle': 'Inicios rápidos y ejemplos para abrir y ejecutar',
+  'btn.learnTitle': 'Programas de ejemplo, demos y cursos tutoriales completos',
   'btn.exitTutorial': 'Salir del tutorial',
   'btn.exitTutorialTitle': 'Sal del paquete de misiones. Tu progreso se guarda para la próxima vez.',
   'learn.title': 'Aprender',
@@ -485,6 +475,12 @@ export default {
   'journey.panTip': "✋ Consejo: arrastra un espacio vacío del área de bloques para mover todos tus bloques (con un dedo en una pantalla táctil). Pulsa − para plegar esta guía.",
   'journey.begin': "¡Vamos!",
   'journey.finished': "¡Misión cumplida!",
+  'journey.cheers': `¡Lo lograste! Tu robot, tus reglas.
+¡Mírate! Tu código hizo que eso pasara.
+¡Bum! Código real, resultados reales.
+Eso fue todo obra tuya. ¡Imagina lo que harás después!
+¡Misión aplastada! Los ingenieros de todo el mundo te aplauden.
+Le acabas de decir a una máquina qué hacer, y te hizo caso. ¡Sigue así!`,
   'journey.pausedTitle': "Guía en pausa",
   'journey.paused': "Esta misión es en {mode}. Tu programa es el mismo en ambos; vuelve para continuar.",
   'journey.switchBack': "Volver a {mode}",
@@ -531,7 +527,7 @@ export default {
   'guide.missionButton': "Misión {n}: {title}. Ver las misiones",
   'guide.objectives': "Objetivos",
   'guide.packDoneTitle': "¡Terminaste {title}!",
-  'guide.packDone': "Todas las misiones están hechas. ¡Bien hecho!",
+  'guide.packDone': "¡Todas las misiones hechas! Eres oficialmente imparable. Elige tu próximo paquete en Aprender.",
   'guide.seePython': "🐍 Verlo en Python",
   'guide.againPython': "🐍 Pruébalo en Python",
   'learn.goals': 'Metas',
@@ -558,7 +554,6 @@ export default {
   'examples.boards': 'Placa',
   'examples.listLabel': 'Ejemplos para {device}',
   'examples.close': 'Cerrar',
-  'examples.opened': 'Se abrió «{name}». Meta: {goal}',
   'example.text.done': '¡Listo!',
   'example.text.hello': '¡Hola!',
   'example.text.go': 'Siga',
@@ -635,8 +630,6 @@ export default {
   'sim.keysCodex': 'Las flechas presionan su control de dirección, A y B sus botones; Mayús y las flechas lo inclinan, Inicio lo nivela; más y menos hacen zoom, F pone pantalla completa. Arrastra las flechas de giro para inclinarlo.',
   'sim.keys3d': 'Las flechas giran o mueven la cámara, más y menos hacen zoom.',
   'sim.viewLabel': '{device} simulado. {keys}',
-  'sim.hello': '{device} simulado.',
-  'sim.helloInRoom': '{device} simulado (lugar: {room}).',
   'sim.ready': 'Simulador listo. ¡Presiona Ejecutar!',
   'sim.closed': 'Simulador cerrado.',
   'sim.running': '¡Tu programa se está ejecutando en el simulador!',

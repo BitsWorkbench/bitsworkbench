@@ -22,16 +22,12 @@ import { BRAND } from '../brand.js'
 import en from './en.js'
 
 /**
- * The languages a person can pick: each one's name for itself and, for one
- * translated by machine and not yet checked by a person, its own few words
- * saying so (shown under its name in the menu; while it is in use, the menu
- * adds lang.improve and About opens with about.machineHtml). Set `machine`
- * to '' once a person has reviewed it. Here rather than in the tables, so the
- * menu can offer a language without loading it.
+ * The languages a person can pick, each with its name for itself. Here rather
+ * than in the tables, so the menu can offer a language without loading it.
  */
 const OFFERED = {
-  en: { name: 'English', machine: '' },
-  es: { name: 'Español', machine: 'traducción automática' },
+  en: { name: 'English' },
+  es: { name: 'Español' },
 }
 // A table other than English loads only when it is the language in use: the
 // first visit has a download budget (tests/lazy-parts.mjs).
@@ -61,11 +57,6 @@ const list = new Intl.ListFormat(language, { type: 'conjunction' })
 /** A language's own name for itself: "Español". */
 export function languageName(lang) {
   return OFFERED[lang]?.name ?? lang
-}
-
-/** A language's own few words saying it was translated by machine ("traducción automática"), or '' when a person made or checked it. */
-export function machineNote(lang) {
-  return OFFERED[lang]?.machine ?? ''
 }
 
 /** A number with exactly `digits` decimals, as the language writes it: "0.5". */

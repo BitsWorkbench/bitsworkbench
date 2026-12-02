@@ -46,7 +46,7 @@
               "id": "DEMO_C2",
               "title": "Lights",
               "steps": [
-                { "id": "DEMO_palette", "goal": "Open Lights", "say": "--Blocks--Blocks live in the palette.--/Blocks----Python--The palette has Python too.--/Python-- Open **Lights**.", "point": "palette:lights", "do": { "event": "palette", "name": "lights" }, "onward": true },
+                { "id": "DEMO_palette", "goal": "Open Lights", "say": "Click **Lights** to expand it.", "point": "palette:lights", "do": { "event": "palette", "name": "lights" }, "onward": true },
                 {
                   "id": "DEMO_leds", "goal": "Add the top LEDs",
                   "say": "--Blocks--Drag **turn all top LEDs on** under your drive block.--/Blocks----Python--Drag the **leds.user** card to the end of your program.--/Python--",
@@ -67,7 +67,7 @@
               ]
             }
           ],
-          "complete": "--Blocks--CodeBot drove at full power and lit up, all from your blocks.--/Blocks----Python--CodeBot drove at full power and lit up, all from your Python.--/Python--"
+          "complete": "--Blocks--Just a few blocks and you've got lights and motion! And you're just getting started. Keep exploring!--/Blocks----Python--Just a few lines of Python and you've got lights and motion! And you're just getting started. Keep exploring!--/Python--"
         }
       ]
     }

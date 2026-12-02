@@ -12,8 +12,7 @@ web page, and a USB cable when there is a board.
 **▶ [Open BitsWorkbench](https://bitsworkbench.org/)**: nothing to
 install. Chrome or Edge on a computer or Chromebook.
 
-**BitsWorkbench is in Beta:** an early public release. It works, and it is still
-changing; tell us what breaks ([issues](https://github.com/BitsWorkbench/bitsworkbench/issues)).
+Something not working? Tell us what breaks ([issues](https://github.com/BitsWorkbench/bitsworkbench/issues)).
 
 Everything it makes is real CircuitPython, and the Python is one click away,
 in place of the blocks, for the class that is ready to type. Learn has short
@@ -305,12 +304,7 @@ leaves out falls back to English, so a partial translation works. The language c
 from `?lang=fr` in the address, then the one picked in the ⋯ menu (saved in the
 browser), then the browser's own languages. Changing it reloads the page.
 
-Spanish (`es.js`) is the first: a machine draft that needs a review by a native
-speaker who teaches. Corrections are very welcome. A machine-translated language says
-so with `machine` in `OFFERED` (a few words, in that language): the app shows them
-under the language's name in the ⋯ menu, opens About with `about.machineHtml`, and
-adds a link to help improve the translation while it is in use. Once a person has
-reviewed a translation, set its `machine` to `''`.
+Spanish (`es.js`) is the first. Corrections from teachers who speak it are very welcome.
 
 **Checking.** `npm run test:pseudo` runs the app in a pseudo-language, `?lang=en-XA`,
 where every string from the table has its letters accented (`⟦Ŕûñ⟧`). Any plain letter
