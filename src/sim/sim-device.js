@@ -110,8 +110,6 @@ export class SimDevice extends EventTarget {
 
     this.firmware = { version: 'simulator', date: '' }
     this.dispatchEvent(new CustomEvent('device', { detail: { targetId, target: this.target } }))
-    const hello = kind.view === '3d' ? t('sim.helloInRoom', { device: this.target?.name, room: this._roomName() }) : t('sim.hello', { device: this.target?.name })
-    this._emitText(`\x1b[32m${hello}\x1b[0m\r\n`)
     this._setState(State.READY, t('sim.ready'))
     this._prompt()
     return true

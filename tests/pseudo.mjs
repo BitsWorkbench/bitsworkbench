@@ -231,8 +231,7 @@ check(
     items.some((i) => i.lang === 'es' && i.name === 'Español' && i.checked === 'false'),
   `the ⋯ menu offers English and Español (${items.map((i) => i.name).join(', ')})`,
 )
-// Spanish is machine-translated and says so, in Spanish, under its name.
-check(items.find((i) => i.lang === 'es')?.note === 'traducción automática', 'Español is marked as machine-translated, in Spanish')
+check(items.every((i) => !i.note), 'no language carries a note under its name')
 
 // Picking Spanish reloads into it, and stays picked.
 await page.goto(`${BASE}?device=loopback&board=codebot`, { waitUntil: 'networkidle' })
@@ -243,9 +242,9 @@ await page.waitForFunction(() => !!window.openCodeBot)
 check(await page.evaluate(() => document.documentElement.lang === 'es'), 'picking Español switches the page to Spanish')
 check(await page.evaluate(() => document.getElementById('btn-run').textContent.trim() !== 'Run'), 'the buttons are in Spanish')
 await page.click('#btn-menu')
-check(/github\.com\/.+\/issues/.test((await page.getAttribute('#lang-menu .lang-improve', 'href')) ?? ''), 'in Spanish, the menu links to help improve the translation')
+check(!(await page.$('#lang-menu .lang-improve')), 'in Spanish, the menu has no translation notice')
 await page.click('#app-menu [data-action="about"]')
-check(/^Traducción automática/.test((await page.locator('#modal[open] p').first().innerText()).trim()), 'and About opens by saying it is machine-translated')
+check(!/automátic/i.test(await page.locator('#modal[open]').innerText()), 'and About says nothing of machine translation')
 await page.keyboard.press('Escape')
 await (await page.$$('.blocklyToolboxCategory:visible'))[0].click()
 await page.waitForTimeout(200)
