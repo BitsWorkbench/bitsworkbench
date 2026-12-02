@@ -279,9 +279,21 @@ for (const [name, width, height, touch] of SIZES) {
     let n = view.state.doc.lines
     while (n > 1 && !view.state.doc.line(n).text.trim()) n--
     const last = view.coordsAtPos(view.state.doc.line(n).from)
-    return { line: !!line && line.width > 100, arrow: !!arrow, under: !!line && Math.abs(line.top + 2 - last.bottom) < 4 && Math.abs(line.left - last.left) < 4, beside: !!arrow && !!line && arrow.right <= line.left + 2 }
+    const editor = view.scrollDOM.getBoundingClientRect()
+    const fly = document.querySelector('.py-flyout:not([hidden])')?.getBoundingClientRect()
+    return {
+      line: !!line && line.width > 100,
+      arrow: !!arrow,
+      under: !!line && Math.abs(line.top + 2 - last.bottom) < 4,
+      // from the line's start, or past the open palette over it, to the editor's right edge
+      start: !!line && (Math.abs(line.left - last.left) < 4 || (!!fly && line.left >= fly.right)),
+      toEdge: !!line && Math.abs(line.right - (editor.right - 8)) < 6,
+      beside: !!arrow && !!line && arrow.right <= line.left + 2,
+      say: document.querySelector('.journey-bubble .journey-say')?.innerText,
+    }
   })
-  check(drop.line && drop.arrow && drop.under && drop.beside, `Python: a drop line under the program's last line, an arrow pointing to it (${JSON.stringify(drop)})`)
+  check(drop.line && drop.arrow && drop.under && drop.start && drop.toEdge && drop.beside, `Python: a drop line under the program's last line, across the editor, an arrow pointing to it (${JSON.stringify(drop)})`)
+  check(/leds\.user/.test(drop.say) && /end of your program/.test(drop.say) && !/block/.test(drop.say), `Python: the step in Python's words (${drop.say})`)
   check(await page.evaluate(() => document.querySelectorAll('.journey-fx-ghost').length === 0), 'Python: no flying block (that is for blocks)')
   // The card goes in where the cursor is: at the end, as a drag there would put it.
   await page.evaluate(() => {

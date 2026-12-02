@@ -191,8 +191,10 @@ export class Places {
       while (n > 1 && !doc.line(n).text.trim()) n--
       const last = view.coordsAtPos(doc.line(n).from)
       if (!last) return null
-      const box = { x: last.left, y: last.bottom, w: 160, h: last.bottom - last.top }
-      return within(box, boxOf(view.scrollDOM)) ? { box, el: null, side: 'right' } : null
+      // As wide as the editor, from the line's start to its right edge.
+      const area = boxOf(view.scrollDOM)
+      const box = { x: last.left, y: last.bottom, w: Math.max(160, (area ? area.x + area.w : 0) - last.left - 8), h: last.bottom - last.top }
+      return within(box, area, box.x) ? { box, el: null, side: 'right' } : null
     }
     const at = view && this._pyStatement(view, arg)
     if (!at) return null

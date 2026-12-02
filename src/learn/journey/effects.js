@@ -119,8 +119,14 @@ export class Effects {
       const to = this.places.resolve(where)?.box
       line.hidden = arrow.hidden = !to
       if (!to) return
-      Object.assign(line.style, { left: `${to.x}px`, top: `${to.y - 2}px`, width: `${Math.max(to.w, 200)}px`, height: '4px' })
-      Object.assign(arrow.style, { left: `${to.x - 30}px`, top: `${to.y - 14}px`, width: '26px', height: '26px' })
+      // An open palette over the start of the line: the line starts past it, on the program,
+      // where there is room (a phone's palette covers most of the editor: the line is drawn over it).
+      const fly = document.querySelector('.py-flyout:not([hidden])')?.getBoundingClientRect()
+      const over = fly && fly.width && fly.left <= to.x && fly.right > to.x && fly.top <= to.y && fly.bottom >= to.y
+      const left = over && to.x + to.w - (fly.right + 34) >= 160 ? fly.right + 34 : to.x
+      const width = Math.max(to.x + to.w - left, 120)
+      Object.assign(line.style, { left: `${left}px`, top: `${to.y - 2}px`, width: `${width}px`, height: '4px' })
+      Object.assign(arrow.style, { left: `${left - 30}px`, top: `${to.y - 14}px`, width: '26px', height: '26px' })
     }
     place()
     clearInterval(this.slotTimer)
