@@ -52,14 +52,6 @@ jobs:
 
       - run: npm test
 
-      # The tested bundle, for a preview on Firebase (the `preview` job below).
-      - if: github.repository == 'BitsWorkbench/bitsworkbench' && vars.FIREBASE_PROJECT_ID != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: site
-          path: dist
-          retention-days: 3
-
       # The budget for a school Chromebook (tests/perf.mjs). A report only: a
       # runner's speed is not a Chromebook's, and it varies from run to run.
       - name: Performance budget (report)
@@ -182,13 +174,14 @@ jobs:
           path: tests/screenshots/
           if-no-files-found: ignore
 
-  # A pull request's tested bundle on a Firebase preview channel, its address
-  # posted on the pull request, kept a week: to look at a change before it
-  # merges. Firia's own, like the deploy workflow: only in BitsWorkbench/bitsworkbench
-  # once Firebase is set up (README, "Deploying"), and only for branches of it
-  # (a fork's pull request gets no secrets). A fork's own CI skips it.
+  # A pull request's bundle on a Firebase preview channel, its address posted
+  # on the pull request, kept a week: to look at a change before it merges.
+  # Its own build, beside the tests rather than after them, so the address
+  # comes within minutes of a push; the tests still gate the merge. Firia's
+  # own, like the deploy workflow: only in BitsWorkbench/bitsworkbench once
+  # Firebase is set up (README, "Deploying"), and only for branches of it (a
+  # fork's pull request gets no secrets). A fork's own CI skips it.
   preview:
-    needs: build-and-test
     if: github.repository == 'BitsWorkbench/bitsworkbench' && vars.FIREBASE_PROJECT_ID != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -196,13 +189,20 @@ jobs:
       contents: read
       checks: write
       pull-requests: write
+    # The same build as build-and-test's and the deploy workflow's.
+    env:
+      SIM_FLIGHT: 1
     steps:
-      - uses: actions/checkout@v4      # firebase.json
+      - uses: actions/checkout@v4
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/setup-node@v4
         with:
-          name: site
-          path: dist
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build
 
       - uses: FirebaseExtended/action-hosting-deploy@v0
         with:
