@@ -17,7 +17,10 @@ permissions:
   contents: read
 
 # One deploy at a time, and never cancel one that is already running: a
-# half-deployed site is worse than a slightly stale one.
+# half-deployed site is worse than a slightly stale one. Runs can start out of
+# order (one queued behind another), so each builds main as it is when the run
+# starts, not the commit that started it, and publishes only if main has not
+# moved on meanwhile: the site is always main's newest tested commit.
 concurrency:
   group: deploy
   cancel-in-progress: false
@@ -35,7 +38,13 @@ jobs:
     env:
       SIM_FLIGHT: 1
     steps:
+      # main's tip now, whichever push started this run.
       - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Say which commit this run builds
+        run: echo "::notice title=Building::main at $(git rev-parse --short HEAD) (this run was started by ${GITHUB_SHA::7})"
 
       - uses: actions/setup-node@v4
         with:
@@ -77,7 +86,23 @@ jobs:
           echo "::warning title=Flaky test::The test suite failed once on the deploy runner and is being run again. See the log above for the check that failed."
           npm test
 
+      # main moved on while this run built and tested: a run for the newer
+      # commit is queued behind this one and publishes that instead, so this
+      # older bundle never replaces it.
+      - name: Is this still main's tip?
+        id: tip
+        run: |
+          built=$(git rev-parse HEAD)
+          tip=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$built" = "$tip" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Not published::main moved on to ${tip::7} while ${built::7} was tested; the run for it publishes."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - id: publish
+        if: steps.tip.outputs.publish == 'true'
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
