@@ -373,7 +373,8 @@ export default {
   // The device menu's switch for that board, and the toast when a board sets it.
   'flavor.label': 'Speaks',
   'flavor.micropython': 'MicroPython',
-  'flavor.circuitpython': 'Python',
+  // Third parties' firmware, named as they name it.
+  'flavor.circuitpython': 'CircuitPython',
   'flavor.followTitle': 'A {flavor} board',
   'flavor.followDetail': 'The Pins blocks now write {flavor}.',
   'kind.serial': 'USB cable',
