@@ -214,11 +214,12 @@ straight down reads x +16384 (`bridge/codex.js`, through the KXTJ3 driver's sign
 and axis swap).
 
 It is drawn as Firia Labs' simulator draws it: its model (`codex.glb`, from
-`sim/assets/CodeX.glb`) held 10 cm over the floor of the showroom, a pale floor two metres
-square with a Cartesian grid centred under the board (every centimetre near it, every 10 cm
-across the floor), the room's axes in the view's upper right corner turning with the camera
-(World X east, World Y north, World Z up), under a sky (`SHOWROOM_SKY` in `view.js`: a cube's
-six faces from `sim-assets/`, or a plain sky drawn in code), lit as a studio (three's
+`sim/assets/CodeX.glb`) held 10 cm over a pale mat 30 cm square in the showroom, with a
+Cartesian grid centred under the board (every centimetre, darker every 10 cm), the garden round
+it, the room's axes in the view's upper right corner turning with the camera
+(World X east, World Y north, World Z up), under a garden's sky after CodeSpace's Sumo Garden
+(`SHOWROOM_SKY` in `view.js`: Poly Haven's CC0 "Chinese Garden" panorama, or a plain sky drawn
+in code until it loads), lit as a studio (three's
 RoomEnvironment in place of Firia Labs' simulator's studio light), turned as its orientation says
 (`codex-figure.js`); the camera starts above it and in front, as a student looks down at a
 CodeX on the desk. Its screen is the program's 240 x 240 pixels on the
