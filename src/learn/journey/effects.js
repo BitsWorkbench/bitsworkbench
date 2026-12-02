@@ -45,6 +45,7 @@ export class Effects {
   clear() {
     for (const t of this.timers) clearTimeout(t)
     this.timers = []
+    clearInterval(this.slotTimer)
     this.layer.replaceChildren()
   }
 
@@ -70,7 +71,33 @@ export class Effects {
   /** A step waits for the student: its waiting effects; `again`, played on request. */
   waiting(step, { again = false } = {}) {
     if (again) this.clear()
-    for (const fx of step.fx || []) if (WAITING.includes(name(fx)) && this._plays(fx)) this._later(() => this[name(fx)](step), again ? 0 : 450)
+    for (const fx of step.fx || []) {
+      if (!WAITING.includes(name(fx)) || !this._plays(fx)) continue
+      if (name(fx) === 'ghost') this.slot(step)
+      this._later(() => this[name(fx)](step), again ? 0 : 450)
+    }
+  }
+
+  /**
+   * Where a ghost's block goes, marked with a dashed outline for as long as the
+   * step waits, following the spot as the blocks area slides.
+   */
+  slot(step) {
+    if (!step.to) return
+    const el = this._add('div', 'journey-fx-slot', { x: 0, y: 0, w: 0, h: 0 })
+    const place = () => {
+      const to = this.places.resolve(step.to)?.box
+      el.hidden = !to
+      if (!to) return
+      // As wide as the block that goes there, when the palette shows it.
+      const from = this.places.resolve(step.point)
+      if (from?.block) this.slotSize = { w: from.box.w * 0.9, h: Math.max(from.box.h - 6, 24) }
+      const size = this.slotSize ?? { w: 180, h: 36 }
+      Object.assign(el.style, { left: `${to.x}px`, top: `${to.y}px`, width: `${size.w}px`, height: `${size.h}px` })
+    }
+    place()
+    clearInterval(this.slotTimer)
+    this.slotTimer = setInterval(() => (el.isConnected ? place() : clearInterval(this.slotTimer)), 250)
   }
 
   /** A step is met: the effects that answer it. */
@@ -117,7 +144,6 @@ export class Effects {
     const to = this.places.resolve(step.to)?.box
     if (!from?.block || !to) return
     const f = from.box
-    this._add('div', 'journey-fx-slot', { x: to.x, y: to.y, w: f.w * 0.9, h: Math.max(f.h - 6, 24) })
     const ghost = this._blockPicture(from.block, f)
     if (!ghost) return
     const dx = to.x - f.x

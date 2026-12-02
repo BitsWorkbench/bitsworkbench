@@ -114,7 +114,7 @@ export class App {
         const sim = this.device.sim
         if (room) sim.setRoom(room)
         if (course !== undefined) sim.setCourse(course)
-        if (camera) sim.setCamera(camera.mode, { turn: camera.turn ?? null })
+        if (camera) sim.setCamera(camera.mode, { turn: camera.turn ?? null, height: camera.height ?? null, distance: camera.distance ?? null })
       },
       onOpen: (open) => this._showLearnOpen(open),
       simStage: () => document.querySelector('#sim-host .sim-stage'),
