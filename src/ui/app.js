@@ -74,9 +74,13 @@ const $ = (id) => document.getElementById(id)
 export class App {
   constructor() {
     // The kind the page was opened with (?device=) is the board; the simulator
-    // sits beside it, behind Simulate. ?device=sim opens in the simulator.
+    // sits beside it. ?device=sim opens in the simulator.
     const kind = deviceKindFromUrl()
     this.device = new DeviceSwitch(createDevice(kind === 'sim' ? 'serial' : kind), createDevice('sim'))
+    // A program always has somewhere to run: the simulator, or a device on
+    // USB. The tests' loopback board is the exception, so a test starts from
+    // nothing connected and connects when it means to.
+    this.alwaysOn = kind !== 'loopback'
     // The program's other .py files, as copied to the board before a run (_copyCompanions).
     this.copiedFiles = new CopiedFiles()
     this.simPanel = new SimPanel($('sim-host'), this.device.sim)
@@ -176,11 +180,21 @@ export class App {
         }
       })
       .catch((err) => console.warn('learn', err))
+      // With the welcome answered, and the demo or the mission begun: nothing on USB means the simulator.
+      .then(() => this._ensureConnection())
 
     // A board that is already plugged in and paired can just come back.
-    this.device.autoConnect().catch(() => {})
+    this._autoConnecting = this.device.autoConnect().catch(() => false)
     // The simulator comes back if it was on when the page went (a board plugged in takes over, as ever).
-    if (kind === 'sim' || panels().sim) this._toggleSimulate({ show: kind === 'sim' })
+    if (kind === 'sim' || panels().sim) this._useSim({ show: kind === 'sim', quiet: true })
+  }
+
+  /** Nothing connected (a board on USB unplugged, or none paired): the simulator takes over. */
+  async _ensureConnection() {
+    if (!this.alwaysOn) return
+    await this._autoConnecting
+    if (this.device.isConnected || this._simStarting) return
+    await this._useSim({ show: false, quiet: true })
   }
 
   /** The CodeTrek of the objective on show (null for none), in both palettes. */
@@ -204,6 +218,12 @@ export class App {
     device.addEventListener('state', (e) => {
       const { state, message } = e.detail
       this._setStatus(state, message)
+      // A board on USB that goes (unplugged, or no longer answering): the simulator takes over.
+      if (this.device.active === this.device.board) {
+        const was = this._usbOn
+        this._usbOn = state !== State.OFFLINE
+        if (was && !this._usbOn && !this._leavingSim) this._ensureConnection()
+      }
       keepPanels({ sim: this.device.simulating })
       this._refreshButtons()
       this._refreshDeviceChip()
@@ -287,28 +307,37 @@ export class App {
   }
 
   /**
-   * Start or stop the simulator. Starting it brings a hidden side back, since
-   * it is what the student came to see; `show: false` leaves the side as it is,
-   * for the simulator coming back by itself after a reload or a board switch.
+   * Run programs in the simulator (already there, nothing changes). Starting
+   * it brings a hidden side back, since it is what the student came to see;
+   * `show: false` leaves the side as it is and `quiet` says nothing of a board
+   * that cannot be simulated, for the simulator coming back by itself (after
+   * a reload, a board switch, or a board on USB unplugged).
    */
-  async _toggleSimulate({ show = true } = {}) {
+  _useSim({ show = true, quiet = false } = {}) {
     if (this.device.simulating) {
-      await this.device.disconnect()
-      this._refreshSimButton()
-      return
+      if (show && this.sideOpen === false) this._setSideOpen(true)
+      return Promise.resolve()
     }
+    this._simStarting ??= this._startSim({ show, quiet }).finally(() => {
+      this._simStarting = null
+      this._refreshConnButton()
+    })
+    return this._simStarting
+  }
+
+  async _startSim({ show, quiet }) {
     if (show && this.sideOpen === false) this._setSideOpen(true)
     const target = this.pickedTarget || 'codebot'
     if (!SimDevice.canSimulate(target)) {
+      if (quiet) return
       const [title, detail] = SimDevice.whyNot(target)
       toast({ kind: 'warn', title, detail })
       return
     }
     // A board on USB gives way to the simulator, once the student agrees.
-    if (this.device.isConnected && !(await this._confirmLeave(t('leave.toSim')))) return
+    if (this.device.isConnected && !quiet && !(await this._confirmLeave(t('leave.toSim')))) return
     this._roomForSim()
     await this.device.simulate(target)
-    this._refreshSimButton()
   }
 
   /** Ask before leaving the board in use (on USB or in the simulator) for the other kind; its program stops. */
@@ -323,24 +352,44 @@ export class App {
     })
   }
 
-  _refreshSimButton() {
-    const on = this.device.simulating
-    const b = $('btn-sim')
-    b.dataset.connected = String(on)
-    b.querySelector('.btn-text').textContent = t(on ? 'btn.stopSimulator' : 'btn.simulate')
+  /**
+   * The connection button names where programs run: Simulation (also while
+   * the simulator is on its way, so the page never says it is unconnected),
+   * or USB, with a dot for whether the device answers. Its menu checks the same.
+   */
+  _refreshConnButton() {
+    const connected = this.device.isConnected
+    const onSim = this.device.active === this.device.sim
+    const sim = onSim || (!connected && this.alwaysOn && SimDevice.canSimulate(this.pickedTarget || 'codebot'))
+    const b = $('btn-conn')
+    b.dataset.mode = sim ? 'sim' : 'usb'
+    b.dataset.connected = String(connected)
+    $('conn-label').textContent = t(sim ? 'conn.sim' : 'conn.usb')
+    b.querySelector('.sim-icon').hidden = !sim
+    b.querySelector('.usb-icon').hidden = sim
+    b.title = !sim && !connected ? t('conn.usbOff') : t('conn.title')
+    $('btn-sim').setAttribute('aria-checked', String(sim))
+    $('btn-connect').setAttribute('aria-checked', String(!sim && connected))
   }
 
-  async _toggleConnect() {
+  /** Programs to a device on USB: the browser asks which; none chosen, the simulator stays. */
+  async _useUsb() {
     if (this.device.isConnected && !this.device.simulating) {
-      await this.device.disconnect()
-      this.terminal.warn(t('term.disconnected'))
+      this.terminal.focus()
       return
     }
     // The simulator gives way to a board on USB, once the student agrees.
     if (this.device.simulating && !(await this._confirmLeave(t('leave.toBoard')))) return
-    const ok = await this.device.connect()
-    this._refreshSimButton()
+    this._leavingSim = true
+    let ok = false
+    try {
+      ok = await this.device.connect()
+    } finally {
+      this._leavingSim = false
+    }
+    this._refreshConnButton()
     if (ok) this.terminal.focus()
+    else await this._ensureConnection()
   }
 
   async _run() {
@@ -468,8 +517,17 @@ export class App {
   _bindChrome() {
     // While a mission pack is open, Learn is the way out of it.
     $('btn-learn').addEventListener('click', () => (this.learn.isOpen && this.learn.guided ? this.learn.close() : this._openLearn()))
-    $('btn-connect').addEventListener('click', () => this._toggleConnect())
-    $('btn-sim').addEventListener('click', () => this._toggleSimulate())
+    const conn = $('btn-conn')
+    const connMenu = $('conn-menu')
+    conn.addEventListener('click', () => this._togglePopover(conn, connMenu))
+    $('btn-connect').addEventListener('click', () => {
+      this._togglePopover(conn, connMenu, false)
+      this._useUsb()
+    })
+    $('btn-sim').addEventListener('click', () => {
+      this._togglePopover(conn, connMenu, false)
+      this._useSim()
+    })
     $('btn-run').addEventListener('click', () => this._run())
     $('btn-stop').addEventListener('click', () => this._stop())
     $('btn-pause').addEventListener('click', () => this._togglePause())
@@ -511,6 +569,7 @@ export class App {
       if (!menuBtn.contains(e.target) && !appMenu.contains(e.target)) {
         this._togglePopover(menuBtn, appMenu, false)
       }
+      if (!conn.contains(e.target) && !connMenu.contains(e.target)) this._togglePopover(conn, connMenu, false)
     })
 
     $('file-input').addEventListener('change', (e) => this._importFile(e.target.files?.[0]))
@@ -521,6 +580,7 @@ export class App {
       for (const [button, panel] of [
         [chip, menu],
         [menuBtn, appMenu],
+        [conn, connMenu],
       ]) {
         if (!panel.hidden) {
           this._togglePopover(button, panel, false)
@@ -581,14 +641,20 @@ export class App {
   async _prepareRun({ board, runOn }) {
     if (runOn === 'usb') {
       if (this.device.isConnected && !this.device.simulating) return true
-      if (this.device.simulating) await this.device.disconnect()
-      const ok = await this.device.connect()
-      this._refreshSimButton()
+      this._leavingSim = true
+      let ok = false
+      try {
+        ok = await this.device.connect()
+      } finally {
+        this._leavingSim = false
+      }
+      this._refreshConnButton()
+      if (!ok) this._ensureConnection()
       return ok
     }
     if (this.device.isConnected && !this.device.simulating) return true
     if (board && this.workspace.targetId !== board) await this._pickTarget(board)
-    if (!this.device.simulating) await this._toggleSimulate()
+    await this._useSim()
     return this.device.simulating
   }
 
@@ -871,6 +937,8 @@ export class App {
   }
 
   async _pickTarget(targetId) {
+    // A simulator on its way finishes loading first, so the swap below sees it.
+    if (this._simStarting) await this._simStarting
     // In the simulator another board just takes the place of the one loaded
     // (its program stops). Only a real board plugged in cannot be swapped here.
     const resimulate = this.device.simulating && this.device.targetId !== targetId
@@ -911,8 +979,10 @@ export class App {
     }
     this._renderDevicePicker()
     this._refreshDeviceChip()
-    if (resimulate) await this._toggleSimulate({ show: false })
-    else this._refreshSimButton()
+    // The simulator loads the new board; with nothing connected it starts, if it can.
+    if (resimulate) await this._useSim({ show: false })
+    else if (this.alwaysOn && !this.device.isConnected) await this._useSim({ show: false, quiet: true })
+    else this._refreshConnButton()
   }
 
   _refreshDeviceChip() {
@@ -930,12 +1000,7 @@ export class App {
     $('device-chip-label').textContent = target ? target.name : t('chip.pick')
     $('device-chip-icon').src = `./icons/${target?.icon || 'dev-any.svg'}`
 
-    const usb = connected && !this.device.simulating
-    const connect = $('btn-connect')
-    connect.dataset.connected = String(usb)
-    connect.querySelector('.btn-text').textContent = t(usb ? 'btn.disconnect' : 'btn.connect')
-    connect.querySelector('.btn-emoji').textContent = usb ? '✅' : '🔌'
-    this._refreshSimButton()
+    this._refreshConnButton()
   }
 
   /**

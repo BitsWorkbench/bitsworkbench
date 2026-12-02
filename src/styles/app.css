@@ -175,9 +175,23 @@ kbd {
 .btn-learn:active:not(:disabled) { box-shadow: 0 0 0 var(--gold-dark); }
 /* In a tutorial, Learn is its way out: quieter, outlined in gold. */
 .btn-learn[data-open='true'] { background: var(--surface); box-shadow: inset 0 0 0 2px var(--gold-dark), 0 3px 0 var(--gold-dark); }
-.btn-connect { background: var(--sky-strong); box-shadow: 0 3px 0 var(--sky-strong-dark); }
-.btn-connect:active:not(:disabled) { box-shadow: 0 0 0 var(--sky-strong-dark); }
-.btn-connect[data-connected='true'] { background: var(--paper-2); color: var(--ink); box-shadow: 0 3px 0 var(--line-strong); }
+/* The connection: where programs run, Simulation or USB, with its menu under it. */
+.conn-wrap { position: relative; }
+.btn-conn { background: var(--sky-strong); box-shadow: 0 3px 0 var(--sky-strong-dark); }
+.btn-conn:active:not(:disabled) { box-shadow: 0 0 0 var(--sky-strong-dark); }
+.conn-icon { display: inline-flex; }
+.conn-icon .sim-icon { filter: brightness(0) invert(1); }
+.conn-icon [hidden] { display: none; }
+.conn-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.45);
+}
+.btn-conn[data-connected='true'] .conn-dot { background: #7ef0a0; box-shadow: 0 0 0 3px rgba(126, 240, 160, 0.3); }
+.conn-caret { font-size: 11px; opacity: 0.85; }
+.conn-menu { left: auto; right: 0; min-width: 300px; }
+.conn-menu button[aria-checked='true'] { background: var(--green-soft); }
+.conn-menu button:disabled { opacity: 0.45; cursor: not-allowed; }
+.conn-item-icon { width: 22px; height: 22px; font-size: 18px; flex: none; text-align: center; line-height: 22px; }
 
 .btn-run { background: var(--green-strong); box-shadow: 0 3px 0 var(--green-strong-dark); }
 .btn-stop { background: var(--coral-strong); box-shadow: 0 3px 0 var(--coral-strong-dark); }
@@ -991,7 +1005,8 @@ kbd {
   .brand-tag { display: none; }
   .topbar-actions { width: 100%; flex-wrap: wrap; }
   /* The ⋯ button can wrap to the left edge, so the menu hangs from the top bar's right edge instead of the button's. */
-  .menu-wrap { position: static; }
+  .menu-wrap, .conn-wrap { position: static; }
+  .conn-menu { left: 10px; right: 10px; }
   /* The device chip wraps too: its menu spans the top bar's width, under it. */
   .topbar-center { position: static; }
   .device-menu { top: calc(100% - 4px); left: 10px; right: 10px; min-width: 0; max-height: calc(100dvh - 120px); overflow-y: auto; }

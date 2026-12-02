@@ -105,6 +105,7 @@ check(await notice.count() === 0, 'the updated page shows no notice')
 
 console.log('With a board connected')
 await open('?device=loopback&board=codebot')
+await page.click('#btn-conn')
 await page.click('#btn-connect')
 await page.waitForFunction(() => window.openCodeBot.device.isConnected)
 await page.keyboard.press('Escape')

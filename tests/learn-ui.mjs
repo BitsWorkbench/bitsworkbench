@@ -266,6 +266,7 @@ await page.keyboard.type('\nleds.user(0b10101010)\n')
 await page.waitForFunction(() => document.querySelector('#learn-pane .learn-goals li')?.dataset.met === 'true', null, { timeout: 5000 })
 check((await ticked()).join() === 'true,false,false,false', 'typing the line meets the code goal, and only it')
 
+await page.click('#btn-conn')
 await page.click('#btn-connect')
 await page.waitForFunction(() => !document.getElementById('btn-run').disabled)
 await page.click('#btn-run')

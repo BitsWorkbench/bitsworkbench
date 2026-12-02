@@ -10,11 +10,13 @@ Code: `src/device/device-target.js` (interface, registry, contract check).
 | ---------- | --------------------------------- | ---------------------- |
 | `serial`   | `src/device/device-manager.js`    | default                |
 | `loopback` | `src/device/loopback-device.js`   | `?device=loopback`     |
-| `sim`      | `src/sim/sim-device.js`           | `?device=sim`, or Simulate |
+| `sim`      | `src/sim/sim-device.js`           | `?device=sim`, or Simulation |
 
 The app pairs the page's kind with the simulator (`src/sim/device-switch.js`, itself a
-DeviceTarget): the Simulate button switches to it and back, and a board plugged in while
-simulating takes over. `?device=sim` opens the page in the simulator.
+DeviceTarget): the connection button's menu picks Simulation or USB, and a board plugged in
+while simulating takes over. With nothing on USB the simulator runs, so a program always has
+somewhere to run; only the tests' `loopback` board starts unconnected. `?device=sim` opens the
+page in the simulator.
 
 ## Adding a kind
 

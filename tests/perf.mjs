@@ -75,6 +75,7 @@ for (const kind of flight ? ['codebot', 'codeair'] : ['codebot']) {
   const firstKB = Math.round([...new Set(urls.splice(0))].reduce((a, u) => a + gz(u), 0) / 1024)
 
   const t1 = Date.now()
+  await page.click('#btn-conn')
   await page.click('#btn-sim')
   await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 120000 })
   const simStartMs = Date.now() - t1

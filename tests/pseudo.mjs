@@ -175,6 +175,8 @@ for (const action of ['help', 'about']) {
   await page.keyboard.press('Escape')
 }
 
+await page.click('#btn-conn')
+await sweep('the connection menu')
 await page.click('#btn-connect')
 await page.waitForFunction(() => window.openCodeBot.device.state === 'ready')
 await page.click('#btn-run')
@@ -202,6 +204,7 @@ await page.click('#btn-files')
 await page.click('#btn-view')
 await sweep('an empty file')
 
+await page.click('#btn-conn')
 await page.click('#btn-sim')
 // The board on USB gives way to the simulator once agreed to.
 await page.waitForFunction(() => document.getElementById('modal')?.open)

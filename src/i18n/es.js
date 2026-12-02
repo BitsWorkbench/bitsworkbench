@@ -10,8 +10,12 @@ export default {
   // La barra superior
   'chip.pick': 'Elige un dispositivo',
   'chip.menuHead': 'Estoy usando un…',
-  'btn.connect': 'Conectar',
-  'btn.disconnect': 'Desconectar',
+  'conn.title': 'Dónde corre tu programa: el simulador, o un dispositivo por USB',
+  'conn.sim': 'Simulación',
+  'conn.simSub': 'Un dispositivo simulado, aquí en la pantalla',
+  'conn.usb': 'USB',
+  'conn.usbSub': 'Un dispositivo real, conectado a esta computadora',
+  'conn.usbOff': 'USB, sin conectar',
   'btn.run': 'Ejecutar',
   'btn.stop': 'Detener',
   'btn.pause': 'Pausa',
@@ -44,7 +48,7 @@ export default {
   'term.clear': 'Limpiar la terminal',
   'term.hintHtml': 'Escribe aquí para hablar con tu dispositivo. <kbd>Ctrl</kbd>+<kbd>C</kbd> detiene un programa.',
   'term.greeting': '¡Hola! Esta es una consola de Python en vivo en tu dispositivo.',
-  'term.greetingHint': 'Conecta un dispositivo, presiona Conectar y empieza a escribir.',
+  'term.greetingHint': 'Escribe aquí y presiona Enter. Para un dispositivo real, elige USB en el botón Simulación.',
   'term.connected': '{device} conectado, firmware {version} ({date})',
   'term.disconnected': 'Dispositivo desconectado.',
 
@@ -55,7 +59,7 @@ export default {
   'status.loading': 'Enviando',
   'status.running': 'En ejecución',
   'status.error': '¡Ups!',
-  'status.start': 'Conecta tu dispositivo con un cable USB y luego presiona Conectar. ¿No tienes dispositivo? Presiona Simular.',
+  'status.start': 'Tus programas corren en el simulador. Para un dispositivo real, conéctalo y elige USB en el botón Simulación.',
   'status.sendingPct': 'Enviando tu programa… {pct}%',
   'status.programError': '{name}: {message}',
 
@@ -83,7 +87,7 @@ export default {
   'run.wrongDetail': 'Tu proyecto usa bloques de {names}, pero tienes conectado un {device}.',
   'error.atLine': '(línea {line} de Python)',
   'pick.otherTitle': 'Hay otro dispositivo conectado',
-  'pick.otherDetail': 'Primero desconecta el {device}, o presiona Conectar otra vez después de cambiarlo.',
+  'pick.otherDetail': 'Primero desconecta el {device}, o elige USB otra vez después de cambiarlo.',
   'leave.boardTitle': '¿Desconectar el {device}?',
   'leave.simTitle': '¿Cerrar el simulador de {device}?',
   'leave.bodyHtml': '<p>Un dispositivo a la vez: al cambiar se desconecta el {device}.</p>',
@@ -141,7 +145,7 @@ export default {
   'update.later': 'Más tarde',
   'update.costTitle': '¿Actualizar ahora?',
   'update.costRunning': 'Tu programa se detendrá.',
-  'update.costBoard': 'Tu {device} se desconectará. Después de actualizar, pulsa Conectar de nuevo.',
+  'update.costBoard': 'Tu {device} se desconectará. Después de actualizar, conéctalo de nuevo.',
   'update.board': 'placa',
   'update.costFile': 'Tus últimos cambios en {file} no se pudieron guardar en su carpeta.',
   'update.anyway': 'Actualizar de todos modos',
@@ -235,14 +239,13 @@ export default {
     <h3>Cómo conectarte</h3>
     <ul>
       <li>Usa Chrome o Edge en una computadora o Chromebook. Pueden comunicarse con dispositivos USB.</li>
-      <li>Conecta el dispositivo, presiona <strong>Conectar</strong> y luego elígelo de la lista que muestra el navegador.</li>
-      <li>Si el dispositivo deja de responder, desconéctalo, vuelve a conectarlo y presiona Conectar otra vez.</li>
+      <li>Conecta el dispositivo, abre el botón <strong>Simulación</strong> y elige <strong>USB</strong>; luego elige el dispositivo de la lista que muestra el navegador.</li>
+      <li>Si el dispositivo deja de responder, desconéctalo, vuelve a conectarlo y elige USB otra vez.</li>
     </ul>
     <h3>¿No tienes dispositivo?</h3>
     <ul>
-      <li>Presiona <strong>Simular</strong> para ejecutar tu programa en un dispositivo
-        simulado y luego <strong>Ejecutar</strong>. Presiona <strong>Detener simulador</strong> para
-        volver a un dispositivo real.</li>
+      <li>Tu programa corre en un dispositivo simulado hasta que eliges USB: presiona <strong>Ejecutar</strong> y observa.
+        Desde un dispositivo real, elige <strong>Simulación</strong> en el mismo botón para volver.</li>
       <li>Para un programa ya hecho, presiona <strong>Aprender</strong> y elige un ejemplo.</li>
     </ul>
     <h3>Ejecutar tu programa</h3>
@@ -375,12 +378,12 @@ export default {
   'usb.ready': '¡Listo cuando tú quieras!',
   'usb.finished': 'Programa terminado.',
   'usb.notConnectedTitle': 'No hay ningún dispositivo conectado',
-  'usb.notConnectedDetail': 'Primero presiona Conectar y elige tu placa.',
+  'usb.notConnectedDetail': 'Primero elige USB en el botón de conexión, y luego tu placa.',
   'usb.sending': 'Enviando tu programa…',
   'usb.running': '¡Tu programa se está ejecutando!',
   'usb.stopped': 'Detenido.',
   'usb.notAnsweringTitle': 'Tu {device} no responde',
-  'usb.notAnsweringDetail': 'Desconecta el cable USB, vuelve a conectarlo y luego presiona Conectar otra vez.',
+  'usb.notAnsweringDetail': 'Desconecta el cable USB, vuelve a conectarlo y luego elige USB otra vez.',
   'usb.loadFailedTitle': 'Ese programa no se cargó',
   'usb.tryAgain': 'Inténtalo de nuevo.',
   'usb.saved': 'Se guardó {file}.',
@@ -606,9 +609,6 @@ Le acabas de decir a una máquina qué hacer, y te hizo caso. ¡Sigue así!`,
   'example.generic.button.goal': 'Enciende el LED mientras se pulsa un botón conectado del pin GP14 a tierra.',
 
   // El simulador, en la app
-  'btn.simulate': 'Simular',
-  'btn.simulateTitle': 'Prueba tu programa en un dispositivo simulado',
-  'btn.stopSimulator': 'Detener simulador',
   'sim.regionLabel': 'Simulador',
   'kind.sim': 'Simulador',
   'sim.noneYetDetail': 'Por ahora, el simulador tiene CodeBot, CodeX y CodeAIR.',

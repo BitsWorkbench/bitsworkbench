@@ -72,6 +72,7 @@ for (const action of ['help', 'about']) {
 }
 
 // A run, and the Python tab.
+await page.click('#btn-conn')
 await page.click('#btn-connect')
 await page.waitForFunction(() => window.openCodeBot.device.state === 'ready')
 await page.click('#btn-run')
@@ -81,6 +82,7 @@ await page.click('#btn-view') // the Python, in place of the blocks
 await page.click('#btn-view') // and back
 
 // The simulator, in every room it has (the board on USB gives way once agreed to).
+await page.click('#btn-conn')
 await page.click('#btn-sim')
 await page.waitForFunction(() => document.getElementById('modal')?.open)
 await page.click('#modal button[value="ok"]')

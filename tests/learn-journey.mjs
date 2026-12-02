@@ -112,7 +112,8 @@ for (const [name, width, height, touch, motion = 'no-preference'] of SIZES) {
     const app = window.openCodeBot
     app.workspace.replaceBlocks(app.blocksFromPython(py).state)
   }, START)
-  if (!/stop/i.test(await page.innerText('#btn-sim'))) await page.click('#btn-sim')
+  await page.click('#btn-conn')
+  await page.click('#btn-sim')
   await page.waitForFunction(() => !!window.openCodeBot.device.sim.view?.partBox, null, { timeout: 20000 })
 
   await page.setInputFiles('#pack-input', { name: 'journey.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(PACK)) })
@@ -204,7 +205,8 @@ for (const [name, width, height, touch, motion = 'no-preference'] of SIZES) {
   await page.waitForFunction(() => !document.getElementById('learn-pane').hidden)
   await page.waitForSelector('.journey-bubble:not([hidden])', { timeout: 10000 }).catch(() => {})
   check((await page.locator('.journey-n').first().innerText().catch(() => '')).includes('4'), 'after a reload, the guide comes back at step 4')
-  if (!/stop/i.test(await page.innerText('#btn-sim'))) await page.click('#btn-sim')
+  await page.click('#btn-conn')
+  await page.click('#btn-sim')
 
   // 4: the Lights category
   await page.waitForTimeout(400)

@@ -93,6 +93,7 @@ for (const name of ENGINES) {
       continue
     }
     await page.waitForFunction((t) => document.querySelector('#learn-pane .learn-pack-title')?.textContent === t, pack.title, { timeout: 60000 })
+    await page.click('#btn-conn')
     await page.click('#btn-sim')
     await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 60000 })
     const pane = (sel) => page.locator(`#learn-pane ${sel}`)

@@ -51,6 +51,7 @@ await open()
 check((await page.textContent('#term-title')).trim() === 'Terminal', 'the terminal is called Terminal')
 
 // ------------------------------------------------------------ the copy button
+await page.click('#btn-conn')
 await page.click('#btn-connect')
 await page.waitForFunction(() => window.openCodeBot.device.state === 'ready')
 await page.evaluate(() => window.openCodeBot.terminal.write('hello from the board\r\n'))
@@ -71,6 +72,7 @@ check((await page.getAttribute('#btn-side', 'aria-expanded')) === 'false', 'and 
 await open()
 check((await widths()).state === 'closed', 'the panel stays hidden after a reload')
 
+await page.click('#btn-conn')
 await page.click('#btn-connect')
 await page.waitForFunction(() => window.openCodeBot.device.state === 'ready')
 await page.click('#btn-run')
@@ -85,14 +87,18 @@ await page.waitForTimeout(300)
 check((await widths()).side > 200, 'and the button shows it again')
 
 // ------------------------------------------------------------ the simulator
+// No board on USB: once the welcome is answered, programs run in the simulator.
 await page.goto(`${BASE}?board=codebot`, { waitUntil: 'networkidle' })
 if (await page.evaluate(() => document.getElementById('modal')?.open)) await page.click('#modal button[value="choice:go"]')
+const started = await page.waitForFunction(() => window.openCodeBot.device.simulating, null, { timeout: 30000 }).then(() => true, () => false)
+const label = await page.textContent('#conn-label')
+check(started && label === 'Simulation', `with no board on USB the simulator starts by itself, and the button says Simulation (${started}, ${label})`)
 await page.click('#btn-side')
 await page.waitForTimeout(300)
+await page.click('#btn-conn')
 await page.click('#btn-sim')
-await page.waitForFunction(() => window.openCodeBot.device.simulating, null, { timeout: 30000 })
 await page.waitForTimeout(400)
-check((await widths()).side > 200, 'starting the simulator brings the panel back')
+check((await widths()).side > 200, 'picking Simulation brings the panel back')
 await page.click('#btn-side')
 await page.waitForTimeout(300)
 await page.reload({ waitUntil: 'networkidle' })

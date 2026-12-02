@@ -171,6 +171,8 @@ await audit('main screen')
 await blockText('CodeBot')
 
 // Connected, so Run and Stop are enabled and their contrast counts.
+await page.click('#btn-conn')
+await audit('the connection menu')
 await page.click('#btn-connect')
 await page.waitForFunction(() => window.openCodeBot.device.state === 'ready')
 await page.click('#btn-run')
@@ -363,6 +365,7 @@ await page.goto(`${BASE}?device=loopback&board=codebot`, { waitUntil: 'networkid
 await page.waitForFunction(() => !!window.openCodeBot)
 
 // Simulating: the simulator's view, its controls and its status in the side pane.
+await page.click('#btn-conn')
 await page.click('#btn-sim')
 await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 20000 })
 await page.waitForTimeout(500)
