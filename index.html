@@ -191,6 +191,15 @@
     </div>
 
     <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+    <!-- Learn: a drawer from the right, over the workspace. -->
+    <div class="learn-scrim" id="learn-scrim" hidden></div>
+    <aside class="learn-drawer" id="learn-drawer" role="dialog" aria-modal="true" aria-labelledby="learn-drawer-title" hidden>
+      <div class="learn-drawer-head">
+        <h2 class="learn-drawer-title" id="learn-drawer-title"><span aria-hidden="true">🧭</span> <span data-i18n="learn.title"></span></h2>
+        <button type="button" class="icon-btn learn-drawer-close" id="btn-learn-close" data-i18n-attr="title=learn.drawerClose;aria-label=learn.drawerClose">✕</button>
+      </div>
+      <div class="learn-drawer-body" id="learn-drawer-body"></div>
+    </aside>
     <dialog id="modal" class="modal"></dialog>
     <input type="file" id="file-input" accept=".py,.ocb,.json,text/x-python" hidden />
     <input type="file" id="pack-input" accept=".json,application/json" hidden />

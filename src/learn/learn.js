@@ -512,20 +512,33 @@ export class Learn {
     this._watch()
   }
 
-  /** A pack file the student picked: kept, then opened; or why it cannot be. */
-  async openFile(file) {
-    if (!file) return
-    let pack
+  /** A pack file the student picked, kept in this browser: the pack, or null (and why) when it is not one. */
+  async keepFile(file) {
+    if (!file) return null
     try {
-      pack = await this.library.add(await file.text())
+      return await this.library.add(await file.text())
     } catch (err) {
       const problems = err instanceof PackError ? err.problems : [err.message]
       console.warn(`${file.name}: not a pack ${BRAND.name} can open\n${problems.join('\n')}`)
       toast({ kind: 'error', title: t('learn.badPack', { name: file.name }), detail: problems.slice(0, 3).join('\n') })
-      return
+      return null
     }
-    await this.open(pack.id)
-    toast({ kind: 'info', title: t('learn.opened', { title: pack.title }) })
+  }
+
+  /** The id of the pack open now, or null. */
+  get packId() {
+    return this.isOpen ? (this.tutorial.pack?.id ?? null) : null
+  }
+
+  /** Whether the student has been in a pack before (a place in it, or a goal met). */
+  begun(id) {
+    return this.library.begun(id).catch(() => false)
+  }
+
+  /** Start a pack over from its beginning: its progress forgotten, the student's files kept. */
+  async startOver(id) {
+    if (this.packId === id) this.close()
+    await this.library.forget(id)
   }
 
   close() {

@@ -109,12 +109,23 @@ await page.evaluate(async () => {
 await page.reload({ waitUntil: 'networkidle' })
 await page.waitForFunction(() => !!window.openCodeBot)
 
-/** Open a pack file the way a student does: Learn, then Open a pack file. */
-async function openPackFile(f) {
-  await page.click('#btn-learn')
-  await page.waitForFunction(() => document.getElementById('modal')?.open)
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#modal [data-pack-file]')])
+/** Learn's drawer, out. */
+async function openLearn() {
+  if ((await page.getAttribute('#learn-drawer', 'data-open')) !== 'true') await page.click('#btn-learn')
+  await page.waitForSelector('#learn-drawer[data-open="true"] .ex-boards')
+}
+
+/**
+ * Open a pack file the way a student does: Learn, then Open a pack file; the
+ * pack lands in Learn's list, marked, and `id` is then started from there.
+ */
+async function openPackFile(f, id = null) {
+  await openLearn()
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#learn-drawer [data-pack-file]')])
   await chooser.setFiles(f)
+  if (!id) return
+  await page.waitForSelector(`#learn-drawer [data-pack="${id}"].is-fresh`)
+  await page.click(`#learn-drawer [data-pack="${id}"]`)
 }
 const pane = (sel) => page.locator(`#learn-pane ${sel}`)
 const text = (sel) => pane(sel).innerText()
@@ -124,8 +135,13 @@ console.log('Opening a pack')
 const sideBefore = await sideWidth()
 check(await page.evaluate(() => document.getElementById('learn-pane').hidden), 'the pane starts closed')
 await openPackFile(file('test-pack.json', PACK))
+await page.waitForSelector('#learn-drawer [data-pack="UI"].is-fresh')
+check((await page.locator('#learn-drawer [data-pack="UI"] .pack-badge').innerText()) === 'Local file', 'a pack file lands in Learn\'s list, marked as a local file')
+check((await page.getAttribute('#learn-drawer', 'data-open')) === 'true', 'with Learn still out')
+await page.click('#learn-drawer [data-pack="UI"]')
 await page.waitForFunction(() => !document.getElementById('learn-pane').hidden)
-check((await text('.learn-pack-title')) === 'Test pack', 'a pack file opens in the pane')
+check(!!(await page.evaluate(() => document.getElementById('learn-drawer').hidden || document.getElementById('learn-drawer').dataset.open === 'false')), 'starting it puts Learn away')
+check((await text('.learn-pack-title')) === 'Test pack', 'a pack opens in the pane')
 check((await text('.learn-body')).includes('Lights'), 'at the pack, its missions are listed')
 const box = await page.locator('#learn-pane').boundingBox()
 check(box.x + box.width <= 1440 + 1 && box.width >= 260, `the pane is at the right, ${Math.round(box.width)}px wide`)
@@ -185,6 +201,7 @@ check((await page.locator('.toast[data-kind="error"]').last().innerText()).inclu
 check((await text('.learn-title')) === 'Unsafe', 'and the open pack stays')
 await page.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove()))
 await openPackFile(file('test-pack-rest.json', REST))
+await page.waitForFunction(() => document.getElementById('learn-drawer').dataset.open === 'false')
 await page.waitForSelector('.toast[data-kind="info"]')
 check((await text('.learn-title')) === 'Unsafe', 'a pack\'s second file opens it where the student was')
 await pane('[data-learn="up"]').click()
@@ -206,21 +223,42 @@ check(true, 'back in blocks, it is there again')
 await pane('[data-learn="up"]').click()
 
 console.log('Kept, and closed')
-await page.click('#btn-learn')
-await page.waitForFunction(() => document.getElementById('modal')?.open)
-check((await page.locator('#modal [data-pack="UI"]').count()) === 1, 'Learn lists the pack, kept in this browser')
+await openLearn()
+check((await page.locator('#learn-drawer [data-pack="UI"]').count()) === 1, 'Learn lists the pack, kept in this browser')
 await page.keyboard.press('Escape')
+await page.waitForFunction(() => document.getElementById('learn-drawer').hidden)
+check(true, 'Escape puts Learn away')
 await pane('[data-learn="close"]').click()
 check(await page.evaluate(() => document.getElementById('learn-pane').hidden && document.getElementById('learn-rail').hidden), 'closing hides the pane and its rail')
 check(Math.abs((await sideWidth()) - sideBefore) < 2, 'and the side is as wide as before')
 await page.reload({ waitUntil: 'networkidle' })
 await page.waitForTimeout(300)
 check(await page.evaluate(() => document.getElementById('learn-pane').hidden), 'and stays closed after a reload')
-await page.click('#btn-learn')
-await page.waitForFunction(() => document.getElementById('modal')?.open)
-await page.click('#modal [data-pack="UI"]')
+await openLearn()
+await page.click('#learn-drawer [data-pack="UI"]')
+await page.waitForSelector('#modal[open] button[value="choice:resume"]')
+check(await page.isVisible('#modal[open] button[value="choice:over"]'), 'opened again from Learn, it offers Resume or Start over')
+await page.click('#modal[open] button[value="choice:resume"]')
 await page.waitForFunction(() => !document.getElementById('learn-pane').hidden)
-check((await pane('[data-mission]').count()) === 2, 'opened again from Learn, it is where the student left it (its missions)')
+check((await pane('[data-mission]').count()) === 2, 'Resume opens it where the student left it (its missions)')
+
+// Start over: a warning first; kept progress, then gone.
+await pane('[data-learn="close"]').click()
+await openLearn()
+await page.click('#learn-drawer [data-pack="UI"]')
+await page.click('#modal[open] button[value="choice:over"]')
+await page.waitForSelector('#modal[open] button[value="ok"]')
+check((await page.locator('#modal').innerText()).includes('stays saved in your files'), 'Start over warns that progress goes and code stays')
+await page.click('#modal[open] button[value="cancel"]')
+await page.waitForTimeout(300)
+check(await page.evaluate(() => document.getElementById('learn-pane').hidden), 'keeping the progress opens nothing')
+check(await page.evaluate(async () => !!(await window.openCodeBot.learn.begun('UI'))), 'and the progress is still there')
+await openLearn()
+await page.click('#learn-drawer [data-pack="UI"]')
+await page.click('#modal[open] button[value="choice:over"]')
+await page.click('#modal[open] button[value="ok"]')
+await page.waitForFunction(() => !document.getElementById('learn-pane').hidden)
+check((await pane('[data-mission]').count()) === 2 && (await text('.learn-body')).includes('Lights'), 'agreeing starts the pack from its beginning, its missions listed')
 
 console.log('Goals')
 const GOALS = {
@@ -253,7 +291,7 @@ const GOALS = {
 }
 const ticked = () => page.$$eval('#learn-pane .learn-goals li', (lis) => lis.map((li) => li.dataset.met === 'true'))
 await page.evaluate(() => window.openCodeBot._toText())
-await openPackFile(file('goals.json', GOALS))
+await openPackFile(file('goals.json', GOALS), 'GOALS')
 await page.waitForFunction(() => document.querySelector('#learn-pane .learn-body')?.innerText.includes('Goals'))
 await pane('[data-mission="0"]').click()
 await pane('[data-learn="next"]').click()
@@ -332,7 +370,7 @@ const TREK = {
 const trekShown = () => page.evaluate(() => window.openCodeBot.workspace.workspace.getToolbox().getToolboxItemById('codetrek').isVisible())
 await page.evaluate(() => window.openCodeBot._toBlocks())
 check(!(await trekShown()), 'with no objective open, the block palette has no CodeTrek')
-await openPackFile(file('trek.json', TREK))
+await openPackFile(file('trek.json', TREK), 'TREK')
 await page.waitForFunction(() => document.querySelector('#learn-pane .learn-body')?.innerText.includes('Trek'))
 await pane('[data-mission="0"]').click()
 await pane('[data-learn="next"]').click()
@@ -433,7 +471,7 @@ console.log('A click on a part of the board')
     board: 'codebot',
     missions: [{ id: 'PICK_M', title: 'Parts', flow: [{ type: 'objective', id: 'PICK_1', title: 'Find the speaker', instructions: 'Click it.', goals: [{ md: 'Click the speaker', check: { pick: '^Cylinder$' } }] }] }],
   }
-  await openPackFile(file('pick.json', PICK))
+  await openPackFile(file('pick.json', PICK), 'PICK')
   await page.waitForFunction(() => document.querySelector('#learn-pane .learn-pack-title')?.textContent === 'Pick pack')
   await pane('[data-mission="0"]').click()
   await pane('[data-learn="next"]').click()
@@ -450,16 +488,24 @@ console.log('A pack that comes with the app')
 {
   const index = await page.evaluate(() => fetch(new URL('learn/packs/index.json', document.baseURI)).then((r) => r.json()))
   const first = index[0]
-  await page.click('#btn-learn')
-  await page.waitForFunction(() => document.getElementById('modal')?.open)
-  check((await page.locator('#modal [data-builtin]').count()) === index.length, `Learn lists the packs that come with the app (${index.map((p) => p.id).join(', ')})`)
-  check(await page.locator(`#modal [data-builtin="${first.id}"]`).innerText().then((s) => s.includes(first.title)), 'each card names its pack')
-  await page.click(`#modal [data-builtin="${first.id}"]`)
+  await openLearn()
+  await page.click(`#learn-drawer [data-ex-device="${first.board}"]`)
+  const mine = index.filter((p) => p.board === first.board)
+  check((await page.locator('#learn-drawer [data-builtin]').count()) === mine.length, `Learn lists the board's packs that come with the app (${mine.map((p) => p.id).join(', ')})`)
+  check(await page.locator(`#learn-drawer [data-builtin="${first.id}"]`).innerText().then((s) => s.includes(first.title)), 'each card names its pack')
+  check(await page.locator(`#learn-drawer [data-builtin="${first.id}"] img.pack-avatar`).evaluate((img) => img.complete && img.naturalWidth > 0), 'with its picture')
+  const other = index.find((p) => p.board !== first.board)
+  if (other) {
+    await page.click(`#learn-drawer [data-ex-device="${other.board}"]`)
+    check((await page.locator(`#learn-drawer [data-builtin="${first.id}"]`).count()) === 0 && (await page.locator(`#learn-drawer [data-builtin="${other.id}"]`).count()) === 1, `another board shows its own packs (${other.board}: ${other.id})`)
+    await page.click(`#learn-drawer [data-ex-device="${first.board}"]`)
+  }
+  check((await page.locator('#learn-packs-title').innerText()).includes('Mission Packs - Tutorial Learning Path'), 'under the title Mission Packs - Tutorial Learning Path')
+  await page.click(`#learn-drawer [data-builtin="${first.id}"]`)
   await page.waitForFunction((title) => !document.getElementById('learn-pane').hidden && document.querySelector('#learn-pane .learn-pack-title')?.textContent === title, first.title, { timeout: 30000 })
   check((await pane('[data-mission]').count()) > 0, `it opens in the pane, with its missions (${await pane('[data-mission]').count()})`)
-  await page.click('#btn-learn')
-  await page.waitForFunction(() => document.getElementById('modal')?.open)
-  check((await page.locator(`#modal [data-pack="${first.id}"]`).count()) === 0, 'once kept, it is still one card, not two')
+  await openLearn()
+  check((await page.locator(`#learn-drawer [data-pack="${first.id}"]`).count()) === 0, 'once kept, it is still one card, not two')
   await page.keyboard.press('Escape')
 }
 
