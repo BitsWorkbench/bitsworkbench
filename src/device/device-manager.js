@@ -174,9 +174,13 @@ export class DeviceManager extends EventTarget {
         if (!this._sawPrompt && !this.firmware) this.link.send('\r')
       }, BOOT_NUDGE_MS),
       setTimeout(async () => {
-        if (this._sawPrompt || this.firmware) return
-        // Board is probably already running a program — that's fine, let it.
+        if (this._sawPrompt || this.firmware || this.busy) return
+        // Still no prompt: the board is running a program of its own (its
+        // main.py or code.py). Stop it, as Stop does, so the prompt shows and
+        // the board is ready at once; one that does not answer is left running.
         this._setState(State.RUNNING, t('usb.alreadyRunning'))
+        const stopped = await this.stop({ quiet: true }).catch(() => false)
+        if (!stopped && this.isConnected) this._setState(State.RUNNING, t('usb.alreadyRunning'))
       }, BOOT_WAIT_MS),
     )
   }

@@ -1,7 +1,9 @@
 /**
- * A program's other .py files go on the board before it runs, so it can
- * import them: the loopback board shows what was written, and the simulator
- * that `import safety` then works. Never a name the board needs itself
+ * The .py files beside a program that it imports (and those they import) go
+ * on the board before it runs, so it can import them: the loopback board
+ * shows what was written, and the simulator that `import safety` then works.
+ * Connecting copies nothing, and a file it does not import is neither copied
+ * nor named. Never a name the board needs itself
  * (main.py, boot.py, a library module), never a file from another folder,
  * and a file already there as it is is not written again.
  * Run after `npm run build`.
@@ -39,7 +41,11 @@ const page = await context.newPage()
 page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
 
 const MAIN = 'from codex import *\nimport safety\nsafety.hello()\n'
-const SAFETY = 'def hello():\n    print("hello from safety")\n'
+// safety.py imports util.py: it comes along too.
+const SAFETY = 'from util import WHO\ndef hello():\n    print("hello from " + WHO)\n'
+const UTIL = 'WHO = "safety"\n'
+// On the board, the program also imports every name it may not have, to see each refused by name.
+const BOARD_MAIN = `${MAIN}import colors, boot, Code, COLORS, Main\nimport widgets, motion_commander as mc\nfrom codex_drivers import x\nimport random, helper\n`
 
 /** A folder of files in this browser, its main.py open in Python. */
 async function project(files) {
@@ -63,6 +69,8 @@ await page.waitForFunction(() => !!window.openCodeBot)
 await page.click('#btn-conn')
 await page.click('#btn-connect')
 await page.waitForFunction(() => window.openCodeBot.device.isConnected)
+await page.waitForTimeout(500)
+check(await page.evaluate(() => Object.keys(window.openCodeBot.device.board.files || {}).length === 0), 'connecting copies nothing to the board')
 // Every file the board is sent, in order.
 await page.evaluate(() => {
   const board = window.openCodeBot.device.board
@@ -71,8 +79,12 @@ await page.evaluate(() => {
   board.writeFile = (name, text) => (window.__written.push(name), write(name, text))
 })
 await project({
-  'proj/main.py': MAIN,
+  'proj/main.py': BOARD_MAIN,
   'proj/safety.py': SAFETY,
+  'proj/util.py': UTIL,
+  // Files it does not import (an example opened beside it, a module of the student's): left alone, unmentioned.
+  'proj/fly-a-square.py': 'print("an example")\n',
+  'proj/unused.py': 'x = 3\n',
   'proj/colors.py': 'RED = 1\n',
   'proj/boot.py': 'print("boot")\n',
   // The drive is FAT: these would be code.py, colors.py, main.py there.
@@ -94,7 +106,10 @@ await project({
 await run()
 await page.waitForFunction(() => window.__written.includes('main.py'))
 const first = await page.evaluate(() => [...window.__written])
-check(first.includes('safety.py') && first.indexOf('safety.py') < first.indexOf('main.py'), `the program's other .py file goes on the board before it runs (${first.join(', ')})`)
+check(first.includes('safety.py') && first.indexOf('safety.py') < first.indexOf('main.py'), `the .py file the program imports goes on the board before it runs (${first.join(', ')})`)
+check(first.includes('util.py') && first.indexOf('util.py') < first.indexOf('main.py'), 'and the one that file imports')
+check(!first.some((n) => /fly-a-square|unused/.test(n)), `a file the program does not import is not copied (${first.join(', ')})`)
+check(!(await toasts()).some((t) => /fly-a-square|unused/.test(t)), 'nor named')
 check(!first.includes('colors.py') && !first.includes('boot.py'), 'never a name the board needs itself (a library module, boot.py)')
 check(!first.some((n) => /^(code|colors|main|widgets|motion_commander|codex_drivers|random|helper)\.py$/i.test(n) && n !== 'main.py'), `in any case, nor a module the board ships, nor two names the drive holds as one (${first.join(', ')})`)
 check(!first.some((n) => /notes|deep|other/.test(n)), 'only .py files, only from its own folder')
@@ -141,13 +156,17 @@ const sim = await context.newPage()
 sim.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
 await sim.goto(`${BASE}?device=sim&board=codex`, { waitUntil: 'networkidle' })
 await sim.waitForFunction(() => window.openCodeBot?.device.simulating && window.openCodeBot.device.state === 'ready', null, { timeout: 30000 })
-await sim.evaluate(async () => {
+await sim.evaluate(async (main) => {
   const app = window.openCodeBot
+  // Only what the simulator can run: the board's program also imported names it does not have.
+  // (This page opened proj/main.py as the last file open: away from it, then back.)
+  await app._openRef({ store: 'browser', path: 'other.py' })
+  await app.stores.browser.write('proj/main.py', main)
   await app._openRef({ store: 'browser', path: 'proj/main.py' })
   if (app.workspace.mode !== 'text') app._toText()
   window.__out = ''
   app.device.addEventListener('data', (e) => (window.__out += new TextDecoder().decode(e.detail)))
-})
+}, MAIN)
 await sim.evaluate(() => window.openCodeBot._run())
 const heard = await sim.waitForFunction(() => /hi from safety/.test(window.__out), null, { timeout: 20000 }).then(() => true, () => false)
 check(heard, `import safety finds the folder's safety.py on the simulator's drive (${JSON.stringify((await sim.evaluate(() => window.__out)).slice(-200))})`)
