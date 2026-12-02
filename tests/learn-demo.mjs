@@ -81,7 +81,7 @@ for (const [name, width, height, touch] of SIZES) {
   const s = await page.evaluate(() => ({ sim: window.openCodeBot.device.simulating, board: window.openCodeBot.device.targetId, learn: document.querySelector('#btn-learn .btn-text').textContent }))
   check(s.sim && s.board === 'codebot', `CodeBot comes up in the simulator, nothing asked (${s.board})`)
   check(s.learn === 'Exit tutorial', 'in tutorial mode')
-  check(await page.evaluate(() => window.openCodeBot.device.sim.cameraMode === 'chase' && window.openCodeBot.device.sim.cameraOpts.turn === 150), 'the chase camera, looking at CodeBot\'s front')
+  check(await page.evaluate(() => window.openCodeBot.device.sim.cameraMode === 'chase' && window.openCodeBot.device.sim.cameraOpts.turn === 145 && window.openCodeBot.device.sim.cameraOpts.height === 0.13), 'the chase camera, low and oblique at CodeBot\'s front')
   check((await page.evaluate(() => window.openCodeBot.openFile.path)) === 'demo/demo.py', 'the demo works in demo/demo.py')
   // The bubble about the simulator: to its left, pointing right, clear of its buttons and the terminal (where there is room).
   const beside = () => page.evaluate(() => {
@@ -180,6 +180,27 @@ for (const [name, width, height, touch] of SIZES) {
     return b.id
   })
   check(!(await quickly()), 'a block dropped loose is not snapped in')
+  // Dropped in the wrong place: the bubble points at where it goes, the dashed slot, not at Lights.
+  if (!touch) {
+    await page.evaluate(() => window.openCodeBot.workspace.workspace.getToolbox().clearSelection())
+    await page.waitForTimeout(700)
+    const aim = await page.evaluate(() => {
+      const ring = document.querySelector('.journey-ring').getBoundingClientRect()
+      const slot = document.querySelector('.journey-fx-slot:not([hidden])')?.getBoundingClientRect()
+      const lights = window.openCodeBot.learn.journey.places.resolve('palette:lights')?.box
+      return { slot: !!slot, atSlot: !!slot && Math.abs(ring.left + 5 - slot.left) < 4 && Math.abs(ring.top + 5 - slot.top) < 4, atLights: !!lights && Math.abs(ring.left + 5 - lights.x) < 4 }
+    })
+    check(aim.slot && aim.atSlot && !aim.atLights, `after a wrong drop, the ring and bubble are on the dashed slot (${JSON.stringify(aim)})`)
+    // Show me opens Lights and flies the block to the slot, and the slot stays.
+    await page.click('.journey-bubble [data-journey="show-me"]')
+    await page.waitForTimeout(900)
+    const shown = await page.evaluate(() => ({
+      ghost: document.querySelectorAll('.journey-fx-ghost').length,
+      slot: !!document.querySelector('.journey-fx-slot:not([hidden])'),
+      open: !!window.openCodeBot.learn.journey.places.resolve('palette-item:leds.user(...)'),
+    }))
+    check(shown.ghost === 1 && shown.slot && shown.open, `Show me opens Lights, plays the block's flight, and keeps the slot (${JSON.stringify(shown)})`)
+  }
   await page.evaluate((id) => window.openCodeBot.workspace.workspace.getBlockById(id).dispose(), loose)
   const now = await page.evaluate(() => window.openCodeBot._currentPython())
   await load(`${now.trimEnd()}\nleds.user(0xFF)\n`)

@@ -115,7 +115,8 @@ export class Places {
         const item = this.workspace.getToolbox()?.getToolboxItemById(arg)
         const el = item?.getDiv?.()?.querySelector('.blocklyToolboxCategory, .blocklyTreeRow') || item?.getDiv?.()
         const box = item?.isVisible?.() !== false ? boxOf(el) : null
-        return box && { box, el }
+        // To its right, pointing in, so the categories under it stay in sight.
+        return box && { box, el, side: 'right' }
       }
       case 'palette-item': {
         const block = this.flyoutBlock(arg)
@@ -158,7 +159,7 @@ export class Places {
     if (kind === 'palette') {
       const el = palette.root?.querySelector(`.py-cat[data-id="${CSS.escape(arg)}"]`)
       const box = boxOf(el)
-      return box && { box, el }
+      return box && { box, el, side: 'right' }
     }
     if (kind === 'palette-item') {
       const cat = palette.categories?.[palette.open]
@@ -300,6 +301,16 @@ export class Places {
     } finally {
       scratch.dispose()
     }
+  }
+
+  /** A block the student dropped loose in the blocks area, joined to nothing, whose code matches a pattern. */
+  looseBlock(pattern) {
+    for (const block of this.workspace.getTopBlocks(false)) {
+      if (!block.previousConnection || block.isInFlyout || block.isDragging?.()) continue
+      if (!this.pythonOf.has(block)) this.pythonOf.set(block, this._python(block))
+      if (find(this.pythonOf.get(block), pattern).length) return block
+    }
+    return null
   }
 
   /** The student's block whose statement matches a pattern: the first one, in program order. */

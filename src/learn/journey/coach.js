@@ -290,11 +290,15 @@ export class Coach extends EventTarget {
     if (found) this.lastSide = found.side ? { side: found.side, beside: found.beside ?? found.box } : null
     const prefer = box && this.lastSide
     const by = prefer?.beside ?? at
+    // Each side slides along its edge to stay on screen (a place at the screen's edge, like Run, keeps its
+    // bubble beside it, the arrow moving to point at it), so only the distance from the place can fail to fit.
+    const slideX = (l) => Math.max(6, Math.min(l, innerWidth - w - 6))
+    const slideY = (tp) => Math.max(6, Math.min(tp, innerHeight - H - 6))
     const around = (a, beside = a) => [
-      ['below', a.x + a.w / 2 - w / 2, a.y + a.h + 14],
-      ['above', a.x + a.w / 2 - w / 2, a.y - H - 14],
-      ['right', beside.x + beside.w + 14, a.y + a.h / 2 - H / 2],
-      ['left', a.x - w - 14, a.y + a.h / 2 - H / 2],
+      ['below', slideX(a.x + a.w / 2 - w / 2), a.y + a.h + 14],
+      ['above', slideX(a.x + a.w / 2 - w / 2), a.y - H - 14],
+      ['right', beside.x + beside.w + 14, slideY(a.y + a.h / 2 - H / 2)],
+      ['left', a.x - w - 14, slideY(a.y + a.h / 2 - H / 2)],
     ]
     const sides = around(at, by)
     if (prefer) sides.sort((a, b) => (b[0] === prefer.side) - (a[0] === prefer.side))
