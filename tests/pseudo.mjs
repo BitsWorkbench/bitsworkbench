@@ -43,7 +43,7 @@ page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
  * product names CodeBot, CodeX and CodeAIR.
  */
 function plainWords() {
-  const SKIP = '#terminal-host, .python-view, #python-editor, .blocklyComputeCanvas, script, style, noscript'
+  const SKIP = '#terminal-host, .python-view, #python-editor, .blocklyComputeCanvas, script, style, noscript, code'
   const own = document.documentElement.lang
   const found = new Set()
   // Product names stay as they are in every language, as does the maths
@@ -220,6 +220,59 @@ await page.click('#btn-pause')
 await page.waitForFunction(() => window.openCodeBot.device.sim.paused, null, { timeout: 10000 })
 await sweep('simulating, paused')
 await page.click('#btn-stop')
+
+// Try a Demo!: every step of it, in blocks and then in Python, and the cards and dialogs between.
+// (A step's code, `like this`, is code: left as it is.)
+await open('codebot')
+await page.evaluate(() => { window.openCodeBot.learn.openDemo() })
+const demoSteps = async (view) => {
+  // Blocks opens at its first step; Python, after the blocks, with a card first.
+  if (view === 'Python') {
+    await page.waitForSelector('.journey-centre [data-journey="begin"]', { timeout: 15000 })
+    await sweep(`the demo in ${view}: its start`)
+    await page.click('.journey-centre [data-journey="begin"]')
+  }
+  await page.waitForSelector('.journey-bubble:not([hidden])', { timeout: 15000 })
+  // Each step in turn (the journey's own way there), its hint, and its cheer once met.
+  const count = await page.evaluate(() => window.openCodeBot.learn.journey.steps.length)
+  for (let i = 0; i < count; i++) {
+    const id = await page.evaluate((i) => {
+      const j = window.openCodeBot.learn.journey
+      j.watcher.stop()
+      j._go(i)
+      return j.steps[i].id
+    }, i)
+    await page.waitForTimeout(400)
+    await sweep(`the demo in ${view}: ${id}`)
+    const hint = page.locator('.journey-bubble [data-journey="hint"]:visible')
+    if (await hint.count()) {
+      await hint.click()
+      await sweep(`the demo in ${view}: ${id}, its hint`)
+    }
+    // A question: each answer picked in turn, with what each says.
+    if (await page.locator('.journey-answers').count()) {
+      for (const pick of await page.$$eval('.journey-answers [data-journey="answer"]', (els) => els.map((b) => b.dataset.value))) {
+        if (!(await page.locator(`.journey-answers [data-value="${pick}"]:not([disabled])`).count())) break
+        await page.click(`.journey-answers [data-value="${pick}"]`)
+        await sweep(`the demo in ${view}: ${id}, answer ${pick}`)
+      }
+    } else {
+      await page.evaluate(() => window.openCodeBot.learn.journey._met())
+      await page.waitForTimeout(300)
+      await sweep(`the demo in ${view}: ${id}, met`)
+    }
+  }
+  await page.evaluate((n) => { window.openCodeBot.learn.journey._go(n) }, count)
+  await page.waitForSelector('.journey-centre [data-journey="finish"]', { timeout: 5000 })
+  await sweep(`the demo in ${view}: the finish`)
+  await page.click('.journey-centre [data-journey="finish"]')
+  await page.waitForFunction(() => document.getElementById('modal')?.open)
+  await sweep(`the demo in ${view}: the end`)
+}
+await demoSteps('blocks')
+await page.click('#modal[open] button[value="choice:again"]')
+await demoSteps('Python')
+await page.click('#modal[open] button[value="choice:exit"]')
 
 console.log('languages')
 

@@ -1,74 +1,74 @@
 {
   "format": 1,
   "id": "DEMO",
-  "title": "{app} demo",
-  "brief": "Drive CodeBot in the simulator, in a few minutes.",
+  "title": "@demoPack.title",
+  "brief": "@demoPack.brief",
   "board": "codebot",
   "runs": "sim",
-  "licence": "Part of {app}, MIT licensed.",
+  "licence": "@demoPack.licence",
   "avatar": "FL_DevicesAvatar.png",
-  "complete": "--Blocks--**You coded a robot!** Every block you used is a line of Python, and the Python is what CodeBot runs. Want to try the same thing in Python?--/Blocks----Python--**You coded a robot in Python!** It is the same Python a real CodeBot runs. Pick a mission pack from **Learn** to keep going.--/Python--",
+  "complete": "@demoPack.complete",
   "missions": [
     {
       "id": "DEMO_Drive",
-      "title": "Drive CodeBot",
-      "brief": "Run a program, change it, run it again.",
+      "title": "@demoPack.mission",
+      "brief": "@demoPack.missionBrief",
       "avatar": "Cb2Icon-128.png",
       "flow": [
         {
           "type": "journey",
           "id": "DEMO_Drive_J",
-          "title": "Drive CodeBot",
+          "title": "@demoPack.mission",
           "file": "demo.py",
           "sim": { "camera": { "mode": "chase", "turn": 155, "height": 0.2, "distance": 0.34 } },
-          "promise": "Meet CodeBot! In a few steps you will make it drive and light up, right here on screen.",
+          "promise": "@demoPack.promise",
           "chapters": [
             {
               "id": "DEMO_C1",
-              "title": "Drive",
+              "title": "@demoPack.drive",
               "code": "from botcore import *\nimport time\n\nmotors.enable(True)\n\nmotors.run(LEFT, 50)\nmotors.run(RIGHT, 50)\ntime.sleep(1)\nmotors.run(LEFT, 0)\nmotors.run(RIGHT, 0)\n",
               "steps": [
-                { "id": "DEMO_look", "goal": "Look around CodeBot", "say": "Meet **CodeBot**, in the simulator! Drag it to look around.", "point": "sim", "do": { "event": "orbit" }, "skippable": true, "cheer": "Nice view!" },
-                { "id": "DEMO_program", "goal": "Read your program", "say": "--Blocks--These blocks are your program. They run from the top down: when the program starts, CodeBot drives forward at half power for one second.--/Blocks----Python--This Python is your program. It runs from the top down: it switches the motors on, drives both wheels at half power for one second, then stops them.--/Python--", "point": "program" },
-                { "id": "DEMO_run", "goal": "Run your program", "say": "Press **▶ Run** to send your program to CodeBot.", "point": "run", "do": { "runs": true }, "cheer": "It drove!" },
+                { "id": "DEMO_look", "goal": "@demoPack.look.goal", "say": "@demoPack.look.say", "point": "sim", "do": { "event": "orbit" }, "skippable": true, "cheer": "@demoPack.look.cheer" },
+                { "id": "DEMO_program", "goal": "@demoPack.program.goal", "say": "@demoPack.program.say", "point": "program" },
+                { "id": "DEMO_run", "goal": "@demoPack.run.goal", "say": "@demoPack.run.say", "point": "run", "do": { "runs": true }, "cheer": "@demoPack.run.cheer" },
                 {
-                  "id": "DEMO_power", "goal": "Drive at full power",
-                  "say": "--Blocks--Click the **50** and make it **100**: full power.--/Blocks----Python--Change **both** 50s to **100**: full power for each wheel.--/Python--",
+                  "id": "DEMO_power", "goal": "@demoPack.power.goal",
+                  "say": "@demoPack.power.say",
                   "point": "field:motors.run(LEFT, ...)",
                   "do": { "all": [{ "has": "motors.run(LEFT, 100)" }, { "has": "motors.run(RIGHT, 100)" }] },
-                  "hints": ["--Blocks--The 50 is in the orange **drive** block. Click it, type 100, then click away.--/Blocks----Python--`motors.run(LEFT, 50)` and `motors.run(RIGHT, 50)`: click just after each 50, delete it, type 100.--/Python--"],
-                  "cheer": "Full power!"
+                  "hints": ["@demoPack.power.hint"],
+                  "cheer": "@demoPack.power.cheer"
                 },
-                { "id": "DEMO_run2", "goal": "Run it again", "say": "Press **▶ Run** again.", "point": "run", "do": { "runs": true }, "cheer": "Faster and further!" }
+                { "id": "DEMO_run2", "goal": "@demoPack.run2.goal", "say": "@demoPack.run2.say", "point": "run", "do": { "runs": true }, "cheer": "@demoPack.run2.cheer" }
               ]
             },
             {
               "id": "DEMO_C2",
-              "title": "Lights",
+              "title": "@demoPack.lights",
               "steps": [
-                { "id": "DEMO_palette", "goal": "Open Lights", "say": "Click **Lights** to expand it.", "point": "palette:lights", "do": { "event": "palette", "name": "lights" }, "onward": true },
+                { "id": "DEMO_palette", "goal": "@demoPack.palette.goal", "say": "@demoPack.palette.say", "point": "palette:lights", "do": { "event": "palette", "name": "lights" }, "onward": true },
                 {
-                  "id": "DEMO_leds", "goal": "Add the top LEDs",
-                  "say": "--Blocks--Drag **turn all top LEDs on** under your drive block.--/Blocks----Python--Drag the **leds.user** card to the end of your program.--/Python--",
+                  "id": "DEMO_leds", "goal": "@demoPack.leds.goal",
+                  "say": "@demoPack.leds.say",
                   "point": "palette-item:leds.user(...)",
                   "palette": "lights",
                   "to": "after:time.sleep(...)",
                   "pyTo": "end",
                   "do": { "has": "leds.user(...)" },
                   "fx": ["ghost"],
-                  "cheer": "--Blocks--Snapped in.--/Blocks----Python--Code added.--/Python--"
+                  "cheer": "@demoPack.leds.cheer"
                 },
-                { "id": "DEMO_run3", "goal": "Run: drive, then lights", "say": "Run it: motion, then lights.", "point": "run", "do": { "runs": true }, "cheer": "Lights on!" },
+                { "id": "DEMO_run3", "goal": "@demoPack.run3.goal", "say": "@demoPack.run3.say", "point": "run", "do": { "runs": true }, "cheer": "@demoPack.run3.cheer" },
                 {
                   "id": "DEMO_ask",
                   "mode": "python",
-                  "ask": "Which line moves CodeBot?",
+                  "ask": "@demoPack.ask",
                   "answers": [{ "a": "`leds.user(0b11111111)`" }, { "a": "`motors.run(LEFT, 100)`", "correct": true }, { "a": "`import time`" }]
                 }
               ]
             }
           ],
-          "complete": "--Blocks--Just a few blocks and you've got lights and motion! And you're just getting started. Keep exploring!--/Blocks----Python--Just a few lines of Python and you've got lights and motion! And you're just getting started. Keep exploring!--/Python--"
+          "complete": "@demoPack.finish"
         }
       ]
     }
