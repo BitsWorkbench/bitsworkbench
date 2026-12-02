@@ -232,6 +232,12 @@ export class CodeXFigure {
     this.screenTex.needsUpdate = true
   }
 
+  // How bright the screen shows: 0 with the backlight off, else its level
+  // as drawn (update), 0.05 to 1.
+  backlight() {
+    return this.screen.visible ? this.screen.material.color.r : 0
+  }
+
   // The screen as drawn, top row first, before the backlight: an ImageData.
   screenImage() {
     const img = new ImageData(PIXELS, PIXELS)

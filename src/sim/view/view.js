@@ -37,7 +37,8 @@ export class SimView {
   // { keys, onButton, fullScreen }, keys from KeyboardEvent.key to a button's
   // number, onButton(n, down). Its buttons are then pressed by a click on the
   // model (the figure's keyAt, keys.js) and by those keys, which the camera
-  // then no longer takes; with fullScreen, F goes full screen. With
+  // then no longer takes; with fullScreen, F shows the board's screen alone
+  // (lcdView) and F or Esc goes back. With
   // `onOrient(q)` too (a quaternion [w, x, y, z], world/codex.js orient), the
   // rotation widget over the view turns the board about its own X, Y and Z
   // axes, as do Shift and the arrow keys (X and Y) and Shift with Page Up and
@@ -343,7 +344,42 @@ export class SimView {
   // A new picture for a board's screen (CodeX): RGB565 pixels.
   screen(px) {
     for (const f of this.figures.values()) f.screenPixels?.(px)
+    if (this.lcdOn) this._lcdDraw()
     this._touch()
+  }
+
+  // The screen alone (CodeX): its pixels filling the view, square, crisp,
+  // as bright as the backlight, for a class watching on a big display or a
+  // student working on what it draws; again (or `on` false), the board.
+  // The keys still press its buttons. Tells the page with an `lcdview`
+  // event from the view's host (detail: on).
+  lcdView(on = !this.lcdOn) {
+    if (on === !!this.lcdOn) return this.lcdOn
+    this.lcdOn = on
+    if (on && !this.lcdEl) {
+      this.lcdEl = document.createElement('div')
+      this.lcdEl.className = 'sim-lcd'
+      const c = document.createElement('canvas')
+      c.width = c.height = 240
+      c.setAttribute('role', 'img')
+      c.setAttribute('aria-label', t('sim.lcdLabel'))
+      this.lcdEl.append(c)
+      this.host.append(this.lcdEl)
+    }
+    if (this.lcdEl) this.lcdEl.hidden = !on
+    if (on) this._lcdDraw()
+    this.renderer.domElement.focus()
+    this.host.dispatchEvent(new CustomEvent('lcdview', { bubbles: true, detail: on }))
+    return on
+  }
+
+  _lcdDraw() {
+    const fig = [...this.figures.values()].find((f) => f.screenImage)
+    const c = this.lcdEl?.querySelector('canvas')
+    if (!fig || !c) return
+    c.getContext('2d').putImageData(fig.screenImage(), 0, 0)
+    this._lcdBright = fig.backlight()
+    c.style.filter = `brightness(${this._lcdBright})`
   }
 
   // The screen's colour at (x, y), for the tests: [r, g, b].
@@ -408,18 +444,14 @@ export class SimView {
     return null
   }
 
-  fullScreen() {
-    const f = this.host.requestFullscreen?.() ?? this.host.webkitRequestFullscreen?.()
-    Promise.resolve(f).then(() => this.renderer.domElement.focus()).catch(() => {})
-  }
-
-  // A key of the board's (true if it was one), or F for full screen.
+  // A key of the board's (true if it was one), or F for the screen alone
+  // (and Esc, back from it).
   _buttonKey(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return false
-    if (this.buttons.fullScreen && (e.key === 'f' || e.key === 'F')) {
+    if (this.buttons.fullScreen && (e.key === 'f' || e.key === 'F' || (e.key === 'Escape' && this.lcdOn))) {
       e.preventDefault()
       if (e.type !== 'keydown') return true
-      if (document.fullscreenElement === this.host) document.exitFullscreen?.(); else this.fullScreen()
+      this.lcdView(e.key === 'Escape' ? false : undefined)
       return true
     }
     const turn = this.buttons.onOrient && (e.key === 'Home' ? 'home' : e.shiftKey && TURN_KEYS[e.key])
@@ -636,6 +668,7 @@ export class SimView {
     this.renderer.domElement.remove()
     this.rotateEl?.remove()
     this.compassName?.remove()
+    this.lcdEl?.remove()
   }
 
   // Draw the device where it was at the playout clock: a simulated time a
@@ -688,6 +721,10 @@ export class SimView {
     // a board that stays put (CodeX): the camera is the student's
     if (devices) {
       for (const s of devices) this.figures.get(s.id)?.update(s)
+      if (this.lcdOn) {
+        const b = [...this.figures.values()].find((f) => f.backlight)?.backlight()
+        if (b !== this._lcdBright) this._lcdDraw()
+      }
       if (devices[0].x !== undefined) this._placeCamera(devices[0], false, dt)
     }
     if (this.rig.update(dt)) this._touch()

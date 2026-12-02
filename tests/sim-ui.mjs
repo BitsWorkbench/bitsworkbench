@@ -887,6 +887,34 @@ while True:
   if (problems.length === before) console.log('sim-ui: the rotation widget turns CodeX about its own X, Y and Z, the keys too, Reset and Home lay it flat')
 }
 
+// The full-screen button in CodeX's bar shows its screen alone, filling the
+// view, crisp, and the program's picture on it; again, or Esc, the board.
+{
+  const before = problems.length
+  await page.evaluate(() => window.openCodeBot.device.run('from codex import *\nimport time\ndisplay.fill(RED)\nwhile True:\n    time.sleep(0.2)\n'))
+  await page.waitForFunction(() => window.openCodeBot.device.sim.view.screenImage()?.data[0] > 200, null, { timeout: 10000 }).catch(() => problems.push('lcd: the program did not fill the screen red'))
+  await page.click('.sim-full')
+  const lcd = await page.evaluate(() => {
+    const el = document.querySelector('.sim-lcd')
+    const c = el?.querySelector('canvas')
+    const view = document.querySelector('.sim-view').getBoundingClientRect()
+    const box = c?.getBoundingClientRect()
+    const px = c?.getContext('2d').getImageData(120, 120, 1, 1).data
+    return { shown: !!el && !el.hidden, fills: box && box.width >= view.width - 20 && box.height >= view.height - 20, red: px && px[0] > 200 && px[1] < 60, pressed: document.querySelector('.sim-full').getAttribute('aria-pressed') }
+  })
+  if (!lcd.shown || !lcd.fills) problems.push(`lcd: the button did not show the screen filling the view (${JSON.stringify(lcd)})`)
+  if (!lcd.red) problems.push('lcd: the screen alone does not show the program\'s picture')
+  if (lcd.pressed !== 'true') problems.push('lcd: the button does not show it is on')
+  await page.screenshot({ path: `${SHOT_DIR}/ocb-sim-codex-lcd.png` })
+  await page.keyboard.press('Escape')
+  if (await page.evaluate(() => !document.querySelector('.sim-lcd').hidden)) problems.push('lcd: Esc did not go back to the board')
+  await page.click('.sim-full')
+  await page.click('.sim-full')
+  if (await page.evaluate(() => !document.querySelector('.sim-lcd').hidden || document.querySelector('.sim-full').getAttribute('aria-pressed') !== 'false')) problems.push('lcd: the button again did not go back to the board')
+  await page.evaluate(() => window.openCodeBot.device.stop())
+  if (problems.length === before) console.log('sim-ui: the full-screen button shows the CodeX screen alone, filling the view; again or Esc, the board')
+}
+
 // CodeAIR flies only in a build with its flight library (SIM_FLIGHT=1,
 // sim/tools/flight-library.mjs), which serves the GPL's text with it.
 // (A missing file answers with the app's page, so look for the text itself.)
