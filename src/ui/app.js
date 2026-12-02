@@ -327,7 +327,7 @@ export class App {
 
   async _startSim({ show, quiet }) {
     if (show && this.sideOpen === false) this._setSideOpen(true)
-    const target = this.pickedTarget || 'codebot'
+    const target = this.pickedTarget || this.workspace.targetId || 'codebot'
     if (!SimDevice.canSimulate(target)) {
       if (quiet) return
       const [title, detail] = SimDevice.whyNot(target)
@@ -360,7 +360,7 @@ export class App {
   _refreshConnButton() {
     const connected = this.device.isConnected
     const onSim = this.device.active === this.device.sim
-    const sim = onSim || (!connected && this.alwaysOn && SimDevice.canSimulate(this.pickedTarget || 'codebot'))
+    const sim = onSim || (!connected && this.alwaysOn && SimDevice.canSimulate(this.pickedTarget || this.workspace.targetId || 'codebot'))
     const b = $('btn-conn')
     b.dataset.mode = sim ? 'sim' : 'usb'
     b.dataset.connected = String(connected)
@@ -666,7 +666,9 @@ export class App {
       return ok
     }
     if (this.device.isConnected && !this.device.simulating) return true
-    if (board && this.workspace.targetId !== board) await this._pickTarget(board)
+    // The mission's board, in the blocks and in the simulator (one already on its way finishes first).
+    if (this._simStarting) await this._simStarting
+    if (board && (this.workspace.targetId !== board || (this.device.simulating && this.device.targetId !== board))) await this._pickTarget(board)
     await this._useSim()
     return this.device.simulating
   }
