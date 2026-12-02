@@ -13,6 +13,15 @@ adds a line under **Unreleased**.
 - The terminal shows only what the device says: no more "Sending your program"
   or the simulator's hello line.
 - A finished mission celebrates louder, with a cheer of its own each time.
+- The right-hand panel hides with a button beside the view switch, giving the
+  blocks the whole width; it stays hidden after a reload and comes back on Run
+  or when the simulator starts.
+- The terminal is called Terminal, with an icon, a copy button that puts its
+  text on the clipboard, and a trash can to clear it. The simulator button has
+  an icon of its own, and the file name a document icon.
+- Each file in the file browser has a Download button, and the browser's own
+  files have an Open from the computer button. The ⋯ menu keeps only Help,
+  About and Language: the examples are in Learn.
 
 - A new version that comes out while the app is open, in a tab or as an installed
   app, is offered with a small notice: Update moves to it when you choose, your

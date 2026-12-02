@@ -94,7 +94,11 @@ export class App {
       pane: $('learn-pane'),
       rail: $('learn-rail'),
       workarea: document.querySelector('.workarea'),
-      onResize: () => this._refitSide?.(),
+      onResize: () => {
+        // A pack's drawer lies over the side: a hidden side comes back with it.
+        if (this.learn?.isOpen && this.sideOpen === false) this._setSideOpen(true)
+        this._refitSide?.()
+      },
       device: this.device,
       program: () => this._currentPython(),
       connectedProgram: () => this._connectedPython(),
@@ -176,7 +180,7 @@ export class App {
     // A board that is already plugged in and paired can just come back.
     this.device.autoConnect().catch(() => {})
     // The simulator comes back if it was on when the page went (a board plugged in takes over, as ever).
-    if (kind === 'sim' || panels().sim) this._toggleSimulate()
+    if (kind === 'sim' || panels().sim) this._toggleSimulate({ show: kind === 'sim' })
   }
 
   /** The CodeTrek of the objective on show (null for none), in both palettes. */
@@ -282,12 +286,18 @@ export class App {
     }
   }
 
-  async _toggleSimulate() {
+  /**
+   * Start or stop the simulator. Starting it brings a hidden side back, since
+   * it is what the student came to see; `show: false` leaves the side as it is,
+   * for the simulator coming back by itself after a reload or a board switch.
+   */
+  async _toggleSimulate({ show = true } = {}) {
     if (this.device.simulating) {
       await this.device.disconnect()
       this._refreshSimButton()
       return
     }
+    if (show && this.sideOpen === false) this._setSideOpen(true)
     const target = this.pickedTarget || 'codebot'
     if (!SimDevice.canSimulate(target)) {
       const [title, detail] = SimDevice.whyNot(target)
@@ -334,6 +344,8 @@ export class App {
   }
 
   async _run() {
+    // A run is to be watched: the side comes back if it was hidden.
+    if (this.sideOpen === false) this._setSideOpen(true)
     const textMode = this.workspace.mode === 'text'
     if (textMode ? !this.workspace.pythonText.trim() : this.workspace.isEmpty) {
       toast({
@@ -463,6 +475,15 @@ export class App {
     $('btn-pause').addEventListener('click', () => this._togglePause())
     $('btn-step').addEventListener('click', () => this._step())
     $('btn-clear-term').addEventListener('click', () => this.terminal.clear())
+    $('btn-copy-term').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(this.terminal.text())
+        toast({ kind: 'info', title: t('term.copied') })
+      } catch {
+        toast({ kind: 'warn', title: t('term.copyFailed') })
+      }
+    })
+    $('btn-side').addEventListener('click', () => this._setSideOpen(!this.sideOpen))
     $('btn-term-toggle').addEventListener('click', () => this._setTermOpen(!this.termOpen))
     // The browser tab shows the program's file.
     this.workspace.addEventListener('rename', () => {
@@ -691,6 +712,28 @@ export class App {
     })
   }
 
+  /**
+   * Show or hide the whole side (the simulator and the terminal), so a small
+   * screen can give the program all the room. `keep`: remember it for the next visit.
+   */
+  _setSideOpen(open, { keep = true } = {}) {
+    this.sideOpen = open
+    document.querySelector('.workarea').dataset.side = open ? 'open' : 'closed'
+    const button = $('btn-side')
+    button.setAttribute('aria-expanded', String(open))
+    const label = t(open ? 'side.hide' : 'side.show')
+    button.title = label
+    button.setAttribute('aria-label', label)
+    if (keep) keepPanels({ sideClosed: !open })
+    requestAnimationFrame(() => {
+      this.workspace.resize()
+      if (open) {
+        this._refitSide?.()
+        this.terminal.resize()
+      }
+    })
+  }
+
   _bindSplitter() {
     const splitter = $('splitter')
     const workarea = document.querySelector('.workarea')
@@ -746,9 +789,11 @@ export class App {
       e.preventDefault()
       chosen(sideNow() + grow[e.key])
     })
-    requestAnimationFrame(() => setSide(panels()[vertical() ? 'sideH' : 'sideW'] || sideNow()))
-    // The mission rail came or went: the side fits again.
-    this._refitSide = () => setSide(sideNow())
+    requestAnimationFrame(() => setSide(panels()[vertical() ? 'sideH' : 'sideW'] || sideNow() || 420))
+    // The mission rail came or went: the side fits again (while it shows).
+    this._refitSide = () => this.sideOpen !== false && setSide(sideNow())
+    // Hidden on the last visit: hidden again.
+    this._setSideOpen(!panels().sideClosed, { keep: false })
 
     // On a narrow screen the side is a strip under the blocks: the simulator
     // and the terminal both need more of it, so starting the simulator grows it.
@@ -866,7 +911,7 @@ export class App {
     }
     this._renderDevicePicker()
     this._refreshDeviceChip()
-    if (resimulate) await this._toggleSimulate()
+    if (resimulate) await this._toggleSimulate({ show: false })
     else this._refreshSimButton()
   }
 
@@ -1282,6 +1327,8 @@ export class App {
       remove: (store, path, kind) => this._removeEntry(store, path, kind),
       attach: () => this._attachFolder(false),
       reopen: () => this._attachFolder(true),
+      download: (store, path) => this._downloadEntry(store, path),
+      importFile: () => $('file-input').click(),
     })
     $('btn-files').addEventListener('click', () => this._toggleFiles())
     $('btn-save-again').addEventListener('click', () => this._saveNow())
@@ -1405,6 +1452,16 @@ export class App {
   }
 
   /** Ctrl+S, or the bar's button after a failed save: save now, and say so. */
+  /** A copy of a file, to the computer's Downloads: the open one as it is now, saved first. */
+  async _downloadEntry(store, path) {
+    if (this.openFile?.store === store && this.openFile.path === path) await this._save(true)
+    try {
+      download(baseName(path), await this.stores[store].read(path), /\.py$/i.test(path) ? 'text/x-python' : 'text/plain')
+    } catch (err) {
+      toast({ kind: 'error', title: t('files.openFailed', { file: baseName(path) }), detail: err.message })
+    }
+  }
+
   async _saveNow() {
     if (await this._save(true)) {
       const f = this.openFile
@@ -1736,25 +1793,6 @@ export class App {
 
   async _menuAction(action) {
     switch (action) {
-      // The examples live in Learn (quick starts, and "More examples"): this is the old way in.
-      case 'examples':
-        this._openLearn()
-        break
-      case 'open':
-        $('file-input').click()
-        break
-      case 'export-py':
-        download('main.py', this._currentPython(), 'text/x-python')
-        toast({ kind: 'info', title: t('pySaved.title'), detail: t('pySaved.detail') })
-        break
-      case 'copy-py':
-        try {
-          await navigator.clipboard.writeText(this._currentPython())
-          toast({ kind: 'info', title: t('pyCopied.title') })
-        } catch {
-          toast({ kind: 'warn', title: t('pyCopyFailed.title'), detail: t('pyCopyFailed.detail') })
-        }
-        break
       case 'help':
         showModal({ title: t('help.title'), bodyHtml: t('help.bodyHtml') })
         break

@@ -245,6 +245,12 @@ kbd {
   grid-template-columns: minmax(280px, 1fr) 6px minmax(220px, var(--side-w, 420px)) var(--rail-w);
 }
 
+/* The side hidden (the toggle in the editor bar): the program takes the width. */
+.workarea[data-side='closed'] { grid-template-columns: minmax(280px, 1fr) 0 0; }
+.workarea[data-side='closed'][data-learn='open'] { grid-template-columns: minmax(280px, 1fr) 0 0 var(--rail-w); }
+.workarea[data-side='closed'] > .splitter,
+.workarea[data-side='closed'] > .side-pane { visibility: hidden; overflow: hidden; border: 0; }
+
 .blocks-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 /* Isolated: what lies over the program (the veil below) stays under menus and panels elsewhere. */
 .editor-body { position: relative; isolation: isolate; flex: 1 1 auto; min-height: 0; display: flex; }
@@ -331,6 +337,10 @@ kbd {
 .save-again { background: var(--coral-strong); color: #fff; border: 0; }
 .save-again:hover { background: var(--coral-strong-dark); }
 .save-again[hidden] { display: none; }
+/* Hides and shows the whole side (simulator and terminal): its right column filled while it shows. */
+.side-toggle { flex: 0 0 auto; min-width: 36px; min-height: 34px; color: var(--ink-soft); }
+.side-toggle:hover { color: var(--ink); }
+.side-toggle[aria-expanded='false'] .side-toggle-fill { opacity: 0; }
 /* Blocks | Python: one switch, the side showing in green. */
 .view-switch {
   margin-left: auto;
@@ -562,6 +572,8 @@ kbd {
 .side-pane[data-sim='true'] .term-head { border-top: 1px solid var(--line); }
 .term-title { margin: 0; font-size: 13.5px; font-weight: 800; color: var(--ink); }
 .term-head-spacer { flex: 1; }
+.term-icon { vertical-align: -2px; }
+.sim-icon { display: block; }
 .term-toggle { font-size: 16px; min-width: 32px; min-height: 32px; color: var(--ink); }
 .term-toggle[hidden] { display: none; }
 .term-body { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
@@ -992,6 +1004,8 @@ kbd {
   .splitter { cursor: row-resize; }
   .splitter::after { width: 36px; height: 4px; }
   .side-pane { border-left: 0; border-top: 1px solid var(--line); }
+  /* Hidden, the strip under the blocks gives them its height (over the size the splitter set). */
+  .workarea[data-side='closed'] { grid-template-rows: 1fr 0 0 !important; grid-template-columns: 1fr; }
   /* The rail stays at the right edge, beside the blocks and the side stacked above each
      other; half the width would be too narrow to read, so the drawer covers all of it. */
   .workarea[data-learn='open'] { grid-template-columns: 1fr var(--rail-w); }
