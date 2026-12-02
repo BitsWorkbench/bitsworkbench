@@ -414,6 +414,42 @@ await page.screenshot({ path: `${SHOT_DIR}/ocb-sim.png` })
   })
   if (fit.left < 0 || fit.right > fit.width || fit.scroll > fit.width || fit.height < 200 || !fit.onTop) problems.push(`settings: at phone width ${JSON.stringify(fit)}`)
   await again.screenshot({ path: `${SHOT_DIR}/ocb-sim-settings-phone.png` })
+  await again.keyboard.press('Escape')
+  // a phone: the bar under the view wraps, so it shows its first line and a button for the rest
+  const bar = () => again.evaluate(() => {
+    const el = document.querySelector('.sim-bar')
+    const more = el.querySelector('.sim-more')
+    const r = el.getBoundingClientRect()
+    const shown = [...el.children].filter((c) => c !== more && c.offsetParent)
+    const cut = shown.filter((c) => c.getBoundingClientRect().top >= r.bottom - 1).length
+    const keys = [...el.querySelectorAll('.sim-buttons')].find((g) => g.offsetParent)?.getBoundingClientRect()
+    return { fold: el.dataset.fold, more: !more.hidden, expanded: more.getAttribute('aria-expanded'), label: more.getAttribute('aria-label'), cut, height: Math.round(r.height), keys: !!keys && keys.bottom <= r.bottom }
+  })
+  await again.waitForTimeout(300)
+  // (the gear, on its second line, opened the bar when it took the focus above)
+  if ((await bar()).fold === 'open') await again.click('.sim-more')
+  await again.waitForTimeout(200)
+  const folded = await bar()
+  if (folded.fold !== 'folded' || !folded.more || folded.expanded !== 'false' || folded.label !== 'More controls' || folded.cut === 0 || !folded.keys) problems.push(`sim bar: at phone width not folded to its first line, with the board's buttons on it: ${JSON.stringify(folded)}`)
+  await again.click('.sim-more')
+  await again.waitForTimeout(200)
+  const unfolded = await bar()
+  if (unfolded.fold !== 'open' || unfolded.expanded !== 'true' || unfolded.label !== 'Fewer controls' || unfolded.cut !== 0 || unfolded.height <= folded.height) problems.push(`sim bar: the button does not show the rest: ${JSON.stringify(unfolded)}`)
+  await again.click('.sim-more')
+  await again.waitForTimeout(200)
+  if ((await bar()).fold !== 'folded') problems.push('sim bar: the button does not fold it again')
+  // the keyboard reaching a control on a folded line opens the bar, so the focus is never out of sight
+  await again.focus('.sim-gear')
+  await again.waitForTimeout(200)
+  const focused = await bar()
+  if (focused.fold !== 'open' || focused.cut !== 0) problems.push(`sim bar: a folded control taking the focus does not open the bar: ${JSON.stringify(focused)}`)
+  await again.click('.sim-more')
+  await again.waitForTimeout(200)
+  await again.setViewportSize({ width: 1440, height: 900 })
+  await again.waitForTimeout(400)
+  const wide = await bar()
+  if (wide.fold !== '' || wide.more || wide.cut !== 0) problems.push(`sim bar: on a wide screen it shows all of itself, with no button: ${JSON.stringify(wide)}`)
+  else console.log('sim-ui: at phone width the bar shows its first line, and its button opens and folds the rest')
   await again.close()
 
   // back to the defaults for what follows
@@ -792,6 +828,8 @@ const green = await page.evaluate(() => window.openCodeBot.device.sim.view.scree
 if (!(green[1] > 200 && green[0] < 50)) problems.push(`CodeX: the screen is ${green}, not green`)
 else console.log('sim-ui: CodeX drew, and the keyboard pressed its A button')
 {
+  // (the program's last line lights them: on the slower Asyncify build, give the view its next frames)
+  await page.waitForFunction(() => [...window.openCodeBot.device.sim.view.figures.values()][0].pixels[0].mat.emissive.r > 0.5, null, { timeout: 2000 }).catch(() => {})
   const cxPixel = await page.evaluate(() => [...window.openCodeBot.device.sim.view.figures.values()][0].pixels[0].mat.emissive.toArray())
   const cxLens = await page.evaluate(lensesSeated)
   // red, hot past full (led.js hot): toward white, red still well ahead

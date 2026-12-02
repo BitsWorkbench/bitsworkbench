@@ -4,7 +4,7 @@
  * Python palette show only each category's colour and emoji, with its name
  * kept for screen readers and as a tooltip; the program gets the room back;
  * a small category still opens; it switches by mouse, touch and keyboard;
- * and it is remembered after a reload.
+ * and it is remembered after a reload. On a phone it starts small.
  * Run after `npm run build`.
  */
 import { spawn } from 'node:child_process'
@@ -122,6 +122,29 @@ for (const [name, width, height, touch] of SIZES) {
     await page.keyboard.press('Space')
     check((await page.evaluate(() => document.querySelector('.editor-main').dataset.palette)) === 'full', 'and Space makes it full again')
   }
+  await context.close()
+}
+
+// A phone: the palettes start small, until the student chooses.
+{
+  const { devices } = await import('playwright')
+  console.log('Pixel 7')
+  const context = await browser.newContext({ ...devices['Pixel 7'] })
+  const page = await context.newPage()
+  page.on('pageerror', (e) => problems.push(`Pixel 7: page error: ${e.message}`))
+  await context.addInitScript(() => {
+    localStorage.setItem('opencodebot.welcome.v1', 'off')
+    localStorage.setItem('opencodebot.device.v1', 'codebot')
+  })
+  await page.goto(`${BASE}?device=loopback`, { waitUntil: 'networkidle' })
+  await page.waitForFunction(() => !!window.openCodeBot)
+  const size = () => page.evaluate(() => document.querySelector('.editor-main').dataset.palette)
+  check((await size()) === 'small', 'on a phone, the palette starts small')
+  check(await page.evaluate(() => window.openCodeBot.workspace.workspace.getToolbox().getWidth() <= 64), 'and the block palette is narrow')
+  await page.tap('#btn-palette-size')
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.waitForFunction(() => !!window.openCodeBot)
+  check((await size()) === 'full', 'made full, it stays full after a reload')
   await context.close()
 }
 

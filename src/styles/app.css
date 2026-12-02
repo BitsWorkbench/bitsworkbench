@@ -585,6 +585,11 @@ kbd {
 }
 .side-pane[data-sim='true'] .term-head { border-top: 1px solid var(--line); }
 .term-title { margin: 0; font-size: 13.5px; font-weight: 800; color: var(--ink); }
+.term-title-btn {
+  font: inherit; color: inherit; background: none; border: 0; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 6px; margin-left: -6px; border-radius: var(--r-sm);
+}
+.term-title-btn:hover { background: var(--paper-3, rgba(0, 0, 0, 0.05)); }
 .term-head-spacer { flex: 1; }
 .term-icon { vertical-align: -2px; }
 .sim-icon { display: block; }
@@ -1125,6 +1130,13 @@ kbd {
   .learn-pane { left: 0; }
 }
 
+/* A phone: the top bar's buttons on one line (Exit tutorial included). */
+@media (max-width: 600px) {
+  .topbar .btn { padding: 0 11px; gap: 5px; }
+  .topbar-actions { gap: 6px; }
+  .palette-size { width: 36px; height: 36px; font-size: 17px; left: 6px; bottom: 8px; }
+}
+
 /* --------------------------------------------------------------- blockly */
 .blocklyToolbox,
 .blocklyToolboxDiv {
@@ -1305,6 +1317,16 @@ kbd {
 .journey-fx-clip { overflow: hidden; }
 .journey-fx-sweep { position: absolute; top: 0; bottom: 0; width: 120px; background: linear-gradient(90deg, rgba(244, 208, 56, 0), rgba(244, 208, 56, 0.35), rgba(244, 208, 56, 0)); }
 .journey-fx-slot { border: 2.5px dashed var(--gold-dark); border-radius: 8px; background: rgba(244, 208, 56, 0.14); }
+/* In Python: the line between the program's lines where the card goes, and an arrow at it. */
+.journey-fx-drop { border-top: 4px dashed var(--gold-dark); background: none; }
+.journey-fx-drop-arrow {
+  display: grid; place-items: center; border-radius: 50%; font-size: 16px; font-weight: 800; line-height: 1;
+  color: var(--ink); background: var(--gold); box-shadow: 0 1px 0 var(--gold-dark);
+  animation: journey-drop-nudge 1.1s ease-in-out infinite;
+}
+@keyframes journey-drop-nudge { 50% { transform: translateX(5px); } }
+@media (prefers-reduced-motion: reduce) { .journey-fx-drop-arrow { animation: none; } }
+:root[data-motion='reduce'] .journey-fx-drop-arrow { animation: none; }
 .journey-fx-ghost { opacity: 0.9; background: none !important; will-change: transform, opacity; }
 .journey-fx-ghost svg { position: absolute; left: 0; top: 0; background: none !important; }
 .journey-fx-hand { font-size: 30px; line-height: 1; will-change: transform, opacity; }

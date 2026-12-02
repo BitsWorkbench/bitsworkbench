@@ -423,9 +423,16 @@ await page.waitForFunction(() => window.openCodeBot.device.state === 'ready')
 check((await shown()) === 'btn-run', `stopped: Run alone again (${await shown()})`)
 check(await page.evaluate(() => document.activeElement.id === 'btn-run'), 'Stop hands the keyboard back to Run')
 
-// The terminal panel under the simulator: resized with the arrow keys, closed
-// to its header and opened again with its button.
+// The terminal panel under the simulator: closed to its header at first,
+// opened with its button, resized with the arrow keys, and closed again.
 const termH = () => page.evaluate(() => Math.round(document.getElementById('panel-terminal').getBoundingClientRect().height))
+check(
+  await page.evaluate(() => document.getElementById('term-body').hidden && document.getElementById('btn-term-toggle').ariaExpanded === 'false' && document.getElementById('btn-term-title').ariaExpanded === 'false'),
+  'the terminal starts closed to its header, and its toggle and title say so',
+)
+await page.focus('#btn-term-toggle')
+await page.keyboard.press('Enter')
+check(await page.evaluate(() => !document.getElementById('term-body').hidden && document.getElementById('btn-term-toggle').ariaExpanded === 'true'), 'the toggle opens it (aria-expanded true)')
 const h0 = await termH()
 await page.focus('#term-splitter')
 await page.keyboard.press('ArrowUp')

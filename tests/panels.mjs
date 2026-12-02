@@ -1,7 +1,8 @@
 /**
  * The right-hand panel and the terminal: the panel hides to give the blocks
  * the whole width, stays hidden after a reload, and comes back on Run; the
- * terminal's copy button puts what it shows on the clipboard. Run after
+ * terminal's copy button puts what it shows on the clipboard; under the
+ * simulator the terminal starts closed and its title opens it. Run after
  * `npm run build`.
  */
 import { spawn } from 'node:child_process'
@@ -106,6 +107,42 @@ if (await page.evaluate(() => document.getElementById('modal')?.open)) await pag
 await page.waitForFunction(() => window.openCodeBot?.device.simulating, null, { timeout: 30000 })
 await page.waitForTimeout(800)
 check((await widths()).state === 'closed', 'and when it comes back by itself after a reload, a hidden panel stays hidden')
+
+// ------------------------------------------------------------ the terminal under the simulator
+// Closed to its header at first; its title (and its icon) opens and closes it, and it stays as left.
+{
+  const fresh = await browser.newContext({ viewport: { width: 1366, height: 768 } })
+  const p = await fresh.newPage()
+  p.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
+  await p.goto(`${BASE}?board=codebot`, { waitUntil: 'networkidle' })
+  if (await p.evaluate(() => document.getElementById('modal')?.open)) await p.click('#modal button[value="choice:go"]')
+  await p.waitForFunction(() => window.openCodeBot?.device.simulating, null, { timeout: 30000 })
+  await p.waitForTimeout(400)
+  const term = () => p.evaluate(() => ({
+    state: document.getElementById('side-pane').dataset.term,
+    body: !document.getElementById('term-body').hidden,
+    expanded: document.getElementById('btn-term-title').getAttribute('aria-expanded'),
+  }))
+  const first = await term()
+  check(first.state === 'closed' && !first.body && first.expanded === 'false', `the terminal starts closed, to its header (${JSON.stringify(first)})`)
+  await p.click('#btn-term-title svg')
+  await p.waitForTimeout(300)
+  const opened = await term()
+  check(opened.state === 'open' && opened.body && opened.expanded === 'true', `a click on the terminal's icon opens it (${JSON.stringify(opened)})`)
+  await p.click('#btn-term-title')
+  await p.waitForTimeout(300)
+  check((await term()).state === 'closed', 'and on its title closes it again')
+  await p.focus('#btn-term-title')
+  await p.keyboard.press('Enter')
+  await p.waitForTimeout(300)
+  check((await term()).state === 'open', 'Enter on the title opens it')
+  await p.reload({ waitUntil: 'networkidle' })
+  if (await p.evaluate(() => document.getElementById('modal')?.open)) await p.click('#modal button[value="choice:go"]')
+  await p.waitForFunction(() => window.openCodeBot?.device.simulating, null, { timeout: 30000 })
+  await p.waitForTimeout(400)
+  check((await term()).state === 'open', 'left open, it is open after a reload')
+  await fresh.close()
+}
 
 await browser.close()
 server?.kill()

@@ -388,7 +388,8 @@ const flyout = await page.evaluate(() => {
   }
 })
 check(flyout.labels.join('|') === '1. Turn every light on|2. Wait, then the next step is yours', `its chunks, under their captions (${flyout.labels.join('|')})`)
-check(flyout.blocks.length === 2 && flyout.blocks[0] === 'codebot_leds_pattern' && flyout.blocks[1].includes('ocb_todo'), `as blocks, the to-do a "to do" block (${flyout.blocks.join(' ; ')})`)
+// (every light on, 0b11111111, is the all-LEDs block)
+check(flyout.blocks.length === 2 && flyout.blocks[0] === 'codebot_leds_all' && flyout.blocks[1].includes('ocb_todo'), `as blocks, the to-do a "to do" block (${flyout.blocks.join(' ; ')})`)
 check(flyout.blocks[1]?.startsWith('ocb_wait'), `a chunk's sleep(1) is the wait block, by another chunk's from time import sleep (${flyout.blocks[1]})`)
 
 // Drag the second chunk out of the flyout onto the canvas.

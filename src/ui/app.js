@@ -559,6 +559,11 @@ export class App {
     })
     $('btn-side').addEventListener('click', () => this._setSideOpen(!this.sideOpen))
     $('btn-term-toggle').addEventListener('click', () => this._setTermOpen(!this.termOpen))
+    // The terminal's own name and icon open and close it too (with no simulator it fills the side: the keyboard goes to it).
+    $('btn-term-title').addEventListener('click', () => {
+      if ($('btn-term-toggle').hidden) this.terminal.focus()
+      else this._setTermOpen(!this.termOpen)
+    })
     // The browser tab shows the program's file.
     this.workspace.addEventListener('rename', () => {
       document.title = t('project.pageTitle', { name: this.workspace.name })
@@ -723,6 +728,9 @@ export class App {
     const label = t(this.termOpen ? 'term.hide' : 'term.show')
     toggle.title = label
     toggle.setAttribute('aria-label', label)
+    const title = $('btn-term-title')
+    title.setAttribute('aria-expanded', String(!sim || this.termOpen))
+    title.title = sim ? label : ''
     // After the simulator's own panel has caught up (its bar shows once it is ready).
     requestAnimationFrame(() => this._fitTerm())
   }
@@ -760,11 +768,12 @@ export class App {
 
   _bindTermSplitter() {
     try {
+      // Closed to its header at first, under the simulator; as the student left it after that.
       const saved = JSON.parse(localStorage.getItem(TERMINAL_PANEL) || '{}')
-      this.termOpen = saved.open !== false
+      this.termOpen = saved.open === true
       this.termHeight = Number(saved.height) || 220
     } catch {
-      this.termOpen = true
+      this.termOpen = false
       this.termHeight = 220
     }
     this._refreshSide()
@@ -880,10 +889,11 @@ export class App {
     this._setSideOpen(!panels().sideClosed, { keep: false })
 
     // On a narrow screen the side is a strip under the blocks: the simulator
-    // and the terminal both need more of it, so starting the simulator grows it.
+    // and the terminal both need more of it, so starting the simulator grows it
+    // (half the height with the terminal closed to its header, more with it open).
     this._roomForSim = () => {
       if (!vertical()) return
-      const want = workarea.getBoundingClientRect().height * 0.6
+      const want = workarea.getBoundingClientRect().height * (this.termOpen ? 0.6 : 0.5)
       if (sideNow() < want) setSide(want)
     }
 
@@ -1935,7 +1945,8 @@ export class App {
       `<li><button type="button" class="ex-item pack-card${p.id === fresh ? ' is-fresh' : ''}" ${attr}="${esc(p.id)}">${picture(src)}<span class="ex-text"><span class="ex-title">${esc(p.title)}${local ? ` <span class="pack-badge">${esc(t('learn.localBadge'))}</span>` : ''}</span><span class="ex-goal">${esc(p.brief || '')}</span></span></button></li>`
     const cards = [
       ...builtins.filter((p) => p.board === device).map((p) => card('data-builtin', p, builtinSrc(p), false)),
-      ...kept.filter((p) => !ours.has(p.id) && p.board === device).map((p) => card('data-pack', p, p.assets?.[p.avatar] || '', true)),
+      // (The demo is kept as a pack too; Try a Demo! above is its way in.)
+      ...kept.filter((p) => !ours.has(p.id) && p.id !== DEMO_PACK && p.board === device).map((p) => card('data-pack', p, p.assets?.[p.avatar] || '', true)),
     ]
     return `<h3 class="learn-head">${esc(t('learn.boardTitle'))}</h3>
       <div class="ex-boards" role="group" aria-label="${esc(t('examples.boards'))}">${boards}</div>

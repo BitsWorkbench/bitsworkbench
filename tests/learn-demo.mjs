@@ -218,7 +218,7 @@ for (const [name, width, height, touch] of SIZES) {
   }
   await page.evaluate((id) => window.openCodeBot.workspace.workspace.getBlockById(id).dispose(), loose)
   const now = await page.evaluate(() => window.openCodeBot._currentPython())
-  await load(`${now.trimEnd()}\nleds.user(0xFF)\n`)
+  await load(`${now.trimEnd()}\nleds.user(0b11111111)\n`)
   check(await met(), 'adding it meets it')
   await next()
   await run()
@@ -271,21 +271,49 @@ for (const [name, width, height, touch] of SIZES) {
   await page.waitForTimeout(600)
   check((await at()) === 'DEMO_leds' && (await pointed()), 'Python: opening Lights goes straight on, Lights left open')
   check(await page.evaluate(() => window.openCodeBot.learn.journey._locate(window.openCodeBot.learn.journey.steps[window.openCodeBot.learn.journey.index])?.el?.classList?.contains('snippet')), 'Python: the step points at the card')
+  // Where the card goes: a drop line under the program's last line, and an arrow at it.
+  const drop = await page.evaluate(() => {
+    const line = document.querySelector('.journey-fx-drop')?.getBoundingClientRect()
+    const arrow = document.querySelector('.journey-fx-drop-arrow')?.getBoundingClientRect()
+    const view = window.openCodeBot.pythonEditor.view
+    let n = view.state.doc.lines
+    while (n > 1 && !view.state.doc.line(n).text.trim()) n--
+    const last = view.coordsAtPos(view.state.doc.line(n).from)
+    const editor = view.scrollDOM.getBoundingClientRect()
+    const fly = document.querySelector('.py-flyout:not([hidden])')?.getBoundingClientRect()
+    return {
+      line: !!line && line.width > 100,
+      arrow: !!arrow,
+      under: !!line && Math.abs(line.top + 2 - last.bottom) < 4,
+      // from the line's start, or past the open palette over it, to the editor's right edge
+      start: !!line && (Math.abs(line.left - last.left) < 4 || (!!fly && line.left >= fly.right)),
+      toEdge: !!line && Math.abs(line.right - (editor.right - 8)) < 6,
+      beside: !!arrow && !!line && arrow.right <= line.left + 2,
+      say: document.querySelector('.journey-bubble .journey-say')?.innerText,
+    }
+  })
+  check(drop.line && drop.arrow && drop.under && drop.start && drop.toEdge && drop.beside, `Python: a drop line under the program's last line, across the editor, an arrow pointing to it (${JSON.stringify(drop)})`)
+  check(/leds\.user/.test(drop.say) && /end of your program/.test(drop.say) && !/block/.test(drop.say), `Python: the step in Python's words (${drop.say})`)
+  check(await page.evaluate(() => document.querySelectorAll('.journey-fx-ghost').length === 0), 'Python: no flying block (that is for blocks)')
   // The card goes in where the cursor is: at the end, as a drag there would put it.
   await page.evaluate(() => {
     const view = window.openCodeBot.pythonEditor.view
     const last = view.state.doc.line(view.state.doc.lines - (view.state.doc.line(view.state.doc.lines).text.trim() ? 0 : 1))
     view.dispatch({ selection: { anchor: last.to } })
   })
-  await page.locator('#py-palette .snippet').filter({ hasText: /^leds\.user\(0xFF\)$/ }).click()
+  // The card writes the byte in binary, a digit for each LED.
+  await page.locator('#py-palette .snippet').filter({ hasText: /^leds\.user\(0b11111111\)$/ }).click()
   check(await met(), 'Python: the card goes in under the last line, and meets it')
   check((await page.locator('.journey-bubble .journey-say').innerText()).trim() === 'Code added.', 'Python: Code added.')
-  check((await page.evaluate(() => window.openCodeBot._currentPython())).trimEnd().endsWith('leds.user(0xFF)'), 'Python: at the end of the program')
+  check((await page.evaluate(() => window.openCodeBot._currentPython())).trimEnd().endsWith('leds.user(0b11111111)'), 'Python: at the end of the program, in binary')
+  check(await page.evaluate(() => !document.querySelector('.journey-fx-drop, .journey-fx-drop-arrow')), 'Python: the drop line and arrow go when the step is met')
   await next()
   await run()
   check(await met(), 'Python: running')
   await page.waitForSelector('#btn-run:not([hidden])', { timeout: 15000 })
   await next()
+  const ask = await page.locator('.journey-bubble').innerText()
+  check(/Which line moves CodeBot\?/.test(ask) && ask.includes('leds.user(0b11111111)') && !/0x/i.test(ask), `Python: "Which line moves CodeBot?", the LED line in binary (${ask.replace(/\s+/g, ' ')})`)
   await page.click('.journey-answers [data-value="1"]')
   check(await met(), 'Python: the question')
   check(!/blocks in/.test(await page.locator('.journey-bubble').innerText()), 'Python: no words about blocks under it')
@@ -310,6 +338,10 @@ for (const [name, width, height, touch] of SIZES) {
   await page.click('#learn-drawer [data-ex-device="codebot"]')
   const card = page.locator('#learn-drawer [data-demo]')
   check(await card.count() === 1 && /Try a Demo!/.test(await card.innerText()), 'Learn: Try a Demo! for CodeBot')
+  // The demo is kept as a pack once run, but Try a Demo! is its way in: no card for it among the packs.
+  const keptDemo = await page.evaluate(async () => (await window.openCodeBot.learn.packs()).some((p) => p.id === 'DEMO'))
+  const packCards = await page.locator('#learn-drawer .pack-card').allInnerTexts()
+  check(keptDemo && (await page.locator('#learn-drawer [data-pack="DEMO"]').count()) === 0 && !packCards.some((s) => /demo/i.test(s)), `Learn: the demo, kept, is not among the packs (${JSON.stringify(packCards)})`)
   check(await page.evaluate(() => document.querySelector('#learn-drawer [data-demo]')?.compareDocumentPosition(document.querySelector('#learn-drawer .ex-list')) & Node.DOCUMENT_POSITION_FOLLOWING), 'above the quick starts')
   await card.click()
   check(await page.evaluate(() => document.getElementById('learn-drawer').dataset.open !== 'true'), 'the drawer goes away')
