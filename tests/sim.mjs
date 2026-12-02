@@ -337,11 +337,15 @@ await test('the CodeX accelerometer reads +1 g on whichever axis points down', a
     ['y arrow down (bottom edge down)', 0, q, [0, 1, 0]],
     ['y arrow up (top edge down)', 0, -q, [0, -1, 0]],
     ['halfway: right and bottom edges down', q / 2, 0, [Math.SQRT1_2, 0, -Math.SQRT1_2]],
+    // standing up, face to the user (about the right-hand axis), then spun a
+    // quarter turn in the face's own plane, so the x arrow points up
+    ['standing, face to the user', [Math.SQRT1_2, Math.SQRT1_2, 0, 0], null, [0, 1, 0]],
+    ['standing, spun so the x arrow points up', [0.5, 0.5, 0.5, 0.5], null, [-1, 0, 0]],
   ]
   for (const [name, tx, ty, want] of poses) {
     const r = await runHeadless({
       kind: 'codex', seconds: 2,
-      setup: (world, cx) => { cx.tiltX = tx; cx.tiltY = ty },
+      setup: (world, cx) => (Array.isArray(tx) ? cx.setOrient(tx) : cx.tilt(tx, ty)),
       source: 'from codex import *\nprint(*accel.read())',
     })
     const got = r.output.trim().split(/\s+/).map(Number)

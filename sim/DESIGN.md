@@ -201,10 +201,12 @@ doubled near the floor; a flat puck against the floor and the room's boxes, boun
 restitution and a random sideways kick; free fall with the motors off. Blocking calls
 (`fly.forward(0.5)`) poll setpoints on simulated time, as on the drone.
 
-**CodeX.** No physics. Tilt comes from the user as gravity in the device frame: a drag on
-one of the two rotation arrows beside the model (the arc under it turns the right edge down
-or up, the arc at its right the bottom edge), or Shift and the arrow keys with the view
-focused (5 degrees a press; Home sets it level), up to 90 degrees either way. A phone's own
+**CodeX.** No physics. Its orientation comes from the user, a quaternion turning the board's
+own frame into the room's (`world/codex.js`): unturned it lies flat, face up. The rotation
+widget over the view turns it about its own X, Y and Z axes, the silkscreen's, which are drawn
+on the board and turn with it: 15 degrees a click, on and on while held, and Reset lays it flat
+again. Shift and the arrow keys do the same with the view focused (left and right about Y,
+up and down about X), Shift with Page Up and Page Down about Z, and Home resets. A phone's own
 orientation is not read (it never was). The program reads gravity along the silkscreen's
 axes, as a CodeX does (x to the right, y down the board, z out of the face; -1 g in z lying
 face up), so an edge going down reads above zero on its axis: turned so the x arrow points
@@ -212,16 +214,17 @@ straight down reads x +16384 (`bridge/codex.js`, through the KXTJ3 driver's sign
 and axis swap).
 
 It is drawn as Firia Labs' simulator draws it: its model (`codex.glb`, from
-`sim/assets/CodeX.glb`) standing 10 cm over the floor of the showroom, a black floor a metre
+`sim/assets/CodeX.glb`) held 10 cm over the floor of the showroom, a black floor a metre
 square with a teal grid at 10 cm under a slate sky, lit as a studio (three's RoomEnvironment
-in place of Firia Labs' simulator's studio light). Facing the camera square stands for lying flat, as
-if looked down on; tilted, the model turns its right or bottom edge away from the camera,
-the way that edge going down looks from above (`codex-figure.js`), and the arrows stay put. Its screen is the program's 240 x 240 pixels on the
+in place of Firia Labs' simulator's studio light), turned as its orientation says
+(`codex-figure.js`); the camera starts above it and in front, as a student looks down at a
+CodeX on the desk. Its screen is the program's 240 x 240 pixels on the
 model's active area, 27.72 mm square (the firmware drives a 1.54 inch ST7789), lit by the
 backlight; LEDs 0 to 3 light the model's LEDs under the screen (0 at the right, as the
 silkscreen numbers them), the NeoPixels the cups in its four RGB parts (0 and 1 on the left,
-2 and 3 on the right), both with a glow at the realism levels that have effects. The model has no LEDs
-A and B (4 and 5): they are drawn as copies of LED 0 by the diode marks above keys A and B.
+2 and 3 on the right), both with a glow at the realism levels that have effects. The model draws LEDs
+A and B (4 and 5) only among its unnamed parts: they are drawn as copies of LED 0, turned a
+quarter turn and laid over those parts, just above keys A and B.
 Its keys go down while held, and a click on one presses it.
 
 **Buttons on the model** (`src/sim/view/keys.js`). On every board a click on a button of the

@@ -11,7 +11,9 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { CodeBotFigure } from './codebot-figure.js'
 import { CodeAIRFigure } from './codeair-figure.js'
-import { CodeXFigure, TILT_MAX } from './codex-figure.js'
+import { CodeXFigure, DEVICE_AXES } from './codex-figure.js'
+import { AXIS_COLORS } from './axes.js'
+import { t } from '../../i18n/index.js'
 import { courseMesh } from './course-mesh.js'
 import { CameraRig } from './camera-rig.js'
 import { PRESETS, AutoRealism, guessLevel, gpuName } from './realism.js'
@@ -29,9 +31,10 @@ export class SimView {
   // number, onButton(n, down). Its buttons are then pressed by a click on the
   // model (the figure's keyAt, keys.js) and by those keys, which the camera
   // then no longer takes; with fullScreen, F goes full screen. With
-  // `onTilt(x, y)` too (radians, world/codex.js tiltX and tiltY), a drag on
-  // the figure's rotation arrows tilts the board, as do Shift and the arrow
-  // keys (5 degrees a press); Home sets it level.
+  // `onOrient(q)` too (a quaternion [w, x, y, z], world/codex.js orient), the
+  // rotation widget over the view turns the board about its own X, Y and Z
+  // axes, as do Shift and the arrow keys (X and Y) and Shift with Page Up and
+  // Page Down (Z), 15 degrees a press; Home sets it back flat, face up.
   // `onPick(name)`: a click on a board names the part it lands on (parts.js).
   // `onOrbit()`: the student has turned the camera 45 degrees, by drag or
   // key, in all since the last time (a mission's `orbit` event).
@@ -92,7 +95,7 @@ export class SimView {
     this.rig.setMode('rotate')
     canvas.tabIndex = 0
     canvas.setAttribute('role', 'img')
-    canvas.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown + -' + (buttons?.onTilt ? ' Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Home' : ''))
+    canvas.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown + -' + (buttons?.onOrient ? ' Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+PageUp Shift+PageDown Home' : ''))
     const key = (e) => {
       if (this.buttons && this._buttonKey(e)) return
       const before = this._offset()
@@ -113,6 +116,7 @@ export class SimView {
     canvas.addEventListener('keyup', key)
     canvas.addEventListener('blur', () => { this._releaseAll(); this.rig.held.clear() })
     if (buttons) this._bindPointer(canvas)
+    if (buttons?.onOrient) this._rotateWidget()
     this._changedAt = 0           // when the picture last had reason to change
     // The LED tuner's key chord, anywhere in the app (led-tuner.js).
     this._onTunerKey = (e) => {
@@ -322,16 +326,6 @@ export class SimView {
     return null
   }
 
-  // Where the middle of the rotation arrow for `axis` ('x' or 'y') is on the
-  // page, for the tests: { x, y }.
-  arrowPoint(axis) {
-    const p = this._tiltFigure()?.arrowCentre(axis)
-    if (!p) return null
-    p.project(this.camera)
-    const r = this.renderer.domElement.getBoundingClientRect()
-    return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height }
-  }
-
   fullScreen() {
     const f = this.host.requestFullscreen?.() ?? this.host.webkitRequestFullscreen?.()
     Promise.resolve(f).then(() => this.renderer.domElement.focus()).catch(() => {})
@@ -346,12 +340,12 @@ export class SimView {
       if (document.fullscreenElement === this.host) document.exitFullscreen?.(); else this.fullScreen()
       return true
     }
-    const tilt = this.buttons.onTilt && (e.key === 'Home' ? [null, null] : e.shiftKey && TILT_KEYS[e.key])
-    if (tilt) {
+    const turn = this.buttons.onOrient && (e.key === 'Home' ? 'home' : e.shiftKey && TURN_KEYS[e.key])
+    if (turn) {
       e.preventDefault()
       if (e.type !== 'keydown') return true
-      const [x, y] = this._tiltIs()
-      this._tilt(tilt[0] === null ? 0 : x + tilt[0], tilt[1] === null ? 0 : y + tilt[1])
+      if (turn === 'home') this.resetOrient()
+      else this.turnBoard(...turn)
       return true
     }
     const n = this.buttons.keys[e.key]
@@ -367,32 +361,81 @@ export class SimView {
     this.buttons.onButton(n, down)
   }
 
-  // the figure that tilts (CodeX), or null
-  _tiltFigure() {
-    for (const f of this.figures.values()) if (f.arrowAt) return f
+  // the figure that turns (CodeX), or null
+  _turnFigure() {
+    for (const f of this.figures.values()) if (f.orient) return f
     return null
   }
 
-  // Ask for a tilt, within the board's reach either way.
-  _tilt(x, y) {
-    const lim = (v) => Math.max(-TILT_MAX, Math.min(TILT_MAX, v))
-    this._tiltAsked = [lim(x), lim(y)]
-    this.buttons.onTilt(...this._tiltAsked)
+  // Turn the board `angle` radians about its own axis `axis` ('X', 'Y' or
+  // 'Z', the silkscreen's), by the right-hand rule about that axis's arrow.
+  turnBoard(axis, angle) {
+    const q = this._orientIs()
+    q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...DEVICE_AXES[axis]), angle))
+    this._orient(q.normalize())
   }
 
-  // The tilt to step from: the last one asked for (keys come faster than
-  // the world's frames), else the board's as drawn.
-  _tiltIs() {
-    return this._tiltAsked ?? this._tiltFigure()?.tiltNow ?? [0, 0]
+  // Back to flat, face up.
+  resetOrient() {
+    this._orient(new THREE.Quaternion())
+  }
+
+  _orient(q) {
+    this._orientAsked = q.clone()
+    this.buttons.onOrient([q.w, q.x, q.y, q.z])
+  }
+
+  // The orientation to turn from: the last one asked for (keys come faster
+  // than the world's frames), else the board's as drawn.
+  _orientIs() {
+    if (this._orientAsked) return this._orientAsked.clone()
+    const [w, x, y, z] = this._turnFigure()?.orient ?? [1, 0, 0, 0]
+    return new THREE.Quaternion(x, y, z, w)
+  }
+
+  // The rotation widget, over the view's lower left: a row for each of the
+  // board's own axes, labelled in its colour, with a button to turn it each
+  // way (15 degrees a click, on and on while held), and Reset.
+  _rotateWidget() {
+    const el = document.createElement('div')
+    el.className = 'sim-rotate'
+    el.setAttribute('role', 'group')
+    el.setAttribute('aria-label', t('sim.rotate.label'))
+    const row = (axis) => `<div class="sim-rotate-row">
+      <button type="button" class="sim-rotate-btn" data-axis="${axis}" data-dir="-1" aria-label="${t('sim.rotate.back', { axis })}" title="${t('sim.rotate.back', { axis })}">&#x21BA;</button>
+      <span class="sim-rotate-axis" style="color:${AXIS_COLORS[axis]}">${axis}</span>
+      <button type="button" class="sim-rotate-btn" data-axis="${axis}" data-dir="1" aria-label="${t('sim.rotate.on', { axis })}" title="${t('sim.rotate.on', { axis })}">&#x21BB;</button>
+    </div>`
+    el.innerHTML = `<div class="sim-rotate-title">${t('sim.rotate.title')}</div>${['X', 'Y', 'Z'].map(row).join('')}
+      <button type="button" class="sim-rotate-reset">${t('sim.rotate.reset')}</button>`
+    let timer = null
+    const stop = () => { clearTimeout(timer); timer = null }
+    el.addEventListener('pointerdown', (e) => {
+      const b = e.target.closest('.sim-rotate-btn')
+      if (!b || e.button !== 0) return
+      e.preventDefault()
+      const go = () => this.turnBoard(b.dataset.axis, Number(b.dataset.dir) * TURN_STEP)
+      go()
+      const again = () => { go(); timer = setTimeout(again, TURN_REPEAT_MS) }
+      timer = setTimeout(again, TURN_HOLD_MS)
+    })
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) el.addEventListener(ev, stop)
+    el.addEventListener('click', (e) => {
+      // the keyboard's Enter or Space on a turn button (a pointer turned it on pointerdown)
+      const b = e.target.closest('.sim-rotate-btn')
+      if (b && e.detail === 0) this.turnBoard(b.dataset.axis, Number(b.dataset.dir) * TURN_STEP)
+      if (e.target.closest('.sim-rotate-reset')) this.resetOrient()
+    })
+    this.host.appendChild(el)
+    this.rotateEl = el
   }
 
   _releaseAll() {
     for (const n of [...this.down]) this._press(n, false)
   }
 
-  // A click on a key presses it while held, and a drag on a rotation arrow
-  // tilts the board (both before the camera sees them, so it does not turn);
-  // over a key the pointer shows a hand, over an arrow a grip.
+  // A click on a key presses it while held (before the camera sees it, so it
+  // does not turn); over a key the pointer shows a hand.
   _bindPointer(canvas) {
     const ray = new THREE.Raycaster()
     const aim = (e) => {
@@ -408,8 +451,7 @@ export class SimView {
       }
       return -1
     }
-    const arrowAt = (e) => (this.buttons.onTilt && this._tiltFigure()?.arrowAt(aim(e))) || null
-    let held = null                 // { id, n } a key, or { id, axis, x, y, from } an arrow
+    let held = null                 // { id, n } a key held down
     // A click (not a drag that turns the camera) names the part it lands on:
     // `onPick(name)`, by the CAD's name for it (parts.js), for mission packs.
     let press = null                // { id, x, y, at } where the last press began
@@ -427,43 +469,25 @@ export class SimView {
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button === 0) press = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now() }
       if (e.button !== 0 || held) return
-      const axis = arrowAt(e)
-      const n = axis ? -1 : keyAt(e)
-      if (!axis && n === -1) return
+      const n = keyAt(e)
+      if (n === -1) return
       e.stopImmediatePropagation()
       e.preventDefault()
       canvas.focus()
       canvas.setPointerCapture?.(e.pointerId)
-      if (axis) {
-        held = { id: e.pointerId, axis, x: e.clientX, y: e.clientY, from: [...this._tiltIs()] }
-        canvas.style.cursor = 'grabbing'
-        return
-      }
       held = { id: e.pointerId, n }
       this._press(n, true)
     }, { capture: true })
     const up = (e) => {
       if (!held || e.pointerId !== held.id) return
-      if (held.axis) canvas.style.cursor = 'grab'
-      else this._press(held.n, false)
+      this._press(held.n, false)
       held = null
     }
     canvas.addEventListener('pointerup', up)
     canvas.addEventListener('pointercancel', up)
     canvas.addEventListener('pointermove', (e) => {
-      if (held?.axis && e.pointerId === held.id) {
-        // the arc under the board goes with a sideways drag, the one at its
-        // right with an up and down one (right or down: that edge away)
-        const [x, y] = held.from
-        if (held.axis === 'x') this._tilt(x + (e.clientX - held.x) * TILT_PER_PX, y)
-        else this._tilt(x, y + (e.clientY - held.y) * TILT_PER_PX)
-        return
-      }
       if (held || e.buttons !== 0) return
-      const axis = arrowAt(e)
-      this._tiltFigure()?.hotArrow(axis)
-      this._touch()
-      canvas.style.cursor = axis ? 'grab' : keyAt(e) !== -1 ? 'pointer' : ''
+      canvas.style.cursor = keyAt(e) !== -1 ? 'pointer' : ''
     })
   }
 
@@ -528,6 +552,7 @@ export class SimView {
     this._studioTex?.dispose()
     this.renderer.dispose()
     this.renderer.domElement.remove()
+    this.rotateEl?.remove()
   }
 
   // Draw the device where it was at the playout clock: a simulated time a
@@ -646,11 +671,19 @@ const SNAPS = 30
 const PLAY_STEER = 2
 const PLAY_JUMP = 15
 
-// Tilting: a drag's radians a pixel; Shift and an arrow key's step (5 degrees)
-// as [x, y], x the right edge down, y the bottom edge down.
-const TILT_PER_PX = 0.01
-const STEP = Math.PI / 36
-const TILT_KEYS = { ArrowRight: [STEP, 0], ArrowLeft: [-STEP, 0], ArrowDown: [0, STEP], ArrowUp: [0, -STEP] }
+// Turning the board: a step (15 degrees), and while a widget button is held,
+// again after a moment and then every so often. Shift and a key turn it
+// about its own axes as [axis, angle]: the right arrow its right edge down
+// (about Y), the down arrow its bottom edge down (about X), Page Up and Page
+// Down in the plane of its face (about Z).
+const TURN_STEP = Math.PI / 12
+const TURN_HOLD_MS = 400
+const TURN_REPEAT_MS = 120
+const TURN_KEYS = {
+  ArrowRight: ['Y', -TURN_STEP], ArrowLeft: ['Y', TURN_STEP],
+  ArrowDown: ['X', TURN_STEP], ArrowUp: ['X', -TURN_STEP],
+  PageUp: ['Z', TURN_STEP], PageDown: ['Z', -TURN_STEP],
+}
 
 function lerpSnap(a, b, f) {
   let dh = b.heading - a.heading
