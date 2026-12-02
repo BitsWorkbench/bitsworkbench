@@ -830,12 +830,14 @@ if ((await page.evaluate(() => window.openCodeBot.device.sim.view.camera.positio
   await page.evaluate(() => window.openCodeBot.device.stop())
 }
 
-// Tilt: a drag on a rotation arrow tilts the CodeX (the model turns, the
-// accelerometer reads it, the camera stays); Shift and an arrow key tilt it
-// too, and Home sets it level. No sliders in the bar.
+// Rotation: the widget over the view turns the CodeX about its own X, Y and
+// Z axes (the model turns, the accelerometer reads it, the camera stays);
+// Shift and the arrow keys turn it too, and Home lays it flat again.
 {
   const before = problems.length
-  if (await page.$('.sim-tilt-x, .sim-tilt-y')) problems.push('tilt: the bar still has tilt sliders')
+  if (await page.$('.sim-tilt-x, .sim-tilt-y')) problems.push('rotate: the bar still has tilt sliders')
+  const labels = await page.$$eval('.sim-rotate .sim-rotate-axis', (els) => els.map((e) => e.textContent))
+  if (labels.join() !== 'X,Y,Z') problems.push(`rotate: the widget's axes are ${labels}, not X, Y, Z`)
   await page.evaluate(() => { window.__sim.out = ''; window.openCodeBot.device.run(`from codex import *
 import time
 while True:
@@ -848,44 +850,41 @@ while True:
     if (!m) return false
     const [x, y, z] = m.slice(1).map(Number)
     return new Function('x', 'y', 'z', `return ${src}`)(x, y, z) && [x, y, z]
-  }, ok, { timeout: 5000 }).then((h) => h.jsonValue(), async () => { problems.push(`tilt: ${what} (last: ${(await page.evaluate(() => window.__sim.out)).trim().split('\n').pop()})`); return null })
-  const tiltNow = () => page.evaluate(() => {
+  }, ok, { timeout: 5000 }).then((h) => h.jsonValue(), async () => { problems.push(`rotate: ${what} (last: ${(await page.evaluate(() => window.__sim.out)).trim().split('\n').pop()})`); return null })
+  const now = () => page.evaluate(() => {
     const v = window.openCodeBot.device.sim.view
-    const f = v._tiltFigure()
-    return { world: window.openCodeBot.device.sim.lastFrame.devices[0].tilt, model: [f.tilt.rotation.y, f.tilt.rotation.x], cam: v.camera.position.toArray().join() }
+    const f = [...v.figures.values()][0]
+    const q = f.turn.quaternion
+    return { world: window.openCodeBot.device.sim.lastFrame.devices[0].orient, model: [q.w, q.x, q.y, q.z], cam: v.camera.position.toArray().join() }
   })
-  await reads('Math.abs(x) < 1500 && z < -14000', 'flat did not read flat')
-  const drag = async (axis, dx, dy) => {
-    const p = await page.evaluate((a) => window.openCodeBot.device.sim.view.arrowPoint(a), axis)
-    await page.mouse.move(p.x, p.y)
-    await page.mouse.down()
-    await page.mouse.move(p.x + dx, p.y + dy, { steps: 6 })
-    await page.mouse.up()
+  const turn = async (axis, dir, times) => {
+    for (let i = 0; i < times; i++) await page.click(`.sim-rotate-btn[data-axis="${axis}"][data-dir="${dir}"]`)
   }
-  const cam0 = (await tiltNow()).cam
-  await drag('x', 60, 0)               // the arc under it, to the right: right edge down
-  await page.waitForFunction(() => Math.abs(window.openCodeBot.device.sim.lastFrame.devices[0].tilt[0] - 0.6) < 0.05, null, { timeout: 15000 }).catch(() => {})
-  // (readings are gravity along the silkscreen's axes, x right and y down,
-  // as a CodeX reads: an edge down reads above zero on its axis)
-  await reads('x > 7000', 'a drag to the right on the lower arrow did not read right edge down')
-  await drag('y', 0, 40)               // the arc at its right, down: bottom edge down
-  await reads('x > 6000 && y > 4000', 'a drag down on the right arrow did not read bottom edge down')
-  const t = await tiltNow()
-  if (Math.abs(t.world[0] - 0.6) > 0.05 || Math.abs(t.world[1] - 0.4) > 0.05) problems.push(`tilt: dragged to ${t.world}, not 0.6, 0.4`)
-  if (Math.abs(t.model[0] - t.world[0]) > 0.01 || Math.abs(t.model[1] - t.world[1]) > 0.01) problems.push(`tilt: the model turned to ${t.model}, the board is at ${t.world}`)
-  if (t.cam !== cam0) problems.push('tilt: a drag on an arrow turned the camera')
-  await page.screenshot({ path: `${SHOT_DIR}/ocb-sim-codex-tilt.png` })
+  await reads('Math.abs(x) < 1500 && Math.abs(y) < 1500 && z < -14000', 'flat did not read flat, face up')
+  const cam0 = (await now()).cam
+  // (readings are gravity along the silkscreen's axes, x right, y down the
+  // board, z out of the face, as a CodeX reads: an axis pointing down reads
+  // above zero on it)
+  await turn('Y', -1, 6)               // 90 degrees about Y the other way: right edge down
+  await reads('x > 15000 && Math.abs(z) < 2000', 'six turns back about Y did not stand it on its right edge')
+  await turn('Z', 1, 6)                // 90 degrees about Z, in the face's plane: now its bottom edge down
+  await reads('y > 15000 && Math.abs(x) < 2000', 'six turns about Z did not stand it on its bottom edge')
+  const t = await now()
+  if (t.model.some((v, i) => Math.abs(v - t.world[i]) > 0.01)) problems.push(`rotate: the model turned to ${t.model}, the board is at ${t.world}`)
+  if (t.cam !== cam0) problems.push('rotate: turning the board turned the camera')
+  await page.screenshot({ path: `${SHOT_DIR}/ocb-sim-codex-rotate.png` })
+  await page.click('.sim-rotate-reset')
+  await reads('Math.abs(x) < 1500 && Math.abs(y) < 1500 && z < -14000', 'Reset did not lay it flat, face up')
   await page.focus('.sim-canvas')
-  await page.keyboard.press('Home')
-  await reads('Math.abs(x) < 1500 && Math.abs(y) < 1500', 'Home did not set it level')
   await page.keyboard.press('Shift+ArrowLeft')
   await page.keyboard.press('Shift+ArrowLeft')
-  await reads('x < -2000 && Math.abs(y) < 1500', 'Shift+Left did not tilt the left edge down')
-  const k = await tiltNow()
-  if (Math.abs(k.world[0] + Math.PI / 18) > 0.01) problems.push(`tilt: two Shift+Left presses gave ${k.world}`)
+  await reads('x < -6000 && Math.abs(y) < 1500', 'Shift+Left did not tilt the left edge down')
+  await page.keyboard.press('Shift+ArrowDown')
+  await reads('x < -6000 && y > 2000', 'Shift+Down did not tilt the bottom edge down')
   await page.keyboard.press('Home')
+  await reads('Math.abs(x) < 1500 && Math.abs(y) < 1500 && z < -14000', 'Home did not lay it flat')
   await page.evaluate(() => window.openCodeBot.device.stop())
-  if (problems.length === before) console.log('sim-ui: dragging CodeX\'s rotation arrows tilts it, Shift and the arrows too, Home levels it')
+  if (problems.length === before) console.log('sim-ui: the rotation widget turns CodeX about its own X, Y and Z, the keys too, Reset and Home lay it flat')
 }
 
 // CodeAIR flies only in a build with its flight library (SIM_FLIGHT=1,

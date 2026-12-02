@@ -1,22 +1,22 @@
-// CodeX as drawn: its model standing in the showroom, as CodeSpace's
-// simulator shows it, with its screen, LEDs and NeoPixels lit from the
-// snapshot and its keys pressed down while held.
+// CodeX as drawn: its model held over the floor, turned as the student turns
+// it, with its screen, LEDs and NeoPixels lit from the snapshot and its keys
+// pressed down while held.
 //
 // The model (codex.glb, built from sim/assets/CodeX.glb) is in millimetres,
-// face up (+y), the top of the board toward -z, its right toward +x. The
-// figure stands it up facing the camera (+z): face to +z, top to +y. The
-// figure's root is the board's centre, 10 cm above the floor.
+// face up (+y), the top of the board toward -z, its right toward +x: the
+// board's own frame (world/codex.js), so its orientation, a quaternion from
+// the snapshot, turns it as it is. Unturned it lies flat, face up, and the
+// accelerometer reads what that pose reads. The figure's root is the
+// board's centre, 10 cm above the floor.
 //
-// Tilt: the face-on view stands for looking down at the board, so the
-// accelerometer reads flat (world/codex.js gravity()) while it faces the
-// camera square. Tilted, its right edge (tiltX) or its bottom edge (tiltY)
-// turns away from the camera, as that edge going down would look from above.
-// Two rotation arrows beside the board (an arc under it for tiltX, one at its
-// right for tiltY) are what a drag tilts it by; they stay put as it turns.
+// Its own axes, as the silkscreen names them, are drawn on it and turn with
+// it: X to its right, Y down the board, Z out of its face; the rotation
+// widget (view.js) turns it about them.
 import * as THREE from 'three'
 import { Light, glowSprite, neoPixel, wear } from './led.js'
 import { Keys } from './keys.js'
 import { Parts, loadParts } from './parts.js'
+import { AXIS_COLORS, textSprite } from './axes.js'
 
 export const CODEX_HEIGHT = 0.10    // m, the board's centre above the floor
 
@@ -44,27 +44,23 @@ const LED_AB = { 4: [36.04, -7.55], 5: [26.01, -7.55] }
 const LED_AB_OVER = 1.04            // the copy a little larger than the part, over it
 const LED_RED = new THREE.Color(1, 0.07, 0.03)
 
-// The rotation arrows: arcs of this radius (m), a tenth of a turn long and
-// bowed a little toward the camera, an arrowhead at each end, the showroom
-// grid's teal.
-const ARROW_R = 0.12
-const ARROW_SPAN = Math.PI / 10           // either way from the middle
-const ARROW_COLOR = new THREE.Color().setRGB(0, 0.75, 0.75, THREE.SRGBColorSpace)
-const ARROW_HOT = new THREE.Color().setRGB(0.4, 1, 1, THREE.SRGBColorSpace)
-export const TILT_MAX = Math.PI / 2       // either way, from flat
+// The board's own axes as drawn on it: the silkscreen's X, Y and Z, each an
+// arrow this long (m) from the board's centre, in its colour (view.js
+// AXIS_COLORS, the rotation widget's), and the model's direction for each
+// (X right, Y down the board, Z out of the face).
+const AXIS_LEN = 0.055
+export const DEVICE_AXES = { X: [1, 0, 0], Y: [0, 0, 1], Z: [0, 1, 0] }
 
 export class CodeXFigure {
   constructor() {
     this.root = new THREE.Group()
     this.root.position.y = CODEX_HEIGHT
-    this.tilt = new THREE.Group()           // turned by the board's tilt
-    this.root.add(this.tilt)
+    this.turn = new THREE.Group()           // turned by the board's orientation
+    this.root.add(this.turn)
     this.body = new THREE.Group()
     this.body.scale.setScalar(0.001)
-    this.body.rotation.x = Math.PI / 2      // face up to face front, top to up
-    this.tilt.add(this.body)
-    this.tiltNow = [0, 0]                   // [x, y], radians, from the snapshot
-    this.arrows = []                        // { axis, mat, target }, after load
+    this.turn.add(this.body)
+    this.orient = [1, 0, 0, 0]              // [w, x, y, z], from the snapshot
     this.keys = new Keys()                  // by number, a click presses them
     this.leds = []                          // by number: each a Light (led.js)
     this.pixels = []                        // NeoPixels 0 to 3: each a Light
@@ -157,56 +153,25 @@ export class CodeXFigure {
     const box = new THREE.Box3().setFromObject(this.body)
     const c = box.getCenter(new THREE.Vector3()).sub(this.root.getWorldPosition(new THREE.Vector3()))
     this.body.position.sub(c)
-    const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5)
-    this._arrow('x', half.y + 0.012)
-    this._arrow('y', half.x + 0.012)
+    this._axes()
   }
 
-  // A rotation arrow: for tiltX an arc under the board, bowed toward the
-  // camera (a turn about the upright); for tiltY one at its right (a turn about
-  // the level). `off` is how far from the board's centre it runs.
-  _arrow(axis, off) {
-    const R = ARROW_R, span = ARROW_SPAN
-    const at = (a) => {
-      const along = R * Math.sin(a), toward = R * Math.cos(a) - R + 0.012
-      return axis === 'x' ? new THREE.Vector3(along, -off, toward) : new THREE.Vector3(off, along, toward)
+  // The board's own axes, drawn on it: an arrow and a label for each,
+  // turning with it, over everything so the board never hides them.
+  _axes() {
+    this.axes = new THREE.Group()
+    for (const [name, dir] of Object.entries(DEVICE_AXES)) {
+      const color = new THREE.Color(AXIS_COLORS[name])
+      const arrow = new THREE.ArrowHelper(new THREE.Vector3(...dir), new THREE.Vector3(), AXIS_LEN, color, 0.009, 0.005)
+      arrow.traverse((o) => { if (o.material) Object.assign(o.material, { depthTest: false, transparent: true, toneMapped: false }) })
+      arrow.renderOrder = 10
+      this.axes.add(arrow)
+      const label = textSprite(name, AXIS_COLORS[name], 0.012)
+      label.position.set(...dir).multiplyScalar(AXIS_LEN + 0.008)
+      this.axes.add(label)
     }
-    const curve = new THREE.CatmullRomCurve3(Array.from({ length: 17 }, (_, i) => at(-span + (2 * span * i) / 16)))
-    const mat = new THREE.MeshBasicMaterial({ color: ARROW_COLOR, toneMapped: false })
-    const group = new THREE.Group()
-    group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 0.0012, 8), mat))
-    for (const end of [0, 1]) {
-      const head = new THREE.Mesh(new THREE.ConeGeometry(0.0035, 0.008, 12), mat)
-      const tangent = curve.getTangentAt(end).multiplyScalar(end ? 1 : -1)
-      head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tangent)
-      head.position.copy(curve.getPointAt(end)).addScaledVector(tangent, 0.003)
-      group.add(head)
-    }
-    // a wider, unseen tube to grab it by
-    const target = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.007, 6), new THREE.MeshBasicMaterial({ visible: false }))
-    target.userData.axis = axis
-    group.add(target)
-    this.root.add(group)
-    this.arrows.push({ axis, mat, target })
-  }
-
-  // The arrow a ray meets ('x' or 'y'), or null.
-  arrowAt(raycaster) {
-    const hit = raycaster.intersectObjects(this.arrows.map((a) => a.target), false)[0]
-    return hit ? hit.object.userData.axis : null
-  }
-
-  // An arrow lit while the pointer is over it or drags it (null: neither).
-  hotArrow(axis) {
-    for (const a of this.arrows) a.mat.color.copy(a.axis === axis ? ARROW_HOT : ARROW_COLOR)
-  }
-
-  // Where arrow `axis`'s middle is in the world, for the tests.
-  arrowCentre(axis) {
-    const a = this.arrows.find((r) => r.axis === axis)
-    if (!a) return null
-    const mid = a.target.geometry.parameters.path.getPointAt(0.5)
-    return a.target.localToWorld(mid)
+    this.axes.traverse((o) => { o.renderOrder = 10 })
+    this.turn.add(this.axes)
   }
 
   // A light on the board: the part itself lit in the program's colour (its
@@ -221,15 +186,15 @@ export class CodeXFigure {
     return new Light(mat, halo)
   }
 
-  // Where the camera starts: in front, a little to the right and above, as
-  // CodeSpace's showroom camera looks, near enough for the board and its
-  // rotation arrows (`size` across, a little right of its centre for the
-  // arrow there) to fill the view and its screen to be read.
+  // Where the camera starts: in front of the board lying flat and well above
+  // it, a little to the right, as a student looks down at a CodeX on the
+  // desk, near enough for the board and its axes (`size` across) to fill the
+  // view and its screen to be read.
   home() {
     return {
-      target: new THREE.Vector3(0.008, CODEX_HEIGHT - 0.006, 0),
-      from: new THREE.Vector3(0.3, 0.2, 1).normalize(),
-      size: 0.18,
+      target: new THREE.Vector3(0, CODEX_HEIGHT, 0.004),
+      from: new THREE.Vector3(0.15, 0.85, 0.5).normalize(),
+      size: 0.17,
       minDistance: 0.05,
     }
   }
@@ -282,10 +247,11 @@ export class CodeXFigure {
   }
 
   update(s) {
-    // the board as tilted (see the top of this file)
-    if (s.tilt) {
-      this.tiltNow = s.tilt
-      this.tilt.rotation.set(s.tilt[1], s.tilt[0], 0)
+    // the board as turned (see the top of this file)
+    if (s.orient) {
+      this.orient = s.orient
+      const [w, x, y, z] = s.orient
+      this.turn.quaternion.set(x, y, z, w)
     }
     // the backlight: off shows the panel itself
     this.screen.visible = s.brightness > 0

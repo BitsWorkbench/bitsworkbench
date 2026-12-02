@@ -1,6 +1,13 @@
 // CodeX: a handheld with a 240x240 screen, six buttons, six red LEDs, four
 // NeoPixels, a speaker, an accelerometer and a light sensor. No physics: the
-// student holds it, so tilt and light are inputs.
+// student holds it, so its orientation and the light are inputs.
+//
+// Orientation: a unit quaternion [w, x, y, z] turning the board's own frame
+// into the room's. The board's frame: x to its right, y out of its face, z
+// down the board (toward its bottom edge), the model's own axes. The room's:
+// y up, so gravity is (0, -1, 0). [1, 0, 0, 0] is the board lying flat, face
+// up. The silkscreen's axes are x (right), y (down the board) and z (out of
+// the face): the frame's x, z and y.
 import { Screen } from './screen.js'
 import { Gfx } from './gfx.js'
 import { sincos } from './fmath.js'
@@ -23,8 +30,7 @@ export class CodeX {
     this.ioOut = 0                 // the IO expander's outputs: LEDs from bit 2
     this.pixels = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]
     this.brightness = 0            // backlight, percent
-    this.tiltX = 0                 // rad: right edge down
-    this.tiltY = 0                 // rad: bottom edge down
+    this.orient = [1, 0, 0, 0]     // flat, face up (see the top of this file)
     this.lux = 250
     this.volts = 4.1
     this.volume = 0
@@ -71,14 +77,31 @@ export class CodeX {
     return v
   }
 
+  // Set the orientation: a quaternion [w, x, y, z] (see the top of this
+  // file), made unit length here.
+  setOrient(q) {
+    const len = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3])
+    if (!(len > 0)) return
+    this.orient = q.map((v) => v / len)
+  }
+
+  // Turned from flat: the right edge `x` radians down, then the bottom edge
+  // `y` radians down (about the board's own axes). For tests and setups.
+  tilt(x, y) {
+    const [sx, cx] = sincos(x / 2)
+    const [sy, cy] = sincos(y / 2)
+    // about the down-the-board axis (z) by -x, then about the right (x) by y
+    this.setOrient(qmul([cx, 0, 0, -sx], [cy, sy, 0, 0]))
+  }
+
   // The accelerometer's reading as the program sees it: 16384 per g, along
-  // gravity, in board coordinates (x right, y down the screen, z out of it).
-  // Flat and face up: (0, 0, -16384).
+  // gravity, on the silkscreen's axes (x right, y down the board, z out of
+  // the face): an axis pointing down reads +16384. Flat and face up:
+  // (0, 0, -16384).
   gravity() {
-    const [sx, cx] = sincos(this.tiltX)
-    const [sy, cy] = sincos(this.tiltY)
+    const [gx, gy, gz] = rotate(conj(this.orient), [0, -1, 0])
     const n = () => 40 * this.rng.normal()
-    return [16384 * sx * cy + n(), 16384 * sy + n(), -16384 * cx * cy + n()]
+    return [16384 * gx + n(), 16384 * gz + n(), 16384 * gy + n()]
   }
 
   // The sounds on the speaker now: { freq, wave, level } for each voice that
@@ -135,7 +158,27 @@ export class CodeX {
       sound: this.sounding(),
       clips: this.playing(),
       screenVersion: this.screen.version,
-      tilt: [this.tiltX, this.tiltY],
+      orient: [...this.orient],
     }
   }
+}
+
+// Quaternions as [w, x, y, z].
+function qmul(a, b) {
+  return [
+    a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
+    a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+    a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
+    a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0],
+  ]
+}
+
+function conj(q) {
+  return [q[0], -q[1], -q[2], -q[3]]
+}
+
+// v turned by q.
+function rotate(q, v) {
+  const r = qmul(qmul(q, [0, ...v]), conj(q))
+  return [r[1], r[2], r[3]]
 }

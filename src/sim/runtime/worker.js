@@ -197,7 +197,7 @@ self.onmessage = async (e) => {
       case 'speed': engine.speed = m.value; break
       case 'input':
         if (m.what === 'button') device.press(m.n, m.down)
-        if (m.what === 'tilt') { device.tiltX = m.x; device.tiltY = m.y }
+        if (m.what === 'orient') device.setOrient?.(m.q)
         if (m.what === 'light') device.lux = m.lux
         if (m.what === 'reset') { device.holdReset?.(m.down); frame(true) }
         break

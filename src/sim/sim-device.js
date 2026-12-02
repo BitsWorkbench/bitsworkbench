@@ -120,9 +120,9 @@ export class SimDevice extends EventTarget {
     const onOrbit = () => this.dispatchEvent(new CustomEvent('orbit'))
     if (this.viewHost) {
       if (kind.view === 'codex') {
-        // CodeX stands in the showroom; the view presses its keys
+        // CodeX is held over the showroom's floor; the view presses its keys and turns it
         const [{ SimView }, { CODEX_KEYS }] = await Promise.all([import('./view/view.js'), import('./view/codex-figure.js')])
-        this.view = new SimView(this.viewHost, { assetsBase, onPick, onOrbit, buttons: { keys: CODEX_KEYS, fullScreen: true, onButton: (n, down) => this.press(n, down), onTilt: (x, y) => this.tilt(x, y) } })
+        this.view = new SimView(this.viewHost, { assetsBase, onPick, onOrbit, buttons: { keys: CODEX_KEYS, fullScreen: true, onButton: (n, down) => this.press(n, down), onOrient: (q) => this.orient(q) } })
         await this.view.loadRoom(kind.room).catch((err) => console.warn('room', err))
       } else {
         // a robot in a room: a click on its buttons presses them; the arrow
@@ -217,7 +217,7 @@ export class SimDevice extends EventTarget {
     })
     return this._resetting
   }
-  tilt(x, y) { this._post({ t: 'input', what: 'tilt', x, y }) }
+  orient(q) { this._post({ t: 'input', what: 'orient', q }) }
   setLight(lux) { this._post({ t: 'input', what: 'light', lux }) }
   reset() { this._post({ t: 'reset' }) }
   // Lay a line course (an id from world/courses.js, or null for none); the
