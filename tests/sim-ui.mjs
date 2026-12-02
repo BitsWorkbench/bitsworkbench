@@ -828,6 +828,8 @@ const green = await page.evaluate(() => window.openCodeBot.device.sim.view.scree
 if (!(green[1] > 200 && green[0] < 50)) problems.push(`CodeX: the screen is ${green}, not green`)
 else console.log('sim-ui: CodeX drew, and the keyboard pressed its A button')
 {
+  // (the program's last line lights them: on the slower Asyncify build, give the view its next frames)
+  await page.waitForFunction(() => [...window.openCodeBot.device.sim.view.figures.values()][0].pixels[0].mat.emissive.r > 0.5, null, { timeout: 2000 }).catch(() => {})
   const cxPixel = await page.evaluate(() => [...window.openCodeBot.device.sim.view.figures.values()][0].pixels[0].mat.emissive.toArray())
   const cxLens = await page.evaluate(lensesSeated)
   // red, hot past full (led.js hot): toward white, red still well ahead
