@@ -67,8 +67,9 @@ await page.keyboard.press('Escape')
 for (const action of ['help', 'about']) {
   await page.click('#btn-menu')
   await page.click(`#app-menu [data-action="${action}"]`)
-  await page.waitForFunction(() => document.getElementById('modal')?.open)
+  await page.waitForFunction((action) => (action === 'help' ? document.getElementById('help-drawer').dataset.open === 'true' : document.getElementById('modal')?.open), action)
   await page.keyboard.press('Escape')
+  await page.waitForTimeout(300)
 }
 
 // A run, and the Python tab.

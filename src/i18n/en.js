@@ -243,73 +243,66 @@ export default {
       <li>Run it on a real device over USB, or on a simulated one right on screen.</li>
       <li>Free and open source, from Firia Labs. Made for CodeBot, CodeX and CodeAIR, and open to devices from the community.</li>
     </ul>`,
-  'help.bodyHtml': `
-    <h3>Getting connected</h3>
+  'help.close': 'Close Help',
+  'help.tabs': 'Help topics',
+  'help.tab.start': '🚀 Start',
+  'help.tab.code': '🧩 Blocks and Python',
+  'help.tab.sim': '🤖 Simulator',
+  'help.tab.usb': '🔌 Real device',
+  'help.tab.keys': '⌨️ Shortcuts',
+  'help.startHtml': `
+    <h3>Your first program</h3>
+    <ol class="help-steps">
+      <li>Drag blocks from the palette into your program.</li>
+      <li>Press <strong>▶ Run</strong>. Watch it go!</li>
+      <li>Change something, and run it again.</li>
+    </ol>
     <ul>
-      <li>Use Chrome or Edge on a computer or Chromebook. They can talk to USB devices.</li>
-      <li>Plug the device in, open the <strong>Simulation</strong> button and pick <strong>USB</strong>, then choose the device from the list the browser shows.</li>
-      <li>If the device stops answering, unplug it, plug it back in, and pick USB again.</li>
-    </ul>
-    <h3>No device?</h3>
+      <li>Need ideas? <strong>Learn</strong> has examples and missions.</li>
+      <li>Your work saves by itself. Click your program's name for your files.</li>
+    </ul>`,
+  'help.codeHtml': `
+    <h3>Blocks and Python</h3>
     <ul>
-      <li>Your program runs on a simulated device until you pick USB: press <strong>Run</strong> and watch.
-        From a real device, pick <strong>Simulation</strong> from the same button to go back.</li>
-      <li>For a ready-made program, press <strong>Learn</strong> and pick an example.</li>
-    </ul>
-    <h3>Running your program</h3>
+      <li><strong>🧩 Blocks | 🐍 Python</strong> shows the same program both ways.</li>
+      <li>In Python, type, or drag a card from the palette.</li>
+      <li>A gray block is Python with no block of its own.</li>
+      <li>A line with a mistake keeps you in Python, on that line, until it's fixed.</li>
+    </ul>`,
+  'help.simHtml': `
+    <h3>The simulator</h3>
     <ul>
-      <li><strong>▶ Run</strong> sends your program to the device and starts it. While it runs,
-        <strong>■ Stop</strong> takes Run's place.</li>
-      <li>In the simulator you can also <strong>⏸ Pause</strong> it. Paused, <strong>⤵ Step</strong>
-        runs it on one line at a time, and that line is marked on its block and in the Python.
-        <strong>▶ Resume</strong> lets it run on. Stop it to go back to Run.</li>
-    </ul>
-    <h3>The screen</h3>
+      <li>No device? <strong>▶ Run</strong> uses the simulator.</li>
+      <li>Drag the view to look around.</li>
+      <li><strong>⏸ Pause</strong>, then <strong>⤵ Step</strong>: one line at a time.</li>
+      <li><strong>↺ Back to start</strong> puts it back where it began.</li>
+      <li>Click <strong>Terminal</strong> to see what your program prints.</li>
+    </ul>`,
+  'help.usbHtml': `
+    <h3>A real device</h3>
+    <ol class="help-steps">
+      <li>Use Chrome or Edge.</li>
+      <li>Plug your device in with USB.</li>
+      <li>Open <strong>Simulation ▾</strong>, pick <strong>USB</strong>, then pick your device.</li>
+    </ol>
     <ul>
-      <li><strong>Talk to device</strong>, on the right, is a live Python prompt on the device or the simulator,
-        and where your program's messages appear. Type in it!
-        Press <kbd>Tab</kbd> to complete a name and <kbd>Ctrl</kbd>+<kbd>C</kbd> to stop a program.</li>
-      <li>While the simulator is on, it shows above Talk to device. Drag the bar between them
-        (or use the arrow keys on it) to resize them, and press <strong>▾</strong> to close
-        Talk to device down to its title.</li>
-      <li><strong>🧩 Blocks | 🐍 Python</strong>, at the right of the bar over your program, shows it
-        as blocks or as Python. The Python is yours to edit; switching back turns it into blocks
-        (Python with no block of its own becomes a gray Python block). A line with a mistake keeps
-        you in Python, on that line, until it is fixed.
-        The palette beside the Python has the same categories as the blocks', with each block as
-        its Python: drag one into your program, or click it to add it where the cursor is.
-        Drag a loop or an <code>if</code> over some of your code and that code goes inside it
-        (the part it will take is shaded as you drag).</li>
-      <li>Every program is a Python file, even one made of blocks. Its name is at the left of the bar:
-        click it for your files. There you can open another file, make files and folders, and rename
-        or delete them. Your work saves itself a moment after each change. Files are kept in this
-        browser, or (in Chrome or Edge) in a folder on your computer. A dot next to the name means a
-        change is not saved yet.</li>
-    </ul>
+      <li>Not answering? Unplug it, plug it back in, and pick USB again.</li>
+      <li>Back to the simulator: <strong>USB ▾</strong>, then <strong>Simulation</strong>.</li>
+    </ul>`,
+  'help.keysHtml': `
     <h3>Shortcuts</h3>
+    <dl class="help-keys">
+      <dt><kbd>Ctrl</kbd>+<kbd>Enter</kbd></dt><dd>Run</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Stop</dd>
+      <dt><kbd>Ctrl</kbd>+<kbd>S</kbd></dt><dd>Save now</dd>
+      <dt><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></dt><dd>Undo / redo</dd>
+      <dt><kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd></dt><dd>Indent, in Python</dd>
+      <dt><kbd>Ctrl</kbd>+<kbd>/</kbd></dt><dd>Comment a line, in Python</dd>
+    </dl>
+    <h3>No mouse?</h3>
     <ul>
-      <li><kbd>Ctrl</kbd>+<kbd>Enter</kbd>: run your program</li>
-      <li><kbd>Esc</kbd>: stop a running program</li>
-      <li><kbd>Ctrl</kbd>+<kbd>S</kbd>: save now (it also saves by itself)</li>
-    </ul>
-    <h3>Writing Python</h3>
-    <ul>
-      <li><kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd>: indent or unindent the line</li>
-      <li><kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Y</kbd>: undo, redo</li>
-      <li><kbd>Ctrl</kbd>+<kbd>F</kbd>: find (and replace)</li>
-      <li><kbd>Ctrl</kbd>+<kbd>/</kbd>: turn lines into comments, or back</li>
-      <li><kbd>Esc</kbd>, then <kbd>Tab</kbd>: leave the editor</li>
-    </ul>
-    <h3>Using the keyboard</h3>
-    <p>Everything works without a mouse. <kbd>Tab</kbd> moves between parts of the screen.</p>
-    <ul>
-      <li><kbd>T</kbd>: go to the block palette. <kbd>W</kbd>: go to your program.</li>
-      <li>Arrow keys move around. <kbd>Enter</kbd> or <kbd>Space</kbd> adds a block or opens a menu.</li>
-      <li><kbd>M</kbd> picks up a block to move it; arrows move it, <kbd>Enter</kbd> drops it, <kbd>Esc</kbd> cancels.</li>
-      <li><kbd>Delete</kbd> removes a block, <kbd>D</kbd> duplicates it, <kbd>Shift</kbd>+<kbd>F10</kbd> opens its menu.</li>
-      <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, <kbd>Ctrl</kbd>+<kbd>Y</kbd> redoes.</li>
-      <li>The divider between the blocks and the side panel moves with the arrow keys.</li>
-      <li>In a mission, <kbd>Esc</kbd> puts the mission away; the 🧭 button at the right edge brings it back.</li>
+      <li><kbd>T</kbd> goes to the palette, <kbd>W</kbd> to your program.</li>
+      <li>Arrows move around, <kbd>Enter</kbd> adds a block, <kbd>M</kbd> moves one.</li>
     </ul>`,
   'about.bodyHtml': `
     <p>{app} is Firia Labs' free, open-source editor and simulator for the

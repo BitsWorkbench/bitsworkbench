@@ -28,6 +28,7 @@ import { fileOf } from '../learn/journey/journey.js'
 import { installCodeTrek } from '../learn/trek-blocks.js'
 import { trekSnippets } from '../learn/trek.js'
 import { installPaletteSize } from './palette-size.js'
+import { HelpDrawer } from './help-drawer.js'
 import { esc } from '../learn/esc.js'
 import { BANNER } from '../blocks/generate.js'
 
@@ -516,6 +517,7 @@ export class App {
   // ------------------------------------------------------------ chrome
 
   _bindChrome() {
+    this.help = new HelpDrawer({ opener: $('btn-menu') })
     // While a mission pack is open, Learn is the way out of it.
     $('btn-learn').addEventListener('click', () => {
       if (this.learn.isOpen && this.learn.guided) return this.learn.close()
@@ -1875,7 +1877,7 @@ export class App {
   async _menuAction(action) {
     switch (action) {
       case 'help':
-        showModal({ title: t('help.title'), bodyHtml: t('help.bodyHtml') })
+        this.help.open()
         break
       case 'about':
         showModal({
