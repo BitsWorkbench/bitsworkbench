@@ -11,7 +11,7 @@ import { mp3Seconds, recordedSounds } from '../sim/tools/codex-sounds.mjs'
 import { runHeadless, runHeadlessGroup } from '../src/sim/headless.js'
 import { REMOTE_CODEX, LISTENER_CODEX, LISTENER_CODEAIR, REMOTE_FOR_CODEAIR, XFLY_CODEAIR } from '../src/sim/boards/examples.js'
 import { COURSES, courseShape } from '../src/sim/world/courses.js'
-import { CB3 } from '../src/sim/world/codebot.js'
+import { CB3, humVoices } from '../src/sim/world/codebot.js'
 import { AIR } from '../src/sim/world/codeair.js'
 import { ROOMS } from '../src/sim/kinds.js'
 import { AutoRealism, WARMUP, guessLevel } from '../src/sim/view/realism.js'
@@ -119,18 +119,14 @@ await test('motors do nothing until enabled', async () => {
   assert.ok(Math.abs(r.trace.at(-1).y) < 1e-9)
 })
 
-await test('a wall stops the robot and its encoders', async () => {
+await test('a wall stops the robot', async () => {
   const r = await runHeadless({
     source: `from botcore import *
 import time
 motors.enable(True)
 motors.run(LEFT, 70)
 motors.run(RIGHT, 70)
-time.sleep(12)
-a = [enc.read(0) for i in range(50)]
-time.sleep(0.5)
-b = [enc.read(0) for i in range(50)]
-print(a == b or max(a) - min(a) < 1500)`,
+time.sleep(12)`,
   })
   const e = r.trace.at(-1)
   assert.ok(e.y < 2 && e.y > 1.7, `stopped at y = ${e.y}`)
@@ -140,6 +136,61 @@ print(a == b or max(a) - min(a) < 1500)`,
   assert.ok(hits.n >= 1 && hits.n <= 2, `${hits.n} knocks against the wall`)
   assert.equal(hits.list[0].kind, 'thump')
   assert.ok(hits.list[0].speed > 0.2 && hits.list[0].speed < 0.7, `hit at ${hits.list[0].speed} m/s`)
+})
+
+// Each power for `secs`, the robot on a heading north from (0, y).
+const driveAt = (power, secs) => `from botcore import *
+import time
+motors.enable(True)
+motors.run(LEFT, ${power})
+motors.run(RIGHT, ${power})
+time.sleep(${secs})`
+
+await test('driven into a wall at 50% or more, the wheels spin on, a little slower; at 40% they stall', async () => {
+  // the empty room's north wall, 0.7 m ahead
+  const spawn = { x: 0, y: 1.3, heading: Math.PI / 2 }
+  for (const power of [30, 40, 50, 75, 100]) {
+    const wall = (await runHeadless({ source: driveAt(power, 8), seconds: 8.5, env: 'empty', spawn })).device
+    const free = (await runHeadless({ source: driveAt(power, 1.5), seconds: 2, env: 'empty' })).device
+    const ratio = wall.wheel.map((w, i) => w / free.wheel[i])
+    assert.ok(wall.blocked && wall.y > 1.85, `${power}%: at the wall (y = ${wall.y}, blocked ${wall.blocked})`)
+    if (power < 50) {
+      assert.ok(ratio.every((x) => Math.abs(x) < 0.01) && !wall.slipping.some(Boolean), `${power}%: the wheels stall (${ratio})`)
+      assert.equal(humVoices(wall.wheel).length, 0, `${power}%: and fall silent`)
+    } else {
+      assert.ok(wall.slipping.every(Boolean) && ratio.every((x) => x > 0.45 && x < 0.95), `${power}%: the wheels spin on at ${ratio.map((x) => x.toFixed(2))} of their free speed`)
+      assert.equal(humVoices(wall.wheel).length, 2, `${power}%: and hum`)
+    }
+  }
+})
+
+await test('the classroom line track\'s ramps, up to 23 degrees: climbed at 75% and more, come down at any power, no wheel slipping', async () => {
+  // Firia Labs' classroom line track (not in the simulator's rooms) has ramps
+  // of 10 to 23 degrees. Here, the floor tilts under the robot for 0.6 m, 0.4 m
+  // after it starts: gravity along the ramp, and less of the weight on the floor.
+  const ramp = (degrees) => (world, bot) => {
+    const y0 = bot.y, step = bot.step.bind(bot), wheelLoad = bot.drive.wheelLoad, skidLoad = bot.drive.skidLoad
+    bot.slipped = 0
+    bot.top = 0
+    bot.step = (dt) => {
+      const s = bot.y - y0, on = s > 0.4 && s < 1.0
+      const th = on ? (degrees * Math.PI) / 180 : 0
+      bot.drive.wheelLoad = wheelLoad * Math.cos(th)
+      bot.drive.skidLoad = skidLoad * Math.cos(th)
+      bot.v -= CB3.gravity * Math.sin(th) * dt
+      step(dt)
+      if (on && bot.slipping.some(Boolean)) bot.slipped++
+      bot.top = Math.max(bot.top, s)
+    }
+  }
+  const spawn = { x: 0, y: -1.5, heading: Math.PI / 2 }
+  for (const degrees of [10, 16, 19, 22.8, -16, -22.8]) {
+    for (const power of degrees > 0 ? [75, 100] : [30, 50, 75, 100]) {
+      const bot = (await runHeadless({ source: driveAt(power, 10), seconds: 10, env: 'empty', spawn, setup: ramp(degrees) })).device
+      assert.ok(bot.top > 1.0, `${degrees} degrees at ${power}%: made it to ${bot.top.toFixed(2)} m of 1.0`)
+      assert.equal(bot.slipped, 0, `${degrees} degrees at ${power}%: a wheel slipped for ${bot.slipped} ms`)
+    }
+  }
 })
 
 await test('the gearmotors hum as the wheels turn, and not when they stop', async () => {

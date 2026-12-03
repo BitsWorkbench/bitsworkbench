@@ -7,6 +7,11 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A simulated CodeBot that drives into a wall at 50% power or more no longer
+  stops dead: its wheels slip and keep spinning, a little slower, as a real
+  one's do on a school's floors (below that they stall). Its encoders count
+  the spinning. It still climbs and comes down a line track's ramps without
+  slipping.
 - On a phone, the box for changing a value in a block opens near the top of
   the screen and stays clear of the keyboard.
 - Picking another room for the simulator brings the camera back to the
