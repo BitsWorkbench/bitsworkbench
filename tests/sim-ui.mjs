@@ -1326,6 +1326,17 @@ with recorder:
       // the handles are on the card now: an arrow of its moves it (the one
       // longest on the page, of those on it: the card may stand near the view's edge)
       const c0 = (await air()).card
+      // the camera turned to look at the card, as a student would, from 40 cm off
+      await page.evaluate(() => {
+        const v = window.openCodeBot.device.sim.view
+        const c = v.handles.card
+        const at = v.camera.position.clone().set(c.x, c.z, -c.y)
+        v.controls.target.copy(at)
+        v.camera.position.copy(at).add(at.clone().set(0.25, 0.22, 0.25))
+        v.controls.update()
+        v._touch()
+      })
+      await page.waitForTimeout(300)
       p = await points()
       const box = await page.evaluate(() => {
         const r = window.openCodeBot.device.sim.view.renderer.domElement.getBoundingClientRect()
