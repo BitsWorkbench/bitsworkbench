@@ -10,6 +10,9 @@ import { AXIS_COLORS } from './view/axis-colors.js'
 import { t, tHtml } from '../i18n/index.js'
 
 const SPEEDS = [0.5, 1, 2, 4]
+// The simulation speed control: left out of every board's bar for now;
+// true puts it back (its menu and what it sets are kept, below).
+const SPEED_IN_BAR = false
 // A phone's width, where the bar folds to its first line (the app's own breakpoint).
 const PHONE = '(max-width: 600px)'
 
@@ -33,8 +36,9 @@ const DISPLAY_ICON = icon('M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2
 
 // The light on the sensor as CodeX starts (world/codex.js lux).
 const ROOM_LUX = 250
-// The overlays CodeX's view opens with: its buttons, which a program may be waiting for.
-const OVERLAYS_SHOWN = ['buttons']
+// The overlays CodeX's view opens with: none, the board in clear view (its
+// buttons are a click away, and on the keyboard).
+const OVERLAYS_SHOWN = []
 // Degrees as the rotation overlay shows them: to tenths.
 const deg = (v) => (Math.round(Number(v) * 10) / 10 || 0).toFixed(1)
 
@@ -106,9 +110,9 @@ export class SimPanel {
           <button type="button" class="icon-btn sim-tog" data-ov="buttons" aria-pressed="false" ${both('simPanel.buttonsShow')}>${PAD_ICON}</button>
           <button type="button" class="icon-btn sim-full" aria-pressed="false" ${both('codex.fullTitle')}>${DISPLAY_ICON}</button>
         </span>
-        <span class="sim-group">
+        ${SPEED_IN_BAR ? `<span class="sim-group">
           <select class="sim-speed" ${both('simPanel.speed')}></select>
-        </span>
+        </span>` : ''}
         <span class="sim-group sim-buttons" data-for="codebot codeair" role="group" aria-label="${tHtml('simPanel.buttons')}">
           ${boardButtonsHtml()}
         </span>
@@ -144,9 +148,11 @@ export class SimPanel {
     for (const [id, name] of Object.entries(ROOMS)) room.add(new Option(name, id))
     room.addEventListener('change', () => sim.setRoom(room.value))
 
-    const speed = q('.sim-speed')
-    for (const v of SPEEDS) speed.add(new Option(t('simPanel.speedValue', { speed: v === 0.5 ? '½' : v }), v, v === 1, v === 1))
-    speed.addEventListener('change', () => sim.setSpeed(Number(speed.value)))
+    const speed = SPEED_IN_BAR && q('.sim-speed')
+    if (speed) {
+      for (const v of SPEEDS) speed.add(new Option(t('simPanel.speedValue', { speed: v === 0.5 ? '½' : v }), v, v === 1, v === 1))
+      speed.addEventListener('change', () => sim.setSpeed(Number(speed.value)))
+    }
 
     q('.sim-reset').addEventListener('click', () => sim.reset())
 

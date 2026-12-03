@@ -1365,6 +1365,24 @@ await test('CodeBot sends chart points through embedded_data', async () => {
   assert.deepEqual(r.records, [{ type: 'chart', name: 'ls', kind: 'line', series: 'left', points: [[1, 10], [2, 20]] }])
 })
 
+// The page always listens, so the pipe's ping is answered, and the flight
+// recorder (which reports only when it is) prints its log.
+await flightTest('CodeAIR: pipe.ping() is answered and the flight log reports', async () => {
+  const r = await runHeadless({ kind: 'codeair', seconds: 5, source: [
+    'from codeair import *', 'print(pipe.ping(), pipe.ping())',
+    'with recorder:', '    recorder.log("hello log")', 'recorder.print_report()', '',
+  ].join('\n') })
+  assert.ok(r.ok, r.error?.message)
+  assert.match(r.output, /^True True\n/)
+  assert.match(r.output, /Begin Log Report[\s\S]*hello log[\s\S]*End Log Report/)
+})
+
+await test('CodeX: pipe.ping() is answered', async () => {
+  const r = await runHeadless({ kind: 'codex', seconds: 5, source: 'from embedded_data import EmbeddedDataPipe\nprint(EmbeddedDataPipe().ping())\n' })
+  assert.ok(r.ok, r.error?.message)
+  assert.equal(r.output, 'True\n')
+})
+
 await test('CodeAIR\'s camera: 66 degrees across the diagonal, 160 x 120, ahead of the centre and under the board', async () => {
   const { h, v } = fieldOfView()
   assert.ok(Math.abs(h - 54.9) < 0.05 && Math.abs(v - 42.58) < 0.05, `field of view ${h.toFixed(2)} x ${v.toFixed(2)}`)

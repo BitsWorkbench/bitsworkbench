@@ -42,9 +42,11 @@
 .sim-tog[aria-pressed='true'] { background: var(--sky); color: #fff; }
 .sim-tog, .sim-full { display: inline-flex; padding: 2px; }
 
-/* The settings panel (settings-panel.js), over the view's lower right. */
+/* The settings panel (settings-panel.js), over the view's lower right, and
+   over everything else drawn on the view (CodeX's overlays, its screen alone,
+   the goals, the camera's corner). */
 .sim-settings {
-  position: absolute; right: 8px; bottom: 8px; z-index: 3;
+  position: absolute; right: 8px; bottom: 8px; z-index: 10;
   width: min(340px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto;
   background: var(--surface); color: var(--ink);
   border: 2px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-lg);

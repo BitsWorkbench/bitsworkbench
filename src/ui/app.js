@@ -9,6 +9,7 @@ import * as Blockly from 'blockly/core'
 import { BlockWorkspace, STARTER_PROJECTS, fileNameFor } from '../workspace/workspace.js'
 import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '../blocks/index.js'
 import { TerminalPanel } from './terminal.js'
+import { DataPanel } from './data-panel.js'
 import { toast, showModal, choose } from './notify.js'
 import { examplesFor, exampleProject, EXAMPLE_DEVICES } from '../examples/index.js'
 import { t, listOf, LANGUAGES, SOON_LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
@@ -42,6 +43,7 @@ const DEMO_ASKED = 'opencodebot.demoAsked' // this tab chose Try a Demo! and the
 const DEMO_ASKED_MS = 120_000
 const PICKED_DEVICE = 'opencodebot.device.v1'
 const TERMINAL_PANEL = 'opencodebot.terminalPanel.v1'
+const DATA_SPLIT = 'opencodebot.dataSplit.v1' // 'on': the terminal and the data side by side, when there is room
 const OPEN_FILE = 'opencodebot.openFile.v1'
 const LAYOUTS = 'opencodebot.layouts.v1'
 /** The panels as the student left them: { sim: was the simulator on, sideW / sideH: the side's width, or height on a narrow screen }. */
@@ -224,6 +226,7 @@ export class App {
     const device = this.device
 
     device.addEventListener('data', (e) => this.terminal.write(e.detail))
+    this._bindData()
 
     device.addEventListener('state', (e) => {
       const { state, message } = e.detail
@@ -559,7 +562,10 @@ export class App {
     $('btn-stop').addEventListener('click', () => this._stop())
     $('btn-pause').addEventListener('click', () => this._togglePause())
     $('btn-step').addEventListener('click', () => this._step())
-    $('btn-clear-term').addEventListener('click', () => this.terminal.clear())
+    $('btn-clear-term').addEventListener('click', () => {
+      if (this._dataOnly()) this.data.clear()
+      else this.terminal.clear()
+    })
     $('btn-copy-term').addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(this.terminal.text())
@@ -571,10 +577,7 @@ export class App {
     $('btn-side').addEventListener('click', () => this._setSideOpen(!this.sideOpen))
     $('btn-term-toggle').addEventListener('click', () => this._setTermOpen(!this.termOpen))
     // The terminal's own name and icon open and close it too (with no simulator it fills the side: the keyboard goes to it).
-    $('btn-term-title').addEventListener('click', () => {
-      if ($('btn-term-toggle').hidden) this.terminal.focus()
-      else this._setTermOpen(!this.termOpen)
-    })
+    $('btn-term-title').addEventListener('click', () => this._termTitleClicked())
     // The browser tab shows the program's file.
     this.workspace.addEventListener('rename', () => {
       document.title = t('project.pageTitle', { name: this.workspace.name })
@@ -744,6 +747,106 @@ export class App {
     title.title = sim ? label : ''
     // After the simulator's own panel has caught up (its bar shows once it is ready).
     requestAnimationFrame(() => this._fitTerm())
+  }
+
+  // The terminal's name (or its tab, already chosen) opens and closes the panel; with no simulator it fills the side, and the keyboard goes to it.
+  _termTitleClicked() {
+    if ($('btn-term-toggle').hidden) this.terminal.focus()
+    else this._setTermOpen(!this.termOpen)
+  }
+
+  // ---------------------------------------------------------- data panel
+
+  /**
+   * What the program sends through the embedded data pipe (charts, pictures,
+   * messages) goes to the data panel. Its tab appears beside the terminal's
+   * the first time data comes; that first time it is shown, the panel opened
+   * if it was closed. After that a dot on the tab says new data came.
+   */
+  _bindData() {
+    this.data = new DataPanel($('data-host'), { onActivity: () => this._dataArrived() })
+    this.dataView = 'terminal'
+    try { this.dataSplit = localStorage.getItem(DATA_SPLIT) === 'on' } catch { this.dataSplit = false }
+    this.device.addEventListener('pipe', (e) => this.data.add(e.detail))
+    this.device.addEventListener('pipe-progress', (e) => {
+      this.data.progress(e.detail)
+      this._dataArrived()
+    })
+    const tab = (view) => () => {
+      if (this.dataView === view && !this._splitNow()) this._termTitleClicked()
+      else this._showView(view)
+    }
+    $('tab-terminal').addEventListener('click', tab('terminal'))
+    $('tab-data').addEventListener('click', tab('data'))
+    $('btn-split-data').addEventListener('click', () => {
+      this.dataSplit = !this.dataSplit
+      try { localStorage.setItem(DATA_SPLIT, this.dataSplit ? 'on' : 'off') } catch {}
+      this._refreshData()
+    })
+    // Side by side only where both halves are still wide enough to read.
+    new ResizeObserver(() => this._refreshData()).observe($('panel-terminal'))
+  }
+
+  _dataArrived() {
+    if (!this._dataSeen) {
+      this._dataSeen = true
+      // Room for a chart or a picture: at least half the side, unless the student made it taller.
+      if (!this.termOpen || this.termHeight < 320) {
+        this.termHeight = Math.max(this.termHeight, Math.round($('side-pane').getBoundingClientRect().height / 2))
+        this.termOpen = true
+        this._refreshSide()
+      }
+      this._showView('data')
+    } else if (this.dataView !== 'data' && !this._splitNow()) {
+      this._dataNew = true
+      this._refreshData()
+    }
+  }
+
+  _showView(view) {
+    this.dataView = view
+    if (view === 'data') this._dataNew = false
+    if (!this.termOpen && $('btn-term-toggle').hidden === false) this._setTermOpen(true)
+    this._refreshData()
+    if (view === 'terminal') requestAnimationFrame(() => this.terminal.resize())
+  }
+
+  _splitNow() {
+    return !!this._dataSeen && this.dataSplit && $('panel-terminal').getBoundingClientRect().width >= 640
+  }
+
+  /** Only the data on show (its tab chosen, not side by side): Clear clears it. */
+  _dataOnly() {
+    return !!this._dataSeen && this.dataView === 'data' && !this._splitNow()
+  }
+
+  _refreshData() {
+    const seen = !!this._dataSeen
+    const split = this._splitNow()
+    const dataOnly = this._dataOnly()
+    $('term-title').hidden = seen
+    $('term-tabs').hidden = !seen
+    $('panel-terminal').dataset.split = String(split)
+    $('term-tabs').setAttribute('aria-multiselectable', String(split))
+    for (const [id, view] of [['tab-terminal', 'terminal'], ['tab-data', 'data']]) {
+      $(id).setAttribute('aria-selected', String(split || this.dataView === view))
+    }
+    $('terminal-host').hidden = dataOnly
+    $('data-host').hidden = !seen || (!split && this.dataView !== 'data')
+    $('terminal-foot').hidden = dataOnly
+    $('btn-copy-term').hidden = dataOnly
+    const clear = t(dataOnly ? 'data.clear' : 'term.clear')
+    $('btn-clear-term').title = clear
+    $('btn-clear-term').setAttribute('aria-label', clear)
+    const dot = !!this._dataNew && !split && this.dataView !== 'data'
+    $('data-dot').hidden = !dot
+    $('data-dot-label').hidden = !dot
+    const splitBtn = $('btn-split-data')
+    splitBtn.hidden = !seen || $('panel-terminal').getBoundingClientRect().width < 640
+    splitBtn.setAttribute('aria-pressed', String(this.dataSplit))
+    const label = t(this.dataSplit ? 'data.unsplit' : 'data.split')
+    splitBtn.title = label
+    splitBtn.setAttribute('aria-label', label)
   }
 
   _setTermOpen(open) {
