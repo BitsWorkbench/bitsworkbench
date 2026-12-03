@@ -8,11 +8,17 @@
 // y up, so gravity is (0, -1, 0). [1, 0, 0, 0] is the board lying flat, face
 // up. The silkscreen's axes are x (right), y (down the board) and z (out of
 // the face): the frame's x, z and y.
+//
+// It starts UPRIGHT: stood on its bottom edge, its face toward the student
+// (a quarter turn about its right-hand axis), as a student holds it to read
+// the screen. Upright, the accelerometer reads +1 g on y.
 import { Screen } from './screen.js'
 import { Gfx } from './gfx.js'
 import { sincos } from './fmath.js'
 import { Radio } from './radio.js'
 import { Infrared } from './infrared.js'
+
+export const UPRIGHT = [Math.SQRT1_2, Math.SQRT1_2, 0, 0]
 
 // Recorded sounds' ids start here; mixers' ids are 1000 and up (bridge/codex.js).
 const CLIP_BASE = 2000
@@ -30,7 +36,7 @@ export class CodeX {
     this.ioOut = 0                 // the IO expander's outputs: LEDs from bit 2
     this.pixels = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]
     this.brightness = 0            // backlight, percent
-    this.orient = [1, 0, 0, 0]     // flat, face up (see the top of this file)
+    this.orient = [...UPRIGHT]     // see the top of this file
     this.lux = 250
     this.volts = 4.1
     this.volume = 0

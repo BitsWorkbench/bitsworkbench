@@ -120,6 +120,7 @@ async function open(board, { fresh = true, lang = 'en-XA' } = {}) {
     await page.evaluate((b) => {
       localStorage.clear()
       localStorage.setItem('opencodebot.welcome.v1', 'off')
+      localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
       localStorage.setItem('opencodebot.device.v1', b)
     }, board)
     await page.reload({ waitUntil: 'networkidle' })

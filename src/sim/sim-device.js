@@ -235,7 +235,11 @@ export class SimDevice extends EventTarget {
     return this._resetting
   }
   orient(q) { this._post({ t: 'input', what: 'orient', q }) }
-  setLight(lux) { this._post({ t: 'input', what: 'light', lux }) }
+  // The light on CodeX's sensor, in lux: the program reads it, and the view lights the scene to match.
+  setLight(lux) {
+    this._post({ t: 'input', what: 'light', lux })
+    this.view?.setLight?.(lux)
+  }
   // CodeAIR in a hand (world/codeair.js hold): a pose it follows, any of
   // { x, y, z, heading, roll, pitch }; release lets go.
   hold(pose) { this._post({ t: 'input', what: 'hold', pose }) }

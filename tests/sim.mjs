@@ -405,6 +405,12 @@ await test('the CodeX accelerometer reads +1 g on whichever axis points down', a
   }
 })
 
+await test('a CodeX starts upright, face to the user: +1 g on y', async () => {
+  const r = await runHeadless({ kind: 'codex', seconds: 2, source: 'from codex import *\nprint(*accel.read())' })
+  const [x, y, z] = r.output.trim().split(/\s+/).map(Number)
+  assert.ok(Math.abs(x) < 400 && Math.abs(y - 16384) < 400 && Math.abs(z) < 400, `read ${[x, y, z]}`)
+})
+
 await test('the device modules are the CB3\'s own, on the CircuitPython layer', async () => {
   const r = await runHeadless({ source: 'import botcore, botservices, board, digitalio, busio\nprint(botcore.System.__name__, hasattr(botcore, \'__doc__\'))\nprint(board.I2C().scan())' })
   assert.equal(r.output.trim(), 'System False\n[14, 28]')
@@ -1409,6 +1415,32 @@ except TypeError:
   assert.equal(bytes, '0xce 0x79 0x79ce')
   assert.equal(ms, '25', 'a frame costs what take() costs on the device, no more')
   assert.equal(ro, 'read-only')
+})
+
+// A slow page (software drawing on a busy machine): take() spins on sleep(0)
+// while it waits, thousands of times, and those branches must not reach the
+// program's clock. The VM charges branches in batches of 1000 (5 ms), so
+// before release() dropped the count run up while waiting, what came after
+// take() (here a loop of 600 branches, under a batch) could set off a batch
+// early and cost 5 ms more.
+await test('CodeAIR\'s camera: a frame costs 25 ms however long the page takes to draw it', async () => {
+  const r = await runHeadless({
+    kind: 'codeair', env: 'empty', seconds: 10, source: CAM_PRE + `ms = []
+for i in range(6):
+    t0 = time.monotonic_ns()
+    camera.take()
+    for _ in range(600):
+        pass
+    ms.append((time.monotonic_ns() - t0) // 1000)
+print(ms)
+`,
+    setup: (w, d) => {
+      w.onTick(() => { d.z = 0.5; d.vz = 0 })
+      d.camera.onRequest = (req) => setTimeout(() => d.camera.deliver(req.id, null), 150 + 50 * (req.id % 3))
+    },
+  })
+  assert.equal(r.error, undefined, r.output)
+  assert.equal(r.output.trim(), '[25000, 25000, 25000, 25000, 25000, 25000]', 'each take() in microseconds')
 })
 
 await test('CodeAIR\'s camera: the top of the picture is ahead, its left the drone\'s left', async () => {

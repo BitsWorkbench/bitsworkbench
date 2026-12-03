@@ -72,6 +72,7 @@ for (const name of ENGINES) {
       sessionStorage.setItem('lpu', '1')
       localStorage.clear()
       localStorage.setItem('opencodebot.welcome.v1', 'off')
+      localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
       localStorage.setItem('opencodebot.device.v1', board)
     }, pack.board)
     await page.goto(BASE, { waitUntil: 'networkidle' })

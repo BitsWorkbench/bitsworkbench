@@ -5,15 +5,16 @@
 // The model (codex.glb, built from sim/assets/CodeX.glb) is in millimetres,
 // face up (+y), the top of the board toward -z, its right toward +x: the
 // board's own frame (world/codex.js), so its orientation, a quaternion from
-// the snapshot, turns it as it is. Unturned it lies flat, face up, and the
-// accelerometer reads what that pose reads. The figure's root is the
-// board's centre, 10 cm above the floor.
+// the snapshot, turns it as it is. The world starts it upright, face to the
+// student (world/codex.js UPRIGHT), and the accelerometer reads what that
+// pose reads. The figure's root is the board's centre, 10 cm above the floor.
 //
-// Its own axes, as the silkscreen names them, are drawn on it and turn with
-// it: X to its right, Y down the board, Z out of its face; the rotation
-// widget (view.js) turns it about them.
+// Its own axes, as the silkscreen names them, can be drawn on it (showAxes),
+// from the centre of its accelerometer chip, turning with it: X to its
+// right, Y down the board, Z out of its face. The rotation overlay
+// (sim-panel.js, view.js setAngles) turns it about them.
 import * as THREE from 'three'
-import { Light, glowSprite, neoPixel, wear } from './led.js'
+import { Light, glowDome, neoPixel, wear } from './led.js'
 import { Keys } from './keys.js'
 import { Parts, loadParts } from './parts.js'
 import { AXIS_COLORS, textSprite } from './axes.js'
@@ -45,9 +46,10 @@ const LED_AB_OVER = 1.04            // the copy a little larger than the part, o
 const LED_RED = new THREE.Color(1, 0.07, 0.03)
 
 // The board's own axes as drawn on it: the silkscreen's X, Y and Z, each an
-// arrow this long (m) from the board's centre, in its colour (view.js
-// AXIS_COLORS, the rotation widget's), and the model's direction for each
-// (X right, Y down the board, Z out of the face).
+// arrow this long (m) from the accelerometer's centre (the model's
+// Accelerometer part), in its colour (axes.js AXIS_COLORS, the rotation
+// overlay's), and the model's direction for each (X right, Y down the board,
+// Z out of the face).
 const AXIS_LEN = 0.055
 export const DEVICE_AXES = { X: [1, 0, 0], Y: [0, 0, 1], Z: [0, 1, 0] }
 
@@ -156,10 +158,13 @@ export class CodeXFigure {
     this._axes()
   }
 
-  // The board's own axes, drawn on it: an arrow and a label for each,
-  // turning with it, over everything so the board never hides them.
+  // The board's own axes, drawn on it from the accelerometer's centre: an
+  // arrow and a label for each, turning with it, over everything so the
+  // board never hides them. Hidden until showAxes.
   _axes() {
     this.axes = new THREE.Group()
+    this.axes.visible = false
+    this.axes.position.copy(this.chipCentre())
     for (const [name, dir] of Object.entries(DEVICE_AXES)) {
       const color = new THREE.Color(AXIS_COLORS[name])
       const arrow = new THREE.ArrowHelper(new THREE.Vector3(...dir), new THREE.Vector3(), AXIS_LEN, color, 0.009, 0.005)
@@ -174,27 +179,42 @@ export class CodeXFigure {
     this.turn.add(this.axes)
   }
 
+  /** The accelerometer chip's centre, in the turned board's frame (its box in the parts list, parts.js). */
+  chipCentre() {
+    const chip = this.parts.boxes.find((b) => b.name === 'Accelerometer')
+    if (!chip) return new THREE.Vector3()
+    this.root.updateMatrixWorld(true)
+    return this.turn.worldToLocal(this.parts.model.localToWorld(chip.box.getCenter(new THREE.Vector3())))
+  }
+
+  /** The board's own axes drawn on it, or not. */
+  showAxes(on) {
+    if (this.axes) this.axes.visible = on
+  }
+
   // A light on the board: the part itself lit in the program's colour (its
   // own material, the look in led.js), and a glow over it (`glow` mm
   // across) that shows at a distance.
   _light(mesh, glow) {
     const mat = mesh.material.clone()
     mesh.material = mat
-    const halo = glowSprite(glow)
+    const halo = glowDome(glow)
     halo.position.copy(centre(mesh)).add(new THREE.Vector3(0, 1.2, 0))
     mesh.parent.add(halo)
     return new Light(mat, halo)
   }
 
-  // Where the camera starts: in front of the board lying flat and well above
-  // it, a little to the right, as a student looks down at a CodeX on the
-  // desk, near enough for the board and its axes (`size` across) to fill the
-  // view and its screen to be read.
+  // Where the camera starts: in front of the upright board's face, looking
+  // north (into the room's Y axis), a little above, as a student holds a
+  // CodeX to read it, near enough for the board and its axes (`size` across)
+  // to fill the view and its screen to be read. It looks a little below the
+  // board's centre, so the board sits high, clear of the overlays along the
+  // view's foot.
   home() {
     return {
-      target: new THREE.Vector3(0, CODEX_HEIGHT, 0.004),
-      from: new THREE.Vector3(0.15, 0.85, 0.5).normalize(),
-      size: 0.17,
+      target: new THREE.Vector3(0, CODEX_HEIGHT - 0.02, 0),
+      from: new THREE.Vector3(0.04, 0.18, 1).normalize(),
+      size: 0.2,
       minDistance: 0.05,
     }
   }

@@ -85,6 +85,7 @@ for (const [name, width, height, touch] of SIZES) {
   // A CodeBot picked, and no simulator: the pack brings up its own board.
   await page.evaluate(() => {
     localStorage.setItem('opencodebot.welcome.v1', 'off')
+    localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
     localStorage.setItem('opencodebot.device.v1', 'codebot')
   })
   await page.reload({ waitUntil: 'networkidle' })
