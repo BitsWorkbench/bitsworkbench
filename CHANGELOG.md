@@ -7,6 +7,9 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- In the simulator, CodeAIR's `pipe.ping()` is answered, so
+  `recorder.print_report()` prints the last flight's log, as it does on a
+  CodeAIR plugged into the page.
 - The simulator's bar is simpler: CodeX opens with its on-screen buttons
   hidden (the bar's button shows them), the simulation speed menu is gone
   from every board's bar for now, and the settings panel opens over
