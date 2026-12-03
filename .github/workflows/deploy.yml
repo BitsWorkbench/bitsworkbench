@@ -1,5 +1,6 @@
 # Publishes the site to Firebase Hosting, the live channel of Firia's project,
-# on every merge to main: build, test the exact bundle, then deploy it.
+# on every merge to main: build, test the exact bundle, then deploy it; or, in
+# fast mode, deploy it at once and test it after (below, "Two modes").
 #
 # This is Firia's own deploy. It runs only in BitsWorkbench/bitsworkbench, and only
 # once the repository has the variable FIREBASE_PROJECT_ID and the secret
@@ -16,20 +17,32 @@ on:
 permissions:
   contents: read
 
-# One deploy at a time, and never cancel one that is already running: a
-# half-deployed site is worse than a slightly stale one. Runs can start out of
-# order (one queued behind another), so each builds main as it is when the run
-# starts, not the commit that started it, and publishes only if main has not
-# moved on meanwhile: the site is always main's newest tested commit.
-concurrency:
-  group: deploy
-  cancel-in-progress: false
-
+# Two modes, chosen by the repository variable FAST_DEPLOY (Settings, Secrets
+# and variables, Actions, Variables), so either can be had without a change
+# here:
+#
+# - Unset or anything but "true": the deploy job tests the bundle with the
+#   whole suite, then publishes it. About 25 minutes from merge to live.
+# - "true": the publish job builds, runs a seconds-long check of the bundle
+#   and publishes at once, about a minute from merge to live. Then the
+#   published-build job runs the whole suite on the commit now live. It does
+#   not hold up the next publish, and when it fails the run is red and its
+#   summary says the live site failed its tests.
+#
+# In both modes one publish at a time, in the one concurrency group "deploy",
+# and never cancel one that is already running: a half-deployed site is worse
+# than a slightly stale one. Runs can start out of order (one queued behind
+# another), so each builds main as it is when its job starts, not the commit
+# that started it, and publishes only if main has not moved on meanwhile: the
+# site is always main's newest commit.
 jobs:
   deploy:
-    if: github.repository == 'BitsWorkbench/bitsworkbench' && vars.FIREBASE_PROJECT_ID != ''
+    if: github.repository == 'BitsWorkbench/bitsworkbench' && vars.FIREBASE_PROJECT_ID != '' && vars.FAST_DEPLOY != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
     environment:
       name: firebase
       url: ${{ steps.publish.outputs.details_url }}
@@ -108,3 +121,142 @@ jobs:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           projectId: ${{ vars.FIREBASE_PROJECT_ID }}
           channelId: live
+
+  # Fast mode: publish within about a minute of the merge, the whole suite after.
+  publish:
+    if: github.repository == 'BitsWorkbench/bitsworkbench' && vars.FIREBASE_PROJECT_ID != '' && vars.FAST_DEPLOY == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    environment:
+      name: firebase
+      url: ${{ steps.publish.outputs.details_url }}
+    outputs:
+      sha: ${{ steps.built.outputs.sha }}
+      published: ${{ steps.publish.outcome == 'success' }}
+    env:
+      SIM_FLIGHT: 1
+    steps:
+      # main's tip now, whichever push started this run.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Say which commit this run builds
+        id: built
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Building (fast deploy)::main at $(git rev-parse --short HEAD) (this run was started by ${GITHUB_SHA::7}); the whole suite runs after it is published"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build
+
+      # Seconds, not the suite: the pages and their bundle are built, and every
+      # file gets the right Cache-Control from firebase.json.
+      - name: Check the bundle is whole
+        run: |
+          node tests/built-site.mjs
+          node tests/hosting.mjs
+
+      # As in the deploy job: an older bundle never replaces a newer one.
+      - name: Is this still main's tip?
+        id: tip
+        run: |
+          built=$(git rev-parse HEAD)
+          tip=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$built" = "$tip" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Not published::main moved on to ${tip::7} while ${built::7} was built; the run for it publishes."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - id: publish
+        if: steps.tip.outputs.publish == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: ${{ vars.FIREBASE_PROJECT_ID }}
+          channelId: live
+
+      - name: Check the live site serves this build
+        if: steps.publish.outcome == 'success'
+        run: node tests/built-site.mjs "https://${{ vars.FIREBASE_PROJECT_ID }}.web.app/"
+
+  # Fast mode: the whole suite, as the deploy job runs it, on the commit the
+  # publish job put live. It gates nothing; a newer publish cancels it and
+  # tests its own commit instead.
+  published-build:
+    needs: publish
+    if: always() && needs.publish.outputs.published == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: deploy-tests
+      cancel-in-progress: true
+    env:
+      SIM_FLIGHT: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.publish.outputs.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install the browser the tests drive
+        run: npx playwright install chromium
+
+      - name: Top up the browser's system libraries
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          for attempt in 1 2 3; do
+            npx playwright install-deps chromium && exit 0
+            echo "install-deps failed (attempt $attempt), retrying"
+            sleep $((attempt * 10))
+          done
+          exit 1
+
+      - run: npm run build
+
+      # As in the deploy job: a check that fails once is run again with the
+      # whole suite, and the first failure stays on the run as a warning.
+      - name: Test the build that is live
+        run: |
+          if npm test; then exit 0; fi
+          echo "::warning title=Flaky test::The test suite failed once and is being run again. See the log above for the check that failed."
+          npm test
+
+      - name: Keep the test screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-screenshots
+          path: tests/screenshots/
+          if-no-files-found: ignore
+
+      - name: Say the live site failed its tests
+        if: failure()
+        env:
+          SHA: ${{ needs.publish.outputs.sha }}
+        run: |
+          echo "::error title=Live site failed its tests::${SHA::7} is live on the site and failed the test suite. Fix forward, or revert it on main to publish the commit before."
+          {
+            echo "## The live site failed its tests"
+            echo
+            echo "Fast deploy published \`${SHA::7}\` before testing it, and the test suite then failed on it. It is live now."
+            echo "Fix forward, or revert it on main; either publishes within about a minute. The failing check is in the log of the step \"Test the build that is live\"."
+          } >> "$GITHUB_STEP_SUMMARY"
