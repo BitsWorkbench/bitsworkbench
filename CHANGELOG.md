@@ -7,6 +7,8 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- Picking another room for the simulator brings the camera back to the
+  robot, at its start in the new room.
 - A board on USB that is running a program when it connects is stopped, as
   Stop would, so its prompt shows and it is ready at once. Run copies to the
   board only the files beside the program that it imports, and says nothing

@@ -535,6 +535,27 @@ else console.log('sim-ui: CodeBot\'s LEDs lit red and green, unlit ones pale')
   }
 }
 
+// Another room: the camera that turns round the robot turns round it at its new start, as it was to begin with.
+await page.evaluate(() => window.openCodeBot.device.sim.setCamera('rotate'))
+for (const room of ['auditorium', 'gym']) {
+  await page.selectOption('.sim-room', room)
+  const at = await page.waitForFunction(async (id) => {
+    const sim = window.openCodeBot.device.sim
+    const s = (await (await fetch(`sim-assets/env/${id}/world.json`)).json()).spawns[0]
+    const d = sim.lastFrame?.devices[0]
+    if (!(sim.view?.roomId === id && d && Math.abs(d.x - s.x) < 0.01 && Math.abs(d.y - s.y) < 0.01)) return null
+    const c = sim.view.controls.target
+    const off = Math.hypot(c.x - d.x, c.z + d.y)
+    return off < 0.02 ? { off, distance: sim.view.camera.position.distanceTo(c) } : null
+  }, room, { timeout: 15000, polling: 200 }).then((h) => h.jsonValue(), () => null)
+  const seen = at ?? (await page.evaluate(() => {
+    const sim = window.openCodeBot.device.sim, d = sim.lastFrame?.devices[0], c = sim.view?.controls.target
+    return { room: sim.view?.roomId, robot: d && [d.x, d.y, d.z], target: c && [c.x, -c.z, c.y], state: window.openCodeBot.device.state }
+  }))
+  if (!at || !(at.distance < 1)) problems.push(`rooms: in the ${room}, the camera is not on the robot at its start (${JSON.stringify(seen)})`)
+}
+if (!problems.some((p) => p.startsWith('rooms'))) console.log('sim-ui: a new room recentres the camera on the robot')
+
 // The other rooms, from the picker: each drawn, the robot at its start.
 await page.evaluate(() => window.openCodeBot.device.sim.setCamera('chase'))
 for (const room of ['classroom', 'cafeteria', 'auditorium', 'gym']) {
