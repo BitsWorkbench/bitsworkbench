@@ -639,11 +639,116 @@ print(get_param('motorPowerSet.m1'), version())`, {
   assert.equal(r.error, undefined, r.output)
   const lines = r.output.trim().split('\n')
   assert.equal(lines[0], '200 9 (255, 0, 0)')
-  assert.equal(lines[1], '(False, True) 3.9 False')
+  assert.equal(lines[1], '(False, True) 4.1 False')
   assert.match(lines[2], /^1234 CodeAIR/)
   assert.equal(r.device.leds[7], 200)            // LED 0 is the driver's output 7
   assert.equal(tone, 880)
   assert.equal(r.device.tone, 0)
+})
+
+// What CodeAIR's flight controller firmware reports (codeair-stm32-ref):
+// the values a mission compares against must come out as on the drone.
+const tuples = (out) => out.trim().split('\n').map((l) => l.replace(/[()]/g, '').split(',').map(Number))
+
+await flightTest('on the floor, its sensors read as the drone\'s firmware reports them', async () => {
+  const r = await air(PRE + `time.sleep(0.5)
+print(get_data(ACCEL))
+print(get_data(GYRO))
+print(get_data(MAG))
+print(get_data(('pm.vbat', 'pm.batteryLevel', 'range.back', 'range.left', 'range.right')))
+print(get_data(BAROMETER))
+print(get_data(('motion.motion', 'stateEstimate.qw', 'stabilizer.pitch', 'stateEstimate.pitch')))`, { seconds: 5 })
+  assert.equal(r.error, undefined, r.output)
+  const [acc, gyro, mag, pm, baro, more] = tuples(r.output)
+  assert.ok(Math.abs(acc[0]) < 0.1 && Math.abs(acc[1]) < 0.1 && Math.abs(acc[2] - 1) < 0.1, `accel ${acc}`)
+  // raw counts, integers, a few counts of bias and noise when still
+  assert.ok(gyro.every((g) => Number.isInteger(g) && Math.abs(g) < 60), `gyro ${gyro}`)
+  assert.deepEqual(mag, [0, 0, 0])               // no working magnetometer
+  assert.equal(pm[0].toFixed(1), '3.7')          // the power manager's constant
+  assert.deepEqual(pm.slice(1), [10, 0, 0, 0])
+  // baro.asl as the firmware works it from the pressure (1015.7 hPa at the sea)
+  const [asl, temp, hPa] = baro
+  assert.ok(Math.abs(asl - ((Math.pow(1015.7 / hPa, 0.19026) - 1) * 298.15) / 0.0065) < 0.5, `asl ${asl} at ${hPa} hPa`)
+  assert.ok(hPa > 950 && hPa < 1013 && temp > 20 && temp < 28, `baro ${baro}`)
+  assert.equal(more[0], 176)
+  assert.ok(Math.abs(more[1] - 1) < 0.01, `qw ${more[1]}`)
+  assert.equal(more[2], more[3])                 // one variable under both names
+})
+
+await flightTest('flow and gyro signs: forward is +deltaX, left is -deltaY, a left turn is +zRaw', async () => {
+  const r = await air(PRE + `fly.take_off(0.4)
+def sums(move):
+    move()
+    fly.steady(0.5)
+    sx = sy = 0
+    for i in range(20):
+        dx, dy = get_data(FLOW)
+        sx += dx
+        sy += dy
+        fly.steady(0.05)
+    fly.stop()
+    fly.steady(1)
+    print(sx, sy)
+sums(lambda: fly.start_forward(0.3))
+sums(lambda: fly.start_left(0.3))
+fly.start_turn_left(90)
+fly.steady(0.5)
+print(get_data(GYRO)[2])
+fly.stop()
+fly.land()`, { seconds: 30 })
+  assert.equal(r.error, undefined, r.output)
+  const [fwd, left, turn] = r.output.trim().split('\n').map((l) => l.split(' ').map(Number))
+  assert.ok(fwd[0] > 40 && Math.abs(fwd[1]) < fwd[0] / 2, `forward ${fwd}`)
+  assert.ok(left[1] < -40 && Math.abs(left[0]) < -left[1] / 2, `left ${left}`)
+  assert.ok(Math.abs(turn[0] - 90 * 16.384) < 300, `turning left at ${turn[0]} counts`)
+})
+
+await flightTest('the rangers read at their own rates: front and up at 10 Hz, down at 40 Hz', async () => {
+  const r = await air(PRE + `fly.take_off(0.5)
+seen = []
+for i in range(40):
+    seen.append(get_data(RANGERS, rate=0.005))
+    fly.steady(0.005)
+fly.land()
+print([len(set(s[k] for s in seen)) for k in range(3)])`, { seconds: 20 })
+  assert.equal(r.error, undefined, r.output)
+  // 40 reads 10 ms apart: a new reading ahead every 100 ms, below every 25 ms
+  const [front, up, down] = JSON.parse(r.output.trim())
+  assert.ok(front <= 6 && down >= 2 * front, `front ${front} readings, up ${up}, down ${down}`)
+})
+
+await flightTest('the motor test spins each motor as set, never flies, and is heard', async () => {
+  const r = await air(PRE + `set_param('motorPowerSet.enable', 1)
+set_param('motorPowerSet.m2', 18000)
+time.sleep(1)
+print(get_data(('motor.m1', 'motor.m2')))
+set_param('motorPowerSet.m2', 0)
+set_param('motorPowerSet.enable', 0)
+time.sleep(1)`, { seconds: 5 })
+  assert.equal(r.error, undefined, r.output)
+  assert.deepEqual(tuples(r.output)[0], [0, 18000])
+  // motor 2 is the front right rotor, here at half hover thrust; it never leaves the floor
+  const spun = r.trace.filter((s) => s.whine.length)
+  assert.ok(spun.length > 20 && r.trace.every((s) => s.z === 0 && s.whine.length <= 1), JSON.stringify(spun[0]))
+  const top = Math.max(...spun.map((s) => s.whine[0].freq))
+  assert.ok(Math.abs(top - AIR.whineHz * Math.sqrt(0.5) * AIR.whineDetune[1]) < 5, `whined at ${top} Hz`)
+  assert.equal(r.device.snapshot().whine.length, 0)
+})
+
+await flightTest('the battery sags under the motors and runs down as it flies', async () => {
+  const r = await air(PRE + `rest = power.battery_voltage(10)
+fly.take_off(0.5)
+fly.steady(1)
+hover = power.battery_voltage(10)
+fly.steady(120)
+later = power.battery_voltage(10)
+fly.land()
+print(rest, hover, later)`, { seconds: 140 })
+  assert.equal(r.error, undefined, r.output)
+  const [rest, hover, later] = r.output.trim().split(' ').map(Number)
+  assert.ok(rest > 4.0 && rest < 4.15, `at rest ${rest} V`)
+  assert.ok(rest - hover > 0.2 && hover > 3.6, `hovering ${hover} V`)
+  assert.ok(hover - later > 0.02, `two minutes later ${later} V`)
 })
 
 console.log('rooms')

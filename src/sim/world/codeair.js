@@ -46,7 +46,15 @@ export const AIR = {
   stabilizeS: 0.5,            // the flight controller's setpoint timeouts
   shutdownS: 2.0,
   estDriftSigma: 0.004,       // m/sqrt(s), the position estimate's random walk
-  volts: 3.9,                 // the battery
+  // The battery, one LiPo cell: its resting voltage from its charge (the
+  // flight firmware's table, empty to full), less a sag with the current.
+  batteryCurve: [3.00, 3.78, 3.83, 3.87, 3.89, 3.92, 3.96, 4.00, 4.04, 4.07, 4.10],
+  batteryCharge: 0.9,         // share of full when the simulator starts
+  batteryMah: 400,
+  batteryOhms: 0.08,          // the cell and its wiring
+  boardAmps: 0.15,            // the boards alone, motors off
+  hoverAmps: 4.0,             // the motors at hover; the power goes with rotor speed cubed
+  hoverPwm: 36000,            // the motor power (of 65535) that holds it up
   // The rotors, for their whine only: speeds as shares of the hover speed.
   idleThrust: 0.5,            // share of hover thrust, motors on and still on the floor
   climbThrust: 0.8,          // thrust share per m/s of climb (less sinking): climbing takes power
@@ -110,7 +118,9 @@ export class CodeAIR {
     this.buttons = [false, false]
     this.pressedLatch = [false, false]
     this.tone = 0
-    this.volts = this.p.volts
+    this.charge = this.p.batteryCharge
+    this.amps = this.p.boardAmps
+    this.volts = this.batteryVolts()
     this.usb = false
     this.cf.reset()
   }
@@ -126,8 +136,10 @@ export class CodeAIR {
     const [s, c] = sincos(this.heading)
     const onFloor = this.rangeDown() <= 1e-6
 
-    this.motors = !!sp
-    if (sp) {
+    // The motor test drives the motors itself: no setpoint flies it.
+    const test = this.cf.motorTest()
+    this.motors = !!sp && !test
+    if (this.motors) {
       // What the flight controller asks for, in the world frame. Its heights
       // are the estimator's, from where it took off (a stage, a table).
       const z0 = this.est.z0
@@ -203,7 +215,9 @@ export class CodeAIR {
     this.pitch += (pitch - this.pitch) * k
     this.roll += (roll - this.roll) * k
     this.bump *= 1 - 30 * dt
-    this.spinRotors(dt, onFloor, (this.yawRate - yaw0) / dt)
+    this.spinRotors(dt, onFloor, (this.yawRate - yaw0) / dt, test)
+    if (test) this.propAngle += 160 * dt * Math.max(...this.rotors)
+    this.drain(dt)
 
     // The estimate wanders from the truth while it flies.
     if (this.motors && this.rangeDown() > 0.002) {
@@ -217,10 +231,33 @@ export class CodeAIR {
   // climb or to fly along), and each rotor gives a
   // little more or less to lean it and turn it. Speed is the square root of
   // thrust; each lags, faster up than down.
-  spinRotors(dt, onFloor, yawAcc) {
+  // The battery: the current the boards and rotors draw (each rotor's power
+  // goes with its speed cubed, hover at speed 1) takes its charge, and its
+  // voltage sags with that current.
+  drain(dt) {
+    const p = this.p
+    this.amps = p.boardAmps + p.hoverAmps * this.rotors.reduce((a, r) => a + r * r * r, 0) / 4
+    this.charge = Math.max(0, this.charge - (this.amps * dt) / 3600 / (p.batteryMah / 1000))
+    this.volts = this.batteryVolts()
+  }
+
+  batteryVolts() {
+    const c = this.p.batteryCurve
+    const at = Math.min(c.length - 1, Math.max(0, this.charge) * (c.length - 1))
+    const i = Math.min(c.length - 2, Math.floor(at))
+    return c[i] + (c[i + 1] - c[i]) * (at - i) - this.amps * this.p.batteryOhms
+  }
+
+  spinRotors(dt, onFloor, yawAcc, test = null) {
     const p = this.p, r = this.rotors
     let thrust = [0, 0, 0, 0]
-    if (this.motors) {
+    if (test) {
+      // the motor test's powers, in shares of hover thrust; motorPowerSet's
+      // m1 to m4 are CodeAIR's own motors 1 to 4 (front left, front right,
+      // rear left, rear right: motors.c sets each by its physical number)
+      const share = test.map((pwm) => pwm / p.hoverPwm)
+      thrust = [share[0], share[1], share[3], share[2]]
+    } else if (this.motors) {
       const lift = onFloor && this.vz <= 0
         ? p.idleThrust
         : clamp((p.gravity + this.az) / p.gravity / (Math.cos(this.roll) * Math.cos(this.pitch))
@@ -233,7 +270,7 @@ export class CodeAIR {
     for (let i = 0; i < 4; i++) {
       const target = Math.sqrt(Math.max(0, thrust[i]))
       r[i] += (target - r[i]) * Math.min(1, dt / (target > r[i] ? p.spinUpS : p.spinDownS))
-      if (!this.motors && r[i] < 0.01) r[i] = 0
+      if (target === 0 && r[i] < 0.01) r[i] = 0
     }
   }
 
