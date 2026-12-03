@@ -1466,12 +1466,24 @@ with recorder:
   // pose (view.js capture), colour then grey, costing take()'s 25 ms of
   // simulated time however long the drawing took, and the frame the
   // picture's (the court lines and the floor's grain), not the floor map.
+  // Held 0.5 m over the drone's start (as on a stand, and as the headless
+  // camera tests hold it): a camera resting on the floor sees a few
+  // centimetres of it, plain or crossed by a line depending on where the
+  // flight before set it down, which depends on how fast the machine ran it.
+  await page.evaluate(() => { const s = window.openCodeBot.device.sim; s.reset(); s.hold({ x: 0, y: 0, z: 0.5, heading: Math.PI / 2, roll: 0, pitch: 0 }) })
+  await page.waitForFunction(() => window.openCodeBot.device.state === 'ready' && window.openCodeBot.device.sim.lastFrame?.devices[0].z > 0.45, null, { timeout: 20000 })
   const caps = await page.evaluate(async () => {
     const d = window.openCodeBot.device
     const view = d.sim.view
     const drawn = []
+    let colourPx = null
     const capture = view.capture.bind(view)
-    view.capture = (m) => { const px = capture(m); drawn.push({ w: m.w, h: m.h, gray: m.gray, n: px?.length ?? 0 }); return px }
+    view.capture = (m) => {
+      const px = capture(m)
+      drawn.push({ w: m.w, h: m.h, gray: m.gray, n: px?.length ?? 0, at: ['x', 'y', 'z', 'heading'].map((k) => Number(m.snapshot?.[k]?.toFixed?.(3) ?? NaN)) })
+      if (px && !m.gray) colourPx = Array.from(px)
+      return px
+    }
     let out = ''
     const onData = (e) => { out += new TextDecoder('latin1').decode(e.detail) }
     d.addEventListener('data', onData)
@@ -1490,13 +1502,27 @@ print('grey', g.width, g.height, g.bits_per_value, shades(g, 4))
     while (!/grey \d/.test(out) && performance.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 100))
     d.removeEventListener('data', onData)
     view.capture = capture
-    return { out: out.replace(/\r/g, ''), drawn }
+    return { out: out.replace(/\r/g, ''), drawn, colourPx }
   })
+  const { colourPx } = caps
+  delete caps.colourPx
   const colour = /colour (\d+) (\d+) (\d+) (\d+) (\d+)/.exec(caps.out), grey = /grey (\d+) (\d+) (\d+) (\d+)/.exec(caps.out)
   if (!colour || !grey || colour.slice(1, 5).join() !== '160,120,16,25' || Number(colour[5]) < 8 || grey.slice(1, 4).join() !== '160,120,8'
     || Number(grey[4]) < 3 || caps.drawn.length !== 2 || caps.drawn[0].n !== 38400 || caps.drawn[1].n !== 19200) {
     problems.push(`CodeAIR camera.take(): ${JSON.stringify(caps)}`)
+    // the colour frame as the page drew it (RGB565, high byte first), kept with the screenshots
+    if (colourPx) {
+      const sharp = (await import('sharp')).default
+      const rgb = Buffer.alloc(160 * 120 * 3)
+      for (let i = 0; i < 160 * 120; i++) {
+        const v = (colourPx[2 * i] << 8) | colourPx[2 * i + 1]
+        rgb[3 * i] = ((v >> 11) & 31) << 3; rgb[3 * i + 1] = ((v >> 5) & 63) << 2; rgb[3 * i + 2] = (v & 31) << 3
+      }
+      ;(await import('node:fs')).mkdirSync(SHOT_DIR, { recursive: true })
+      await sharp(rgb, { raw: { width: 160, height: 120, channels: 3 } }).png().toFile(`${SHOT_DIR}/codeair-camera-take.png`)
+    }
   } else console.log(`sim-ui: CodeAIR's camera.take() drawn by the page, colour and grey, ${colour[5]} and ${grey[4]} shades, 25 ms each`)
+  await page.evaluate(() => { const s = window.openCodeBot.device.sim; s.release(); s.reset() })
   await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 20000 })
 
   // A close look: the wheel brings the camera within 3 cm of the board, and
