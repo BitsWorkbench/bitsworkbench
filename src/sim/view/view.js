@@ -21,6 +21,7 @@ import { Handles } from './handles.js'
 import { PRESETS, AutoRealism, guessLevel, gpuName } from './realism.js'
 import { settings } from '../settings.js'
 import * as tuner from './led-tuner.js'
+import { simAssetUrl } from '../asset-url.js'
 
 const FIGURES = { codebot: CodeBotFigure, codeair: CodeAIRFigure, codex: CodeXFigure }
 const SKY = 0xdfe8ef
@@ -187,7 +188,7 @@ export class SimView {
 
   async loadRoom(id) {
     const ask = (this._roomAsked = id)
-    const room = id === 'showroom' ? this._showroom() : (await this.loader.loadAsync(`${this.assetsBase}env/${id}/room.glb`)).scene
+    const room = id === 'showroom' ? this._showroom() : (await this.loader.loadAsync(simAssetUrl(this.assetsBase, `env/${id}/room.glb`))).scene
     if (ask !== this._roomAsked) return        // another room was chosen meanwhile
     this.room?.removeFromParent()
     // the last room's buffers and textures, off the GPU
@@ -353,7 +354,7 @@ export class SimView {
   _showroomSky() {
     const plain = this._plainSky()
     if (SHOWROOM_SKY) {
-      new THREE.TextureLoader().load(`${this.assetsBase}${SHOWROOM_SKY}`, (sky) => {
+      new THREE.TextureLoader().load(simAssetUrl(this.assetsBase, SHOWROOM_SKY), (sky) => {
         sky.mapping = THREE.EquirectangularReflectionMapping
         sky.colorSpace = THREE.SRGBColorSpace
         if (this.scene.background === plain) this.scene.background = sky

@@ -7,6 +7,8 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A new version that changes a simulator room (CodeX's garden, say) shows
+  it after Update, as it does everything else: no more hard reload to see it.
 - The simulated CodeX now stands upright, its screen facing you, and its
   accelerometer reads that way (+1 g on y), in front of a softly blurred
   garden so the board stands out. Three buttons under the view show or hide

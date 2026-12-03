@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { flightWanted, fetchedFlight, flightConfig } from './sim/tools/flight-library.mjs'
@@ -38,6 +39,30 @@ const codexSoundsModule = () => ({
   load(id) {
     if (id !== '\0virtual:codex-sounds') return null
     return `export const sounds = ${JSON.stringify(recordedSounds())}\n`
+  },
+})
+
+// The simulator's rooms (public/sim-assets/env/, sim/tools/build-env.mjs) are
+// fetched when chosen and kept by the service worker (sim-rooms, CacheFirst):
+// a room's files live at fixed paths, so each is asked for with its content's
+// hash (src/sim/asset-url.js). A deploy that changes one changes its URL, and
+// the next visit fetches it; one that does not leaves it cached.
+let publicDir = 'public'   // the build's (config.publicDir), for the worker's build too
+const simAssetRevs = () => ({
+  name: 'sim-asset-revs',
+  configResolved(config) { if (config.publicDir) publicDir = config.publicDir },
+  resolveId(id) { return id === 'virtual:sim-asset-revs' ? '\0virtual:sim-asset-revs' : null },
+  load(id) {
+    if (id !== '\0virtual:sim-asset-revs') return null
+    const root = `${publicDir}/sim-assets/`
+    const revs = {}
+    for (const room of fs.existsSync(root + 'env') ? fs.readdirSync(root + 'env') : []) {
+      for (const file of fs.readdirSync(`${root}env/${room}`)) {
+        const p = `env/${room}/${file}`
+        revs[p] = createHash('sha256').update(fs.readFileSync(root + p)).digest('hex').slice(0, 10)
+      }
+    }
+    return `export const revs = ${JSON.stringify(revs)}\n`
   },
 })
 
@@ -197,10 +222,11 @@ export default defineConfig({
     alias: [{ find: /^blockly\/(dart|javascript|lua|php)$/, replacement: fileURLToPath(new URL('./src/blocks/no-generator.js', import.meta.url)) }],
   },
   // The simulator's worker is a module (MicroPython's loader uses top-level await).
-  worker: { format: 'es', plugins: () => [flight(), codexSoundsModule()] },
+  worker: { format: 'es', plugins: () => [flight(), codexSoundsModule(), simAssetRevs()] },
   plugins: [
     flight(),
     codexSoundsModule(),
+    simAssetRevs(),
     licenses,
     brandName,
     pages,
@@ -233,8 +259,10 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         // boards.html?boards=codex,codeair (or ?lang=es) is still boards.html,
         // not the app (the navigation fallback). A parameter missing here makes
-        // a page it is on the app instead (tests/subpath.mjs).
-        ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^boards$/, /^lang$/],
+        // a page it is on the app instead (tests/subpath.mjs). A room's file
+        // asked for with its hash (?v=, simAssetRevs) is still the file
+        // precached (the gym's).
+        ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^boards$/, /^lang$/, /^v$/],
       },
       manifest: {
         name: BRAND.name,
