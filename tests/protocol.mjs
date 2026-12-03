@@ -164,6 +164,32 @@ console.log('Embedded data pipe')
     check('sends no acks when told not to (the simulator)', acks !== -1)
   }
 
+  // A plain REPL session on a real board, with no records in it, reaches the
+  // terminal byte for byte, split anywhere, and raises no record: a banner,
+  // prompts, ANSI colours, line editing (backspace, cursor moves), Ctrl-C's
+  // traceback, and UTF-8 text from every range (accents, °, emoji, CJK).
+  {
+    const session = enc([
+      'Adafruit CircuitPython 9.2.1 on 2026-11-12; CodeAIR with ESP32S3\r\n>>> ',
+      'print("héllo ° 💚 日本 ñ ü € ½ ©")\r\nhéllo ° 💚 日本 ñ ü € ½ ©\r\n>>> ',
+      'for i in range(2):\r\n...     print(i)\r\n...     \r\n0\r\n1\r\n>>> ',
+      'abc\x08\x08\x08\x1b[K\x1b[1D\x1b[2C\x1b[32mgreen\x1b[0m\r\n',
+      '\x03Traceback (most recent call last):\r\n  File "main.py", line 3, in <module>\r\nKeyboardInterrupt: \r\n',
+      'Code done running.\r\n\r\nPress any key to enter the REPL. Use CTRL-D to reload.\r\n',
+      [...Array(0x7ff - 0xa0)].map((_, k) => String.fromCodePoint(0xa0 + k)).filter((c) => c !== '«' && c !== '·').join(''),
+    ].join(''))
+    let same = true
+    let raised = 0
+    let replies = 0
+    for (const cut of [0, 1, 7, 64, 333, session.length - 1]) {
+      const f = new ConsoleFilter(() => replies++, { onRecord: () => raised++, onProgress: () => raised++ })
+      const shown = Uint8Array.from([...f.push(session.subarray(0, cut)), ...f.push(session.subarray(cut))])
+      if (shown.length !== session.length || shown.some((b, i) => b !== session[i])) same = false
+    }
+    check('a plain REPL session passes through byte for byte', same)
+    check('and raises no record, sends nothing back', raised === 0 && replies === 0)
+  }
+
   // A record cut off part way is abandoned, and output shows again.
   {
     const progress = []
