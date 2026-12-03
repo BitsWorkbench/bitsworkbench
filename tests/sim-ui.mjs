@@ -1323,13 +1323,27 @@ with recorder:
       await settled('!!window.openCodeBot.device.sim.lastFrame.devices[0].card', 'the card button put no card in the room')
       const near = await rangers()
       if (!far || !near || !(near[0] < 260 && near[0] < far[0] - 100)) problems.push(`CodeAIR in hand: the front ranger did not see the card (${JSON.stringify({ far, near })})`)
-      // the handles are on the card now: its forward arrow moves it
+      // the handles are on the card now: an arrow of its moves it (the one
+      // longest on the page, of those on it: the card may stand near the view's edge)
       const c0 = (await air()).card
       p = await points()
-      const ca = p.arrows.X, cc = p.centre
-      const cl = Math.hypot(ca.x - cc.x, ca.y - cc.y)
-      await drag(ca, ((ca.x - cc.x) / cl) * 60, ((ca.y - cc.y) / cl) * 60)
-      await settled(`(() => { const c = window.openCodeBot.device.sim.lastFrame.devices[0].card; return c && Math.hypot(c.x - ${c0.x}, c.y - ${c0.y}) > 0.02 })()`, 'the card\'s arrow did not move it')
+      const box = await page.evaluate(() => {
+        const r = window.openCodeBot.device.sim.view.renderer.domElement.getBoundingClientRect()
+        return { left: r.left + 10, top: r.top + 10, right: r.right - 10, bottom: r.bottom - 10 }
+      })
+      const cc = p.centre
+      const ca = Object.values(p.arrows)
+        .filter((a) => a.x > box.left && a.x < box.right && a.y > box.top && a.y < box.bottom)
+        .sort((a, b) => Math.hypot(b.x - cc.x, b.y - cc.y) - Math.hypot(a.x - cc.x, a.y - cc.y))[0]
+      if (!ca) problems.push(`CodeAIR in hand: none of the card's arrows is on the page (${JSON.stringify(p)})`)
+      else {
+        const cl = Math.hypot(ca.x - cc.x, ca.y - cc.y)
+        const dx = ((ca.x - cc.x) / cl) * 60, dy = ((ca.y - cc.y) / cl) * 60
+        // outward, unless that leaves the view: then back toward the middle
+        const out = ca.x + dx > box.left && ca.x + dx < box.right && ca.y + dy > box.top && ca.y + dy < box.bottom
+        await drag(ca, out ? dx : -dx, out ? dy : -dy)
+        await settled(`(() => { const c = window.openCodeBot.device.sim.lastFrame.devices[0].card; return c && Math.hypot(c.x - ${c0.x}, c.y - ${c0.y}, c.z - ${c0.z}) > 0.02 })()`, `the card's arrow did not move it (${JSON.stringify({ ca, cc, box })})`)
+      }
       await page.screenshot({ path: `${SHOT_DIR}/ocb-sim-codeair-card.png` })
       await page.click('.sim-cardtog')
       await settled('!window.openCodeBot.device.sim.lastFrame.devices[0].card', 'the card button again did not take the card away')
