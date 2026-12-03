@@ -51,7 +51,7 @@ export class SimPanel {
           <label class="sim-pick">${CAMERA_ICON}<select class="sim-camera" aria-label="${tHtml('simPanel.camera')}"></select></label>
           <button type="button" class="icon-btn sim-center" ${both('simPanel.center')}>${CENTER_ICON}</button>
         </span>
-        <span class="sim-group" data-for="codeair">
+        <span class="sim-group sim-camgroup" data-for="codeair">
           <button type="button" class="icon-btn sim-camview" aria-pressed="false" ${both('simPanel.cameraView')}>${PHOTO_ICON}</button>
         </span>
         <span class="sim-group" data-for="codebot">
