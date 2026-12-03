@@ -289,6 +289,13 @@ async function glowCheck(device) {
   return results
 }
 
+// No simulation speed control in the board's bar (left out for now; the
+// panel keeps its code, sim-panel.js SPEED_IN_BAR).
+async function noSpeedControl(device) {
+  if (await page.$('.sim-bar .sim-speed')) problems.push(`speed: ${device}'s bar has the speed control`)
+  else console.log(`sim-ui: ${device}'s bar has no speed control`)
+}
+
 // OCB_CHROMIUM: use an installed Chromium when Playwright's own is missing.
 const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePath: process.env.OCB_CHROMIUM } : {})
 // One context, so a second page is another tab of the same browser.
@@ -723,6 +730,7 @@ const greenOf = ([r, g, b]) => g > 0.5 && r < g / 3 && b < g / 3
 if (!cbLeds || !redOf(cbLeds.user0) || !greenOf(cbLeds.ls0) || Math.min(...cbLeds.user1) < 0.5 || Math.max(...cbLeds.user1Glow) > 0) problems.push(`CodeBot LEDs: drawn ${JSON.stringify(cbLeds)}`)
 else console.log('sim-ui: CodeBot\'s LEDs lit red and green, unlit ones pale')
 await glowCheck('codebot')
+await noSpeedControl('codebot')
 
 // A click on the model's BTN-1 presses it, as the bar's button does (and the
 // camera stays put); while held it is drawn down.
@@ -1217,11 +1225,17 @@ while True:
   if (problems.length === before) console.log('sim-ui: the ambient light overlay sets what the sensor reads and lights the scene to match')
 }
 
-// The buttons overlay shows from the start, and its keys press CodeX's buttons.
+// The buttons overlay is hidden at the start, the board in clear view; its
+// button in the bar shows it, its keys press CodeX's buttons, and the button
+// hides it again.
 {
   const before = problems.length
-  if (await page.evaluate(() => document.querySelector('.sim-ov-buttons').hidden)) problems.push('buttons: the overlay does not show from the start')
+  const shown = () => page.evaluate(() => !document.querySelector('.sim-ov-buttons').hidden)
+  if (await shown()) problems.push('buttons: the overlay shows from the start')
+  if (await page.$eval('.sim-tog[data-ov="buttons"]', (b) => b.getAttribute('aria-pressed')) !== 'false') problems.push('buttons: its button reads as pressed at the start')
   if (await page.$('.sim-bar .cx-btn, .sim-bar .sim-light')) problems.push('buttons: the bar still has the board\'s keys or the light slider')
+  await page.click('.sim-tog[data-ov="buttons"]')
+  if (!(await shown())) problems.push('buttons: its button did not show the overlay')
   await page.evaluate(() => window.openCodeBot.device.run(`from codex import *
 while not buttons.was_pressed(BTN_B):
     pass
@@ -1230,15 +1244,44 @@ while not buttons.was_pressed(BTN_B):
   await page.click('.sim-ov-buttons .cx-B', { delay: 150 })
   await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 15000 }).catch(() => problems.push('buttons: the overlay\'s B did not press button B'))
   await page.click('.sim-tog[data-ov="buttons"]')
-  if (!(await page.evaluate(() => document.querySelector('.sim-ov-buttons').hidden))) problems.push('buttons: its button did not hide the overlay')
-  await page.click('.sim-tog[data-ov="buttons"]')
-  if (problems.length === before) console.log('sim-ui: the buttons overlay presses CodeX\'s buttons, and hides and shows from the bar')
+  if (await shown()) problems.push('buttons: its button did not hide the overlay')
+  if (problems.length === before) console.log('sim-ui: the buttons overlay starts hidden; the bar shows it, its keys press CodeX\'s buttons, and the bar hides it')
+}
+
+// The settings panel is over everything on the view: with each of CodeX's
+// overlays shown, and over its screen alone, every point of the panel is
+// the panel's.
+{
+  const before = problems.length
+  const ontop = () => page.evaluate(() => {
+    const box = document.querySelector('.sim-settings')
+    const r = box.getBoundingClientRect()
+    const out = []
+    for (const fx of [0.1, 0.5, 0.9]) for (const fy of [0.1, 0.5, 0.9]) {
+      const el = document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy)
+      if (!box.contains(el)) out.push(`${fx},${fy}: ${el?.className || el?.tagName}`)
+    }
+    return out
+  })
+  for (const ov of ['rotate', 'light', 'buttons']) await page.click(`.sim-tog[data-ov="${ov}"]`)
+  await page.click('.sim-gear')
+  let under = await ontop()
+  if (under.length) problems.push(`settings: under an overlay (${under.join('; ')})`)
+  await page.screenshot({ path: `${SHOT_DIR}/ocb-sim-settings-over-overlays.png` })
+  await page.click('.sim-gear')
+  await page.click('.sim-full')
+  await page.click('.sim-gear')
+  under = await ontop()
+  if (under.length) problems.push(`settings: under the screen alone (${under.join('; ')})`)
+  await page.click('.sim-gear')
+  await page.click('.sim-full')
+  for (const ov of ['rotate', 'light', 'buttons']) await page.click(`.sim-tog[data-ov="${ov}"]`)
+  if (problems.length === before) console.log('sim-ui: the settings panel is over CodeX\'s overlays and its screen alone')
 }
 
 // Every light's glow on CodeX (glowCheck), the view clear of overlays.
-await page.click('.sim-tog[data-ov="buttons"]')
 await glowCheck('codex')
-await page.click('.sim-tog[data-ov="buttons"]')
+await noSpeedControl('codex')
 
 // The display button in CodeX's bar shows its screen alone, filling the
 // view, crisp, and the program's picture on it; again, or Esc, the board.
@@ -1417,6 +1460,7 @@ with recorder:
   if (landed > 0.08) problems.push(`CodeAIR: stopped inside with recorder:, it did not land (at ${landed} m)`)
   else console.log('sim-ui: CodeAIR flew, and a stop landed it')
   await glowCheck('codeair')
+  await noSpeedControl('codeair')
 
   // camera.take() in the page: each frame drawn by the view at the drone's
   // pose (view.js capture), colour then grey, costing take()'s 25 ms of
