@@ -302,6 +302,21 @@ export class SimView {
     return null
   }
 
+  /**
+   * A frame from CodeAIR's camera, for camera.take() (world/camera.js
+   * CameraPort): `snapshot` the drone at the moment asked for, w x h, grey or
+   * RGB565. The camera's bytes, or null with no camera to draw from.
+   */
+  capture({ snapshot, w, h, gray }) {
+    const fig = this.figures.get(snapshot.id)
+    if (!fig?.eye) return null
+    fig.update(snapshot)
+    const px = fig.eye.capture(this.renderer, this.scene, w, h, gray)
+    // the next frame puts the figure back where the picture has it
+    this._touch()
+    return px
+  }
+
   /** Show or hide what CodeAIR's camera sees, in the view's corner. */
   showCameraView(on) {
     this.cameraViewOn = !!on
@@ -723,6 +738,7 @@ export class SimView {
     this.rotateEl?.remove()
     this.compassName?.remove()
     this.pipEl?.remove()
+    this._eye()?.dispose()
     this.lcdEl?.remove()
   }
 
