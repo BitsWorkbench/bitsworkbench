@@ -19,6 +19,10 @@ adds a line under **Unreleased**.
 - A lit LED's or NeoPixel's glow in the simulator stays on the light,
   facing out of the board: no line cuts across it as the camera turns, and
   none of it shows behind the board.
+- The simulated CodeAIR can be moved by hand from the keyboard too: with the
+  move button on, the arrow keys and Page Up and Page Down slide and lift it
+  (or the reflector card), Shift with them turns and tips it, and Home sets
+  it level.
 - The simulated CodeAIR has its camera: the camera button in the simulator's
   bar shows what it sees in a corner of the view, live, looking straight
   down from under the drone's nose as the real one does.
@@ -32,6 +36,10 @@ adds a line under **Unreleased**.
   enough for a finger on a phone or Chromebook. A card button puts a
   reflector card in front of it for its rangefinders to see, which the same
   handles move. Turned off, the drone is let go and settles on the floor.
+- A simulated CodeAIR's `pipe.chart()`, `pipe.text()` and `pipe.image()` no
+  longer print scrambled characters in the terminal: they send the same data
+  a real CodeAIR does, ready for a data panel. The simulated CodeX and CodeBot
+  can send it too, with CodeAIR's `embedded_data` module.
 - A simulated CodeAIR's sensors read as the drone's own flight firmware
   reports them: the gyroscope's raw counts and the flow sensor's axes have the
   drone's signs, each ranger reads at its own rate, the magnetometer reads 0

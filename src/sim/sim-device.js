@@ -11,6 +11,8 @@ import { browserCanSimulate, simulatorVm } from './support.js'
 import { Describer } from './describe.js'
 import { Speaker } from './sound.js'
 import { reloadIfStale } from '../ui/new-build.js'
+import { ConsoleFilter } from '../device/console-filter.js'
+import { crlf } from './crlf.js'
 
 const enc = new TextEncoder()
 
@@ -31,6 +33,16 @@ export class SimDevice extends EventTarget {
     this.course = null             // a line course on the floor (world/courses.js)
     this.room = null               // a room from kinds.js ROOMS; null: the board's own
     this.supported = 'WebAssembly' in globalThis && typeof Worker !== 'undefined'
+    // The program's output, as a board's would reach the page: the embedded
+    // data pipe's records out (no acks: nothing here waits for them), then
+    // CR LF line endings.
+    this._pipe = new ConsoleFilter(null, {
+      ack: false,
+      debugger: false,
+      onRecord: (record) => this.dispatchEvent(new CustomEvent('pipe', { detail: record })),
+      onProgress: (p) => this.dispatchEvent(new CustomEvent('pipe-progress', { detail: p })),
+    })
+    this._crlf = crlf()
   }
 
   get isConnected() {
@@ -165,6 +177,7 @@ export class SimDevice extends EventTarget {
     // A program's output starts on a line of its own, not after the prompt.
     if (this._atPrompt) this._emitText('\r\n')
     this._atPrompt = false
+    this._pipe.reset()                // a record the last program left part way is gone with it
     this._post({ t: 'run', source, stepFirst })
     this._setState(State.RUNNING, t('sim.running'))
     return true
@@ -329,7 +342,11 @@ export class SimDevice extends EventTarget {
         break
       }
       case 'saved': this._saved?.get(m.name)?.(); this._saved?.delete(m.name); break
-      case 'output': this.dispatchEvent(new CustomEvent('data', { detail: m.bytes })); break
+      case 'output': {
+        const shown = this._crlf(this._pipe.push(m.bytes))
+        if (shown.length) this.dispatchEvent(new CustomEvent('data', { detail: shown }))
+        break
+      }
       case 'state':
         // paused, simulated time stands still, and so does the sound
         this.speaker?.hold(m.state === 'paused')

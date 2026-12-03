@@ -23,7 +23,8 @@ import { companionsOf, CopiedFiles, copyable } from '../files/companions.js'
 import { createMyBlocksStore } from '../my-blocks/store.js'
 import { installMyBlocks } from '../my-blocks/blocks.js'
 import { FilesPanel } from './files-panel.js'
-import { Learn, DEMO_PACK, DEMO_BOARD } from '../learn/learn.js'
+import { Learn, DEMO_PACK, DEMO_BOARD, comingSoon } from '../learn/learn.js'
+import { packOpens } from '../learn/open-packs.js'
 import { fileOf } from '../learn/journey/journey.js'
 import { installCodeTrek } from '../learn/trek-blocks.js'
 import { trekSnippets } from '../learn/trek.js'
@@ -2087,8 +2088,12 @@ export class App {
     const picture = (src) =>
       src ? `<img class="pack-avatar" src="${esc(src)}" alt="" width="44" height="44" loading="lazy">` : '<span class="pack-avatar pack-avatar-none" aria-hidden="true">📘</span>'
     const builtinSrc = (p) => (typeof p.avatar === 'string' && /^avatars\/[\w-]+\.(png|jpg|svg)$/.test(p.avatar) ? `learn/packs/${p.avatar}` : '')
-    const card = (attr, p, src, local) =>
-      `<li><button type="button" class="ex-item pack-card${p.id === fresh ? ' is-fresh' : ''}" ${attr}="${esc(p.id)}">${picture(src)}<span class="ex-text"><span class="ex-title">${esc(p.title)}${local ? ` <span class="pack-badge">${esc(t('learn.localBadge'))}</span>` : ''}</span><span class="ex-goal">${esc(p.brief || '')}</span></span></button></li>`
+    // A pack not open in this build stays listed, marked Coming soon (learn/open-packs.js).
+    const soonBadge = ` <span class="pack-badge is-soon">${esc(t('learn.comingSoon'))}</span>`
+    const card = (attr, p, src, local) => {
+      const soon = !packOpens(p.id)
+      return `<li><button type="button" class="ex-item pack-card${p.id === fresh ? ' is-fresh' : ''}${soon ? ' is-soon' : ''}" ${attr}="${esc(p.id)}"${soon ? ' aria-disabled="true"' : ''}>${picture(src)}<span class="ex-text"><span class="ex-title">${esc(p.title)}${local ? ` <span class="pack-badge">${esc(t('learn.localBadge'))}</span>` : ''}${soon ? soonBadge : ''}</span><span class="ex-goal">${esc(p.brief || '')}</span></span></button></li>`
+    }
     const cards = [
       ...builtins.filter((p) => p.board === device).map((p) => card('data-builtin', p, builtinSrc(p), false)),
       // (The demo is kept as a pack too; Try a Demo! above is its way in.)
@@ -2186,6 +2191,8 @@ export class App {
     const kept = e.target.closest('[data-pack]')
     const ours = e.target.closest('[data-builtin]')
     if (!item && !kept && !ours) return
+    // A pack not open in this build says so, and the drawer stays.
+    if (!item && !packOpens((kept ?? ours).dataset[kept ? 'pack' : 'builtin'])) return comingSoon()
     this._setLearnDrawer(false)
     if (item) return this._openExample(this._learnOn.device, item.dataset.example)
     if (kept) return this._startPack(kept.dataset.pack)

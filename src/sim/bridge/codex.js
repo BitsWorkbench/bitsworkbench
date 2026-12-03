@@ -111,6 +111,15 @@ export function codexBridge(cx) {
       gfx_transparent(id, col) { g.get(id).transparent = col; g.touched(0) },
       gfx_pixel(id, x, y, col) { draw(g.touched(g.get(id).bmp.setPixel(x, y, col))) },
       gfx_get_pixel(id, x, y) { c(COST_US.gfxCall); return g.get(id).bmp.getPixel(x, y) },
+      // A bitmap's pixels as hex, RGB565 high byte first: what the embedded
+      // data pipe sends for pipe.image()
+      gfx_rgb565(id) {
+        const px = g.get(id).bmp.px
+        c(COST_US.gfxCall + px.length / 8)
+        let s = ''
+        for (const v of px) s += v.toString(16).padStart(4, '0')
+        return s
+      },
       gfx_clear(id) { draw(g.clear(id)) },
       gfx_fill(id, col) { draw(g.touched(g.get(id).bmp.fill(col))) },
       gfx_line(id, x0, y0, x1, y1, col) { draw(g.touched(g.get(id).bmp.drawLine(x0, y0, x1, y1, col))) },

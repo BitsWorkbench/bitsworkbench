@@ -115,8 +115,10 @@ export class SimView {
     this.rig.setMode('rotate')
     canvas.tabIndex = 0
     canvas.setAttribute('role', 'img')
-    canvas.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown + -' + (buttons?.onOrient ? ' Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+PageUp Shift+PageDown Home' : ''))
+    canvas.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown + -' + (buttons?.onOrient || hand ? ' Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+PageUp Shift+PageDown Home' : ''))
     const key = (e) => {
+      // with the handles shown, the arrow keys move the drone or the card (handles.js key)
+      if (this.handles?.key(e)) return
       if (this.buttons && this._buttonKey(e)) return
       const before = this._offset()
       if (this.rig.key(e)) this._turned(turnBetween(before, this._offset()))
