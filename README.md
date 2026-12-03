@@ -223,7 +223,9 @@ the whole suite on the live commit afterwards: a fix is live in about a
 minute, and a failure turns the run red and says so in its summary. Unset, or
 anything else, and it tests before publishing. CI gives each pull request from a
 branch of this repository a preview address, posted on the pull request and
-kept a week. Both run only in `BitsWorkbench/bitsworkbench`, so a fork never tries to
+kept a week, or until the pull request closes (`preview-cleanup.yml`, which
+also sweeps every closed pull request's channel when run by hand: Firebase
+allows a site 50). Both run only in `BitsWorkbench/bitsworkbench`, so a fork never tries to
 deploy as Firia, and only once the repository has:
 
 1. **The project's id** in the repository variable `FIREBASE_PROJECT_ID`
