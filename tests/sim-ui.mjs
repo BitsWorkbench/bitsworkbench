@@ -1637,6 +1637,125 @@ with recorder:
     if (problems.length === before) console.log('sim-ui: a click on CodeAIR\'s BTN-0 pressed it; its reset restarted the program, with a propeller over it or not, and in flight dropped it')
   }
 
+  // CodeAIR in the student's hand (view/handles.js): the bar's move button
+  // shows arrows and rings over it. A drag on an arrow slides it or lifts it,
+  // on a ring turns it, a press beside an arrow (within a finger's width)
+  // still takes it, and a touch drags as a mouse does. The card button puts
+  // the ranger card ahead of it, which the front ranger reads; the move
+  // button again lets go, and it falls to the floor and settles flat.
+  {
+    const before = problems.length
+    await page.evaluate(() => window.openCodeBot.device.stop())
+    await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 20000 }).catch(() => {})
+    const air = () => page.evaluate(() => {
+      const s = window.openCodeBot.device.sim.lastFrame.devices[0]
+      return { x: s.x, y: s.y, z: s.z, heading: s.heading, roll: s.roll, pitch: s.pitch, held: s.held, card: s.card }
+    })
+    const points = () => page.evaluate(() => window.openCodeBot.device.sim.view.handlePoints())
+    const drag = async (from, dx, dy) => {
+      await page.mouse.move(from.x, from.y)
+      await page.mouse.down()
+      for (let i = 1; i <= 10; i++) await page.mouse.move(from.x + (dx * i) / 10, from.y + (dy * i) / 10)
+      await page.mouse.up()
+    }
+    // wait for what the hand asked for to be where the world has the drone
+    const settled = (test, what) => page.waitForFunction(test, null, { timeout: 10000 }).catch(async () => problems.push(`CodeAIR in hand: ${what} (${JSON.stringify(await air())})`))
+    const rangers = async () => {
+      await page.evaluate(() => { window.__sim.out = ''; window.openCodeBot.device.run('from codeair import *\nfrom flight import *\nimport time\nr = get_data(RANGERS)\nfor i in range(100):\n    if None not in r:\n        break\n    time.sleep(0.05)\n    r = get_data(RANGERS)\nprint("R", r)\n') })
+      // (each ranger reports at its own rate: a first read may come before one has)
+      await page.waitForFunction(() => /R \(/.test(window.__sim.out) && window.openCodeBot.device.state === 'ready', null, { timeout: 20000 }).catch(() => {})
+      const m = await page.evaluate(() => /R \(([^)]*)\)/.exec(window.__sim.out)?.[1])
+      return m ? m.split(',').map(Number) : null
+    }
+
+    await page.click('.sim-hands')
+    const shown = await page.waitForFunction(() => window.openCodeBot.device.sim.view.handlePoints(), null, { timeout: 5000 }).then(() => true, () => false)
+    if (!shown || (await page.getAttribute('.sim-hands', 'aria-pressed')) !== 'true') problems.push('CodeAIR in hand: the move button did not show the handles')
+    const s0 = await air()
+    let p = await points()
+    if (shown && p) {
+      // the forward arrow, pressed 18 px to the side of its line, dragged 80 px out along it
+      const a = p.arrows.X, c = p.centre
+      const len = Math.hypot(a.x - c.x, a.y - c.y), ux = (a.x - c.x) / len, uy = (a.y - c.y) / len
+      await drag({ x: a.x - uy * 18, y: a.y + ux * 18 }, ux * 80, uy * 80)
+      await settled(`(() => { const s = window.openCodeBot.device.sim.lastFrame.devices[0]
+        return s.held && (s.x - ${s0.x}) * Math.cos(${s0.heading}) + (s.y - ${s0.y}) * Math.sin(${s0.heading}) > 0.02 })()`, 'the forward arrow did not slide it forward')
+      // up: the up arrow dragged 60 px up the page
+      p = await points()
+      await drag(p.arrows.Z, 0, -60)
+      await settled('window.openCodeBot.device.sim.lastFrame.devices[0].z > 0.02', 'the up arrow did not lift it')
+      // turned: the heading ring dragged round its middle, a touch this time
+      p = await points()
+      const h0 = (await air()).heading
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+      const r = p.rings.Z, cx = p.centre.x, cy = p.centre.y
+      const at = (t) => {
+        const a0 = Math.atan2(r.y - cy, r.x - cx) + t, d = Math.hypot(r.x - cx, r.y - cy)
+        return [{ x: cx + d * Math.cos(a0), y: cy + d * Math.sin(a0), id: 1, radiusX: 8, radiusY: 8 }]
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) })
+      for (let i = 1; i <= 10; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at((0.6 * i) / 10) })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+      await settled(`Math.abs(Math.atan2(Math.sin(window.openCodeBot.device.sim.lastFrame.devices[0].heading - ${h0}), Math.cos(window.openCodeBot.device.sim.lastFrame.devices[0].heading - ${h0}))) > 0.1`, 'a touch on the heading ring did not turn it')
+      // tipped: the roll ring dragged 50 px
+      p = await points()
+      await drag(p.rings.X, 0, 50)
+      await settled('Math.abs(window.openCodeBot.device.sim.lastFrame.devices[0].roll) > 0.08', 'the roll ring did not tip it')
+      await page.screenshot({ path: `${SHOT_DIR}/ocb-sim-codeair-handles.png` })
+
+      // the card: ahead of the drone, and the front ranger reads it; taken away, it reads the room
+      const far = await rangers()
+      await page.click('.sim-cardtog')
+      await settled('!!window.openCodeBot.device.sim.lastFrame.devices[0].card', 'the card button put no card in the room')
+      const near = await rangers()
+      if (!far || !near || !(near[0] < 260 && near[0] < far[0] - 100)) problems.push(`CodeAIR in hand: the front ranger did not see the card (${JSON.stringify({ far, near })})`)
+      // the handles are on the card now: an arrow of its moves it (the one
+      // longest on the page, of those on it: the card may stand near the view's edge)
+      const c0 = (await air()).card
+      // the camera turned to look at the card, as a student would, from 40 cm off
+      await page.evaluate(() => {
+        const v = window.openCodeBot.device.sim.view
+        const c = v.handles.card
+        const at = v.camera.position.clone().set(c.x, c.z, -c.y)
+        v.controls.target.copy(at)
+        v.camera.position.copy(at).add(at.clone().set(0.25, 0.22, 0.25))
+        v.controls.update()
+        v._touch()
+      })
+      await page.waitForTimeout(300)
+      p = await points()
+      const box = await page.evaluate(() => {
+        const r = window.openCodeBot.device.sim.view.renderer.domElement.getBoundingClientRect()
+        return { left: r.left + 10, top: r.top + 10, right: r.right - 10, bottom: r.bottom - 10 }
+      })
+      const cc = p.centre
+      const ca = Object.values(p.arrows)
+        .filter((a) => a.x > box.left && a.x < box.right && a.y > box.top && a.y < box.bottom)
+        .sort((a, b) => Math.hypot(b.x - cc.x, b.y - cc.y) - Math.hypot(a.x - cc.x, a.y - cc.y))[0]
+      if (!ca) problems.push(`CodeAIR in hand: none of the card's arrows is on the page (${JSON.stringify(p)})`)
+      else {
+        const cl = Math.hypot(ca.x - cc.x, ca.y - cc.y)
+        const dx = ((ca.x - cc.x) / cl) * 60, dy = ((ca.y - cc.y) / cl) * 60
+        // outward, unless that leaves the view: then back toward the middle
+        const out = ca.x + dx > box.left && ca.x + dx < box.right && ca.y + dy > box.top && ca.y + dy < box.bottom
+        await drag(ca, out ? dx : -dx, out ? dy : -dy)
+        await settled(`(() => { const c = window.openCodeBot.device.sim.lastFrame.devices[0].card; return c && Math.hypot(c.x - ${c0.x}, c.y - ${c0.y}, c.z - ${c0.z}) > 0.02 })()`, `the card's arrow did not move it (${JSON.stringify({ ca, cc, box })})`)
+      }
+      await page.screenshot({ path: `${SHOT_DIR}/ocb-sim-codeair-card.png` })
+      await page.click('.sim-cardtog')
+      await settled('!window.openCodeBot.device.sim.lastFrame.devices[0].card', 'the card button again did not take the card away')
+    }
+    // let go: it falls, and settles flat on the floor
+    await page.click('.sim-hands')
+    await settled(`(() => { const s = window.openCodeBot.device.sim.lastFrame.devices[0]
+      return !s.held && s.z < 0.002 && Math.abs(s.roll) < 0.01 && Math.abs(s.pitch) < 0.01 })()`, 'the move button again did not let it fall and settle flat')
+    if (await page.evaluate(() => window.openCodeBot.device.sim.view.handlePoints())) problems.push('CodeAIR in hand: the handles still show')
+    await page.evaluate(() => window.openCodeBot.device.sim.reset())
+    if (problems.length === before) console.log('sim-ui: CodeAIR in hand: arrows slid and lifted it, rings turned and tipped it (by touch too), the front ranger read the card, and let go it settled flat')
+  }
+
   // The boards page: a CodeX remote and a CodeAIR listener, each in its own
   // worker, and the app's CodeX (still on this page's tab) listening too.
   await page.evaluate(async () => {

@@ -27,6 +27,11 @@ adds a line under **Unreleased**.
   so `pipe.image(camera.take())` and CodeSpace's line-following and
   colour-tracking lessons work: `frame[x, y]`, `displayio.Bitmap`, and
   `img_utils.detect_color_blob` and `save_bitmap_file`.
+- The simulated CodeAIR can be picked up: a move button in the simulator's
+  bar shows arrows to slide and lift it and rings to turn and tip it, big
+  enough for a finger on a phone or Chromebook. A card button puts a
+  reflector card in front of it for its rangefinders to see, which the same
+  handles move. Turned off, the drone is let go and settles on the floor.
 - A simulated CodeAIR's sensors read as the drone's own flight firmware
   reports them: the gyroscope's raw counts and the flow sensor's axes have the
   drone's signs, each ranger reads at its own rate, the magnetometer reads 0

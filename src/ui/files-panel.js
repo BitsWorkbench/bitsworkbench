@@ -1,6 +1,8 @@
 /**
- * The file browser beside the program: a folder on the computer (where the
- * browser can open one) and this browser's own files, each a tree. Open a
+ * The file browser beside the program: My class (in a build with a class
+ * service: the student's class files once they join, else the way to join),
+ * a folder on the computer (where the browser can open one) and this
+ * browser's own files, each a tree. Open a
  * file to work on it; make files and folders; rename and delete them.
  *
  * It shows and asks; the app opens, makes, renames and removes (through the
@@ -17,13 +19,14 @@ const DIR_NAME = /^[\p{L}\p{N}_][\p{L}\p{N}_\- ]*$/u
 export class FilesPanel {
   /**
    * @param {HTMLElement} host
-   * @param {{ stores: { browser: object, folder: object | null },
+   * @param {{ stores: { browser: object, folder: object | null, class?: object },
    *           open: (ref) => Promise<void>,
    *           create: (store: string, path: string, kind: 'file' | 'dir') => Promise<string | null>,
    *           rename: (store: string, from: string, to: string) => Promise<string | null>,
    *           remove: (store: string, path: string, kind: 'file' | 'dir') => Promise<void>,
    *           attach: () => Promise<void>, reopen: () => Promise<void>,
- *           download: (store: string, path: string) => Promise<void>, importFile: () => void }} actions
+ *           download: (store: string, path: string) => Promise<void>, importFile: () => void,
+ *           joinClass?: () => void }} actions
    */
   constructor(host, actions) {
     Object.assign(this, actions)
@@ -45,15 +48,24 @@ export class FilesPanel {
     })
   }
 
-  /** Draw the panel: the folder (or the offer of one), then this browser's files. */
+  /** Draw the panel: My class, the folder (or the offer of one), then this browser's files. */
   async render() {
     const folder = this.stores.folder
+    const mine = this.stores.class
     let top = ''
+    if (mine?.name) {
+      top = this._section('class', `🏫 ${tHtml('classroom.myClass')}`, t('classroom.classFiles'), false)
+    } else if (mine) {
+      top = `<div class="files-attach">
+        <p class="files-note">${tHtml('classroom.filesJoin')}</p>
+        <button type="button" class="btn btn-small" data-act="join-class">${tHtml('classroom.join')}</button>
+      </div>`
+    }
     if (folder?.name) {
-      top = this._section('folder', `📁 ${esc(folder.name)}`, t('files.folderLabel', { name: folder.name }), true)
+      top += this._section('folder', `📁 ${esc(folder.name)}`, t('files.folderLabel', { name: folder.name }), true)
     } else if (folder) {
       const again = await folder.remembered()
-      top = `<div class="files-attach">
+      top += `<div class="files-attach">
         <p class="files-note">${tHtml('files.intro')}</p>
         ${again ? `<button type="button" class="btn btn-small" data-act="reopen">${tHtml('files.reopen', { name: again })}</button>` : ''}
         <button type="button" class="btn btn-small${again ? ' btn-ghost' : ''}" data-act="attach">${tHtml('files.openFolder')}</button>
@@ -110,6 +122,8 @@ export class FilesPanel {
         const open = e.kind === 'dir' && this.expanded.has(`${store}:${e.path}`)
         const icon = e.kind === 'dir' ? (open ? '📂' : '📁') : py ? '🐍' : '📄'
         const current = e.kind === 'file' && this._isCurrent(store, e.path)
+        // A class keeps its files: none is renamed or deleted from here.
+        const fixed = this.stores[store].canRemove === false
         const a = (act, emoji, key) =>
           `<button type="button" class="btn-icon" data-act="${act}" title="${attr(t(key))}" aria-label="${attr(t(key + 'Named', { name: e.name }))}">${emoji}</button>`
         return `<li>
@@ -120,7 +134,7 @@ export class FilesPanel {
               ${current ? 'aria-current="true"' : ''}><span aria-hidden="true">${icon}</span> ${esc(e.name)}</button>
             <span class="files-actions">
               ${e.kind === 'dir' ? a('new-file', '📄', 'files.newFileHere') : ''}
-              ${e.kind === 'file' ? a('download', '⬇️', 'files.download') : ''}${a('rename', '✏️', 'files.rename')}${a('delete', '🗑️', 'files.delete')}
+              ${e.kind === 'file' ? a('download', '⬇️', 'files.download') : ''}${fixed ? '' : a('rename', '✏️', 'files.rename') + a('delete', '🗑️', 'files.delete')}
             </span>
           </div>
           ${e.kind === 'dir' ? `<ul class="files-sub"${open ? '' : ' hidden'}></ul>` : ''}
@@ -138,6 +152,7 @@ export class FilesPanel {
     const row = e.target.closest('li')?.querySelector(':scope > .files-row > .files-item')
     const store = e.target.closest('[data-store]')?.dataset.store
     if (act === 'attach') return this.attach()
+    if (act === 'join-class') return this.joinClass?.()
     if (act === 'reopen') return this.reopen()
     if (act === 'cancel') return this._closeForm()
     if (act === 'new-file' || act === 'new-dir') {

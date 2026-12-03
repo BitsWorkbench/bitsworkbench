@@ -224,8 +224,11 @@ export class CodeAIR {
     const [s1, c1] = sincos(this.heading)
     const fwd = c1 * this.ax + s1 * this.ay, left = -s1 * this.ax + c1 * this.ay
     const lim = p.maxTiltG
-    const pitch = this.motors ? clamp(fwd / p.gravity, -lim, lim) : this.pitch * (1 - 5 * dt)
-    const roll = this.motors ? clamp(-left / p.gravity, -lim, lim) : this.roll * (1 - 5 * dt)
+    // motors off it keeps its lean as it falls (a hand let go of it tipped),
+    // and on the floor settles flat on its feet
+    const rest = (a) => (onFloor ? 0 : a)
+    const pitch = this.motors ? clamp(fwd / p.gravity, -lim, lim) : rest(this.pitch)
+    const roll = this.motors ? clamp(-left / p.gravity, -lim, lim) : rest(this.roll)
     // smooth the picture: a real frame does not snap to a new lean
     const k = dt / 0.08
     this.pitchRate = (pitch - this.pitch) * k / dt
