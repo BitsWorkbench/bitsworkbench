@@ -84,8 +84,14 @@ const skyKept = () => page.evaluate(async (sky) => {
   return Promise.all(keys.map(async (u) => [u.slice(u.indexOf(sky)), (await (await cache.match(u)).arrayBuffer()).byteLength]))
 }, SKY)
 const openCodeX = async () => {
-  await page.evaluate(() => window.openCodeBot.device.simulate('codex'))
-  await page.waitForFunction(() => window.openCodeBot.device.state === 'ready' && window.openCodeBot.device.targetId === 'codex', null, { timeout: 30000 })
+  // as the board switch does (sim-ui), so the app's own start of the simulator cannot put CodeBot back
+  await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 60000 })
+  await page.evaluate(() => window.openCodeBot._pickTarget('codex'))
+  await page.waitForFunction(() => window.openCodeBot.device.state === 'ready' && window.openCodeBot.device.targetId === 'codex', null, { timeout: 60000 })
+    .catch(async (err) => {
+      const d = await page.evaluate(() => ({ state: window.openCodeBot.device.state, target: window.openCodeBot.device.targetId }))
+      throw new Error(`CodeX's simulator not ready: ${JSON.stringify(d)}; page errors: ${errors.join('; ') || 'none'}`, { cause: err })
+    })
   // the garden comes after the board: wait until the service worker has it
   await page.waitForFunction(async (sky) => (await (await caches.open('sim-rooms')).keys()).some((r) => r.url.includes(sky)), SKY, { timeout: 30000 })
 }
