@@ -7,6 +7,9 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- The simulated CodeAIR has its camera: the camera button in the simulator's
+  bar shows what it sees in a corner of the view, live, looking straight
+  down from under the drone's nose as the real one does.
 - A simulated CodeAIR's sensors read as the drone's own flight firmware
   reports them: the gyroscope's raw counts and the flow sensor's axes have the
   drone's signs, each ranger reads at its own rate, the magnetometer reads 0
