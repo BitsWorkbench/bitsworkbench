@@ -964,6 +964,13 @@ kbd {
 .modal-choices { flex-wrap: wrap; }
 /* A choice that is not the main one is still a button, outlined, at the same size. */
 .modal-choices .btn-ghost { font-size: 15px; padding: 0 18px; color: var(--green-deep); box-shadow: inset 0 0 0 2px var(--green-strong); }
+/* A value typed into a block, on a phone: near the top (value-prompt.js sets its top), clear of the keyboard. */
+.value-prompt { margin: 0 auto; inset-block-end: auto; max-width: 420px; }
+.value-prompt .modal-inner { padding: 16px 18px 14px; }
+.value-prompt-label { display: flex; flex-direction: column; gap: 8px; font-weight: 700; }
+.value-prompt-label input { padding: 10px 12px; border: 2px solid var(--line-strong); border-radius: var(--r-xs); font: 600 18px/1.2 var(--font-body); color: var(--ink); background: var(--surface); }
+.value-prompt-label input:focus { outline: 3px solid var(--green-soft); border-color: var(--green-deep); }
+.value-prompt .modal-actions { margin-top: 12px; }
 /* The welcome's languages: small pills above its words, the one in use filled. */
 .welcome-lang { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; font-size: 15px; }
 .welcome-lang-btn {
