@@ -260,7 +260,8 @@ export class Handles {
       e.stopPropagation()
       const d = this.drag
       const tap = Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < TAP_PX && performance.now() - d.at < TAP_MS
-      if (tap && d.part === 'body' && d.what !== this.target) this.target = d.what
+      const picked = d.part === 'body' ? d.what : d.under
+      if (tap && picked && picked !== this.target) this.target = picked
       this._end()
       this._place()
       this.view._touch()
@@ -285,8 +286,15 @@ export class Handles {
     if (g.root.visible) {
       for (const h of ray.intersectObjects(g.pickers, false)) hits.push({ part: h.object.userData.part, axis: h.object.userData.axis, what: this.target, point: h.point, d: h.distance })
     }
-    // a handle wins over a body behind or around it
-    if (hits.length) return hits.sort((a, b) => a.d - b.d)[0]
+    // a handle wins over a body behind or around it, for a drag; a tap picks
+    // the body (the card's rings can cover the drone on a small view)
+    const body = this._body(ray)
+    if (hits.length) return { ...hits.sort((a, b) => a.d - b.d)[0], under: body?.what ?? null }
+    return body
+  }
+
+  // The drone or the card under the ray, nearest first, or null.
+  _body(ray) {
     const bodies = []
     if (this.cardMesh.visible) for (const h of ray.intersectObject(this.cardMesh, false)) bodies.push({ part: 'body', what: 'card', point: h.point, d: h.distance })
     // the drone's model, not the shadow under it
@@ -304,7 +312,7 @@ export class Handles {
     const from = this._from(what)
     const at = this._at()
     const frame = new THREE.Quaternion().setFromAxisAngle(WORLD_UP, at.heading)
-    this.drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, at: performance.now(), part: hit.part, axis: hit.axis, what, from, centre: at.pos.clone(), frame }
+    this.drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, at: performance.now(), part: hit.part, axis: hit.axis, under: hit.under, what, from, centre: at.pos.clone(), frame }
     if (hit.part === 'body') {
       // across the floor's plane, through where it was taken
       const p = toWorld(hit.point)
