@@ -9,6 +9,7 @@
 // low on USB power; D33 the flight controller's reset line. The flight
 // controller itself is the simulated Crazyflie, reached through crtp.
 import { fromHex } from './chips.js'
+import { cameraCalls } from './codeair-camera.js'
 
 const PINS = [
   'CAMERA_DATA', 'CAMERA_DATA2', 'CAMERA_DATA3', 'CAMERA_DATA4', 'CAMERA_DATA5', 'CAMERA_DATA6', 'CAMERA_DATA7',
@@ -57,6 +58,7 @@ export function codeairBridge(air) {
     cf.onConsole = (text) => { if (consoleOut) engine.write(new TextEncoder().encode(text.replace(/\n/g, '\r\n'))) }
     consoleOut = false
     return {
+      ...cameraCalls(air, engine),
       pins: () => PINS,
       temp_c: () => 32.0,
       runtime_us: () => engine.world.timeUs,

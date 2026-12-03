@@ -51,6 +51,9 @@ export class Engine {
     this.line = null          // main.py's line now (with `trace`)
     this.stopRequested = false
     this.running = false
+    // held: the program waits on the page for something the world needs no
+    // time to make (a camera frame drawn); its bytecodes are not charged
+    this.held = false
     this.mp = null
     this._resume = null
     this._wake = null
@@ -226,7 +229,7 @@ export class Engine {
     M.sim = {
       charge: (n) => {
         if (!live()) return 1
-        this.charge(n * this.usPerBranch)
+        if (!this.held) this.charge(n * this.usPerBranch)
         return this._shouldYield() ? 1 : 0
       },
       advance: (us) => { if (live()) this.charge(us) },
@@ -279,6 +282,7 @@ export class Engine {
     if (this.running) throw new Error('already running')
     this.running = true
     this.stopRequested = false
+    this.held = false
     this.paused = false
     this.stepPending = false
     this.lineStepPending = !!stepFirst
@@ -313,6 +317,7 @@ export class Engine {
     }
     this._flushOutput()
     this.running = false
+    this.held = false
     this._abandon = null
     this.o.onFrame?.()
     this.o.onState?.('idle')

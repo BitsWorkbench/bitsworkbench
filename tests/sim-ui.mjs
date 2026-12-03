@@ -1123,6 +1123,43 @@ with recorder:
   if (landed > 0.08) problems.push(`CodeAIR: stopped inside with recorder:, it did not land (at ${landed} m)`)
   else console.log('sim-ui: CodeAIR flew, and a stop landed it')
 
+  // camera.take() in the page: each frame drawn by the view at the drone's
+  // pose (view.js capture), colour then grey, costing take()'s 25 ms of
+  // simulated time however long the drawing took, and the frame the
+  // picture's (the court lines and the floor's grain), not the floor map.
+  const caps = await page.evaluate(async () => {
+    const d = window.openCodeBot.device
+    const view = d.sim.view
+    const drawn = []
+    const capture = view.capture.bind(view)
+    view.capture = (m) => { const px = capture(m); drawn.push({ w: m.w, h: m.h, gray: m.gray, n: px?.length ?? 0 }); return px }
+    let out = ''
+    const onData = (e) => { out += new TextDecoder('latin1').decode(e.detail) }
+    d.addEventListener('data', onData)
+    d.run(`from codeair import *
+import espcamera, time
+def shades(f, step):
+    return len(set(f[x, y] for x in range(0, f.width, step) for y in range(0, f.height, step)))
+t0 = time.monotonic_ns()
+f = camera.take()
+print('colour', f.width, f.height, f.bits_per_value, (time.monotonic_ns() - t0) // 1000000, shades(f, 4))
+camera.reconfigure(pixel_format=espcamera.PixelFormat.GRAYSCALE)
+g = camera.take()
+print('grey', g.width, g.height, g.bits_per_value, shades(g, 4))
+`)
+    const t0 = performance.now()
+    while (!/grey \d/.test(out) && performance.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 100))
+    d.removeEventListener('data', onData)
+    view.capture = capture
+    return { out: out.replace(/\r/g, ''), drawn }
+  })
+  const colour = /colour (\d+) (\d+) (\d+) (\d+) (\d+)/.exec(caps.out), grey = /grey (\d+) (\d+) (\d+) (\d+)/.exec(caps.out)
+  if (!colour || !grey || colour.slice(1, 5).join() !== '160,120,16,25' || Number(colour[5]) < 8 || grey.slice(1, 4).join() !== '160,120,8'
+    || Number(grey[4]) < 3 || caps.drawn.length !== 2 || caps.drawn[0].n !== 38400 || caps.drawn[1].n !== 19200) {
+    problems.push(`CodeAIR camera.take(): ${JSON.stringify(caps)}`)
+  } else console.log(`sim-ui: CodeAIR's camera.take() drawn by the page, colour and grey, ${colour[5]} and ${grey[4]} shades, 25 ms each`)
+  await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 20000 })
+
   // A close look: the wheel brings the camera within 3 cm of the board, and
   // the near plane comes in with it (nothing cut away).
   {
