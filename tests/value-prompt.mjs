@@ -2,8 +2,8 @@
  * A value typed into a block on a phone: tapping one opens the app's own
  * prompt in the upper quarter of the screen, and it stays where the on-screen
  * keyboard leaves room, however tall the keyboard. On a computer or a
- * Chromebook the browser's own prompt stays (Blockly edits a value in place
- * there). Run after `npm run build`.
+ * Chromebook Blockly edits a value in place, as before, and its own prompt
+ * stays for what it still asks (a My Blocks name, say). Run after `npm run build`.
  *
  * The keyboard is stood in for by window.visualViewport: what a real one
  * changes is the visual viewport's height, so a fake one, shrunk, says the
@@ -78,7 +78,7 @@ const value = (page) => page.evaluate(() => window.openCodeBot.workspace.workspa
   await field.tap()
   await page.waitForSelector('dialog.value-prompt[open]', { timeout: 5000 }).catch(() => {})
   const at = await box(page)
-  check(!!at && native.length === 0, `tapping a value opens the app's prompt, not the browser's (${native})`)
+  check(!!at && native.length === 0 && !(await page.$('dialog.blocklyDialog[open]')), `tapping a value opens the app's prompt, not Blockly's own (${native})`)
   if (at) {
     const middle = (at.top + at.bottom) / 2
     check(middle < at.height * 0.3 && at.top >= 0, `in the upper quarter of the screen (centre at ${Math.round(middle)} of ${at.height})`)
@@ -123,6 +123,16 @@ const value = (page) => page.evaluate(() => window.openCodeBot.workspace.workspa
   await page.locator('.blocklyEditableField', { hasText: /^50$/ }).first().click()
   await page.waitForTimeout(500)
   check(!(await page.$('dialog.value-prompt')) && native.length === 0 && !!(await page.$('.blocklyHtmlInput')), 'a click edits the value in place, no prompt')
+  // a prompt Blockly still asks with there is its own
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => window.openCodeBotInternals.Blockly.dialog.prompt('A name?', 'x', (v) => { window.answer = v }))
+  check(!!(await page.$('dialog.blocklyDialog[open]')) && !(await page.$('dialog.value-prompt')), 'what Blockly still asks, it asks with its own prompt')
+  await page.fill('dialog.blocklyDialog .blocklyDialogInput', 'y')
+  await page.keyboard.press('Enter')
+  check((await page.waitForFunction(() => window.answer, null, { timeout: 3000 }).then((h) => h.jsonValue(), () => null)) === 'y', 'and the answer comes back')
+  // and asks the same way the next time (ours is put back after it)
+  await page.evaluate(() => window.openCodeBotInternals.Blockly.dialog.prompt('Again?', '', () => {}))
+  check(!!(await page.$('dialog.blocklyDialog[open]')), 'again')
   await context.close()
 }
 

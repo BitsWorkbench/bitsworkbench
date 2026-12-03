@@ -1,11 +1,11 @@
 /**
  * Blockly asks for a value with a prompt where a block's field cannot be
- * typed into in place: on a phone, every number or word a student taps. The
- * browser's own prompt sits mid-screen, where the on-screen keyboard rising
+ * typed into in place: on a phone, every number or word a student taps.
+ * Blockly's own prompt sits mid-screen, where the on-screen keyboard rising
  * from the bottom covers it. On a phone-sized touch screen, this prompt is
- * the app's own instead: in the upper quarter of the screen, and kept inside
+ * the app's instead: in the upper quarter of the screen, and kept inside
  * what the keyboard leaves visible (window.visualViewport) whatever its
- * height. Elsewhere (a computer, a Chromebook) the browser's prompt stays.
+ * height. Elsewhere (a computer, a Chromebook) Blockly's own stays.
  */
 import * as Blockly from 'blockly/core'
 import { t } from '../i18n/index.js'
@@ -15,11 +15,17 @@ export const PHONE = '(pointer: coarse) and (max-width: 700px), (pointer: coarse
 const MARGIN = 8
 
 export function installValuePrompt() {
-  const browserPrompt = Blockly.dialog.prompt.bind(Blockly.dialog)
-  Blockly.dialog.setPrompt((message, value, done) => {
-    if (!matchMedia(PHONE).matches) return browserPrompt(message, value, done)
-    ask(message, value).then(done)
-  })
+  const ours = (message, value, done) => {
+    if (matchMedia(PHONE).matches) return void ask(message, value).then(done)
+    // Blockly's own (setPrompt with nothing restores it), then ours again
+    Blockly.dialog.setPrompt()
+    try {
+      Blockly.dialog.prompt(message, value, done)
+    } finally {
+      Blockly.dialog.setPrompt(ours)
+    }
+  }
+  Blockly.dialog.setPrompt(ours)
 }
 
 /** The value typed, or null if cancelled. */
