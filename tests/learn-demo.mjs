@@ -60,7 +60,8 @@ for (const lang of LANGS) for (const [size, width, height, touch] of SIZES) {
   const W = (key, mode) => words(lang, key, mode)
   // No service worker: a part missing from the server is missing (as for a page left on an old build).
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, serviceWorkers: 'block' })
-  await context.addInitScript((lang) => localStorage.setItem('opencodebot.lang.v1', lang), lang)
+  // The test's language for a new visitor; a language chosen on the page then stays chosen.
+  await context.addInitScript((lang) => localStorage.getItem('opencodebot.lang.v1') || localStorage.setItem('opencodebot.lang.v1', lang), lang)
   const page = await context.newPage()
   const say = async () => plain(await page.locator('.journey-bubble .journey-say').innerText())
   page.on('pageerror', (e) => problems.push(`${name}: page error: ${e.message}`))
@@ -81,6 +82,24 @@ for (const lang of LANGS) for (const [size, width, height, touch] of SIZES) {
     check((await page.locator('#modal[open] button[value="choice:go"]').innerText()) === "Let's go!", "and Let's go!")
   }
   check(await onScreen('#modal[open] button[value="choice:demo"]'), 'its buttons are on screen')
+  // Its languages, each in its own words, the one in use pressed: another reloads into it, welcomed afresh.
+  const pills = () => page.$$eval('#modal[open] .welcome-lang button', (bs) => bs.map((b) => ({ lang: b.lang, text: b.textContent, pressed: b.getAttribute('aria-pressed') })))
+  const langs = await pills()
+  check(
+    langs.length === 2 && langs.some((b) => b.lang === 'en' && b.text === 'English') && langs.some((b) => b.lang === 'es' && b.text === 'Español') && langs.every((b) => (b.pressed === 'true') === (b.lang === lang)),
+    `it offers English and Español, ${lang} pressed (${JSON.stringify(langs)})`,
+  )
+  check(await onScreen('#modal[open] .welcome-lang'), 'the languages are on screen')
+  const other = lang === 'en' ? 'es' : 'en'
+  await page.evaluate(() => { window.before = true })
+  await Promise.all([page.waitForEvent('framenavigated'), page.click(`#modal[open] .welcome-lang button[lang="${other}"]`)])
+  await page.waitForLoadState('networkidle')
+  check(await welcome(), 'choosing another language reloads into the welcome again')
+  check(!(await page.evaluate(() => window.before)) && (await page.evaluate(() => document.documentElement.lang)) === other, `the page is now in ${other}`)
+  check((await title()) === TABLES[other]['welcome.title'].replace('{app}', BRAND.name), 'welcomed as a first visit, in its words')
+  await Promise.all([page.waitForEvent('framenavigated'), page.click(`#modal[open] .welcome-lang button[lang="${lang}"]`)])
+  await page.waitForLoadState('networkidle')
+  check(await welcome(), 'and back')
   await page.click('#modal[open] button[value="choice:go"]')
 
   // Every visit after.
