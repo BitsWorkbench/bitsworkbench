@@ -1409,6 +1409,20 @@ with recorder:
       p = await points()
       await drag(p.rings.X, 0, 50)
       await settled('Math.abs(window.openCodeBot.device.sim.lastFrame.devices[0].roll) > 0.08', 'the roll ring did not tip it')
+      // the keyboard, the view focused: Home levels it, up three times slides it 6 cm forward,
+      // Shift and left turns it 15 degrees left
+      await page.focus('.sim-canvas')
+      await page.keyboard.press('Home')
+      await settled('Math.abs(window.openCodeBot.device.sim.lastFrame.devices[0].roll) < 0.02', 'Home did not level it')
+      const k0 = await air()
+      for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp')
+      await settled(`(() => { const s = window.openCodeBot.device.sim.lastFrame.devices[0]
+        const d = (s.x - ${k0.x}) * Math.cos(${k0.heading}) + (s.y - ${k0.y}) * Math.sin(${k0.heading})
+        return Math.abs(d - 0.06) < 0.01 })()`, 'the up arrow key did not slide it 2 cm a press')
+      await page.keyboard.press('Shift+ArrowLeft')
+      await settled(`(() => { const s = window.openCodeBot.device.sim.lastFrame.devices[0]
+        const d = Math.atan2(Math.sin(s.heading - ${k0.heading}), Math.cos(s.heading - ${k0.heading}))
+        return Math.abs(d - Math.PI / 12) < 0.03 })()`, 'Shift and the left key did not turn it 15 degrees left')
       await page.screenshot({ path: `${SHOT_DIR}/ocb-sim-codeair-handles.png` })
 
       // the card: ahead of the drone, and the front ranger reads it; taken away, it reads the room
@@ -1450,6 +1464,18 @@ with recorder:
         await settled(`(() => { const c = window.openCodeBot.device.sim.lastFrame.devices[0].card; return c && Math.hypot(c.x - ${c0.x}, c.y - ${c0.y}, c.z - ${c0.z}) > 0.02 })()`, `the card's arrow did not move it (${JSON.stringify({ ca, cc, box })})`)
       }
       await page.screenshot({ path: `${SHOT_DIR}/ocb-sim-codeair-card.png` })
+      // a tap on the drone puts the handles back on it, even where the card's rings cover it
+      const dronePt = await page.evaluate(() => {
+        const v = window.openCodeBot.device.sim.view
+        const f = v.figures.values().next().value
+        const p = f.root.getWorldPosition(f.root.position.clone())
+        p.y += 0.012
+        p.project(v.camera)
+        const r = v.renderer.domElement.getBoundingClientRect()
+        return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height }
+      })
+      await page.mouse.click(dronePt.x, dronePt.y)
+      await settled("window.openCodeBot.device.sim.view.handles.target === 'drone'", `a tap on the drone did not put the handles on it (at ${JSON.stringify(dronePt)})`)
       await page.click('.sim-cardtog')
       await settled('!window.openCodeBot.device.sim.lastFrame.devices[0].card', 'the card button again did not take the card away')
     }
