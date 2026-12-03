@@ -751,9 +751,7 @@ reference, and the lists below wait for the bench.
   closely it tracks a velocity, height and yaw rate (the lags and gains); how far it drifts
   in a hover, high and near the floor; how it bounces off a wall; how far above the floor
   `land()` cuts the motors; what a ranger reports with nothing in range (32767 here: the
-  firmware logs the chip's distance unchecked, so it may be some other large number); how
-  many log packets the `crtp` module queues (two here, so `get_data` is at most one period
-  stale); the battery (`batteryMah`, `hoverAmps`, `batteryOhms`: its voltage at rest, in a
+  firmware logs the chip's distance unchecked, so it may be some other large number); the battery (`batteryMah`, `hoverAmps`, `batteryOhms`: its voltage at rest, in a
   hover, and after minutes of flight); the motor test's power that holds it up
   (`hoverPwm`). The LEDs and NeoPixels on the figure sit on the model's own parts, which
   match the board's silkscreen.
@@ -770,7 +768,8 @@ reference, and the lists below wait for the bench.
   sea); `stabilizer.pitch` and `stateEstimate.pitch` are one variable; the accelerometer
   reads gravity's pull turned into the body with the frame's own acceleration;
   `motorPowerSet.m1` to `m4` drive CodeAIR's motors 1 to 4 (front left, front right, rear
-  left, rear right).
+  left, rear right). The main board's `crtp` module keeps one log packet, the newest
+  (`mod_crtp.c`), so `get_data` is at most one period stale.
 
 ## Where it stands
 

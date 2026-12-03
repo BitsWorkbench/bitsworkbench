@@ -47,9 +47,10 @@ const PM_LEVEL = 10
 const SITE_ASL = 270                 // m above the sea, the room's floor
 const BARO_REF_HPA = 1015.7          // the firmware's sea-level pressure for baro.asl (sensors_codeair.c)
 const QUEUE_MAX = 64                 // packets the C module buffers
-// Log packets it keeps, oldest dropped. flight.get_data() reads the oldest,
-// so this is how stale a reading can be (to check on a CodeAIR).
-const LOG_QUEUE_MAX = 2
+// Log packets it keeps, oldest dropped: one, the newest (mod_crtp.c's
+// rx_log_queue), so get_data() is at most one period stale and the flush
+// after a new set of log items leaves nothing of the old set.
+const LOG_QUEUE_MAX = 1
 // Its last word is what stm_fw.version() names, so selftest.check_firmware
 // finds it up to date (python/codeair/stm_fw.py).
 const VERSION = 'CodeAIR Crazyflie 2024.10-codeair-sim'
