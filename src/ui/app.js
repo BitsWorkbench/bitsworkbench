@@ -2204,12 +2204,22 @@ export class App {
     }
     const how = await choose({
       title: t(back ? 'welcome.backTitle' : 'welcome.title'),
-      bodyHtml: t('welcome.bodyHtml'),
+      bodyHtml: welcomeLanguages() + t('welcome.bodyHtml'),
       choices: [
         { value: 'go', label: t(back ? 'welcome.resume' : 'welcome.confirm'), primary: true },
         { value: 'demo', label: t('welcome.demo') },
       ],
     })
+    // Another language: the page reloads into it and welcomes again, still as a first visit.
+    if (how?.startsWith('lang:')) {
+      try {
+        if (!back) localStorage.removeItem(SEEN_WELCOME)
+      } catch {
+        // storage blocked: every visit is a first one
+      }
+      setLanguage(how.slice(5))
+      return new Promise(() => {})
+    }
     if (how === 'demo') {
       try {
         sessionStorage.setItem(DEMO_ASKED, String(Date.now()))
@@ -2219,6 +2229,20 @@ export class App {
     }
     return how === 'demo'
   }
+}
+
+/**
+ * The welcome's language row, so a student can switch before the demo: each
+ * language named in its own, the one in use pressed. Another one closes the
+ * welcome with `lang:<code>` (choose() in notify.js).
+ */
+function welcomeLanguages() {
+  const buttons = LANGUAGES.map((lang) =>
+    lang === language
+      ? `<button type="button" class="welcome-lang-btn" lang="${lang}" aria-pressed="true">${esc(languageName(lang))}</button>`
+      : `<button value="choice:lang:${lang}" class="welcome-lang-btn" lang="${lang}" aria-pressed="false">${esc(languageName(lang))}</button>`,
+  ).join('')
+  return `<div class="welcome-lang" role="group" aria-label="${esc(t('menu.language'))}"><span aria-hidden="true">🌐</span>${buttons}</div>`
 }
 
 function guideLeft() {
