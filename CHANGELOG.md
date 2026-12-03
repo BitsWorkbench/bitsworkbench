@@ -10,6 +10,13 @@ adds a line under **Unreleased**.
 - The simulated CodeAIR has its camera: the camera button in the simulator's
   bar shows what it sees in a corner of the view, live, looking straight
   down from under the drone's nose as the real one does.
+- A simulated CodeAIR's sensors read as the drone's own flight firmware
+  reports them: the gyroscope's raw counts and the flow sensor's axes have the
+  drone's signs, each ranger reads at its own rate, the magnetometer reads 0
+  (CodeAIR has none working), and the barometer works out its height as the
+  firmware does. Its battery sags while the motors run and runs down as it
+  flies. The motor test (`set_param('motorPowerSet.enable', 1)`) spins each
+  motor at the power set, and it is heard.
 - A simulated CodeBot that drives into a wall at 50% power or more no longer
   stops dead: its wheels slip and keep spinning, a little slower, as a real
   one's do on a school's floors (below that they stall). Its encoders count
