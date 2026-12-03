@@ -208,7 +208,12 @@ Firia's copy is at **https://bitsworkbench.org/**, on Firebase Hosting (a
 custom domain on the site that also answers at
 https://firialabs-open-editor.web.app/). `.github/workflows/deploy.yml` builds, tests and publishes the tested
 bundle there on every merge to `main` (always `main`'s newest commit: a run
-that finds `main` has moved on leaves publishing to the run behind it), and CI gives each pull request from a
+that finds `main` has moved on leaves publishing to the run behind it). With
+the repository variable `FAST_DEPLOY` set to `true` it publishes first, after
+a seconds-long check that the bundle is whole (`tests/built-site.mjs`), and runs
+the whole suite on the live commit afterwards: a fix is live in about a
+minute, and a failure turns the run red and says so in its summary. Unset, or
+anything else, and it tests before publishing. CI gives each pull request from a
 branch of this repository a preview address, posted on the pull request and
 kept a week. Both run only in `BitsWorkbench/bitsworkbench`, so a fork never tries to
 deploy as Firia, and only once the repository has:
