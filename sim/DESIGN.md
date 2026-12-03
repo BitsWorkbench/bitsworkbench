@@ -213,7 +213,23 @@ The ranger card (`setCard`, 15 by 10 cm, a position and a quaternion) stands for
 a sheet of paper in front of a ranger: each ranger casts a ray from where it sits on the
 frame along where the tipped frame points it (`ranger()`), and reads the nearest of the
 floor, an underside above, a wall or box, and the card, so a tipped drone reads the slant.
-The card is not an obstacle to flight.
+The card is not an obstacle to flight. Let go tipped, it keeps its lean as it falls and
+settles flat on the floor.
+
+On the page (`view/handles.js`), a button in the bar shows move arrows and rotation rings
+over the drone, as a slicer draws them: arrows forward and back, left and right, and up,
+rings for roll, pitch and heading, all lined up with the drone's heading. A drag on an arrow
+slides along it, on a ring turns about it, on the drone itself slides it across the floor's
+plane; each drag asks `hold` for the pose, and the button again `release`s it. A second
+button puts the card upright 20 cm ahead of the drone, facing it; the handles then move the
+card (a tap on the drone or the card picks which), in the same frame, so the card slides
+toward the front ranger along one arrow. Every part a finger takes is 44 CSS pixels across
+whatever the camera's distance (an unseen thick picker round each drawn part), the rings
+grow to go round what they hold when the camera is near, and pointer events make a touch
+the same as a mouse. A drag's travel is read on the page: along an arrow as the page shows
+it, round a ring's middle when the ring faces the camera, along the ring where it was taken
+when it is seen edge on. The handles are drawn over everything; the card is a real part of
+the scene.
 
 **CodeX.** No physics. Its orientation comes from the user, a quaternion turning the board's
 own frame into the room's (`world/codex.js`): unturned it lies flat, face up. The rotation

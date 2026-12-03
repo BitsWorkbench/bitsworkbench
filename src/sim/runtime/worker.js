@@ -199,6 +199,10 @@ self.onmessage = async (e) => {
         if (m.what === 'button') device.press(m.n, m.down)
         if (m.what === 'orient') device.setOrient?.(m.q)
         if (m.what === 'light') device.lux = m.lux
+        // CodeAIR in the student's hand, and the ranger card (view/handles.js)
+        if (m.what === 'hold') device.hold?.(m.pose)       // it follows as the world turns
+        if (m.what === 'release') { device.release?.(); frame(true) }
+        if (m.what === 'card') { device.setCard?.(m.card); frame(true) }
         if (m.what === 'reset') { device.holdReset?.(m.down); frame(true) }
         break
       case 'reset':

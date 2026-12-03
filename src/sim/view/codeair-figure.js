@@ -23,6 +23,9 @@ export class CodeAIRFigure {
   constructor() {
     this.root = new THREE.Group()
     this.tilt = new THREE.Group()
+    // roll first, then pitch, as the world turns it (world/codeair.js toWorld),
+    // so a drone a hand holds both rolled and pitched is drawn as it reads
+    this.tilt.rotation.order = 'ZXY'
     this.root.add(this.tilt)
     this.body = new THREE.Group()          // model frame
     this.body.rotation.y = Math.PI / 2     // model forward (+z) to the figure's forward (+x)

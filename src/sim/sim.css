@@ -88,6 +88,9 @@
 .sim-pick { gap: 4px; }
 .sim-icon { width: 20px; height: 20px; flex: none; fill: currentColor; }
 .sim-center { display: inline-flex; padding: 2px; }
+/* CodeAIR's handles and ranger card (view/handles.js), each pressed while shown. */
+.sim-hands, .sim-cardtog { display: inline-flex; padding: 2px; }
+.sim-hands[aria-pressed='true'], .sim-cardtog[aria-pressed='true'] { background: var(--sky); color: #fff; }
 .sim-group input[type='range'] { width: 72px; }
 
 /* CodeX's rotation widget, over the view's lower left: a row for each of its
