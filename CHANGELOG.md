@@ -7,6 +7,18 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- The simulated CodeX now stands upright, its screen facing you, and its
+  accelerometer reads that way (+1 g on y), in front of a softly blurred
+  garden so the board stands out. Three buttons under the view show or hide
+  its controls over it: rotation (a slider and an editable angle, to tenths
+  of a degree, for each of its own axes, with its axes drawn from the
+  accelerometer chip while it shows), ambient light (which the light sensor
+  reads, and which visibly lights the scene), and its buttons (the arrow keys
+  and A and B on the keyboard work too). The screen-only view has a display
+  icon.
+- A lit LED's or NeoPixel's glow in the simulator stays on the light,
+  facing out of the board: no line cuts across it as the camera turns, and
+  none of it shows behind the board.
 - The simulated CodeAIR can be moved by hand from the keyboard too: with the
   move button on, the arrow keys and Page Up and Page Down slide and lift it
   (or the reflector card), Shift with them turns and tips it, and Home sets

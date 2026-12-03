@@ -19,6 +19,7 @@
 // CodeSpace's simulator does the same in Babylon: its emissive colour is
 // the program's colour as is, with a glow layer of that colour around it.
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 const LENS = new THREE.Color(0.956, 0.921, 0.721)
 const GLOW = 0.85                // the glow's strength at its middle, lit full
@@ -133,16 +134,81 @@ export function hot(c, k) {
 }
 const WHITE = new THREE.Color(1, 1, 1)
 
-// A glow `size` across (in its parent's units): a soft disc of a light's
-// colour, laid over the scene.
-export function glowSprite(size) {
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: haloTexture(), transparent: true, depthWrite: false, toneMapped: false,
-  }))
+// A glow `size` across (in its parent's units): a half-sphere of a light's
+// colour on the light, fixed to it and facing out of it (its +y, the way
+// the light shines), laid over the scene. How strong it is along each line
+// of sight comes from how near that line passes the light's centre, on the
+// side it shines to: full over the light, fading to nothing at the dome's
+// edge, so it has no edge or seam to see from any side, and nothing of it
+// lies behind the surface the light sits on. Seen from behind that surface,
+// it fades out. Its material's `color` and `opacity` are the glow's (Light).
+export function glowDome(size) {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { glowColor: { value: new THREE.Color(1, 1, 1) }, glowOpacity: { value: 1 } },
+    vertexShader: GLOW_VERTEX,
+    fragmentShader: GLOW_FRAGMENT,
+    transparent: true, depthWrite: false, side: THREE.BackSide, toneMapped: false,
+  })
+  mat.color = mat.uniforms.glowColor.value
+  const halo = new THREE.Mesh(domeGeometry(), mat)
+  halo.onBeforeRender = () => { mat.uniforms.glowOpacity.value = mat.opacity }
   halo.scale.setScalar(size)
   halo.userData.realism = 'effects'   // drawn at the levels that have them (realism.js)
   return halo
 }
+
+// The dome: a half-sphere, radius 1/2 (so `size` across), over +y, closed
+// by a disc at its base, facing out. Its inside is drawn (BackSide): each
+// line of sight through it once, its far side, from any angle and from
+// inside it too.
+let dome = null
+function domeGeometry() {
+  if (dome) return dome
+  const cap = new THREE.SphereGeometry(0.5, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2)
+  const base = new THREE.CircleGeometry(0.5, 24).rotateX(Math.PI / 2)
+  dome = mergeGeometries([cap, base])
+  return dome
+}
+
+// In the world: the light's centre and its facing (the dome's +y), and its
+// radius; the fragment where it is.
+const GLOW_VERTEX = `
+varying vec3 vWorld;
+varying vec3 vCentre;
+varying vec3 vNormal;
+varying float vRadius;
+void main() {
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vWorld = world.xyz;
+  vCentre = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+  vNormal = normalize(mat3(modelMatrix) * vec3(0.0, 1.0, 0.0));
+  vRadius = 0.5 * length(mat3(modelMatrix) * vec3(1.0, 0.0, 0.0));
+  gl_Position = projectionMatrix * viewMatrix * world;
+}`
+
+// Along the line of sight: its point nearest the light's centre on the side
+// the light faces (where it crosses the light's surface, if its nearest is
+// behind it); the glow falls off from the centre as the halo always has, to
+// nothing at the dome's radius, and fades out as the eye goes behind.
+const GLOW_FRAGMENT = `
+uniform vec3 glowColor;
+uniform float glowOpacity;
+varying vec3 vWorld;
+varying vec3 vCentre;
+varying vec3 vNormal;
+varying float vRadius;
+void main() {
+  vec3 ray = normalize(vWorld - cameraPosition);
+  vec3 p = cameraPosition + ray * dot(vCentre - cameraPosition, ray);
+  float across = dot(vNormal, ray);
+  if (dot(p - vCentre, vNormal) < 0.0 && abs(across) > 1e-5) p = cameraPosition + ray * (dot(vCentre - cameraPosition, vNormal) / across);
+  float d = clamp(length(p - vCentre) / vRadius, 0.0, 1.0);
+  float a = 1.0 - smoothstep(0.0, 1.0, d);
+  a *= a * (1.0 + 0.6 * (1.0 - d));
+  a *= smoothstep(-0.05, 0.25, dot(normalize(cameraPosition - vCentre), vNormal));
+  gl_FragColor = vec4(glowColor, clamp(a, 0.0, 1.0) * glowOpacity);
+  #include <colorspace_fragment>
+}`
 
 export class Led extends Light {
   // size [x, y, z] in the parent's units; glow: the halo's width there;
@@ -154,7 +220,8 @@ export class Led extends Light {
       color: LENS, transparent: true, opacity: 0.8, roughness: 0.35, metalness: 0,
       emissive: 0x000000, visible: !clear,
     })
-    const halo = glowSprite(glow)
+    const halo = glowDome(glow)
+    if (facing < 0) halo.rotation.x = Math.PI         // facing down, out of the underside
     super(mat, halo, LENS, strength)
     this.color.set(color)
     this.mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), mat)
@@ -327,22 +394,4 @@ export function reflect(object, env) {
       m.customProgramCacheKey = () => 'reflect-only'
     }
   })
-}
-
-let halo = null
-export function haloTexture() {
-  if (halo) return halo
-  const c = document.createElement('canvas')
-  c.width = c.height = 64
-  const g = c.getContext('2d')
-  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32)
-  // full over the light, falling off softly: a tint that reads as its glow
-  grad.addColorStop(0, 'rgba(255,255,255,1)')
-  grad.addColorStop(0.2, 'rgba(255,255,255,0.85)')
-  grad.addColorStop(0.5, 'rgba(255,255,255,0.35)')
-  grad.addColorStop(1, 'rgba(255,255,255,0)')
-  g.fillStyle = grad
-  g.fillRect(0, 0, 64, 64)
-  halo = new THREE.CanvasTexture(c)
-  return halo
 }
