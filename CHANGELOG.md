@@ -7,6 +7,10 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- The simulator's bar is simpler: CodeX opens with its on-screen buttons
+  hidden (the bar's button shows them), the simulation speed menu is gone
+  from every board's bar for now, and the settings panel opens over
+  everything else on the view.
 - The simulated CodeX now stands upright, its screen facing you, and its
   accelerometer reads that way (+1 g on y), in front of a softly blurred
   garden so the board stands out. Three buttons under the view show or hide
