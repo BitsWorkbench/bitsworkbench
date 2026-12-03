@@ -7,6 +7,9 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- The simulated CodeAIR has its camera: the camera button in the simulator's
+  bar shows what it sees in a corner of the view, live, looking straight
+  down from under the drone's nose as the real one does.
 - A simulated CodeBot that drives into a wall at 50% power or more no longer
   stops dead: its wheels slip and keep spinning, a little slower, as a real
   one's do on a school's floors (below that they stall). Its encoders count

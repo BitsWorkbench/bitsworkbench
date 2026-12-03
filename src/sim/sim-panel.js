@@ -17,6 +17,8 @@ const PHONE = '(max-width: 600px)'
 const icon = (d) => `<svg class="sim-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${d}"/></svg>`
 const ROOM_ICON = icon('M14 6l-3.75 5 2.85 3.8-1.6 1.2C9.81 13.75 7 10 7 10l-6 8h22L14 6z')
 const CAMERA_ICON = icon('M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z')
+// CodeAIR's camera view (Material Icons, Apache License 2.0: photo_camera).
+const PHOTO_ICON = icon('M12 8.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 1 0 0-6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z')
 const CENTER_ICON = icon('M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm-7 7H3v4c0 1.1.9 2 2 2h4v-2H5v-4zM5 5h4V3H5c-1.1 0-2 .9-2 2v4h2V5zm14-2h-4v2h4v4h2V5c0-1.1-.9-2-2-2zm0 16h-4v2h4c1.1 0 2-.9 2-2v-4h-2v4z')
 
 // A board's two buttons (BTN 0 and 1), as the panel and the boards page show them.
@@ -48,6 +50,9 @@ export class SimPanel {
         <span class="sim-group" data-for="codebot codeair">
           <label class="sim-pick">${CAMERA_ICON}<select class="sim-camera" aria-label="${tHtml('simPanel.camera')}"></select></label>
           <button type="button" class="icon-btn sim-center" ${both('simPanel.center')}>${CENTER_ICON}</button>
+        </span>
+        <span class="sim-group" data-for="codeair">
+          <button type="button" class="icon-btn sim-camview" aria-pressed="false" ${both('simPanel.cameraView')}>${PHOTO_ICON}</button>
         </span>
         <span class="sim-group" data-for="codebot">
           <label title="${tHtml('simPanel.courseTitle')}"><span aria-hidden="true">〰️</span> <select class="sim-course" aria-label="${tHtml('simPanel.course')}"></select></label>
@@ -102,6 +107,16 @@ export class SimPanel {
     speed.addEventListener('change', () => sim.setSpeed(Number(speed.value)))
 
     q('.sim-reset').addEventListener('click', () => sim.reset())
+
+    // What CodeAIR's camera sees, in a corner of the view: shown and hidden
+    // here, and kept as the student left it for the next drone.
+    this.cameraView = false
+    const camview = q('.sim-camview')
+    camview.addEventListener('click', () => {
+      this.cameraView = !this.cameraView
+      camview.setAttribute('aria-pressed', String(this.cameraView))
+      this.showCameraView()
+    })
     q('.sim-light').addEventListener('input', () => sim.setLight(Number(q('.sim-light').value)))
 
     for (const b of host.querySelectorAll('.sim-board-btn')) {
@@ -177,6 +192,12 @@ export class SimPanel {
     if (on) this.roomSelect.value = this.sim.room ?? KINDS[this.sim.targetId]?.env
     if (!on) this.settings.close({ focus: false })
     this.settings.refresh()
+    this.showCameraView()
     requestAnimationFrame(() => this.fold())
+  }
+
+  /** CodeAIR's camera view as the bar's button has it (a view made since picks it up here too). */
+  showCameraView() {
+    this.sim.view?.showCameraView?.(this.cameraView && this.sim.targetId === 'codeair')
   }
 }
