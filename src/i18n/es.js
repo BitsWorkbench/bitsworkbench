@@ -554,6 +554,8 @@ export default {
   'learn.demoGoal': 'Un recorrido guiado: crea, paso a paso, un programa que conduce el CodeBot en el simulador.',
   'learn.packsNone':'Todavía no hay paquetes de misiones para {device}. Abre un archivo de paquete para agregar uno.',
   'learn.localBadge': 'Archivo local',
+  'learn.comingSoon': 'Muy pronto',
+  'learn.comingSoonDetail': 'Este paquete de misiones aún no está listo. Prueba la demostración o un inicio rápido.',
   'learn.openFile': '📂 Abrir un archivo de paquete…',
   'learn.opened': 'Se abrió «{title}»',
   'learn.added': 'Se agregó «{title}» a tus paquetes de misiones',

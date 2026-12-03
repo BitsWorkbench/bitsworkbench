@@ -94,6 +94,7 @@ page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
 page.on('console', (m) => { if (m.type() === 'error') problems.push(`console error: ${m.text()}`) })
 await page.addInitScript((realism) => {
   localStorage.setItem('opencodebot.welcome.v1', 'off')
+  localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
   localStorage.setItem('opencodebot.device.v1', 'codebot')
   if (realism) localStorage.setItem('opencodebot.simSettings.v1', JSON.stringify({ realism }))
   // Medium, as Auto started everywhere before it guessed from the graphics chip (it would start this software renderer at Low). OCB_REALISM picks another.

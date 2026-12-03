@@ -905,7 +905,8 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  z-index: 200;
+  /* Over Learn's drawer too, which says Coming soon with one (learn/open-packs.js). */
+  z-index: 950;
   pointer-events: none;
 }
 .toast {
@@ -1117,6 +1118,10 @@ kbd {
   display: inline-block; margin-left: 4px; padding: 1px 8px; border-radius: 999px; vertical-align: 1px;
   font-size: 11.5px; font-weight: 800; color: var(--sky-strong-dark, #1d4f7a); background: var(--sky-soft);
 }
+/* A pack not open in this build (learn/open-packs.js): still listed, greyed, marked Coming soon. */
+.pack-card.is-soon { opacity: 0.6; cursor: default; }
+.pack-card.is-soon .pack-avatar { filter: grayscale(1); }
+.pack-badge.is-soon { color: var(--ink-soft); background: var(--line); }
 .pack-card.is-fresh { border-color: var(--gold-dark); box-shadow: 0 0 0 3px var(--gold-soft); }
 /* The guided demo, first under the board switch. */
 .ex-item.demo-card { padding: 10px 12px; margin-bottom: 6px; border-color: var(--gold-dark); background: var(--gold-soft); }

@@ -23,6 +23,7 @@ import { Effects } from './journey/effects.js'
 import { Places } from './journey/places.js'
 import { GoalsHud } from './hud.js'
 import { esc } from './esc.js'
+import { packOpens } from './open-packs.js'
 
 /** The demo's pack id (public/learn/demo/DEMO.json). */
 export const DEMO_PACK = 'DEMO'
@@ -468,6 +469,7 @@ export class Learn {
    * kept before opens.
    */
   async openBuiltin(entry) {
+    if (!packOpens(entry.id)) return comingSoon()
     try {
       const res = await fetch(new URL(`learn/packs/${entry.file}`, document.baseURI))
       if (!res.ok) throw new Error(`${res.status}`)
@@ -492,6 +494,12 @@ export class Learn {
 
   /** Open a kept pack where the student left it, with the drawer out unless `drawer` is false. */
   async open(id, { quiet = false, drawer = true, now = false } = {}) {
+    // A pack not open in this build opens nothing, however it was reached; one kept as open is forgotten.
+    if (!packOpens(id)) {
+      if (!quiet) comingSoon()
+      if (this._saved().id === id) this._save({ id: null })
+      return
+    }
     const pack = await this.library.get(id).catch(() => null)
     if (!pack) {
       if (!quiet) toast({ kind: 'error', title: t('learn.gone') })
@@ -632,4 +640,9 @@ export class Learn {
       // Private browsing without storage: the pane just does not come back after a reload.
     }
   }
+}
+
+/** Said when a pack not open in this build is picked (open-packs.js). */
+export function comingSoon() {
+  toast({ kind: 'info', title: t('learn.comingSoon'), detail: t('learn.comingSoonDetail') })
 }

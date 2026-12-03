@@ -162,6 +162,7 @@ await audit('welcome dialog')
 await page.evaluate(() => {
   localStorage.clear()
   localStorage.setItem('opencodebot.welcome.v1', 'off')
+  localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
   localStorage.setItem('opencodebot.device.v1', 'codebot')
 })
 await page.reload({ waitUntil: 'networkidle' })
@@ -361,6 +362,7 @@ for (const [id, name] of [['codex', 'CodeX'], ['codeair', 'CodeAIR']]) {
   await page.evaluate((b) => {
     localStorage.clear()
     localStorage.setItem('opencodebot.welcome.v1', 'off')
+    localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
     localStorage.setItem('opencodebot.device.v1', b)
   }, id)
   await page.goto(`${BASE}?device=loopback&board=${id}`, { waitUntil: 'networkidle' })
@@ -371,6 +373,7 @@ for (const [id, name] of [['codex', 'CodeX'], ['codeair', 'CodeAIR']]) {
 await page.evaluate(() => {
   localStorage.clear()
   localStorage.setItem('opencodebot.welcome.v1', 'off')
+  localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
   localStorage.setItem('opencodebot.device.v1', 'codebot')
 })
 await page.goto(`${BASE}?device=loopback&board=codebot`, { waitUntil: 'networkidle' })
