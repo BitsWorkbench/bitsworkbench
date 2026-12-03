@@ -221,7 +221,7 @@ over the drone, as a slicer draws them: arrows forward and back, left and right,
 rings for roll, pitch and heading, all lined up with the drone's heading. A drag on an arrow
 slides along it, on a ring turns about it, on the drone itself slides it across the floor's
 plane; each drag asks `hold` for the pose, and the button again `release`s it. A second
-button puts the card upright 20 cm ahead of the drone, facing it; the handles then move the
+button puts the card upright 12 cm ahead of the drone, facing it; the handles then move the
 card (a tap on the drone or the card picks which), in the same frame, so the card slides
 toward the front ranger along one arrow. Every part a finger takes is 44 CSS pixels across
 whatever the camera's distance (an unseen thick picker round each drawn part), the rings

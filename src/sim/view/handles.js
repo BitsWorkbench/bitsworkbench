@@ -38,7 +38,7 @@ const TAP_MS = 600
 // The ranger card (world/codeair.js cardSize), and where it first stands:
 // this far ahead of the drone, upright, facing it.
 const CARD = [0.15, 0.1, 0.003]
-const CARD_AHEAD = 0.2
+const CARD_AHEAD = 0.12
 // The drone's underside never goes below the floor, as the world keeps it.
 const FLOOR = 0
 
