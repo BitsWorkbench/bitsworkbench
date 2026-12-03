@@ -318,9 +318,11 @@ export class Crazyflie {
       case 'stateEstimate.qw': case 'stateEstimate.qx': case 'stateEstimate.qy': case 'stateEstimate.qz':
         return quaternion(roll * DEG, -pitch * DEG, yaw * DEG)['wxyz'.indexOf(name.at(-1))]
       case 'stabilizer.thrust': return a.motors ? 36000 + 4000 * a.vz : 0
-      case 'range.front': return this._sample('front', () => mm(a.rangeFront() + n(0.003)))
-      case 'range.up': return this._sample('up', () => mm(a.rangeUp() + n(0.003)))
-      case 'range.zrange': return this._sample('down', () => mm(a.rangeDown() + 0.01 + n(0.002)))
+      // each along its own ray (codeair.js, ranger()); a few mm of noise,
+      // less right up against something
+      case 'range.front': return this._sample('front', () => mm(ranged(a.ranger('front'), n)))
+      case 'range.up': return this._sample('up', () => mm(ranged(a.ranger('up'), n)))
+      case 'range.zrange': return this._sample('down', () => mm(ranged(a.ranger('down'), n)))
       // in the catalog, but CodeAIR has no ranger there: never written
       case 'range.back': case 'range.left': case 'range.right': return 0
       case 'motion.deltaX': return this._sample('flow', () => this._flow())[0]
@@ -455,6 +457,11 @@ export class Crazyflie {
       }
     }
   }
+}
+
+// A ranger's distance with its noise (m), never below zero.
+function ranged(d, n) {
+  return Number.isFinite(d) ? Math.max(0, d + n(0.0005 + 0.0025 * Math.min(1, d))) : d
 }
 
 // The attitude as a quaternion [w, x, y, z]: turned by yaw about z, then

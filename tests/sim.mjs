@@ -752,6 +752,114 @@ print(rest, hover, later)`, { seconds: 140 })
   assert.ok(hover - later > 0.02, `two minutes later ${later} V`)
 })
 
+// Held in a hand, and the ranger card: what a student does with a drone on
+// the desk (covers a ranger, slides it, tips it, turns it), read as a
+// program on the drone would. The drone starts at the room's centre facing
+// +y, so its front ranger looks along +y and its left is -x.
+const CARD_UPRIGHT = [Math.SQRT1_2, Math.SQRT1_2, 0, 0]      // turned a quarter about x: it faces along y
+const consoleTuples = (out) => [...out.matchAll(/\(\s*(-?\d+\.?\d*)\s*,\s*(-?\d+\.?\d*)\s*,\s*(-?\d+\.?\d*)\s*\)/g)].map((m) => m.slice(1, 4).map(Number))
+const readAll = `def read(group):
+    r = get_data(group)
+    while None in r:
+        r = get_data(group)
+    return r
+`
+
+await flightTest('the card against each ranger reads under 2 mm, and taken away over 1000 mm', async () => {
+  const card = (c) => (w, d) => d.setCard(c)
+  const r = await air('from flight import *\nwhile True:\n    print(get_data(RANGERS))', {
+    seconds: 8,
+    inputs: [
+      { t: 1, fn: card({ x: 0, y: 0, z: 0.035 }) },                          // 1 mm over the up ranger
+      { t: 2, fn: card(null) },
+      { t: 3, fn: card({ x: 0, y: 0.041, z: 0.017, q: CARD_UPRIGHT }) },    // 1 mm before the front one
+      { t: 4, fn: card(null) },
+      { t: 5, fn: (w, d) => d.hold({ z: 1.2 }) },                            // lifted high
+      { t: 6, fn: card({ x: 0, y: 0, z: 1.209 }) },                          // 1 mm under the down one
+      { t: 7, fn: card(null) },
+    ],
+  })
+  // each ranger below 2 and above 1000 at some point, (0, 0, 0) ignored
+  const seen = consoleTuples(r.output).filter((t) => t.some((v) => v !== 0))
+  for (const k of [0, 1, 2]) {
+    const vs = seen.map((t) => t[k])
+    assert.ok(Math.min(...vs) < 2 && Math.max(...vs) > 1000, `ranger ${k}: ${Math.min(...vs)} to ${Math.max(...vs)}`)
+  }
+})
+
+await flightTest('slid across the floor by hand, the flow sums pass -50 and +50 both ways', async () => {
+  // sum the flow sensor's counts, leaving out any reading over 50 as a glitch
+  const src = `from flight import *
+import time
+time.sleep(3)
+x = y = 0
+while True:
+    dx, dy = get_data(FLOW)
+    x += dx if abs(dx) <= 50 else 0
+    y += dy if abs(dy) <= 50 else 0
+    print('x=%d y=%d' % (x, y))
+`
+  const inputs = []
+  // slide 10 cm/s: forward 15 cm, back 30, left 15, right 30 (a hand on the floor)
+  const legs = [[0, 0.01], [0, -0.01], [-0.01, 0], [0.01, 0]]
+  let t = 4, x = 0, y = 0
+  legs.forEach(([dx, dy], i) => {
+    for (let n = 0; n < (i % 2 ? 30 : 15); n++) {
+      x += dx; y += dy
+      const at = { x, y }
+      inputs.push({ t, fn: (w, d) => d.hold(at) })
+      t += 0.1
+    }
+  })
+  const r = await air(src, { seconds: t + 1, inputs })
+  const xs = [...r.output.matchAll(/x\s*=\s*(-?\d+)/g)].map((m) => Number(m[1]))
+  const ys = [...r.output.matchAll(/y\s*=\s*(-?\d+)/g)].map((m) => Number(m[1]))
+  assert.ok(Math.max(...xs) > 50 && Math.min(...xs) < -50, `x from ${Math.min(...xs)} to ${Math.max(...xs)}`)
+  assert.ok(Math.max(...ys) > 50 && Math.min(...ys) < -50, `y from ${Math.min(...ys)} to ${Math.max(...ys)}`)
+})
+
+await flightTest('held flat, then tipped left side down, then turned: the accelerometer and gyroscope read it', async () => {
+  const inputs = [
+    { t: 1.2, fn: (w, d) => d.hold({ z: 0.3 }) },
+    { t: 1.6, fn: (w, d) => d.hold({ roll: -0.6 }) },
+  ]
+  // turned by hand at about 2 rad/s, from 3.5 s
+  for (let n = 0; n < 30; n++) inputs.push({ t: 3.5 + n * 0.05, fn: (w, d) => d.hold({ heading: d.held.heading + 0.1 }) })
+  const r = await air(PRE + readAll + `time.sleep(1)
+print(read(ACCEL))
+time.sleep(1.5)
+print(read(ACCEL))
+print(read(GYRO))
+time.sleep(1.2)
+print(read(GYRO))
+print(read(RANGERS)[2])`, { seconds: 8, inputs })
+  assert.equal(r.error, undefined, r.output)
+  const [flat, tilted, still, turning] = consoleTuples(r.output)
+  assert.ok(Math.abs(flat[0]) <= 0.1 && Math.abs(flat[1]) <= 0.1 && flat[2] > 0.9, `flat ${flat}`)
+  // left side down: y goes negative
+  assert.ok(tilted[1] < -0.3 && tilted[2] > 0.7, `tilted ${tilted}`)
+  assert.ok(still.every((g) => Number.isInteger(g) && Math.abs(g) <= 300), `held still ${still}`)
+  assert.ok(turning.every(Number.isInteger) && turning[2] > 300, `turning ${turning}`)
+  // tipped 0.6 rad, the down ranger reads the slant to the floor
+  const down = Number(r.output.trim().split('\n').at(-1))
+  assert.ok(Math.abs(down - 310 / Math.cos(0.6)) < 15, `down ranger ${down} mm`)
+})
+
+await flightTest('let go above the floor it falls; the card is no obstacle to flight', async () => {
+  const r = await air(PRE + 'time.sleep(3)', {
+    seconds: 3,
+    inputs: [{ t: 0.5, fn: (w, d) => d.hold({ z: 0.5 }) }, { t: 1.5, fn: (w, d) => d.release() }],
+  })
+  assert.ok(r.trace.some((s) => s.z > 0.45), 'never lifted')
+  assert.ok(r.device.z < 0.001 && r.device.hits.list.some((h) => h.kind === 'clatter'), `ended at ${r.device.z} m`)
+  // a card held 0.8 m up, kept over the drone as it drifts; it flies on under it
+  const over = Array.from({ length: 50 }, (_, i) => ({ t: 0.5 + i * 0.2, fn: (w, d) => d.setCard({ x: d.x, y: d.y, z: 0.8 }) }))
+  const flown = await air(PRE + 'fly.take_off(0.5)\nfly.steady(1)\nprint(get_data(RANGERS)[1])\nfly.land()', { seconds: 15, inputs: over })
+  assert.equal(flown.error, undefined, flown.output)
+  // up: from the frame's top at 0.534 m to the card at 0.8 m
+  assert.ok(Math.abs(Number(flown.output.trim()) - 266) < 30, `up ${flown.output}`)
+})
+
 console.log('rooms')
 
 // An upright cylinder, as the rooms' table legs are: in world.json's shape.
