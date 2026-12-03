@@ -229,7 +229,11 @@ grow to go round what they hold when the camera is near, and pointer events make
 the same as a mouse. A drag's travel is read on the page: along an arrow as the page shows
 it, round a ring's middle when the ring faces the camera, along the ring where it was taken
 when it is seen edge on. The handles are drawn over everything; the card is a real part of
-the scene.
+the scene. With the handles shown and the view focused, the keyboard moves what they hold
+in the same frame: the arrow keys forward, back, left and right and Page Up and Page Down
+up and down, 2 cm a press; with Shift, 15 degrees a press about up (left and right), left
+(up and down, nose down for up) and forward (Page Up and Page Down); Home sets it level.
+The camera's arrow keys wait until the handles are hidden.
 
 **CodeX.** No physics. Its orientation comes from the user, a quaternion turning the board's
 own frame into the room's (`world/codex.js`): unturned it lies flat, face up. The rotation

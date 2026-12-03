@@ -1371,6 +1371,20 @@ with recorder:
       p = await points()
       await drag(p.rings.X, 0, 50)
       await settled('Math.abs(window.openCodeBot.device.sim.lastFrame.devices[0].roll) > 0.08', 'the roll ring did not tip it')
+      // the keyboard, the view focused: Home levels it, up three times slides it 6 cm forward,
+      // Shift and left turns it 15 degrees left
+      await page.focus('.sim-canvas')
+      await page.keyboard.press('Home')
+      await settled('Math.abs(window.openCodeBot.device.sim.lastFrame.devices[0].roll) < 0.02', 'Home did not level it')
+      const k0 = await air()
+      for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp')
+      await settled(`(() => { const s = window.openCodeBot.device.sim.lastFrame.devices[0]
+        const d = (s.x - ${k0.x}) * Math.cos(${k0.heading}) + (s.y - ${k0.y}) * Math.sin(${k0.heading})
+        return Math.abs(d - 0.06) < 0.01 })()`, 'the up arrow key did not slide it 2 cm a press')
+      await page.keyboard.press('Shift+ArrowLeft')
+      await settled(`(() => { const s = window.openCodeBot.device.sim.lastFrame.devices[0]
+        const d = Math.atan2(Math.sin(s.heading - ${k0.heading}), Math.cos(s.heading - ${k0.heading}))
+        return Math.abs(d - Math.PI / 12) < 0.03 })()`, 'Shift and the left key did not turn it 15 degrees left')
       await page.screenshot({ path: `${SHOT_DIR}/ocb-sim-codeair-handles.png` })
 
       // the card: ahead of the drone, and the front ranger reads it; taken away, it reads the room

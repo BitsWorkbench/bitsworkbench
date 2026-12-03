@@ -7,6 +7,10 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- The simulated CodeAIR can be moved by hand from the keyboard too: with the
+  move button on, the arrow keys and Page Up and Page Down slide and lift it
+  (or the reflector card), Shift with them turns and tips it, and Home sets
+  it level.
 - The simulated CodeAIR has its camera: the camera button in the simulator's
   bar shows what it sees in a corner of the view, live, looking straight
   down from under the drone's nose as the real one does.

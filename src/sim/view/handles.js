@@ -105,7 +105,8 @@ export class Handles {
     this.drawn = s
     // a world started again (reset, a new room) holds nothing and has no card:
     // the hand has let go, and the card goes back where it was
-    if (this.pose && !s.held && !this.drag) this.pose = null
+    // (a pose just asked for may not have reached the world yet: keys come fast)
+    if (this.pose && !s.held && !this.drag && performance.now() - this.askedAt > ASK_GRACE_MS) this.pose = null
     if (this.cardOn && !this.card) this.card = this._cardAhead()
     if (this.cardOn && !s.card) this.hand.card(this.card)
     this._place()
@@ -300,12 +301,7 @@ export class Handles {
   _start(hit, e, ray) {
     const what = hit.part === 'body' ? hit.what : this.target
     const s = this.drawn
-    const from = what === 'card'
-      ? { pos: new THREE.Vector3(this.card.x, this.card.y, this.card.z), q: quat(this.card.q) }
-      : (() => {
-          const p = this.pose ?? s
-          return { pos: new THREE.Vector3(p.x, p.y, p.z ?? 0), q: eulerQuat(p.heading, p.pitch ?? 0, p.roll ?? 0) }
-        })()
+    const from = this._from(what)
     const at = this._at()
     const frame = new THREE.Quaternion().setFromAxisAngle(WORLD_UP, at.heading)
     this.drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, at: performance.now(), part: hit.part, axis: hit.axis, what, from, centre: at.pos.clone(), frame }
@@ -387,6 +383,46 @@ export class Handles {
     return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height }
   }
 
+  // Where what the hand takes is now: the card's place, or the drone's pose
+  // (the hand's while it holds it, else as drawn). { pos, q }
+  _from(what) {
+    if (what === 'card') return { pos: new THREE.Vector3(this.card.x, this.card.y, this.card.z), q: quat(this.card.q) }
+    const p = this.pose ?? this.drawn
+    return { pos: new THREE.Vector3(p.x, p.y, p.z ?? 0), q: eulerQuat(p.heading, p.pitch ?? 0, p.roll ?? 0) }
+  }
+
+  // The keyboard, with the handles shown (view.js): the arrow keys slide what
+  // they hold forward, back, left and right, Page Up and Page Down lift and
+  // lower it, a step a press (held, again and again); with Shift they turn
+  // it, left and right its heading, up and down its pitch, Page Up and Page
+  // Down its roll; Home sets it level (the card upright). All in the
+  // handles' frame, as their arrows and rings. True if the key was the hand's.
+  key(e) {
+    if (!this.on || !this.drawn || e.ctrlKey || e.metaKey || e.altKey) return false
+    const k = HAND_KEYS[e.key]
+    const level = e.key === 'Home'
+    if (!k && !level) return false
+    e.preventDefault()
+    if (e.type !== 'keydown') return true
+    const what = this.target === 'card' && this.card ? 'card' : 'drone'
+    const { pos, q } = this._from(what)
+    const heading = this._at().heading
+    const frame = new THREE.Quaternion().setFromAxisAngle(WORLD_UP, heading)
+    if (level) {
+      const e2 = new THREE.Euler().setFromQuaternion(q, 'ZYX')
+      if (what === 'drone') q.setFromEuler(new THREE.Euler(0, 0, e2.z, 'ZYX'))
+      else q.copy(quat(this._cardAhead().q))
+    } else if (e.shiftKey) {
+      const [axis, sign] = k.turn
+      q.premultiply(new THREE.Quaternion().setFromAxisAngle(AXES[axis].clone().applyQuaternion(frame), sign * KEY_TURN))
+    } else {
+      const [axis, sign] = k.move
+      pos.addScaledVector(AXES[axis].clone().applyQuaternion(frame), sign * KEY_STEP)
+    }
+    this._apply(what, pos, q)
+    return true
+  }
+
   // The hand moves what it took to a position and a turn.
   _apply(what, pos, q) {
     if (what === 'card') {
@@ -395,6 +431,7 @@ export class Handles {
     } else {
       const e = new THREE.Euler().setFromQuaternion(q, 'ZYX')
       this.pose = { x: pos.x, y: pos.y, z: Math.max(FLOOR, pos.z), heading: e.z, pitch: e.y, roll: e.x }
+      this.askedAt = performance.now()
       this.hand.hold(this.pose)
     }
     this._place()
@@ -413,6 +450,23 @@ const arrowMid = (k) => RING * k + ARROW_GAP + ARROW / 2
 
 // The handles' own axes, in the heading's frame: forward, left, up.
 const AXES = { X: new THREE.Vector3(1, 0, 0), Y: new THREE.Vector3(0, 1, 0), Z: new THREE.Vector3(0, 0, 1) }
+
+// The keyboard's step (m) and turn (15 degrees) a press, and each key's
+// move and, with Shift, turn: [axis, sign]. Shift and up tips the nose down,
+// as the right-hand rule about left (Y) has it.
+const KEY_STEP = 0.02
+// How long a pose asked for may wait to show in the snapshots before the
+// hand counts as let go (a reset).
+const ASK_GRACE_MS = 1000
+const KEY_TURN = Math.PI / 12
+const HAND_KEYS = {
+  ArrowUp: { move: ['X', 1], turn: ['Y', 1] },
+  ArrowDown: { move: ['X', -1], turn: ['Y', -1] },
+  ArrowLeft: { move: ['Y', 1], turn: ['Z', 1] },
+  ArrowRight: { move: ['Y', -1], turn: ['Z', -1] },
+  PageUp: { move: ['Z', 1], turn: ['X', 1] },
+  PageDown: { move: ['Z', -1], turn: ['X', -1] },
+}
 
 // The ranger card: a thin, pale card, its width along its own x, its height
 // along its own y, edged so it shows against a pale floor.
