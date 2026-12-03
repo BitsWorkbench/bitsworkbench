@@ -1330,7 +1330,8 @@ with recorder:
     // wait for what the hand asked for to be where the world has the drone
     const settled = (test, what) => page.waitForFunction(test, null, { timeout: 10000 }).catch(async () => problems.push(`CodeAIR in hand: ${what} (${JSON.stringify(await air())})`))
     const rangers = async () => {
-      await page.evaluate(() => { window.__sim.out = ''; window.openCodeBot.device.run('from codeair import *\nfrom flight import *\nprint("R", get_data(RANGERS))\n') })
+      await page.evaluate(() => { window.__sim.out = ''; window.openCodeBot.device.run('from codeair import *\nfrom flight import *\nimport time\nr = get_data(RANGERS)\nfor i in range(100):\n    if None not in r:\n        break\n    time.sleep(0.05)\n    r = get_data(RANGERS)\nprint("R", r)\n') })
+      // (each ranger reports at its own rate: a first read may come before one has)
       await page.waitForFunction(() => /R \(/.test(window.__sim.out) && window.openCodeBot.device.state === 'ready', null, { timeout: 20000 }).catch(() => {})
       const m = await page.evaluate(() => /R \(([^)]*)\)/.exec(window.__sim.out)?.[1])
       return m ? m.split(',').map(Number) : null
