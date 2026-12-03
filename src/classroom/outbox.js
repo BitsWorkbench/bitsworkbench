@@ -21,14 +21,19 @@ export class Outbox {
     this.db = db
   }
 
-  /** Keep a write for `who`; returns its entry. */
-  put(who, endpoint, params, key = null) {
+  /**
+   * Keep a write for `who`; returns its entry. `base`: for a file, the
+   * class's version of it this computer last read or saved (null: none). A
+   * write taking the place of one waiting keeps that one's base: the edits
+   * all started from it.
+   */
+  put(who, endpoint, params, key = null, base = null) {
     return this._tx('readwrite', (s, done) => {
       s.getAll().onsuccess = (e) => {
         const old = key ? e.target.result.find((x) => x.who === who && x.key === key) : null
         const entry = old
           ? { ...old, endpoint, params: combine(old.endpoint === endpoint, endpoint, old.params, params), stuck: false, rev: old.rev + 1 }
-          : { who, key, endpoint, params, rev: 0 }
+          : { who, key, endpoint, params, base, rev: 0 }
         s.put(entry).onsuccess = (r) => done({ ...entry, id: r.target.result })
       }
     })
@@ -64,6 +69,27 @@ export class Outbox {
         const now = e.target.result
         if (now && now.rev === entry.rev) s.delete(entry.id).onsuccess = () => done(true)
         else done(false)
+      }
+    })
+  }
+
+  /**
+   * A file write was sent: let it go, or, if it changed since, keep the
+   * newer one with `change` ({ base }, or { key, path, base } to send it to
+   * another file). Resolves true if it went.
+   */
+  settle(entry, change) {
+    return this._tx('readwrite', (s, done) => {
+      s.get(entry.id).onsuccess = (e) => {
+        const now = e.target.result
+        if (!now) return done(true)
+        if (now.rev === entry.rev) {
+          s.delete(entry.id)
+          return done(true)
+        }
+        const { key = now.key, path = now.params.path, base } = change
+        s.put({ ...now, key, base, params: { ...now.params, path } })
+        done(false)
       }
     })
   }

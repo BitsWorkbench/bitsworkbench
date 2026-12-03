@@ -73,6 +73,8 @@ export class ClassStore {
       try {
         const row = (await this.classroom.call('get_work', { path }))[0]
         if (!row) throw new Error(`${path}: not found`)
+        // The version read here is what a save from here may go over (classroom.js, _sendFile).
+        this.classroom.see(path, row.updated_at)
         this.texts.set(path, row.text ?? '')
         return row.text ?? ''
       } catch (err) {

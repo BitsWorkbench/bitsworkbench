@@ -535,6 +535,11 @@ export default {
   'classroom.joinAgainToSee': 'Join again to see your assignments.',
   'classroom.joinAgainToSave': 'Join your class again to save this file there.',
   'classroom.waiting': { one: '{count} change waiting to send to your class', other: '{count} changes waiting to send to your class' },
+  // A class file changed on another computer while this one had unsent work: both are kept.
+  // copyName goes in the copy's file name: "robot (from this computer).py".
+  'classroom.copyName': 'from this computer',
+  'classroom.keptBoth': 'Your work from this computer is saved as {copy}',
+  'classroom.keptBothDetail': '{file} has newer work saved from another computer, so it stays as it is. Nothing was lost.',
   'classroom.refused': 'Your class could not take one of your changes. It is kept on this computer.',
   'classroom.openFailed': 'Could not open {title}',
   'classroom.noRemove': 'Your class keeps its files: ask your teacher to rename or remove one.',

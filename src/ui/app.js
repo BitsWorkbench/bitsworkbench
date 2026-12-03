@@ -1989,6 +1989,19 @@ export class App {
     })
     c.addEventListener('left', (e) => this._leftClass(e.detail))
     c.addEventListener('refused', () => toast({ kind: 'warn', title: t('classroom.refused') }))
+    // Newer work saved on another computer: this computer's went beside it, and the student goes on in that copy.
+    c.addEventListener('kept-both', (e) => {
+      const { path, copy } = e.detail
+      const f = this.openFile
+      if (f?.store === 'class' && f.folder === c.who && f.path === path) {
+        clearTimeout(this._saveTimer)
+        this._moveLayout(f, { ...f, path: copy }, true)
+        this._setOpenFile({ ...f, path: copy })
+        this._save(false)
+      }
+      toast({ kind: 'warn', title: t('classroom.keptBoth', { copy: copy.split('/').pop() }), detail: t('classroom.keptBothDetail', { file: path.split('/').pop() }) })
+      if (!$('files-panel').hidden) this._renderFiles()
+    })
     // A shared computer, a new tab: the last student's class file does not stay on screen.
     const f = this.openFile
     if (f?.store === 'class' && !this._classStore(f) && c.shared) await this._dropClassFile(f.folder)

@@ -60,6 +60,11 @@ const sha = (text) => createHash('sha256').update(text).digest('hex')
 export async function startClassroom({ port = 4191, data = classData() } = {}) {
   const state = { ...data, requests: [], sessions: new Map(), writes: new Map(), refused: [], packReads: [] }
   state.expire = () => state.sessions.clear()
+  // A file's version: its save time, never the same twice.
+  let clock = 0
+  state.stamp = () => new Date((clock = Math.max(Date.now(), clock + 1))).toISOString()
+  /** A save from another computer, as the student's other session would make. */
+  state.saveElsewhere = (who, path, text) => ((state.work[who] ??= {})[path] = { text, updated_at: state.stamp() })
   state.calls = (endpoint) => state.requests.filter((r) => r.endpoint === endpoint)
 
   const server = createServer(async (req, res) => {
@@ -174,7 +179,7 @@ export async function startClassroom({ port = 4191, data = classData() } = {}) {
       }
       case 'save_work':
         if (typeof p.path !== 'string' || p.path.length > 256 || typeof p.text !== 'string' || p.text.length > 65536) return fail(400, 'invalid_params')
-        mine('work')[p.path] = { text: p.text, updated_at: new Date().toISOString() }
+        mine('work')[p.path] = { text: p.text, updated_at: state.stamp() }
         return rows([])
       case 'get_feedback':
         return rows(state.feedback[who] ?? [])

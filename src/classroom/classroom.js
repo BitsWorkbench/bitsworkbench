@@ -23,10 +23,12 @@ import { ClassroomClient, ClassroomError } from './client.js'
 import { Outbox } from './outbox.js'
 import { mergeGoals, sameGoals } from './goals.js'
 import { PackError } from '../learn/pack.js'
+import { t } from '../i18n/index.js'
 
 const DEVICE = 'opencodebot.classroom.v1' // { code, className, shared, subject: { key, label } | null }
 const SESSION = 'opencodebot.classroom.session.v1' // { token, code, key, label, className, packs, hand, lapsed }
 const TAGS = 'opencodebot.classroom.packTags.v1' // { 'PACK/part': ETag of the copy kept }
+const SEEN = 'opencodebot.classroom.seen.v1' // { who: { path: the class's version (updated_at) last read or saved here } }
 /** The service allows 20 writes a minute a session; this leaves room. */
 export const WRITES_A_MINUTE = 18
 /** How long after a change its write waits for more: a pause in typing, and progress a little sooner. */
@@ -165,7 +167,11 @@ export class Classroom extends EventTarget {
     this._packList = null
     this.store?.removeItem(SESSION)
     if (token) this.client.end(token).catch(() => {})
-    if (shared) await this.library.forgetScope(`@class/${key}/`)
+    if (shared) {
+      await this.library.forgetScope(`@class/${key}/`)
+      // Writes still waiting keep their own versions, so the rule above holds when they go.
+      this._unsee(key)
+    }
     this.dispatchEvent(new Event('change'))
     this.dispatchEvent(new CustomEvent('left', { detail: { who: key, shared, packs } }))
     return { left: true }
@@ -231,9 +237,9 @@ export class Classroom extends EventTarget {
   // ------------------------------------------------------------ writing
 
   /** Keep a write for this student and send it after `wait` ms (sooner if something else sends). */
-  async write(endpoint, params, key = null, wait = 0) {
+  async write(endpoint, params, key = null, wait = 0, base = null) {
     if (!this.who) throw new ClassroomError('session_expired', 401)
-    await this.outbox.put(this.who, endpoint, params, key)
+    await this.outbox.put(this.who, endpoint, params, key, base)
     this.dispatchEvent(new Event('pending'))
     this._later(wait)
   }
@@ -305,6 +311,11 @@ export class Classroom extends EventTarget {
       const wait = this._slot()
       if (wait) return this._backOff(wait, true)
       try {
+        if (e.endpoint === 'save_work') {
+          await this._sendFile(token, e, keepalive)
+          this._used(token)
+          continue
+        }
         const small = JSON.stringify(e.params).length < 60_000
         await this.client.call(token, e.endpoint, e.params, { keepalive: keepalive && small })
         this._used(token)
@@ -321,6 +332,80 @@ export class Classroom extends EventTarget {
     this.dispatchEvent(new Event('pending'))
     // A change made while the last went out: it goes after the usual pause.
     if ((await this.outbox.pending(key)).some((e) => !e.stuck)) this._later(SAVE_PAUSE_MS)
+  }
+
+  /**
+   * Send a file's save, never over newer work: when the class's copy is not
+   * the version this computer last read or saved (the student saved it from
+   * another computer since), this one is saved beside it, as "name (from
+   * this computer).py", and the class's copy is left as it is.
+   */
+  async _sendFile(token, e, keepalive) {
+    const { path, text } = e.params
+    const there = (await this.client.call(token, 'get_work', { path }))[0] ?? null
+    if (there && there.text === text) {
+      // Already there (a save whose answer was lost): nothing to send.
+      this.see(path, there.updated_at)
+      if (!(await this.outbox.settle(e, { base: there.updated_at }))) this._later(SAVE_PAUSE_MS)
+      return
+    }
+    if (there && there.updated_at !== (e.base ?? null)) {
+      const copy = await this._freeCopy(token, path)
+      await this.client.call(token, 'save_work', { path: copy, text }, { keepalive: keepalive && text.length < 60_000 })
+      const saved = await this._version(token, copy, text)
+      this.see(copy, saved)
+      // Edits made here since go to the copy too, never over the newer work.
+      await this.outbox.settle(e, { key: `work:${copy}`, path: copy, base: saved })
+      this.dispatchEvent(new CustomEvent('kept-both', { detail: { path, copy } }))
+      return
+    }
+    await this.client.call(token, 'save_work', { path, text }, { keepalive: keepalive && text.length < 60_000 })
+    const saved = await this._version(token, path, text)
+    if (saved) this.see(path, saved)
+    // A change made while this went out started from what was just saved (or, if another save came between, from before).
+    await this.outbox.settle(e, { base: saved ?? e.base ?? null })
+  }
+
+  /** The class's version of a file just saved, if it still holds `text` (else null: another save came between). */
+  async _version(token, path, text) {
+    try {
+      const row = (await this.client.call(token, 'get_work', { path }))[0]
+      return row?.text === text ? row.updated_at : null
+    } catch {
+      return null
+    }
+  }
+
+  /** A name beside `path` not in use: "name (from this computer).py", then with 2, 3, ... */
+  async _freeCopy(token, path) {
+    const taken = new Set((await this.client.call(token, 'list_work')).map((r) => r.path))
+    const slash = path.lastIndexOf('/') + 1
+    const [, stem, ext = ''] = path.slice(slash).match(/^(.*?)(\.[^.]*)?$/)
+    const words = t('classroom.copyName')
+    for (let n = 1; ; n++) {
+      const tag = n === 1 ? ` (${words})` : ` (${words} ${n})`
+      const name = `${path.slice(0, slash)}${stem.slice(0, MAX_PATH - slash - tag.length - ext.length)}${tag}${ext}`
+      if (!taken.has(name)) return name
+    }
+  }
+
+  /** The class's version of a file this computer last read or saved, or null. */
+  seenOf(path) {
+    return read(this.local, SEEN)?.[this.who]?.[path] ?? null
+  }
+
+  see(path, version) {
+    if (!this.who || !version) return
+    const all = read(this.local, SEEN) ?? {}
+    all[this.who] = { ...all[this.who], [path]: version }
+    write(this.local, SEEN, all)
+  }
+
+  /** Forget the versions seen for a student (they left a shared computer). */
+  _unsee(who) {
+    const all = read(this.local, SEEN) ?? {}
+    delete all[who]
+    write(this.local, SEEN, all)
   }
 
   /** 0 if a write may go now (and counts it), else how long until one may. */
@@ -359,7 +444,7 @@ export class Classroom extends EventTarget {
   async saveWork(path, text) {
     if (path.length > MAX_PATH) throw new ClassroomError('path_too_long')
     if (text.length > MAX_TEXT) throw new ClassroomError('too_large')
-    await this.write('save_work', { path, text }, `work:${path}`, SAVE_PAUSE_MS)
+    await this.write('save_work', { path, text }, `work:${path}`, SAVE_PAUSE_MS, this.seenOf(path))
   }
 
   // ------------------------------------------------------------ packs and progress

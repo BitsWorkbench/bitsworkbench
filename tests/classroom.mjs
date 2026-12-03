@@ -187,6 +187,27 @@ check((await page.evaluate(() => window.openCodeBot.stores.class.read('offline.p
 await context.setOffline(false)
 check(await untilNode(() => work('s-ana', 'offline.py')?.includes('from the bus')), 'back online, it is sent')
 
+// Old work waiting here never overwrites newer work saved on another computer: both are kept.
+fake.state.saveElsewhere('s-ana', 'both.py', 'first = 1\n')
+await page.evaluate(() => window.openCodeBot.stores.class.read('both.py'))
+await context.setOffline(true)
+await page.evaluate(() => window.openCodeBot.stores.class.write('both.py', 'from = "this computer"\n'))
+fake.state.saveElsewhere('s-ana', 'both.py', 'from = "the other computer"\n')
+await context.setOffline(false)
+const copy = 'both (from this computer).py'
+check(await untilNode(() => work('s-ana', copy) === 'from = "this computer"\n'), 'old work sent late is kept beside the newer copy, under a new name')
+check(work('s-ana', 'both.py') === 'from = "the other computer"\n', 'and the newer work saved elsewhere is untouched')
+check(await until((msg) => [...document.querySelectorAll('.toast-title')].some((e) => e.textContent === msg), (en['classroom.keptBoth'] ?? '').replace('{copy}', copy)), 'the student is told, in words')
+// Sent once more after that: no copy of a copy, and the server's newer text still stands.
+await page.evaluate(() => window.openCodeBot.classroom.flush())
+await page.waitForTimeout(500)
+check(Object.keys(fake.state.work['s-ana']).filter((p) => p.startsWith('both')).length === 2, 'one copy, not more')
+// A save after reading the newer copy goes over it, as an ordinary save.
+await page.evaluate(() => window.openCodeBot.stores.class.read('both.py'))
+await page.evaluate(() => window.openCodeBot.stores.class.write('both.py', 'merged = True\n'))
+await page.evaluate(() => window.openCodeBot.classroom.flush())
+check(await untilNode(() => work('s-ana', 'both.py') === 'merged = True\n'), 'once this computer has read the newer work, saving over it is an ordinary save')
+
 fake.state.expire()
 await page.evaluate(() => window.openCodeBot.stores.class.write('later.py', 'v = 1\n'))
 check(await until(() => window.openCodeBot.classroom.lapsed), 'a session that ran out lapses')
@@ -249,6 +270,30 @@ const kept = await page.evaluate(() => new Promise((resolve) => {
   }
 }))
 check(!kept.some((k) => k.startsWith('@class/s-ben/')) && kept.some((k) => k.startsWith('@class/s-ana/')), 'leaving a shared computer takes that student\'s progress with them')
+
+// Leave anyway, on a shared computer, with work unsent: when it goes, it still never overwrites newer work.
+const joinBen = async () => {
+  if ((await page.getAttribute('#learn-drawer', 'data-open')) !== 'true') await page.click('#btn-learn')
+  await page.click('#class-section [data-class-join]')
+  await page.click('#class-dialog .class-name:has-text("Ben T.")')
+  await page.fill('#class-pin', '4321')
+  await page.click('#class-dialog button[type="submit"]')
+  await until(() => window.openCodeBot.classroom.joined && window.openCodeBot.classroom.who === 's-ben')
+}
+fake.state.saveElsewhere('s-ben', 'ben.py', 'one = 1\n')
+await joinBen()
+await page.evaluate(() => window.openCodeBot.stores.class.read('ben.py'))
+await context.setOffline(true)
+await page.evaluate(() => window.openCodeBot.stores.class.write('ben.py', 'two = 2\n'))
+await page.click('#class-section [data-class-leave]')
+await page.click('#modal button[value="ok"]')
+await page.waitForSelector('#modal[open] button[value="ok"]')
+await page.click('#modal button[value="ok"]') // Leave anyway
+await until(() => !window.openCodeBot.classroom.session)
+fake.state.saveElsewhere('s-ben', 'ben.py', 'three = 3\n')
+await context.setOffline(false)
+await joinBen()
+check(await untilNode(() => work('s-ben', 'ben (from this computer).py') === 'two = 2\n') && work('s-ben', 'ben.py') === 'three = 3\n', 'work left unsent by Leave anyway is kept beside newer work when it goes, never over it')
 
 check(elsewhere.size === 0, `nothing went anywhere but the app's site and the class${elsewhere.size ? ': ' + [...elsewhere].join('; ') : ''}`)
 
