@@ -7,6 +7,13 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A Data tab beside the terminal shows what a program sends through CodeAIR's
+  data pipe, from a real CodeAIR on USB or a simulated board: live charts
+  (a line per series, the last five seconds or the whole run, saved as a
+  spreadsheet), pictures such as camera frames (the newest large, the ones
+  before in a strip, saved as PNG) and messages. It appears, open, the first
+  time data comes; after that a dot says new data came. With the side made
+  wide enough, the terminal and the data can sit side by side.
 - A simulated CodeAIR's `pipe.chart()`, `pipe.text()` and `pipe.image()` no
   longer print scrambled characters in the terminal: they send the same data
   a real CodeAIR does, ready for a data panel. The simulated CodeX and CodeBot
