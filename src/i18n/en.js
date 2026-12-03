@@ -578,6 +578,8 @@ export default {
   'learn.demoGoal': 'A guided tour: build a program that drives CodeBot, step by step, in the simulator.',
   'learn.packsNone':'No mission packs for {device} yet. Open a pack file to add one.',
   'learn.localBadge': 'Local file',
+  'learn.comingSoon': 'Coming soon',
+  'learn.comingSoonDetail': 'This mission pack is not ready yet. Try the demo or a quick start.',
   'learn.openFile': '📂 Open a pack file…',
   'learn.opened': 'Opened “{title}”',
   'learn.added': 'Added “{title}” to your mission packs',

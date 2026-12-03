@@ -100,6 +100,7 @@ await page.goto(`${BASE}?device=loopback`, { waitUntil: 'networkidle' })
 await page.evaluate(async () => {
   localStorage.clear()
   localStorage.setItem('opencodebot.welcome.v1', 'off')
+  localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
   localStorage.setItem('opencodebot.device.v1', 'codebot')
   await new Promise((r) => {
     const req = indexedDB.deleteDatabase('opencodebot-learn')

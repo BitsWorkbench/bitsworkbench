@@ -103,6 +103,7 @@ for (const [name, width, height, touch, motion = 'no-preference'] of SIZES) {
   await page.goto(BASE, { waitUntil: 'networkidle' })
   await page.evaluate(() => {
     localStorage.setItem('opencodebot.welcome.v1', 'off')
+    localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
     localStorage.setItem('opencodebot.device.v1', 'codex')
   })
   await page.reload({ waitUntil: 'networkidle' })

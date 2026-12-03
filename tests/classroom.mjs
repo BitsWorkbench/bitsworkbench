@@ -61,6 +61,7 @@ await page.evaluate(async () => {
   localStorage.clear()
   sessionStorage.clear()
   localStorage.setItem('opencodebot.welcome.v1', 'off')
+  localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
   localStorage.setItem('opencodebot.device.v1', 'codebot')
   for (const db of ['opencodebot-learn', 'opencodebot-classroom', 'opencodebot-browser-files']) {
     await new Promise((r) => { const q = indexedDB.deleteDatabase(db); q.onsuccess = q.onerror = q.onblocked = r })

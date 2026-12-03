@@ -78,6 +78,7 @@ await page.goto(`${BASE}?device=loopback`, { waitUntil: 'networkidle' })
 await page.evaluate(() => {
   localStorage.clear()
   localStorage.setItem('opencodebot.welcome.v1', 'off')
+  localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
   localStorage.setItem('opencodebot.device.v1', 'codebot')
 })
 await page.reload({ waitUntil: 'networkidle' })
