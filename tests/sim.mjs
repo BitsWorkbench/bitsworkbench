@@ -1417,6 +1417,32 @@ except TypeError:
   assert.equal(ro, 'read-only')
 })
 
+// A slow page (software drawing on a busy machine): take() spins on sleep(0)
+// while it waits, thousands of times, and those branches must not reach the
+// program's clock. The VM charges branches in batches of 1000 (5 ms), so
+// before release() dropped the count run up while waiting, what came after
+// take() (here a loop of 600 branches, under a batch) could set off a batch
+// early and cost 5 ms more.
+await test('CodeAIR\'s camera: a frame costs 25 ms however long the page takes to draw it', async () => {
+  const r = await runHeadless({
+    kind: 'codeair', env: 'empty', seconds: 10, source: CAM_PRE + `ms = []
+for i in range(6):
+    t0 = time.monotonic_ns()
+    camera.take()
+    for _ in range(600):
+        pass
+    ms.append((time.monotonic_ns() - t0) // 1000)
+print(ms)
+`,
+    setup: (w, d) => {
+      w.onTick(() => { d.z = 0.5; d.vz = 0 })
+      d.camera.onRequest = (req) => setTimeout(() => d.camera.deliver(req.id, null), 150 + 50 * (req.id % 3))
+    },
+  })
+  assert.equal(r.error, undefined, r.output)
+  assert.equal(r.output.trim(), '[25000, 25000, 25000, 25000, 25000, 25000]', 'each take() in microseconds')
+})
+
 await test('CodeAIR\'s camera: the top of the picture is ahead, its left the drone\'s left', async () => {
   const r = await camAir(`camera.reconfigure(pixel_format=espcamera.PixelFormat.GRAYSCALE)
 f = camera.take()

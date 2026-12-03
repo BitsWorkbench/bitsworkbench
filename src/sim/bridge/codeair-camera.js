@@ -26,14 +26,14 @@ export function cameraCalls(air, engine) {
     // a frame w x h, grey or RGB565, of the drone where it is now
     // (waiting for it, the program's own steps cost no simulated time)
     cam_request(w, h, gray) {
-      engine.held = true
+      engine.hold()
       air.camera.request(w, h, !!gray)
     },
     // the frame asked for, as hex, or '' while it is coming
     cam_frame() {
       const px = air.camera.take()
       if (!px) return ''
-      engine.held = false
+      engine.release()
       c(TAKE_US)
       return toHex(px)
     },

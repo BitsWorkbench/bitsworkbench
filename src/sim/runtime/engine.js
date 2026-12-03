@@ -72,6 +72,19 @@ export class Engine {
     if (us > 0) this.world.advance(us)
   }
 
+  // The program waits on the page (a camera frame drawn): its bytecodes cost
+  // no simulated time until release(). The VM counts branches in batches of
+  // hookPeriod, so release() also drops the count it has run up while
+  // waiting, which would otherwise be charged at the next batch: the wait is
+  // free however long the page took. (The few branches before hold() since
+  // the last batch go with it, as they would at any batch that came mid-wait.)
+  hold() { this.held = true }
+
+  release() {
+    this.held = false
+    this.mp?._module?._sim_set_hook_period?.(this.hookPeriod)
+  }
+
   _shouldYield() {
     if (this._interruptDue() || this.paused || this.stepPending) return true
     if (this.now() - this._lastYieldWall >= FRAME_MS) return true
