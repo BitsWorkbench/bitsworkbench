@@ -1048,6 +1048,30 @@ kbd {
   .help-tab[aria-selected='true'] { box-shadow: inset 0 -4px 0 var(--green); }
   .help-pages { padding: 16px 18px 24px; }
 }
+/* My class (classroom/ui.js), first in Learn, set apart below by a rule. */
+.class-section { margin: 0 0 22px; padding-bottom: 18px; border-bottom: 2px solid var(--line); }
+.class-you { margin: 4px 0; color: var(--ink-soft); }
+.class-sub { margin: 14px 0 6px; font-size: 15px; color: var(--ink); }
+.class-note { list-style: none; color: var(--ink-soft); }
+.class-feedback { padding-left: 0; margin: 0; }
+.class-feedback li { list-style: none; padding: 8px 10px; margin-bottom: 6px; border-radius: 10px; background: var(--paper-2); }
+.class-comment { margin: 4px 0 0; white-space: pre-wrap; }
+.class-score { color: var(--green-deep); font-weight: 700; }
+.class-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.class-lapsed, .class-waiting { padding: 8px 10px; border-radius: 10px; background: var(--gold-soft); }
+.class-assignment { padding: 10px 12px; }
+/* Joining: one step at a time in its own dialog. */
+.class-label { display: block; font-weight: 700; margin: 10px 0 4px; }
+.class-input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 12px; font-size: 20px; letter-spacing: 0.06em; border: 2px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--ink); }
+.class-input:focus { outline: 3px solid var(--green-soft); border-color: var(--green-deep); }
+.class-hint { margin: 4px 0 0; color: var(--ink-soft); font-size: 14px; }
+.class-check { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-weight: 600; }
+.class-check input { width: 20px; height: 20px; }
+.class-problem { min-height: 1.6em; margin: 10px 0 0; color: #a33a1a; font-weight: 600; }
+.class-problem:empty { min-height: 0; }
+.modal .class-names { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; max-height: 50vh; overflow-y: auto; }
+.class-name { min-height: 44px; }
+
 /* The mission packs, set apart: space above, a rule, a title with its cap. */
 .learn-packs { margin-top: 30px; padding-top: 18px; border-top: 2px solid var(--line); }
 .learn-packs-title { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-size: 19px; color: var(--green-deep); }
