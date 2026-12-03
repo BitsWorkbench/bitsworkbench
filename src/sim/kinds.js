@@ -4,13 +4,13 @@
 import { t } from '../i18n/index.js'
 
 export const KINDS = {
-  codebot: { env: 'gym', view: '3d', python: ['common', 'codebot'] },
+  codebot: { env: 'gym', view: '3d', python: ['common', 'pipe', 'codebot'] },
   // CodeX is held, not driven: its world is empty, and the view shows it in
   // the showroom (view.js), as CodeSpace's simulator does
   // `sounds`: the files in a CodeX's sounds/ folder as it ships (Firia Labs'
   // labs-demos repository, codex/stock_sounds/): spoken words, then music.
   codex: {
-    env: 'empty', room: 'showroom', view: 'codex', python: ['common', 'radio', 'codex'],
+    env: 'empty', room: 'showroom', view: 'codex', python: ['common', 'radio', 'pipe', 'codex'],
     sounds: [
       'a', 'b', 'button', 'codetrek', 'codex', 'display', 'down', 'led', 'left', 'mic', 'no', 'off', 'okay', 'on',
       'power', 'right', 'up', 'yes', 'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',

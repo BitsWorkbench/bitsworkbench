@@ -21,10 +21,19 @@ def runtime_us():
     return _sim.runtime_us()
 
 
-def console_bytes(data):
-    if isinstance(data, str):
-        data = data.encode()
-    sys.stdout.write(bytes(data).decode("latin-1"))
+class _ConsoleBytes:
+    """Bytes to the console as they are, as the C function writes them: the
+    embedded data pipe's records are binary. An object, not a function, so
+    `write = console_bytes` in a class (embedded_data.ConsoleWriter) stays
+    unbound, as the C function does."""
+
+    def __call__(self, data):
+        if isinstance(data, str):
+            data = data.encode()
+        sys.stdout.buffer.write(data)
+
+
+console_bytes = _ConsoleBytes()
 
 
 def crc32(init_crc, buffer):
