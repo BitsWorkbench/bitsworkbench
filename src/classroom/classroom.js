@@ -67,7 +67,11 @@ export class Classroom extends EventTarget {
     this._packList = null
     library.scopeOf = (id) => this.scopeOf(id)
     library.onChange = (change) => this._progressChanged(change).catch((err) => console.warn('classroom: progress', err))
-    win.addEventListener?.('online', () => this.flush())
+    // Back online: a wait for the network ends now (a wait the write limit asked for does not).
+    win.addEventListener?.('online', () => {
+      if (!this._limited) this._hold = 0
+      this.flush()
+    })
     // The app saves the open file and flushes as the page is hidden; this is the last chance.
     win.addEventListener?.('pagehide', () => this.flush({ keepalive: true }))
     if (this.joined) this._later(1000)
@@ -255,9 +259,10 @@ export class Classroom extends EventTarget {
     }, due - Date.now())
   }
 
-  /** Wait at least `ms` before sending again. */
-  _backOff(ms) {
+  /** Wait at least `ms` before sending again; `limited`: for the write limit, not the network. */
+  _backOff(ms, limited = false) {
     this._hold = Date.now() + ms
+    this._limited = limited
     clearTimeout(this._timer)
     this._timer = null
     this._later(ms)
@@ -298,14 +303,14 @@ export class Classroom extends EventTarget {
     for (const e of entries) {
       if (this.session?.token !== token) return // left, or someone else joined
       const wait = this._slot()
-      if (wait) return this._backOff(wait)
+      if (wait) return this._backOff(wait, true)
       try {
         const small = JSON.stringify(e.params).length < 60_000
         await this.client.call(token, e.endpoint, e.params, { keepalive: keepalive && small })
         this._used(token)
       } catch (err) {
         if (ended(err)) return this._lapse(token)
-        if (err.passing) return this._backOff(err.code === 'rate_limited' ? 60_000 : RETRY_MS)
+        if (err.passing) return err.code === 'rate_limited' ? this._backOff(60_000, true) : this._backOff(RETRY_MS)
         // Refused for good: kept, set aside, and the rest still go.
         await this.outbox.setAside(e)
         this.dispatchEvent(new CustomEvent('refused', { detail: { endpoint: e.endpoint, params: e.params } }))
