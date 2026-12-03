@@ -7,6 +7,10 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A simulated CodeAIR's `pipe.chart()`, `pipe.text()` and `pipe.image()` no
+  longer print scrambled characters in the terminal: they send the same data
+  a real CodeAIR does, ready for a data panel. The simulated CodeX and CodeBot
+  can send it too, with CodeAIR's `embedded_data` module.
 - A simulated CodeBot that drives into a wall at 50% power or more no longer
   stops dead: its wheels slip and keep spinning, a little slower, as a real
   one's do on a school's floors (below that they stall). Its encoders count

@@ -1094,6 +1094,49 @@ await flightTest('CodeAIR\'s factory program pairs with a CodeX remote by infrar
   assert.ok(air.device.z < 0.02 && air.device.y > 0.15, `it ended at z ${air.device.z.toFixed(2)}, y ${air.device.y.toFixed(2)}`)
 })
 
+// The embedded data pipe: a program's charts, messages and pictures reach the
+// page as records, the same bytes a real CodeAIR sends, with the terminal
+// showing only what was printed (no CR slipped into a record, no stray bytes).
+await flightTest('CodeAIR sends charts and text through codeair.pipe', async () => {
+  const r = await runHeadless({ kind: 'codeair', seconds: 5, source: [
+    'from codeair import *', 'import time', 'print("before")',
+    'for i in range(3):', '    pipe.chart("alt", i * 0.5, "z")', '    time.sleep(0.1)',
+    'pipe.chart("imu", [(1.0, 10), (-2.0, 20)])', 'pipe.text("hello")', 'print("after")', '',
+  ].join('\n') })
+  assert.ok(r.ok, r.error?.message)
+  assert.equal(r.output, 'before\nafter\n')
+  const charts = r.records.filter((x) => x.type === 'chart')
+  assert.deepEqual(charts.slice(0, 3).map((c) => [c.name, c.series, c.points[0][0]]), [['alt', 'z', 0], ['alt', 'z', 0.5], ['alt', 'z', 1]])
+  assert.ok(charts[1].points[0][1] - charts[0].points[0][1] >= 100, 'the points carry the device clock, 100 ms apart')
+  assert.deepEqual(charts[3].points, [[1, 10], [-2, 20]])
+  assert.deepEqual(r.records.at(-1), { type: 'text', text: 'hello' })
+})
+
+await test('CodeX sends a bitmap and a chart through embedded_data', async () => {
+  const r = await runHeadless({ kind: 'codex', seconds: 5, source: [
+    'from codex import *', 'from embedded_data import EmbeddedDataPipe', 'from bitmap import Bitmap',
+    'pipe = EmbeddedDataPipe()', 'b = Bitmap(3, 2)', 'b.fill((255, 0, 0))', 'b.set_pixel(2, 1, (0, 0, 255))',
+    'pipe.image(b)', 'pipe.chart("light", 3)', 'print("done")', '',
+  ].join('\n') })
+  assert.ok(r.ok, r.error?.message)
+  assert.equal(r.output, 'done\n')
+  const [img, chart] = r.records
+  assert.equal(img.type, 'image')
+  assert.deepEqual([img.width, img.height, img.bpp], [3, 2, 16])
+  assert.deepEqual(Array.from(img.pixels), [0xf8, 0, 0xf8, 0, 0xf8, 0, 0xf8, 0, 0xf8, 0, 0x00, 0x1f])
+  assert.deepEqual([chart.name, chart.points[0][0]], ['light', 3])
+})
+
+await test('CodeBot sends chart points through embedded_data', async () => {
+  const r = await runHeadless({ kind: 'codebot', seconds: 5, source: [
+    'from botcore import *', 'from embedded_data import EmbeddedDataPipe',
+    'pipe = EmbeddedDataPipe()', 'pipe.chart("ls", [(1, 10), (2, 20)], "left")', 'print("done")', '',
+  ].join('\n') })
+  assert.ok(r.ok, r.error?.message)
+  assert.equal(r.output, 'done\n')
+  assert.deepEqual(r.records, [{ type: 'chart', name: 'ls', kind: 'line', series: 'left', points: [[1, 10], [2, 20]] }])
+})
+
 function delay(ms) { return new Promise((r) => setTimeout(r, ms)) }
 // Waits until `ok()` holds, failing after `ms`.
 async function until(ok, ms = 10000) {

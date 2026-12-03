@@ -38,7 +38,7 @@ export const REQUIRED_METHODS = ['connect', 'disconnect', 'run', 'stop', 'sendRa
 export const REQUIRED_PROPS = ['kind', 'supported', 'isConnected', 'state', 'targetId']
 
 /** Events a DeviceTarget dispatches (CustomEvent, payload in `detail`). */
-export const EVENTS = ['state', 'device', 'data', 'notice', 'progress', 'program-error']
+export const EVENTS = ['state', 'device', 'data', 'notice', 'progress', 'program-error', 'pipe', 'pipe-progress']
 
 const kinds = new Map()
 
