@@ -522,7 +522,7 @@ const PRE = 'from codeair import *\nfrom flight import *\nimport time\n'
 
 await flightTest('take off, hold, and land, with its own motion commander', async () => {
   let top = 0
-  const r = await air(PRE + 'fly.take_off(0.5)\nfly.steady(2)\nprint(round(get_data(RANGERS)[2] / 1000, 1))\nfly.land()\nfly.steady(1)', {
+  const r = await air(PRE + 'get_data(RANGERS)\nfly.take_off(0.5)\nfly.steady(2)\nprint(round(get_data(RANGERS)[2] / 1000, 1))\nfly.land()\nfly.steady(1)', {
     setup: (w, d) => w.onTick(() => { if (w.timeUs > 6e6 && w.timeUs < 7e6) top = Math.max(top, d.z) }),
   })
   assert.equal(r.error, undefined, r.output)
@@ -619,6 +619,51 @@ await flightTest('a wall stops it, and the rangers see the room', async () => {
   assert.ok(Number(second) < 60, `front at the wall ${second}`)
   const far = Math.max(...r.trace.map((s) => s.y))
   assert.ok(far < 2 - 0.06 && far > 1.85, `got to ${far}`)
+})
+
+// The motion commander's safety limits: one move flies at most 5 m at any
+// speed, the height target stays at or under 2 m, and a landing comes all the
+// way down before the motors stop. A big room, so no wall cuts a move short.
+const open = () => Environment.empty(80)
+const across = (r) => Math.max(...r.trace.map((s) => Math.hypot(s.x, s.y)))
+// The fastest it came down while more than 5 cm up (below that, the last
+// touch after the motors stop is a drop of a centimetre or two).
+const fastestFall = (r) => {
+  let fastest = 0
+  for (let i = 1; i < r.trace.length; i++) {
+    if (r.trace[i].z > 0.05) fastest = Math.max(fastest, (r.trace[i - 1].z - r.trace[i].z) / 0.02)
+  }
+  return fastest
+}
+
+await flightTest('a long move stops at 5 m, at the speed asked', async () => {
+  const r = await air(PRE + 'fly.take_off(0.5)\nfly.forward(50)\nfly.land()', { env: open(), seconds: 40 })
+  assert.equal(r.error, undefined, r.output)
+  const far = across(r)
+  assert.ok(far > 4.6 && far < 5.3, `flew ${far.toFixed(2)} m`)
+})
+
+await flightTest('a long slow move stops at 5 m too', async () => {
+  const r = await air(PRE + 'fly.take_off(0.5)\nfly.forward(20, 0.05)\nfly.land()', { env: open(), seconds: 115 })
+  assert.equal(r.error, undefined, r.output)
+  const far = across(r)
+  assert.ok(far > 4.6 && far < 5.3, `flew ${far.toFixed(2)} m`)
+})
+
+await flightTest('climbs stop at the 2 m ceiling', async () => {
+  const r = await air(PRE + 'fly.take_off(0.5)\nfly.up(2)\nfly.up(2)\nfly.start_up()\nfly.steady(5)\nfly.land()', { env: open(), seconds: 60 })
+  assert.equal(r.error, undefined, r.output)
+  const top = Math.max(...r.trace.map((s) => s.z))
+  assert.ok(top < 2.1 && top > 1.9, `climbed to ${top.toFixed(2)} m`)
+})
+
+await flightTest('a landing from the ceiling comes all the way down before the motors stop', async () => {
+  const r = await air(PRE + 'fly.take_off(0.5)\nfly.up(2)\nfly.land()\nfly.steady(2)', { env: open(), seconds: 40 })
+  assert.equal(r.error, undefined, r.output)
+  const stopped = r.trace.find((s, i) => i && r.trace[i - 1].motors && !s.motors && s.t > 3)
+  assert.ok(stopped && stopped.z < 0.08, `the motors stopped at ${stopped?.z} m`)
+  assert.ok(fastestFall(r) < 0.5, `fell at ${fastestFall(r).toFixed(2)} m/s`)
+  assert.ok(r.device.z < 0.001, `ended at ${r.device.z} m`)
 })
 
 await flightTest('its board: LEDs, NeoPixels, buttons, speaker, battery, parameters', async () => {
@@ -737,7 +782,7 @@ if (ROOM_IDS.includes('auditorium')) {
 
   await flightTest('auditorium: CodeAIR takes off from the stage, holds its height above it, and lands back on it', async () => {
     let top = 0
-    const r = await air(PRE + 'fly.take_off(0.5)\nfly.steady(2)\nprint(round(get_data(RANGERS)[2] / 1000, 1))\nfly.land()\nfly.steady(1)', {
+    const r = await air(PRE + 'get_data(RANGERS)\nfly.take_off(0.5)\nfly.steady(2)\nprint(round(get_data(RANGERS)[2] / 1000, 1))\nfly.land()\nfly.steady(1)', {
       env: 'auditorium',
       setup: (w, d) => w.onTick(() => { if (w.timeUs > 6e6 && w.timeUs < 7e6) top = Math.max(top, d.z) }),
     })
