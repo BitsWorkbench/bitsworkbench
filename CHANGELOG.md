@@ -7,6 +7,9 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- The simulated CodeAIR has its camera: the camera button in the simulator's
+  bar shows what it sees in a corner of the view, live, looking straight
+  down from under the drone's nose as the real one does.
 - The simulated CodeAIR can be picked up: a move button in the simulator's
   bar shows arrows to slide and lift it and rings to turn and tip it, big
   enough for a finger on a phone or Chromebook. A card button puts a

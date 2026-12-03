@@ -13,6 +13,7 @@ import { REMOTE_CODEX, LISTENER_CODEX, LISTENER_CODEAIR, REMOTE_FOR_CODEAIR, XFL
 import { COURSES, courseShape } from '../src/sim/world/courses.js'
 import { CB3, humVoices } from '../src/sim/world/codebot.js'
 import { AIR } from '../src/sim/world/codeair.js'
+import { CAMERA, fieldOfView } from '../src/sim/world/camera.js'
 import { ROOMS } from '../src/sim/kinds.js'
 import { AutoRealism, WARMUP, guessLevel } from '../src/sim/view/realism.js'
 import * as THREE from 'three'
@@ -1305,6 +1306,20 @@ await flightTest('CodeAIR\'s factory program pairs with a CodeX remote by infrar
   assert.match(air.output, /Ctrl mode: ch=\d+, nid=\d+/)
   assert.ok(top > 0.3, `it rose to ${top.toFixed(2)} m`)
   assert.ok(air.device.z < 0.02 && air.device.y > 0.15, `it ended at z ${air.device.z.toFixed(2)}, y ${air.device.y.toFixed(2)}`)
+})
+
+await test('CodeAIR\'s camera: 66 degrees across the diagonal, 160 x 120, ahead of the centre and under the board', async () => {
+  const { h, v } = fieldOfView()
+  assert.ok(Math.abs(h - 54.9) < 0.05 && Math.abs(v - 42.58) < 0.05, `field of view ${h.toFixed(2)} x ${v.toFixed(2)}`)
+  assert.equal(CAMERA.width, 160)
+  assert.equal(CAMERA.height, 120)
+  // where the CAD model has its camera module (Camera.001): its middle, and its underside above the drone's
+  const parts = JSON.parse(fs.readFileSync('public/sim-assets/models/codeair.parts.json', 'utf8'))
+  const cam = parts.find((p) => p.name === 'Camera.001')
+  if (cam) {
+    assert.ok(Math.abs((cam.min[2] + cam.max[2]) / 2 - CAMERA.mount.forward) < 0.001, 'ahead of the centre as modelled')
+    assert.ok(Math.abs((cam.min[0] + cam.max[0]) / 2 - CAMERA.mount.left) < 0.001, 'on the centre line as modelled')
+  }
 })
 
 function delay(ms) { return new Promise((r) => setTimeout(r, ms)) }

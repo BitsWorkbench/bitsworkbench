@@ -258,10 +258,22 @@ export class SimView {
     return { scene, camera }
   }
 
-  // The picture: the scene, then the room's axes in their corner.
+  // The picture: the scene, the room's axes in their corner, and what
+  // CodeAIR's camera sees while that is shown.
   _render() {
     const r = this.renderer
     r.render(this.scene, this.camera)
+    this._drawCompass()
+    // the camera sees the card, not the handles over it
+    const handles = this.handles?.gizmo.root
+    const shown = handles?.visible
+    if (handles) handles.visible = false
+    this._drawCameraView()
+    if (handles) handles.visible = shown
+  }
+
+  _drawCompass() {
+    const r = this.renderer
     if (!this.compass) return
     const { scene, camera } = this.compass
     camera.position.copy(this.camera.position).sub(this.controls.target).setLength(4)
@@ -275,6 +287,36 @@ export class SimView {
     r.render(scene, camera)
     r.setViewport(0, 0, w, h)
     r.autoClear = true
+  }
+
+  // CodeAIR's camera view (codeair-camera.js) in the view's lower left
+  // corner, while it is shown; framed and named in the page.
+  _drawCameraView() {
+    const eye = this.cameraViewOn ? this._eye() : null
+    const box = eye ? eye.drawPip(this.renderer, this.scene, this.host.clientWidth, this.host.clientHeight) : null
+    if (box && !this.pipEl) {
+      this.pipEl = document.createElement('div')
+      this.pipEl.className = 'sim-pip'
+      this.pipEl.innerHTML = `<span class="sim-pip-name"></span>`
+      this.pipEl.querySelector('.sim-pip-name').textContent = t('sim.cameraView')
+      this.host.appendChild(this.pipEl)
+    }
+    if (!this.pipEl) return
+    this.pipEl.hidden = !box
+    if (box) Object.assign(this.pipEl.style, { left: `${box.x}px`, bottom: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` })
+  }
+
+  // The figure's camera (CodeAIR's), or null.
+  _eye() {
+    for (const f of this.figures.values()) if (f.eye) return f.eye
+    return null
+  }
+
+  /** Show or hide what CodeAIR's camera sees, in the view's corner. */
+  showCameraView(on) {
+    this.cameraViewOn = !!on
+    if (!on && this.pipEl) this.pipEl.hidden = true
+    this._touch()
   }
 
   // The showroom's sky: the panorama SHOWROOM_SKY names, else (or until it
@@ -690,6 +732,7 @@ export class SimView {
     this.renderer.domElement.remove()
     this.rotateEl?.remove()
     this.compassName?.remove()
+    this.pipEl?.remove()
     this.lcdEl?.remove()
     this.handles?.dispose()
   }
