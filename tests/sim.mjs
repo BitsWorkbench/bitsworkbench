@@ -13,6 +13,7 @@ import { REMOTE_CODEX, LISTENER_CODEX, LISTENER_CODEAIR, REMOTE_FOR_CODEAIR, XFL
 import { COURSES, courseShape } from '../src/sim/world/courses.js'
 import { CB3, humVoices } from '../src/sim/world/codebot.js'
 import { AIR } from '../src/sim/world/codeair.js'
+import { CAMERA, fieldOfView } from '../src/sim/world/camera.js'
 import { ROOMS } from '../src/sim/kinds.js'
 import { AutoRealism, WARMUP, guessLevel } from '../src/sim/view/realism.js'
 import * as THREE from 'three'
@@ -404,6 +405,12 @@ await test('the CodeX accelerometer reads +1 g on whichever axis points down', a
   }
 })
 
+await test('a CodeX starts upright, face to the user: +1 g on y', async () => {
+  const r = await runHeadless({ kind: 'codex', seconds: 2, source: 'from codex import *\nprint(*accel.read())' })
+  const [x, y, z] = r.output.trim().split(/\s+/).map(Number)
+  assert.ok(Math.abs(x) < 400 && Math.abs(y - 16384) < 400 && Math.abs(z) < 400, `read ${[x, y, z]}`)
+})
+
 await test('the device modules are the CB3\'s own, on the CircuitPython layer', async () => {
   const r = await runHeadless({ source: 'import botcore, botservices, board, digitalio, busio\nprint(botcore.System.__name__, hasattr(botcore, \'__doc__\'))\nprint(board.I2C().scan())' })
   assert.equal(r.output.trim(), 'System False\n[14, 28]')
@@ -749,6 +756,114 @@ print(rest, hover, later)`, { seconds: 140 })
   assert.ok(rest > 4.0 && rest < 4.15, `at rest ${rest} V`)
   assert.ok(rest - hover > 0.2 && hover > 3.6, `hovering ${hover} V`)
   assert.ok(hover - later > 0.02, `two minutes later ${later} V`)
+})
+
+// Held in a hand, and the ranger card: what a student does with a drone on
+// the desk (covers a ranger, slides it, tips it, turns it), read as a
+// program on the drone would. The drone starts at the room's centre facing
+// +y, so its front ranger looks along +y and its left is -x.
+const CARD_UPRIGHT = [Math.SQRT1_2, Math.SQRT1_2, 0, 0]      // turned a quarter about x: it faces along y
+const consoleTuples = (out) => [...out.matchAll(/\(\s*(-?\d+\.?\d*)\s*,\s*(-?\d+\.?\d*)\s*,\s*(-?\d+\.?\d*)\s*\)/g)].map((m) => m.slice(1, 4).map(Number))
+const readAll = `def read(group):
+    r = get_data(group)
+    while None in r:
+        r = get_data(group)
+    return r
+`
+
+await flightTest('the card against each ranger reads under 2 mm, and taken away over 1000 mm', async () => {
+  const card = (c) => (w, d) => d.setCard(c)
+  const r = await air('from flight import *\nwhile True:\n    print(get_data(RANGERS))', {
+    seconds: 8,
+    inputs: [
+      { t: 1, fn: card({ x: 0, y: 0, z: 0.035 }) },                          // 1 mm over the up ranger
+      { t: 2, fn: card(null) },
+      { t: 3, fn: card({ x: 0, y: 0.041, z: 0.017, q: CARD_UPRIGHT }) },    // 1 mm before the front one
+      { t: 4, fn: card(null) },
+      { t: 5, fn: (w, d) => d.hold({ z: 1.2 }) },                            // lifted high
+      { t: 6, fn: card({ x: 0, y: 0, z: 1.209 }) },                          // 1 mm under the down one
+      { t: 7, fn: card(null) },
+    ],
+  })
+  // each ranger below 2 and above 1000 at some point, (0, 0, 0) ignored
+  const seen = consoleTuples(r.output).filter((t) => t.some((v) => v !== 0))
+  for (const k of [0, 1, 2]) {
+    const vs = seen.map((t) => t[k])
+    assert.ok(Math.min(...vs) < 2 && Math.max(...vs) > 1000, `ranger ${k}: ${Math.min(...vs)} to ${Math.max(...vs)}`)
+  }
+})
+
+await flightTest('slid across the floor by hand, the flow sums pass -50 and +50 both ways', async () => {
+  // sum the flow sensor's counts, leaving out any reading over 50 as a glitch
+  const src = `from flight import *
+import time
+time.sleep(3)
+x = y = 0
+while True:
+    dx, dy = get_data(FLOW)
+    x += dx if abs(dx) <= 50 else 0
+    y += dy if abs(dy) <= 50 else 0
+    print('x=%d y=%d' % (x, y))
+`
+  const inputs = []
+  // slide 10 cm/s: forward 15 cm, back 30, left 15, right 30 (a hand on the floor)
+  const legs = [[0, 0.01], [0, -0.01], [-0.01, 0], [0.01, 0]]
+  let t = 4, x = 0, y = 0
+  legs.forEach(([dx, dy], i) => {
+    for (let n = 0; n < (i % 2 ? 30 : 15); n++) {
+      x += dx; y += dy
+      const at = { x, y }
+      inputs.push({ t, fn: (w, d) => d.hold(at) })
+      t += 0.1
+    }
+  })
+  const r = await air(src, { seconds: t + 1, inputs })
+  const xs = [...r.output.matchAll(/x\s*=\s*(-?\d+)/g)].map((m) => Number(m[1]))
+  const ys = [...r.output.matchAll(/y\s*=\s*(-?\d+)/g)].map((m) => Number(m[1]))
+  assert.ok(Math.max(...xs) > 50 && Math.min(...xs) < -50, `x from ${Math.min(...xs)} to ${Math.max(...xs)}`)
+  assert.ok(Math.max(...ys) > 50 && Math.min(...ys) < -50, `y from ${Math.min(...ys)} to ${Math.max(...ys)}`)
+})
+
+await flightTest('held flat, then tipped left side down, then turned: the accelerometer and gyroscope read it', async () => {
+  const inputs = [
+    { t: 1.2, fn: (w, d) => d.hold({ z: 0.3 }) },
+    { t: 1.6, fn: (w, d) => d.hold({ roll: -0.6 }) },
+  ]
+  // turned by hand at about 2 rad/s, from 3.5 s
+  for (let n = 0; n < 30; n++) inputs.push({ t: 3.5 + n * 0.05, fn: (w, d) => d.hold({ heading: d.held.heading + 0.1 }) })
+  const r = await air(PRE + readAll + `time.sleep(1)
+print(read(ACCEL))
+time.sleep(1.5)
+print(read(ACCEL))
+print(read(GYRO))
+time.sleep(1.2)
+print(read(GYRO))
+print(read(RANGERS)[2])`, { seconds: 8, inputs })
+  assert.equal(r.error, undefined, r.output)
+  const [flat, tilted, still, turning] = consoleTuples(r.output)
+  assert.ok(Math.abs(flat[0]) <= 0.1 && Math.abs(flat[1]) <= 0.1 && flat[2] > 0.9, `flat ${flat}`)
+  // left side down: y goes negative
+  assert.ok(tilted[1] < -0.3 && tilted[2] > 0.7, `tilted ${tilted}`)
+  assert.ok(still.every((g) => Number.isInteger(g) && Math.abs(g) <= 300), `held still ${still}`)
+  assert.ok(turning.every(Number.isInteger) && turning[2] > 300, `turning ${turning}`)
+  // tipped 0.6 rad, the down ranger reads the slant to the floor
+  const down = Number(r.output.trim().split('\n').at(-1))
+  assert.ok(Math.abs(down - 310 / Math.cos(0.6)) < 15, `down ranger ${down} mm`)
+})
+
+await flightTest('let go above the floor it falls; the card is no obstacle to flight', async () => {
+  const r = await air(PRE + 'time.sleep(3)', {
+    seconds: 3,
+    inputs: [{ t: 0.5, fn: (w, d) => d.hold({ z: 0.5 }) }, { t: 1.5, fn: (w, d) => d.release() }],
+  })
+  assert.ok(r.trace.some((s) => s.z > 0.45), 'never lifted')
+  assert.ok(r.device.z < 0.001 && r.device.hits.list.some((h) => h.kind === 'clatter'), `ended at ${r.device.z} m`)
+  // a card held 0.8 m up, kept over the drone as it drifts; it flies on under it
+  const over = Array.from({ length: 50 }, (_, i) => ({ t: 0.5 + i * 0.2, fn: (w, d) => d.setCard({ x: d.x, y: d.y, z: 0.8 }) }))
+  const flown = await air(PRE + 'fly.take_off(0.5)\nfly.steady(1)\nprint(get_data(RANGERS)[1])\nfly.land()', { seconds: 15, inputs: over })
+  assert.equal(flown.error, undefined, flown.output)
+  // up: from the frame's top at 0.534 m to the card at 0.8 m
+  assert.ok(Math.abs(Number(flown.output.trim()) - 266) < 30, `up ${flown.output}`)
 })
 
 console.log('rooms')
@@ -1217,6 +1332,14 @@ await flightTest('CodeAIR sends charts and text through codeair.pipe', async () 
   assert.deepEqual(r.records.at(-1), { type: 'text', text: 'hello' })
 })
 
+await flightTest('CodeAIR sends a camera frame through codeair.pipe', async () => {
+  const r = await runHeadless({ kind: 'codeair', seconds: 5, source: ['from codeair import *', 'pipe.image(camera.take())', 'print("done")', ''].join('\n') })
+  assert.ok(r.ok, r.error?.message)
+  assert.equal(r.output, 'done\n')
+  const [img] = r.records
+  assert.deepEqual([r.records.length, img.type, img.width, img.height, img.bpp, img.pixels.length], [1, 'image', 160, 120, 16, 160 * 120 * 2])
+})
+
 await test('CodeX sends a bitmap and a chart through embedded_data', async () => {
   const r = await runHeadless({ kind: 'codex', seconds: 5, source: [
     'from codex import *', 'from embedded_data import EmbeddedDataPipe', 'from bitmap import Bitmap',
@@ -1258,6 +1381,127 @@ await test('CodeX: pipe.ping() is answered', async () => {
   const r = await runHeadless({ kind: 'codex', seconds: 5, source: 'from embedded_data import EmbeddedDataPipe\nprint(EmbeddedDataPipe().ping())\n' })
   assert.ok(r.ok, r.error?.message)
   assert.equal(r.output, 'True\n')
+})
+
+await test('CodeAIR\'s camera: 66 degrees across the diagonal, 160 x 120, ahead of the centre and under the board', async () => {
+  const { h, v } = fieldOfView()
+  assert.ok(Math.abs(h - 54.9) < 0.05 && Math.abs(v - 42.58) < 0.05, `field of view ${h.toFixed(2)} x ${v.toFixed(2)}`)
+  assert.equal(CAMERA.width, 160)
+  assert.equal(CAMERA.height, 120)
+  // where the CAD model has its camera module (Camera.001): its middle, and its underside above the drone's
+  const parts = JSON.parse(fs.readFileSync('public/sim-assets/models/codeair.parts.json', 'utf8'))
+  const cam = parts.find((p) => p.name === 'Camera.001')
+  if (cam) {
+    assert.ok(Math.abs((cam.min[2] + cam.max[2]) / 2 - CAMERA.mount.forward) < 0.001, 'ahead of the centre as modelled')
+    assert.ok(Math.abs((cam.min[0] + cam.max[0]) / 2 - CAMERA.mount.left) < 0.001, 'on the centre line as modelled')
+  }
+})
+
+// A frame headless is the floor under the drone (world/camera.js floorFrame):
+// here a dark tape ahead of it and one to its left, 0.5 m below.
+const CAM_PRE = `from codeair import *
+import espcamera, time, img_utils
+`
+const camAir = (source) => runHeadless({
+  kind: 'codeair', env: 'empty', seconds: 5, source: CAM_PRE + source,
+  setup: (w, d) => {
+    // held 0.5 m up, level (as on a stand), while the program starts
+    w.onTick(() => { d.z = 0.5; d.vz = 0 })
+    // facing +y (the empty room's spawn): ahead is +y, its left is -x
+    d.env.floor.addTape([[-1, 0.12], [1, 0.12]], 0.06)
+    d.env.floor.addTape([[-0.15, -1], [-0.15, 1]], 0.06)
+  },
+})
+
+await test('CodeAIR\'s camera takes a frame as the device does: 160 x 120, RGB565 high byte first, read-only', async () => {
+  const r = await camAir(`t0 = time.monotonic_ns()
+f = camera.take()
+t1 = time.monotonic_ns()
+b = img_utils.get_bitmap_bytes(f)
+print(f.width, f.height, f.bits_per_value, len(b), camera.frame_available)
+print(hex(b[0]), hex(b[1]), hex(f[0, 0]))
+print((t1 - t0) // 1000000)
+try:
+    f[0, 0] = 0
+except TypeError:
+    print('read-only')
+`)
+  assert.equal(r.error, undefined, r.output)
+  const [size, bytes, ms, ro] = r.output.trim().split('\n').map((l) => l.trim())
+  assert.equal(size, '160 120 16 38400 True')
+  // the empty room's floor (0.8) as grey 204: RGB565 0xce79, sent high byte first, read byte-swapped
+  assert.equal(bytes, '0xce 0x79 0x79ce')
+  assert.equal(ms, '25', 'a frame costs what take() costs on the device, no more')
+  assert.equal(ro, 'read-only')
+})
+
+// A slow page (software drawing on a busy machine): take() spins on sleep(0)
+// while it waits, thousands of times, and those branches must not reach the
+// program's clock. The VM charges branches in batches of 1000 (5 ms), so
+// before release() dropped the count run up while waiting, what came after
+// take() (here a loop of 600 branches, under a batch) could set off a batch
+// early and cost 5 ms more.
+await test('CodeAIR\'s camera: a frame costs 25 ms however long the page takes to draw it', async () => {
+  const r = await runHeadless({
+    kind: 'codeair', env: 'empty', seconds: 10, source: CAM_PRE + `ms = []
+for i in range(6):
+    t0 = time.monotonic_ns()
+    camera.take()
+    for _ in range(600):
+        pass
+    ms.append((time.monotonic_ns() - t0) // 1000)
+print(ms)
+`,
+    setup: (w, d) => {
+      w.onTick(() => { d.z = 0.5; d.vz = 0 })
+      d.camera.onRequest = (req) => setTimeout(() => d.camera.deliver(req.id, null), 150 + 50 * (req.id % 3))
+    },
+  })
+  assert.equal(r.error, undefined, r.output)
+  assert.equal(r.output.trim(), '[25000, 25000, 25000, 25000, 25000, 25000]', 'each take() in microseconds')
+})
+
+await test('CodeAIR\'s camera: the top of the picture is ahead, its left the drone\'s left', async () => {
+  const r = await camAir(`camera.reconfigure(pixel_format=espcamera.PixelFormat.GRAYSCALE)
+f = camera.take()
+def row(y):
+    return sum(f[x, y] for x in range(80, 160)) // 80
+def col(x):
+    return sum(f[x, y] for y in range(60, 120)) // 60
+rows = [y for y in range(120) if row(y) < 100]
+cols = [x for x in range(160) if col(x) < 100]
+print(f.bits_per_value, sum(rows) // len(rows), sum(cols) // len(cols), len(rows) > 5, row(110) > 180)
+`)
+  assert.equal(r.error, undefined, r.output)
+  const [bpv, y, x, dark, light] = r.output.trim().split(/\s+/)
+  // the tape 0.12 m ahead (0.097 m ahead of the lens, 0.506 m below it): row about 30;
+  // the one 0.15 m to the left: column about 34
+  assert.equal(bpv, '8')
+  assert.ok(Math.abs(Number(y) - 30) <= 2, `the tape ahead is at row ${y}`)
+  assert.ok(Math.abs(Number(x) - 34) <= 2, `the tape to the left is at column ${x}`)
+  assert.equal(dark, 'True')
+  assert.equal(light, 'True')
+})
+
+await test('img_utils.detect_color_blob finds a red patch as the device\'s C does', async () => {
+  const r = await camAir(`import displayio
+bm = displayio.Bitmap(160, 120, 65536)
+red = 0xF800
+swapped = ((red << 8) & 0xFF00) | (red >> 8)
+for y in range(40, 70):
+    for x in range(100, 130):
+        bm[x, y] = swapped
+print(img_utils.detect_color_blob(bm, 340, 20, 30, 40, 5, 13, 100, False))
+cx, cy, conf, dbg = img_utils.detect_color_blob(bm, 340, 20, 30, 40, 5, 13, 100, True)
+print(dbg[cx, cy] == 0xFFFF, dbg[0, 0] == 0)
+print(img_utils.detect_color_blob(bm, 100, 140))
+`)
+  assert.equal(r.error, undefined, r.output)
+  const [found, dbg, none] = r.output.trim().split('\n').map((l) => l.trim())
+  // the patch is x 100..129, y 40..69; the 5 x 5 kernel needs 13 of 25, so the blob is the patch less three pixels at each corner
+  assert.equal(found, '(114, 54, 98)')
+  assert.equal(dbg, 'True True')
+  assert.equal(none, 'None')
 })
 
 function delay(ms) { return new Promise((r) => setTimeout(r, ms)) }

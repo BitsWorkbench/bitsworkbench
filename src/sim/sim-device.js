@@ -140,7 +140,11 @@ export class SimDevice extends EventTarget {
         // a robot in a room: a click on its buttons presses them; the arrow
         // keys stay the camera's
         const { SimView } = await import('./view/view.js')
-        this.view = new SimView(this.viewHost, { assetsBase, onPick, onOrbit, buttons: { keys: {}, onButton: (n, down) => this.press(n, down) } })
+        // CodeAIR a hand can take, and its ranger card (view/handles.js)
+        const hand = kind.view === '3d' && this.targetId === 'codeair'
+          ? { hold: (pose) => this.hold(pose), release: () => this.release(), card: (c) => this.setCard(c) }
+          : null
+        this.view = new SimView(this.viewHost, { assetsBase, onPick, onOrbit, hand, buttons: { keys: {}, onButton: (n, down) => this.press(n, down) } })
         this.view.setCamera(this.cameraMode, this.cameraOpts)
         await this.view.loadRoom(room).catch((err) => console.warn('room', err))
       }
@@ -231,7 +235,17 @@ export class SimDevice extends EventTarget {
     return this._resetting
   }
   orient(q) { this._post({ t: 'input', what: 'orient', q }) }
-  setLight(lux) { this._post({ t: 'input', what: 'light', lux }) }
+  // The light on CodeX's sensor, in lux: the program reads it, and the view lights the scene to match.
+  setLight(lux) {
+    this._post({ t: 'input', what: 'light', lux })
+    this.view?.setLight?.(lux)
+  }
+  // CodeAIR in a hand (world/codeair.js hold): a pose it follows, any of
+  // { x, y, z, heading, roll, pitch }; release lets go.
+  hold(pose) { this._post({ t: 'input', what: 'hold', pose }) }
+  release() { this._post({ t: 'input', what: 'release' }) }
+  // The ranger card: { x, y, z, q: [w, x, y, z] }, or null to take it out.
+  setCard(card) { this._post({ t: 'input', what: 'card', card }) }
   reset() { this._post({ t: 'reset' }) }
   // Lay a line course (an id from world/courses.js, or null for none); the
   // robot starts again on it.
@@ -319,6 +333,14 @@ export class SimDevice extends EventTarget {
         break
       }
       case 'screen': this.view?.screen?.(m.px); break
+      // CodeAIR's camera.take(): its frame drawn here, at the drone's pose
+      // then (view.js capture); none, and the worker takes the floor's
+      case 'camera': {
+        let px = null
+        try { px = this.view?.capture?.(m) ?? null } catch (err) { console.warn('camera', err) }
+        this.worker?.postMessage({ t: 'camera', id: m.id, px }, px ? [px.buffer] : [])
+        break
+      }
       case 'saved': this._saved?.get(m.name)?.(); this._saved?.delete(m.name); break
       case 'output': {
         const shown = this._crlf(this._pipe.push(m.bytes))

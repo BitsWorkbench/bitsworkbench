@@ -34,14 +34,19 @@
 .sim-bar[data-fold='measure'], .sim-bar[data-fold='folded'], .sim-bar[data-fold='open'] { padding-right: 46px; }
 .sim-bar[data-fold='folded'] { max-height: calc(var(--sim-row, 34px) + 9px); overflow: hidden; }
 .sim-more { position: absolute; top: 4px; right: 6px; min-width: 32px; min-height: 30px; font-size: 16px; font-weight: 800; }
-/* There, the board's own buttons come first, on the line that shows: a running program waits for them. */
+/* There, the board's own buttons come first, on the line that shows: a running program waits for them.
+   CodeAIR's camera, move and card buttons too, beside them. */
 @media (max-width: 600px) {
-  .sim-bar .sim-buttons { order: -1; }
+  .sim-bar .sim-buttons, .sim-bar .sim-toggles, .sim-bar .sim-camgroup { order: -1; }
 }
+.sim-tog[aria-pressed='true'] { background: var(--sky); color: #fff; }
+.sim-tog, .sim-full { display: inline-flex; padding: 2px; }
 
-/* The settings panel (settings-panel.js), over the view's lower right. */
+/* The settings panel (settings-panel.js), over the view's lower right, and
+   over everything else drawn on the view (CodeX's overlays, its screen alone,
+   the goals, the camera's corner). */
 .sim-settings {
-  position: absolute; right: 8px; bottom: 8px; z-index: 3;
+  position: absolute; right: 8px; bottom: 8px; z-index: 10;
   width: min(340px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto;
   background: var(--surface); color: var(--ink);
   border: 2px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-lg);
@@ -88,29 +93,67 @@
 .sim-pick { gap: 4px; }
 .sim-icon { width: 20px; height: 20px; flex: none; fill: currentColor; }
 .sim-center { display: inline-flex; padding: 2px; }
+/* CodeAIR's handles and ranger card (view/handles.js), each pressed while shown. */
+.sim-hands, .sim-cardtog { display: inline-flex; padding: 2px; }
+.sim-hands[aria-pressed='true'], .sim-cardtog[aria-pressed='true'] { background: var(--sky); color: #fff; }
 .sim-group input[type='range'] { width: 72px; }
 
-/* CodeX's rotation widget, over the view's lower left: a row for each of its
-   own axes, a button to turn it each way, and Reset. */
-.sim-rotate {
-  position: absolute; left: 8px; bottom: 8px; z-index: 2;
-  display: grid; gap: 4px; padding: 6px 8px; border-radius: var(--r-sm);
-  background: rgba(255, 255, 255, 0.9); color: var(--ink); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
-  font: 13px var(--font-body, system-ui, sans-serif); user-select: none; touch-action: none;
+/* CodeX's overlays (sim-panel.js), shown and hidden from the bar: along the
+   view's foot, rotation and light at the left, the buttons at the right; on
+   a narrow view they wrap upward, the first on the bottom line. Between
+   them the view stays free to drag the camera round. Over the screen alone
+   too (.sim-lcd), where the buttons are still wanted. */
+.sim-ovs {
+  position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 4;
+  display: flex; flex-wrap: wrap-reverse; align-items: flex-end; gap: 6px;
+  pointer-events: none;
 }
-.sim-rotate-title { font-weight: 700; text-align: center; }
-.sim-rotate-row { display: grid; grid-template-columns: 32px 20px 32px; align-items: center; gap: 4px; }
-.sim-rotate-axis { font-weight: 800; font-size: 15px; text-align: center; }
-.sim-rotate-btn { height: 30px; padding: 0; font-size: 18px; line-height: 1; }
-.sim-rotate-reset { padding: 3px 6px; }
-.sim-rotate :focus-visible { outline: 3px solid var(--sky); outline-offset: 1px; }
-/* A short view (a phone's): the widget in one row along the bottom, so the
-   middle of the view stays free to drag the camera round. */
+.sim-ov {
+  pointer-events: auto; box-sizing: border-box; max-width: 100%;
+  display: grid; gap: 4px; padding: 6px 8px; border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.92); color: var(--ink); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  font: 13px var(--font-body, system-ui, sans-serif);
+}
+.sim-ovs[hidden], .sim-ov[hidden] { display: none; }
+.sim-ov-title { font-weight: 700; }
+.sim-ov :focus-visible { outline: 3px solid var(--sky); outline-offset: 1px; }
+.sim-ov input[type='range'] { width: 100%; min-width: 0; margin: 0; }
+
+/* Rotation: a row for each axis, its letter in its colour, a slider and the degrees. */
+.sim-ov-rotate { width: 290px; }
+.sim-rot-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) 62px 8px; align-items: center; gap: 6px; }
+.sim-rot-axis { font-weight: 800; font-size: 15px; text-align: center; }
+.sim-rot-num {
+  width: 100%; box-sizing: border-box; font: 13px var(--font-mono); text-align: right;
+  border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 2px 4px; background: var(--paper);
+}
+.sim-rotate-reset { justify-self: start; }
+
+/* Ambient light: its slider and the lux. */
+.sim-ov-light { width: 220px; }
+.sim-light-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.sim-light-out { font: 13px var(--font-mono); min-width: 7ch; text-align: right; }
+
+/* The buttons: big enough for a finger, with the keyboard's note under them. */
+.sim-ov-buttons { margin-left: auto; width: max-content; }
+.sim-ov-keys { display: flex; align-items: center; gap: 6px; }
+.sim-ov-keys .cx-pad { display: grid; grid-template-columns: repeat(3, 36px); grid-template-rows: repeat(3, 30px); gap: 2px; margin: 0; }
+.sim-ov-keys .cx-btn { min-width: 36px; min-height: 30px; padding: 0; touch-action: none; }
+.sim-ov-keys .cx-U { grid-area: 1 / 2; }
+.sim-ov-keys .cx-L { grid-area: 2 / 1; }
+.sim-ov-keys .cx-R { grid-area: 2 / 3; }
+.sim-ov-keys .cx-D { grid-area: 3 / 2; }
+.sim-ov-keys .cx-A, .sim-ov-keys .cx-B { min-width: 40px; min-height: 40px; }
+.sim-ov-note { margin: 0; max-width: 220px; color: var(--ink-soft); font-size: 11px; line-height: 1.3; }
+
+/* A short view (a phone's): the overlays tighter, so CodeX still shows over them. */
 @container sim-view (max-height: 420px) {
-  .sim-rotate { display: flex; align-items: center; gap: 6px; padding: 4px 6px; right: 8px; width: max-content; max-width: calc(100% - 16px); }
-  .sim-rotate-title { display: none; }
-  .sim-rotate-row { grid-template-columns: 28px 14px 28px; gap: 2px; }
-  .sim-rotate-btn { height: 28px; font-size: 16px; }
+  .sim-ov { padding: 4px 6px; gap: 2px; }
+  .sim-ov-title, .sim-ov-note { display: none; }
+  .sim-ov-keys .cx-pad { display: flex; gap: 2px; }
+  .sim-ov-keys .cx-btn, .sim-ov-keys .cx-A, .sim-ov-keys .cx-B { min-width: 34px; min-height: 32px; }
+  .sim-rot-row { gap: 4px; }
+  .sim-ov-rotate { width: 260px; }
 }
 
 /* The name over the room's axes in the view's upper right (view.js _compass). */
@@ -129,6 +172,21 @@
 .sim-lcd[hidden] { display: none; }
 .sim-lcd canvas { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 .sim-full[aria-pressed='true'] { background: var(--sky); color: #fff; }
+
+/* CodeAIR's camera view (view.js), drawn in the view's lower left corner:
+   its frame and name, over the picture, placed by the view. */
+.sim-camview { display: inline-flex; padding: 2px; }
+.sim-camview[aria-pressed='true'] { background: var(--sky); color: #fff; }
+.sim-pip {
+  position: absolute; z-index: 2; pointer-events: none; box-sizing: border-box;
+  border: 2px solid rgba(255, 255, 255, 0.9); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+.sim-pip[hidden] { display: none; }
+.sim-pip-name {
+  position: absolute; left: 4px; top: 2px;
+  font: 700 11px var(--font-body, system-ui, sans-serif); color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 3px #000;
+}
 
 /* CodeX's keys in the bar: its direction pad, then B and A. */
 .cx-pad { display: inline-flex; gap: 2px; margin-right: 4px; }

@@ -9,6 +9,7 @@ import * as Blockly from 'blockly/core'
 import { BlockWorkspace, STARTER_PROJECTS, fileNameFor } from '../workspace/workspace.js'
 import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '../blocks/index.js'
 import { TerminalPanel } from './terminal.js'
+import { DataPanel } from './data-panel.js'
 import { toast, showModal, choose } from './notify.js'
 import { examplesFor, exampleProject, EXAMPLE_DEVICES } from '../examples/index.js'
 import { t, listOf, LANGUAGES, SOON_LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
@@ -23,7 +24,8 @@ import { companionsOf, CopiedFiles, copyable } from '../files/companions.js'
 import { createMyBlocksStore } from '../my-blocks/store.js'
 import { installMyBlocks } from '../my-blocks/blocks.js'
 import { FilesPanel } from './files-panel.js'
-import { Learn, DEMO_PACK, DEMO_BOARD } from '../learn/learn.js'
+import { Learn, DEMO_PACK, DEMO_BOARD, comingSoon } from '../learn/learn.js'
+import { packOpens } from '../learn/open-packs.js'
 import { fileOf } from '../learn/journey/journey.js'
 import { installCodeTrek } from '../learn/trek-blocks.js'
 import { trekSnippets } from '../learn/trek.js'
@@ -32,6 +34,7 @@ import { HelpDrawer } from './help-drawer.js'
 import { installValuePrompt } from './value-prompt.js'
 import { esc } from '../learn/esc.js'
 import { BANNER } from '../blocks/generate.js'
+import { CLASSROOM_URL } from '../classroom/config.js'
 
 const SEEN_WELCOME = 'opencodebot.welcomed.v1' // been here before: Welcome back
 const GUIDE_LEFT = 'opencodebot.guideLeft.v1' // { 'store:path': the program the demo last left in that file }
@@ -40,6 +43,7 @@ const DEMO_ASKED = 'opencodebot.demoAsked' // this tab chose Try a Demo! and the
 const DEMO_ASKED_MS = 120_000
 const PICKED_DEVICE = 'opencodebot.device.v1'
 const TERMINAL_PANEL = 'opencodebot.terminalPanel.v1'
+const DATA_SPLIT = 'opencodebot.dataSplit.v1' // 'on': the terminal and the data side by side, when there is room
 const OPEN_FILE = 'opencodebot.openFile.v1'
 const LAYOUTS = 'opencodebot.layouts.v1'
 /** The panels as the student left them: { sim: was the simulator on, sideW / sideH: the side's width, or height on a narrow screen }. */
@@ -129,6 +133,9 @@ export class App {
       onOpen: (open) => this._showLearnOpen(open),
       simStage: () => document.querySelector('#sim-host .sim-stage'),
     })
+    // A class, where this build has a class service to join (classroom/config.js): loaded only then.
+    this.classroom = null
+    this._classReady = CLASSROOM_URL ? this._bindClassroom().catch((err) => console.warn('classroom', err)) : Promise.resolve()
     // What the demo leaves in its file, so the next demo replaces it without asking when the student has not changed it since.
     this.learn.journey.addEventListener('progress', () => this._keepGuideLeft())
     // The open objective's CodeTrek, in the block palette (and the Python one, below).
@@ -174,6 +181,8 @@ export class App {
     // The welcome first; then the demo, or the mission pack the student was in, if any.
     this._welcome()
       .then(async (demo) => {
+        // A class pack reopens with its student's progress, not the computer's.
+        await this._classReady
         if (!demo) return this.learn.restore()
         await this.learn.openDemo()
         try {
@@ -217,6 +226,7 @@ export class App {
     const device = this.device
 
     device.addEventListener('data', (e) => this.terminal.write(e.detail))
+    this._bindData()
 
     device.addEventListener('state', (e) => {
       const { state, message } = e.detail
@@ -430,6 +440,8 @@ export class App {
     if (!(await this._copyCompanions(code))) return
     // The mission drawer gets out of the way of the simulator and the terminal; the rail brings it back.
     this.learn.collapse()
+    // Run sends class work on: saved now, not after the usual pause.
+    if (this.classroom && this.openFile?.store === 'class') this._save(false).then(() => this.classroom.flush())
     await this.device.run(code)
   }
 
@@ -550,7 +562,10 @@ export class App {
     $('btn-stop').addEventListener('click', () => this._stop())
     $('btn-pause').addEventListener('click', () => this._togglePause())
     $('btn-step').addEventListener('click', () => this._step())
-    $('btn-clear-term').addEventListener('click', () => this.terminal.clear())
+    $('btn-clear-term').addEventListener('click', () => {
+      if (this._dataOnly()) this.data.clear()
+      else this.terminal.clear()
+    })
     $('btn-copy-term').addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(this.terminal.text())
@@ -562,10 +577,7 @@ export class App {
     $('btn-side').addEventListener('click', () => this._setSideOpen(!this.sideOpen))
     $('btn-term-toggle').addEventListener('click', () => this._setTermOpen(!this.termOpen))
     // The terminal's own name and icon open and close it too (with no simulator it fills the side: the keyboard goes to it).
-    $('btn-term-title').addEventListener('click', () => {
-      if ($('btn-term-toggle').hidden) this.terminal.focus()
-      else this._setTermOpen(!this.termOpen)
-    })
+    $('btn-term-title').addEventListener('click', () => this._termTitleClicked())
     // The browser tab shows the program's file.
     this.workspace.addEventListener('rename', () => {
       document.title = t('project.pageTitle', { name: this.workspace.name })
@@ -735,6 +747,106 @@ export class App {
     title.title = sim ? label : ''
     // After the simulator's own panel has caught up (its bar shows once it is ready).
     requestAnimationFrame(() => this._fitTerm())
+  }
+
+  // The terminal's name (or its tab, already chosen) opens and closes the panel; with no simulator it fills the side, and the keyboard goes to it.
+  _termTitleClicked() {
+    if ($('btn-term-toggle').hidden) this.terminal.focus()
+    else this._setTermOpen(!this.termOpen)
+  }
+
+  // ---------------------------------------------------------- data panel
+
+  /**
+   * What the program sends through the embedded data pipe (charts, pictures,
+   * messages) goes to the data panel. Its tab appears beside the terminal's
+   * the first time data comes; that first time it is shown, the panel opened
+   * if it was closed. After that a dot on the tab says new data came.
+   */
+  _bindData() {
+    this.data = new DataPanel($('data-host'), { onActivity: () => this._dataArrived() })
+    this.dataView = 'terminal'
+    try { this.dataSplit = localStorage.getItem(DATA_SPLIT) === 'on' } catch { this.dataSplit = false }
+    this.device.addEventListener('pipe', (e) => this.data.add(e.detail))
+    this.device.addEventListener('pipe-progress', (e) => {
+      this.data.progress(e.detail)
+      this._dataArrived()
+    })
+    const tab = (view) => () => {
+      if (this.dataView === view && !this._splitNow()) this._termTitleClicked()
+      else this._showView(view)
+    }
+    $('tab-terminal').addEventListener('click', tab('terminal'))
+    $('tab-data').addEventListener('click', tab('data'))
+    $('btn-split-data').addEventListener('click', () => {
+      this.dataSplit = !this.dataSplit
+      try { localStorage.setItem(DATA_SPLIT, this.dataSplit ? 'on' : 'off') } catch {}
+      this._refreshData()
+    })
+    // Side by side only where both halves are still wide enough to read.
+    new ResizeObserver(() => this._refreshData()).observe($('panel-terminal'))
+  }
+
+  _dataArrived() {
+    if (!this._dataSeen) {
+      this._dataSeen = true
+      // Room for a chart or a picture: at least half the side, unless the student made it taller.
+      if (!this.termOpen || this.termHeight < 320) {
+        this.termHeight = Math.max(this.termHeight, Math.round($('side-pane').getBoundingClientRect().height / 2))
+        this.termOpen = true
+        this._refreshSide()
+      }
+      this._showView('data')
+    } else if (this.dataView !== 'data' && !this._splitNow()) {
+      this._dataNew = true
+      this._refreshData()
+    }
+  }
+
+  _showView(view) {
+    this.dataView = view
+    if (view === 'data') this._dataNew = false
+    if (!this.termOpen && $('btn-term-toggle').hidden === false) this._setTermOpen(true)
+    this._refreshData()
+    if (view === 'terminal') requestAnimationFrame(() => this.terminal.resize())
+  }
+
+  _splitNow() {
+    return !!this._dataSeen && this.dataSplit && $('panel-terminal').getBoundingClientRect().width >= 640
+  }
+
+  /** Only the data on show (its tab chosen, not side by side): Clear clears it. */
+  _dataOnly() {
+    return !!this._dataSeen && this.dataView === 'data' && !this._splitNow()
+  }
+
+  _refreshData() {
+    const seen = !!this._dataSeen
+    const split = this._splitNow()
+    const dataOnly = this._dataOnly()
+    $('term-title').hidden = seen
+    $('term-tabs').hidden = !seen
+    $('panel-terminal').dataset.split = String(split)
+    $('term-tabs').setAttribute('aria-multiselectable', String(split))
+    for (const [id, view] of [['tab-terminal', 'terminal'], ['tab-data', 'data']]) {
+      $(id).setAttribute('aria-selected', String(split || this.dataView === view))
+    }
+    $('terminal-host').hidden = dataOnly
+    $('data-host').hidden = !seen || (!split && this.dataView !== 'data')
+    $('terminal-foot').hidden = dataOnly
+    $('btn-copy-term').hidden = dataOnly
+    const clear = t(dataOnly ? 'data.clear' : 'term.clear')
+    $('btn-clear-term').title = clear
+    $('btn-clear-term').setAttribute('aria-label', clear)
+    const dot = !!this._dataNew && !split && this.dataView !== 'data'
+    $('data-dot').hidden = !dot
+    $('data-dot-label').hidden = !dot
+    const splitBtn = $('btn-split-data')
+    splitBtn.hidden = !seen || $('panel-terminal').getBoundingClientRect().width < 640
+    splitBtn.setAttribute('aria-pressed', String(this.dataSplit))
+    const label = t(this.dataSplit ? 'data.unsplit' : 'data.split')
+    splitBtn.title = label
+    splitBtn.setAttribute('aria-label', label)
   }
 
   _setTermOpen(open) {
@@ -1203,7 +1315,7 @@ export class App {
       return false
     }
     const f = this.openFile
-    const kind = f?.store === 'folder' && this.stores.folder?.name === f.folder ? 'folder' : 'browser'
+    const kind = this._kindBeside(f)
     const store = this.stores[kind]
     const path = `${folder}/${file}`
     const open = f?.store === kind && f.path === path
@@ -1426,9 +1538,20 @@ export class App {
       reopen: () => this._attachFolder(true),
       download: (store, path) => this._downloadEntry(store, path),
       importFile: () => $('file-input').click(),
+      joinClass: () => this.classUi?.join().then((ok) => ok && this._classRefresh()),
     })
     $('btn-files').addEventListener('click', () => this._toggleFiles())
-    $('btn-save-again').addEventListener('click', () => this._saveNow())
+    $('btn-save-again').addEventListener('click', async () => {
+      // A class file whose session ended: join again, then save.
+      if (this.openFile?.store === 'class' && this.classroom && !this._classStore(this.openFile) && !(await this.classUi.join())) return
+      this._saveNow()
+    })
+    // Leaving the page: the open file saved, and class work sent while the page can still send it.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'hidden') return
+      const saved = this.openFile && !this._readOnly ? this._save(false) : Promise.resolve()
+      saved.then(() => this.classroom?.flush({ keepalive: true }))
+    })
     $('btn-use-tab').addEventListener('click', () => this._claimTab(true))
     if (!this.openFile) this._startFile()
     else this._setOpenFile(this.openFile)
@@ -1463,6 +1586,7 @@ export class App {
   /** The store a file is in, open and allowed (a folder after a reload is allowed again from a click); null if not. */
   async _storeFor(f, ask) {
     if (f.store === 'browser') return this.stores.browser
+    if (f.store === 'class') return this._classStore(f)
     const folder = this.stores.folder
     if (!folder) return null
     if (folder.name === f.folder) return folder
@@ -1499,7 +1623,7 @@ export class App {
     this._rememberLayout(f, text)
     if (text === f.saved && !this._saveFailed) return true
     const store = await this._storeFor(f, ask)
-    let problem = store ? null : t('files.reopenDetail', { folder: f.folder })
+    let problem = store ? null : f.store === 'class' ? t('classroom.joinAgainToSave') : t('files.reopenDetail', { folder: f.folder })
     if (store) {
       try {
         await store.write(f.path, text)
@@ -1567,7 +1691,19 @@ export class App {
   }
 
   _placeName(f) {
-    return f.store === 'browser' ? t('files.thisBrowser') : f.folder
+    return f.store === 'browser' ? t('files.thisBrowser') : f.store === 'class' ? t('classroom.myClass') : f.folder
+  }
+
+  /** The class store, for a file of the student signed in (or whose session lapsed) here; else null. */
+  _classStore(f) {
+    return this.classroom?.who && this.classroom.who === f.folder ? this.stores.class : null
+  }
+
+  /** The store new files go in, beside the open file: its own, where it is open here, else this browser's. */
+  _kindBeside(f) {
+    if (f?.store === 'folder' && this.stores.folder?.name === f.folder) return 'folder'
+    if (f?.store === 'class' && this._classStore(f)) return 'class'
+    return 'browser'
   }
 
   /**
@@ -1629,7 +1765,7 @@ export class App {
     $('file-dirty').hidden = !f || (!this._saveFailed && this._currentPython() === f.saved)
     const again = $('btn-save-again')
     again.hidden = !this._saveFailed
-    again.textContent = f?.store === 'folder' ? t('files.allowAgain', { folder: f.folder }) : t('files.saveAgain')
+    again.textContent = f?.store === 'folder' ? t('files.allowAgain', { folder: f.folder }) : f?.store === 'class' && !this.classroom?.joined ? t('classroom.rejoin') : t('files.saveAgain')
     $('editor-bar').classList.toggle('is-failed', !!this._saveFailed)
   }
 
@@ -1660,7 +1796,7 @@ export class App {
    * not parse). A file whose imports name another board switches to it.
    */
   async _openRef(ref, { text, left = false } = {}) {
-    const f = { store: ref.store, folder: ref.store === 'folder' ? this.stores.folder?.name : null, path: ref.path }
+    const f = { store: ref.store, folder: ref.store === 'browser' ? null : (this.stores[ref.store]?.name ?? null), path: ref.path }
     if (!left && !(await this._leaveFile())) return false
     const store = await this._storeFor(f, true)
     try {
@@ -1918,6 +2054,116 @@ export class App {
     }
   }
 
+  // ------------------------------------------------------------- class
+
+  /**
+   * Classroom (classroom/): joining a class, My class in Learn and the files
+   * panel, the class's own file store, and its packs' progress kept in step.
+   * Loaded only in a build with a class service.
+   */
+  async _bindClassroom() {
+    const [{ Classroom }, { ClassroomUi, classError }, { ClassStore }] = await Promise.all([
+      import('../classroom/classroom.js'),
+      import('../classroom/ui.js'),
+      import('../files/class-store.js'),
+    ])
+    const c = new Classroom({ base: CLASSROOM_URL, library: this.learn.library })
+    this.classroom = c
+    this.stores.class = new ClassStore(c)
+    this._classError = classError
+    this.classUi = new ClassroomUi({
+      classroom: c,
+      openAssignment: (a) => this._openAssignment(a),
+      context: (rows) => {
+        const packId = this.learn.packId
+        return { assignmentId: rows.find((r) => r.pack_id === packId)?.id ?? null, itemId: packId ? (this.learn.tutorial.objective?.id ?? null) : null }
+      },
+      // What is typed is in the class's outbox before the student leaves.
+      beforeLeave: () => (this.openFile?.store === 'class' ? this._save(false) : null),
+      refresh: () => this._classRefresh(),
+    })
+    let lapsed = c.lapsed
+    let was = { who: c.who, packs: c.session?.packs ?? [] }
+    c.addEventListener('change', () => {
+      if (c.lapsed && !lapsed) toast({ kind: 'warn', title: t('classroom.lapsed') })
+      lapsed = c.lapsed
+      // Another student joined in place of one whose session lapsed: the first one's work leaves the screen.
+      if (was.who && c.who && c.who !== was.who) {
+        if (c.shared) this.learn.library.forgetScope(`@class/${was.who}/`)
+        this._leftClass({ who: was.who, shared: c.shared, packs: was.packs })
+      }
+      was = { who: c.who, packs: c.session?.packs ?? [] }
+      this._classRefresh()
+    })
+    c.addEventListener('left', (e) => this._leftClass(e.detail))
+    c.addEventListener('refused', () => toast({ kind: 'warn', title: t('classroom.refused') }))
+    // Newer work saved on another computer: this computer's went beside it, and the student goes on in that copy.
+    c.addEventListener('kept-both', (e) => {
+      const { path, copy } = e.detail
+      const f = this.openFile
+      if (f?.store === 'class' && f.folder === c.who && f.path === path) {
+        clearTimeout(this._saveTimer)
+        this._moveLayout(f, { ...f, path: copy }, true)
+        this._setOpenFile({ ...f, path: copy })
+        this._save(false)
+      }
+      toast({ kind: 'warn', title: t('classroom.keptBoth', { copy: copy.split('/').pop() }), detail: t('classroom.keptBothDetail', { file: path.split('/').pop() }) })
+      if (!$('files-panel').hidden) this._renderFiles()
+    })
+    // A shared computer, a new tab: the last student's class file does not stay on screen.
+    const f = this.openFile
+    if (f?.store === 'class' && !this._classStore(f) && c.shared) await this._dropClassFile(f.folder)
+    this._classRefresh()
+  }
+
+  /** Forget the blocks' layouts kept for a class student's files (they hold the student's program). */
+  _forgetLayouts(who) {
+    this._keepLayouts(Object.fromEntries(Object.entries(this._layouts()).filter(([k]) => !k.startsWith(`class:${who}:`))))
+  }
+
+  /** Draw again what shows the class: My class in Learn, the files panel, the file's bar. */
+  _classRefresh() {
+    if (this._learnOn && $('learn-drawer').dataset.open === 'true') this._renderLearn(!!$('learn-drawer-body').querySelector('.ex-more')?.open)
+    if (!$('files-panel').hidden) this._renderFiles()
+    this._refreshFile()
+  }
+
+  /** An assignment from My class: its pack, at its mission, with the student's progress in it. */
+  async _openAssignment(a) {
+    this._setLearnDrawer(false)
+    try {
+      await this.learn.open(await this.classroom.openAssignment(a))
+    } catch (err) {
+      toast({ kind: 'error', title: t('classroom.openFailed', { title: a.title || a.pack_id }), detail: this._classError(err) })
+    }
+  }
+
+  /** A student left the class: their class pack and class file close; on a shared computer, nothing of theirs stays on screen. */
+  async _leftClass({ who, shared, packs }) {
+    if (this.learn.packId && packs.includes(this.learn.packId)) this.learn.close()
+    if (this.openFile?.store === 'class' && this.openFile.folder === who) await this._dropClassFile(who, shared)
+    else if (shared) this._forgetLayouts(who)
+    this._classRefresh()
+  }
+
+  /**
+   * Put a class file away: a new empty file in this browser takes its place
+   * (its work is the class's). `forget`: the blocks' layouts kept for that
+   * student's class files go too, and nothing of theirs can be undone back.
+   */
+  async _dropClassFile(who, forget = true) {
+    clearTimeout(this._saveTimer)
+    if (forget) this._forgetLayouts(who)
+    const path = await this._freePath(this.stores.browser, '', FIRST_FILE)
+    try {
+      await this.stores.browser.write(path, '')
+    } catch {
+      // not written: the next save tries again
+    }
+    await this._openRef({ store: 'browser', path }, { text: '', left: true })
+    if (forget) this.workspace.workspace.clearUndo()
+  }
+
   // ------------------------------------------------------------- examples
 
   /**
@@ -1945,8 +2191,12 @@ export class App {
     const picture = (src) =>
       src ? `<img class="pack-avatar" src="${esc(src)}" alt="" width="44" height="44" loading="lazy">` : '<span class="pack-avatar pack-avatar-none" aria-hidden="true">📘</span>'
     const builtinSrc = (p) => (typeof p.avatar === 'string' && /^avatars\/[\w-]+\.(png|jpg|svg)$/.test(p.avatar) ? `learn/packs/${p.avatar}` : '')
-    const card = (attr, p, src, local) =>
-      `<li><button type="button" class="ex-item pack-card${p.id === fresh ? ' is-fresh' : ''}" ${attr}="${esc(p.id)}">${picture(src)}<span class="ex-text"><span class="ex-title">${esc(p.title)}${local ? ` <span class="pack-badge">${esc(t('learn.localBadge'))}</span>` : ''}</span><span class="ex-goal">${esc(p.brief || '')}</span></span></button></li>`
+    // A pack not open in this build stays listed, marked Coming soon (learn/open-packs.js).
+    const soonBadge = ` <span class="pack-badge is-soon">${esc(t('learn.comingSoon'))}</span>`
+    const card = (attr, p, src, local) => {
+      const soon = !packOpens(p.id)
+      return `<li><button type="button" class="ex-item pack-card${p.id === fresh ? ' is-fresh' : ''}${soon ? ' is-soon' : ''}" ${attr}="${esc(p.id)}"${soon ? ' aria-disabled="true"' : ''}>${picture(src)}<span class="ex-text"><span class="ex-title">${esc(p.title)}${local ? ` <span class="pack-badge">${esc(t('learn.localBadge'))}</span>` : ''}${soon ? soonBadge : ''}</span><span class="ex-goal">${esc(p.brief || '')}</span></span></button></li>`
+    }
     const cards = [
       ...builtins.filter((p) => p.board === device).map((p) => card('data-builtin', p, builtinSrc(p), false)),
       // (The demo is kept as a pack too; Try a Demo! above is its way in.)
@@ -1986,7 +2236,9 @@ export class App {
 
   _renderLearn(moreOpen) {
     const { device, packs, fresh } = this._learnOn
-    $('learn-drawer-body').innerHTML = this._learnHtml(device, moreOpen, packs, fresh)
+    // My class first, where this build has a class service.
+    $('learn-drawer-body').innerHTML = (this.classUi?.sectionHtml() ?? '') + this._learnHtml(device, moreOpen, packs, fresh)
+    this.classUi?.fill()
   }
 
   /** The Learn drawer out or away; away, the keyboard goes back to the Learn button. */
@@ -2020,6 +2272,7 @@ export class App {
 
   /** A click in the Learn drawer: a board, the demo, an example, a pack, or a pack file. */
   _learnClick(e) {
+    if (this.classUi?.click(e)) return
     if (e.target.closest('[data-demo]')) {
       this._setLearnDrawer(false)
       this.learn.openDemo().catch((err) => console.warn('learn: demo', err))
@@ -2041,6 +2294,8 @@ export class App {
     const kept = e.target.closest('[data-pack]')
     const ours = e.target.closest('[data-builtin]')
     if (!item && !kept && !ours) return
+    // A pack not open in this build says so, and the drawer stays.
+    if (!item && !packOpens((kept ?? ours).dataset[kept ? 'pack' : 'builtin'])) return comingSoon()
     this._setLearnDrawer(false)
     if (item) return this._openExample(this._learnOn.device, item.dataset.example)
     if (kept) return this._startPack(kept.dataset.pack)
@@ -2119,7 +2374,7 @@ export class App {
     if (!(await this._leaveFile())) return false
     const ws = this.workspace
     const f = this.openFile
-    const kind = f?.store === 'folder' && this.stores.folder?.name === f.folder ? 'folder' : 'browser'
+    const kind = this._kindBeside(f)
     const store = this.stores[kind]
     const dir = f && f.store === kind ? f.path.split('/').slice(0, -1).join('/') : ''
     const path = await this._freePath(store, dir, name)
@@ -2129,7 +2384,7 @@ export class App {
     clearTimeout(this._saveTimer)
     this._saveFailed = false
     this._typedBack = null
-    this._setOpenFile({ store: kind, folder: kind === 'folder' ? store.name : null, path })
+    this._setOpenFile({ store: kind, folder: kind === 'browser' ? null : store.name, path })
     ws.loadProject({ ...project, name: undefined, mode: undefined, python: undefined })
     ws.workspace.cleanUp()
     if (this.view === 'python') ws.setMode('text', this._blocksPython())
@@ -2150,7 +2405,7 @@ export class App {
       if (/\.py$/i.test(file.name)) {
         if (!(await this._leaveFile())) return
         const f = this.openFile
-        const kind = f?.store === 'folder' && this.stores.folder?.name === f.folder ? 'folder' : 'browser'
+        const kind = this._kindBeside(f)
         const path = await this._freePath(this.stores[kind], '', file.name)
         await this.stores[kind].write(path, text)
         await this._openRef({ store: kind, path }, { text, left: true })

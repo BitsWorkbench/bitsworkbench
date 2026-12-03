@@ -10,6 +10,46 @@ adds a line under **Unreleased**.
 - In the simulator, CodeAIR's `pipe.ping()` is answered, so
   `recorder.print_report()` prints the last flight's log, as it does on a
   CodeAIR plugged into the page.
+- The simulator's bar is simpler: CodeX opens with its on-screen buttons
+  hidden (the bar's button shows them), the simulation speed menu is gone
+  from every board's bar for now, and the settings panel opens over
+  everything else on the view.
+- The simulated CodeX now stands upright, its screen facing you, and its
+  accelerometer reads that way (+1 g on y), in front of a softly blurred
+  garden so the board stands out. Three buttons under the view show or hide
+  its controls over it: rotation (a slider and an editable angle, to tenths
+  of a degree, for each of its own axes, with its axes drawn from the
+  accelerometer chip while it shows), ambient light (which the light sensor
+  reads, and which visibly lights the scene), and its buttons (the arrow keys
+  and A and B on the keyboard work too). The screen-only view has a display
+  icon.
+- A lit LED's or NeoPixel's glow in the simulator stays on the light,
+  facing out of the board: no line cuts across it as the camera turns, and
+  none of it shows behind the board.
+- The simulated CodeAIR can be moved by hand from the keyboard too: with the
+  move button on, the arrow keys and Page Up and Page Down slide and lift it
+  (or the reflector card), Shift with them turns and tips it, and Home sets
+  it level.
+- A Data tab beside the terminal shows what a program sends through CodeAIR's
+  data pipe, from a real CodeAIR on USB or a simulated board: live charts
+  (a line per series, the last five seconds or the whole run, saved as a
+  spreadsheet), pictures such as camera frames (the newest large, the ones
+  before in a strip, saved as PNG) and messages. It appears, open, the first
+  time data comes; after that a dot says new data came. With the side made
+  wide enough, the terminal and the data can sit side by side.
+- The simulated CodeAIR has its camera: the camera button in the simulator's
+  bar shows what it sees in a corner of the view, live, looking straight
+  down from under the drone's nose as the real one does.
+- In the simulator, CodeAIR's `camera.take()` returns a real picture of
+  what is under the drone, 160 x 120 in colour or grey, as the device's does,
+  so `pipe.image(camera.take())` and CodeSpace's line-following and
+  colour-tracking lessons work: `frame[x, y]`, `displayio.Bitmap`, and
+  `img_utils.detect_color_blob` and `save_bitmap_file`.
+- The simulated CodeAIR can be picked up: a move button in the simulator's
+  bar shows arrows to slide and lift it and rings to turn and tip it, big
+  enough for a finger on a phone or Chromebook. A card button puts a
+  reflector card in front of it for its rangefinders to see, which the same
+  handles move. Turned off, the drone is let go and settles on the floor.
 - A simulated CodeAIR's `pipe.chart()`, `pipe.text()` and `pipe.image()` no
   longer print scrambled characters in the terminal: they send the same data
   a real CodeAIR does, ready for a data panel. The simulated CodeX and CodeBot

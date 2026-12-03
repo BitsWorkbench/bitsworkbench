@@ -7,8 +7,10 @@
 //      run { source, seed, stepFirst } | stop | pause | resume | step | stepLine
 //      speed { value } | input { what: 'button', n, down } | reset
 //      stdin { text }   (keys typed at the terminal: the REPL between programs)
+//      camera { id, px }   (a frame CodeAIR's camera asked for, drawn; px null if not)
 // out: ready { snapshot, course, vm } | course { course } (its shape, to draw)
 //      frame { snapshot } | output { bytes }
+//      camera { id, w, h, gray, snapshot }   (draw this frame for CodeAIR's camera)
 //      state { state, line } (line: main.py's, when paused) | done { result } | error { message }
 import { loadMicroPython } from './mp/micropython.mjs'
 import { Engine } from './engine.js'
@@ -73,6 +75,8 @@ function build(kind, seed) {
   world = new World(env, { seed })
   device = world.add(createDevice(kind, env, world.rng.fork(), spawn))
   for (const part of [device.radio, device.infrared]) if (part) air.add(part)
+  // CodeAIR's camera: the page draws each frame asked for (world/camera.js)
+  if (device.camera) device.camera.onRequest = ({ id, w, h, gray, snapshot }) => post({ t: 'camera', id, w, h, gray, snapshot })
   engine = new Engine({
     loadMicroPython: vm.loadMicroPython, wasmUrl: vm.wasmUrl, world, files: pythonFiles(kind), drive: driveFiles(kind, CODEX_SOUNDS),
     bridge: device.bridge,
@@ -160,6 +164,9 @@ self.onmessage = async (e) => {
           await engine.replInput(m.text)
         }
         break
+      case 'camera':
+        device.camera?.deliver(m.id, m.px ?? null)
+        break
       case 'file':
         engine.userFiles[m.name] = m.contents
         post({ t: 'saved', name: m.name })
@@ -177,6 +184,10 @@ self.onmessage = async (e) => {
         if (m.what === 'button') device.press(m.n, m.down)
         if (m.what === 'orient') device.setOrient?.(m.q)
         if (m.what === 'light') device.lux = m.lux
+        // CodeAIR in the student's hand, and the ranger card (view/handles.js)
+        if (m.what === 'hold') device.hold?.(m.pose)       // it follows as the world turns
+        if (m.what === 'release') { device.release?.(); frame(true) }
+        if (m.what === 'card') { device.setCard?.(m.card); frame(true) }
         if (m.what === 'reset') { device.holdReset?.(m.down); frame(true) }
         break
       case 'reset':

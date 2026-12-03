@@ -55,6 +55,20 @@ export const AIR = {
   boardAmps: 0.15,            // the boards alone, motors off
   hoverAmps: 4.0,             // the motors at hover; the power goes with rotor speed cubed
   hoverPwm: 36000,            // the motor power (of 65535) that holds it up
+  // Held in a hand: it follows the hand's pose through this lag, no faster
+  // than a hand moves, and shakes a little once off the floor.
+  holdTau: 0.1,               // s
+  holdMaxV: 3,                // m/s
+  holdMaxTurn: 12,            // rad/s
+  tremorSigma: 0.03,          // rad/s, the shake's size (about 2 degrees a second)
+  // The rangers: where each sits on the frame (m, x forward, y left, z up
+  // from the underside's centre) and which way it looks.
+  rangers: {
+    front: { at: [0.04, 0, 0.017], dir: [1, 0, 0] },
+    up: { at: [0, 0, 0.034], dir: [0, 0, 1] },
+    down: { at: [0, 0, 0.01], dir: [0, 0, -1] },
+  },
+  cardSize: [0.15, 0.1],      // m, the ranger card's width and height
   // The rotors, for their whine only: speeds as shares of the hover speed.
   idleThrust: 0.5,            // share of hover thrust, motors on and still on the floor
   climbThrust: 0.8,          // thrust share per m/s of climb (less sinking): climbing takes power
@@ -118,6 +132,9 @@ export class CodeAIR {
     this.buttons = [false, false]
     this.pressedLatch = [false, false]
     this.tone = 0
+    this.held = null                               // where a hand holds it: { x, y, z, heading, roll, pitch }
+    this.tremor = [0, 0, 0]                        // the hand's shake: roll, pitch, yaw rates (rad/s)
+    this.card = null                               // the ranger card: { x, y, z, q: [w, x, y, z] }
     this.charge = this.p.batteryCharge
     this.amps = this.p.boardAmps
     this.volts = this.batteryVolts()
@@ -139,6 +156,7 @@ export class CodeAIR {
     // The motor test drives the motors itself: no setpoint flies it.
     const test = this.cf.motorTest()
     this.motors = !!sp && !test
+    if (this.held) return this.stepHeld(dt, test)
     if (this.motors) {
       // What the flight controller asks for, in the world frame. Its heights
       // are the estimator's, from where it took off (a stage, a table).
@@ -206,8 +224,11 @@ export class CodeAIR {
     const [s1, c1] = sincos(this.heading)
     const fwd = c1 * this.ax + s1 * this.ay, left = -s1 * this.ax + c1 * this.ay
     const lim = p.maxTiltG
-    const pitch = this.motors ? clamp(fwd / p.gravity, -lim, lim) : this.pitch * (1 - 5 * dt)
-    const roll = this.motors ? clamp(-left / p.gravity, -lim, lim) : this.roll * (1 - 5 * dt)
+    // motors off it keeps its lean as it falls (a hand let go of it tipped),
+    // and on the floor settles flat on its feet
+    const rest = (a) => (onFloor ? 0 : a)
+    const pitch = this.motors ? clamp(fwd / p.gravity, -lim, lim) : rest(this.pitch)
+    const roll = this.motors ? clamp(-left / p.gravity, -lim, lim) : rest(this.roll)
     // smooth the picture: a real frame does not snap to a new lean
     const k = dt / 0.08
     this.pitchRate = (pitch - this.pitch) * k / dt
@@ -363,6 +384,106 @@ export class CodeAIR {
     return [c * this.vx + s * this.vy, -s * this.vx + c * this.vy]
   }
 
+  // A vector in the body's frame (x forward, y left, z up) turned into the
+  // room's: by roll about x, pitch about y (nose down positive), then heading.
+  toWorld([x, y, z]) {
+    const [sr, cr] = sincos(this.roll), [sp, cp] = sincos(this.pitch), [sy, cy] = sincos(this.heading)
+    const y1 = cr * y - sr * z, z1 = sr * y + cr * z
+    const x2 = cp * x + sp * z1, z2 = -sp * x + cp * z1
+    return [cy * x2 - sy * y1, sy * x2 + cy * y1, z2]
+  }
+
+  // What a ranger sees (m from the sensor): its ray, from where it sits on
+  // the frame along where the frame points it, to the nearest of the floor
+  // or a top below it, an underside above it, a wall or box ahead, and the
+  // ranger card. Level, these are the room's own distances; tilted, a slant.
+  ranger(name) {
+    const r = this.p.rangers[name]
+    const at = this.toWorld(r.at), d = this.toWorld(r.dir)
+    const o = [this.x + at[0], this.y + at[1], this.z + at[2]]
+    let best = Infinity
+    if (d[2] < -1e-6) best = Math.min(best, (o[2] - this.env.supportAt(o[0], o[1], o[2])) / -d[2])
+    if (d[2] > 1e-6) {
+      for (const b of this.env.obstacles) {
+        if (b.min[2] >= o[2] - 1e-6 && Environment.contains(b, o[0], o[1])) best = Math.min(best, (b.min[2] - o[2]) / d[2])
+      }
+    }
+    const h = Math.hypot(d[0], d[1])
+    if (h > 1e-6) {
+      const t = Environment.rayCast(o[0], o[1], d[0] / h, d[1] / h, this.env.obstaclesIn(o[2] - 0.001, o[2] + 0.001), 20)
+      best = Math.min(best, t / h)
+    }
+    return Math.min(best, this.cardHit(o, d))
+  }
+
+  // Where a ray meets the ranger card, or Infinity: the card is a rectangle
+  // centred on its position, its width along its own x, its height along its
+  // own y, facing along its own z, either side.
+  cardHit(o, d) {
+    const c = this.card
+    if (!c) return Infinity
+    const [u, v, n] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((a) => rotate(c.q, a))
+    const dn = d[0] * n[0] + d[1] * n[1] + d[2] * n[2]
+    if (Math.abs(dn) < 1e-9) return Infinity
+    const w = [c.x - o[0], c.y - o[1], c.z - o[2]]
+    const t = (w[0] * n[0] + w[1] * n[1] + w[2] * n[2]) / dn
+    if (t < 0) return Infinity
+    const hit = [o[0] + d[0] * t - c.x, o[1] + d[1] * t - c.y, o[2] + d[2] * t - c.z]
+    const [W, H] = this.p.cardSize
+    const along = (a) => hit[0] * a[0] + hit[1] * a[1] + hit[2] * a[2]
+    return Math.abs(along(u)) <= W / 2 && Math.abs(along(v)) <= H / 2 ? t : Infinity
+  }
+
+  // The ranger card: put it in the room (a position and a quaternion
+  // [w, x, y, z]), move it, or take it out (null).
+  setCard(card) {
+    this.card = card ? { x: card.x, y: card.y, z: card.z, q: normalize(card.q ?? [1, 0, 0, 0]) } : null
+  }
+
+  // A hand takes it, or moves it to a new pose (any of x, y, z, heading,
+  // roll, pitch; the rest stay as they are). It follows the hand from then
+  // on, whatever its motors do. It never goes through the floor.
+  hold(pose = {}) {
+    const h = this.held ?? { x: this.x, y: this.y, z: this.z, heading: this.heading, roll: this.roll, pitch: this.pitch }
+    this.held = { ...h, ...pose }
+  }
+
+  // The hand lets go: it keeps the hand's speed, and with its motors off it
+  // falls to whatever is below.
+  release() {
+    this.held = null
+    this.tremor = [0, 0, 0]
+  }
+
+  stepHeld(dt, test) {
+    const p = this.p, h = this.held
+    const vx0 = this.vx, vy0 = this.vy, vz0 = this.vz
+    const k = 1 / p.holdTau
+    const z = Math.max(h.z, this.env.supportAt(h.x, h.y, Math.max(h.z, this.z) + 0.02))
+    let vx = (h.x - this.x) * k, vy = (h.y - this.y) * k, vz = (z - this.z) * k
+    const sp = Math.hypot(vx, vy, vz)
+    if (sp > p.holdMaxV) { const f = p.holdMaxV / sp; vx *= f; vy *= f; vz *= f }
+    this.vx = vx; this.vy = vy; this.vz = vz
+    this.x += vx * dt; this.y += vy * dt; this.z += vz * dt
+    // the shake, once off the floor: a little wander in each turning rate
+    const lifted = this.rangeDown() > 0.005
+    for (let i = 0; i < 3; i++) {
+      this.tremor[i] += -10 * this.tremor[i] * dt + (lifted ? p.tremorSigma * Math.sqrt(20 * dt) * this.rng.normal() : 0)
+      if (!lifted) this.tremor[i] = 0
+    }
+    const turn = (to, from) => clamp(wrapAngle(to - from) * k, -p.holdMaxTurn, p.holdMaxTurn)
+    this.rollRate = turn(h.roll, this.roll) + this.tremor[0]
+    this.pitchRate = turn(h.pitch, this.pitch) + this.tremor[1]
+    this.yawRate = turn(h.heading, this.heading) + this.tremor[2]
+    this.roll += this.rollRate * dt
+    this.pitch += this.pitchRate * dt
+    this.heading = wrapAngle(this.heading + this.yawRate * dt)
+    this.ax = (this.vx - vx0) / dt; this.ay = (this.vy - vy0) / dt; this.az = (this.vz - vz0) / dt
+    this.spinRotors(dt, false, 0, test)
+    if (this.motors || test) this.propAngle += 160 * dt * Math.max(...this.rotors)
+    this.drain(dt)
+  }
+
   // Down: underside to the floor or to the top of whatever is below.
   rangeDown() {
     return this.z - this.env.supportAt(this.x, this.y, this.z)
@@ -424,6 +545,19 @@ export class CodeAIR {
       tone: this.tone,
       whine: whineVoices(this.rotors, this.p),
       hits: this.hits.snapshot(),
+      held: !!this.held,
+      card: this.card ? { x: this.card.x, y: this.card.y, z: this.card.z, q: [...this.card.q] } : null,
     }
   }
+}
+
+// A vector turned by a unit quaternion [w, x, y, z].
+function rotate([w, x, y, z], [vx, vy, vz]) {
+  const tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx)
+  return [vx + w * tx + (y * tz - z * ty), vy + w * ty + (z * tx - x * tz), vz + w * tz + (x * ty - y * tx)]
+}
+
+function normalize(q) {
+  const n = Math.hypot(...q) || 1
+  return q.map((v) => v / n)
 }

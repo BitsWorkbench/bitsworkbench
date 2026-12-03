@@ -85,6 +85,7 @@ for (const [name, width, height, touch] of SIZES) {
   // A CodeBot picked, and no simulator: the pack brings up its own board.
   await page.evaluate(() => {
     localStorage.setItem('opencodebot.welcome.v1', 'off')
+    localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
     localStorage.setItem('opencodebot.device.v1', 'codebot')
   })
   await page.reload({ waitUntil: 'networkidle' })
@@ -162,7 +163,10 @@ for (const [name, width, height, touch] of SIZES) {
   await page.evaluate(() => window.openCodeBot.device.disconnect())
   await page.waitForFunction(() => window.openCodeBot.device.simulating, null, { timeout: 20000 }).catch(() => {})
   check((await state()).sim, 'the simulator closed during a mission comes back')
-  const ringBack = await page.waitForFunction(() => !document.querySelector('.journey-ring').hidden, null, { timeout: 10000 }).then(() => true, () => false)
+  // The simulator back, its 3D view is built again: under the software renderer the
+  // tests run on (no GPU), that holds the page's main thread for 8 to 15 seconds in
+  // one task, and the ring's timer runs only after it. Allow for it.
+  const ringBack = await page.waitForFunction(() => !document.querySelector('.journey-ring').hidden, null, { timeout: 30000 }).then(() => true, () => false)
   if (!ringBack) console.log(await page.evaluate(() => { const j = window.openCodeBot.learn.journey; return JSON.stringify({ i: j.index, point: j.steps[j.index]?.point, found: !!j._locate(j.steps[j.index]), view: !!window.openCodeBot.device.sim.view, good: j.coach?.good, folded: j.coach?.folded }) }))
   check(ringBack, 'and the ring is on the board again')
 
