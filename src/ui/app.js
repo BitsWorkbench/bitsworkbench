@@ -2251,9 +2251,10 @@ function welcomeLanguages() {
     if (LANGUAGES.includes(lang)) return `<button value="choice:lang:${lang}" role="menuitemradio" aria-checked="false" class="welcome-lang-item" lang="${lang}">${name}</button>`
     return `<button type="button" role="menuitemradio" aria-checked="false" aria-disabled="true" disabled class="welcome-lang-item" lang="${lang}">${name}<span class="welcome-lang-soon">${esc(t('menu.languageSoon'))}</span></button>`
   }
-  const label = `${t('menu.language')}: ${languageName(language)}`
+  // The pseudo-language for testing (i18n/index.js) is English underneath.
+  const shown = LANGUAGES.includes(language) ? language : 'en'
   return `<div class="welcome-lang">
-    <button type="button" class="welcome-lang-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="welcome-lang-list" aria-label="${esc(label)}" title="${esc(t('menu.language'))}">${GLOBE}<span lang="${language}">${esc(languageName(language))}</span><span class="welcome-lang-caret" aria-hidden="true">▾</span></button>
+    <button type="button" class="welcome-lang-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="welcome-lang-list" title="${esc(t('menu.language'))}">${GLOBE}<span lang="${shown}">${esc(languageName(shown))}</span><span class="welcome-lang-caret" aria-hidden="true">▾</span></button>
     <div class="welcome-lang-list" id="welcome-lang-list" role="menu" aria-label="${esc(t('menu.language'))}" hidden>${[...LANGUAGES, ...SOON_LANGUAGES].map(item).join('')}</div>
   </div>`
 }
