@@ -35,7 +35,7 @@
 .sim-bar[data-fold='folded'] { max-height: calc(var(--sim-row, 34px) + 9px); overflow: hidden; }
 .sim-more { position: absolute; top: 4px; right: 6px; min-width: 32px; min-height: 30px; font-size: 16px; font-weight: 800; }
 /* There, the board's own buttons come first, on the line that shows: a running program waits for them.
-   CodeAIR's camera button too, beside them. */
+   CodeAIR's camera, move and card buttons too, beside them. */
 @media (max-width: 600px) {
   .sim-bar .sim-buttons, .sim-bar .sim-camgroup { order: -1; }
 }
@@ -89,6 +89,9 @@
 .sim-pick { gap: 4px; }
 .sim-icon { width: 20px; height: 20px; flex: none; fill: currentColor; }
 .sim-center { display: inline-flex; padding: 2px; }
+/* CodeAIR's handles and ranger card (view/handles.js), each pressed while shown. */
+.sim-hands, .sim-cardtog { display: inline-flex; padding: 2px; }
+.sim-hands[aria-pressed='true'], .sim-cardtog[aria-pressed='true'] { background: var(--sky); color: #fff; }
 .sim-group input[type='range'] { width: 72px; }
 
 /* CodeX's rotation widget, over the view's lower left: a row for each of its
