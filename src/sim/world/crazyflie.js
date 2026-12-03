@@ -29,6 +29,23 @@ const PARAM_TYPES = ['Int8', 'Int16', 'Int32', 'BigInt64', null, 'Float16', 'Flo
 const PARAM_SIZE = [1, 2, 4, 8, 0, 2, 4, 8, 1, 2, 4, 8]
 const OUT_OF_RANGE_MM = 32767        // what a ranger reports with nothing in range (to check on a CodeAIR)
 const RANGE_MAX = 4.0                // m, the VL53L1x's reach
+// How often each sensor reads, so a faster loop sees the same reading again,
+// as on the drone (codeair_ranger.c: front and up one after the other in a
+// 100 ms loop, down every 25 ms; codeair_flow.c every 10 ms; the barometer at 50 Hz).
+const PERIOD_MS = { front: 100, up: 100, down: 25, flow: 10, baro: 20 }
+const GYRO_LSB = 16.384              // BMI088 at 2000 degrees a second: counts per degree a second
+// The flow sensor's counts in one 10 ms frame, per (m/s per m of height) and
+// per rad/s of turn: 10 ms x 35 pixels over a 0.71674 rad field x 10 counts a
+// pixel (mm_flow.c).
+const FLOW_K = 4.88
+const FLOW_MOTION = 0xb0             // the PMW3901's Motion register as read with motion seen
+// The flight controller never measures CodeAIR's battery (the main board
+// does, power.battery_voltage()): its power manager keeps the value it
+// starts with (pm_stm32f4.c), 3.7 V, level 10 on its table.
+const PM_VBAT = 3.7
+const PM_LEVEL = 10
+const SITE_ASL = 270                 // m above the sea, the room's floor
+const BARO_REF_HPA = 1015.7          // the firmware's sea-level pressure for baro.asl (sensors_codeair.c)
 const QUEUE_MAX = 64                 // packets the C module buffers
 // Log packets it keeps, oldest dropped. flight.get_data() reads the oldest,
 // so this is how stale a reading can be (to check on a CodeAIR).
@@ -44,6 +61,9 @@ export class Crazyflie {
     this.paramToc = []
     this.logCrc = 0
     this.paramCrc = 0
+    // A gyroscope's small bias, which its raw counts carry (the firmware
+    // removes it only from gyro.x, y and z): degrees a second.
+    this.gyroBias = [0.25, -0.15, 0.1]
     this.reset()
   }
 
@@ -58,6 +78,9 @@ export class Crazyflie {
     this.hl = null               // a high-level plan
     this.ms = 0
     this.linked = true
+    this.samples = new Map()     // a sensor's last reading, held until its next: name -> { v, nextMs }
+    this.baroDrift = 0           // hPa, the barometer's slow wander
+    this.baroMs = undefined      // when it last read
     this._writeConsole('SYS: ----\nSYS: Crazyflie 2.1 is up and running!\nSYS: CodeAIR flight controller (simulated)\n')
   }
 
@@ -211,27 +234,71 @@ export class Crazyflie {
     if (this.logq.length > LOG_QUEUE_MAX) this.logq.shift()
   }
 
+  // A sensor's reading: a fresh one when its next is due, else the last.
+  _sample(key, read) {
+    const s = this.samples.get(key)
+    if (s && this.ms < s.nextMs) return s.v
+    const period = PERIOD_MS[key]
+    const v = read()
+    this.samples.set(key, { v, nextMs: (Math.floor(this.ms / period) + 1) * period })
+    return v
+  }
+
+  // What the accelerometer feels, in g along the body's axes (x forward, y
+  // left, z up): the frame's acceleration with gravity's pull taken away,
+  // turned into the body by its heading, pitch (nose down positive) and roll
+  // (right side down positive). Level and still it reads (0, 0, 1); tipped
+  // nose down, x goes negative; falling, nothing.
+  specificForce() {
+    const a = this.air
+    const g = a.p.gravity
+    const f = [a.ax / g, a.ay / g, a.az / g + 1]
+    const [sy, cy] = sincos(a.heading), [sp, cp] = sincos(a.pitch), [sr, cr] = sincos(a.roll)
+    // into the heading's frame, then undo the pitch, then the roll
+    const h = [cy * f[0] + sy * f[1], -sy * f[0] + cy * f[1], f[2]]
+    const q = [cp * h[0] - sp * h[2], h[1], sp * h[0] + cp * h[2]]
+    return [q[0], cr * q[1] + sr * q[2], -sr * q[1] + cr * q[2]]
+  }
+
+  // The flow sensor's counts in one frame: the floor sliding under the lens
+  // (speed over height) and the lens turning (the frame's pitch and roll
+  // rates). deltaX follows forward motion, deltaY leftward motion with its
+  // sign turned (the firmware feeds the estimator deltaX and -deltaY).
+  _flow() {
+    const a = this.air
+    const [fwd, left] = a.bodyVelocity()
+    const h = Math.max(0.02, a.rangeDown())
+    const n = () => 0.6 * a.rng.normal()
+    const clip = (v) => Math.max(-32768, Math.min(32767, Math.round(v)))
+    return [clip(FLOW_K * (fwd / h - a.pitchRate) + n()), clip(-FLOW_K * (left / h + a.rollRate) + n())]
+  }
+
+  // The barometer: the room's pressure at its height (the standard
+  // atmosphere), with the sensor's noise and a slow wander, and baro.asl
+  // from it as the firmware works it out.
+  _baro() {
+    const a = this.air
+    // the wander: a random walk pulled gently back, about 0.02 hPa (15 cm) over a minute
+    const dt = Math.min(60, (this.ms - (this.baroMs ?? this.ms)) / 1000)
+    this.baroMs = this.ms
+    this.baroDrift += -0.01 * this.baroDrift * dt + 0.003 * Math.sqrt(dt) * a.rng.normal()
+    const hPa = 1013.25 * Math.pow(1 - 2.25577e-5 * (SITE_ASL + a.z), 5.25588) + this.baroDrift + 0.004 * a.rng.normal()
+    const asl = ((Math.pow(BARO_REF_HPA / hPa, 0.19026) - 1) * 298.15) / 0.0065
+    return { hPa, asl, temp: 24 + 0.05 * a.rng.normal() }
+  }
+
   // A log variable's value now, by its TOC name.
   logValue(name) {
     const a = this.air
-    const p = a.p
     const rng = a.rng
-    const [fwd, left] = a.bodyVelocity()
     const deg = (r) => r / DEG
     const mm = (m) => (m >= 0 && m <= RANGE_MAX ? Math.round(m * 1000) : OUT_OF_RANGE_MM)
-    const [s, c] = sincos(a.heading)
-    // specific force in g, body frame: what an accelerometer reads
-    const above = a.rangeDown()                // over whatever is below it
-    const fall = !a.motors && above > 0.001
-    const accFwd = fall ? 0 : (c * a.ax + s * a.ay) / p.gravity
-    const accLeft = fall ? 0 : (-s * a.ax + c * a.ay) / p.gravity
-    const accUp = fall ? 0 : 1 + a.az / p.gravity
     const n = (sd) => sd * rng.normal()
     const est = a.estimateXY()
     const [hs, hc] = sincos(a.est.h0)
-    const height = Math.max(0.02, above)
-    const flow = 4.8 * 0.01 / height           // pixels per (m/s) in one 10 ms frame of the PMW3901
-    const asl = 270 + a.z + n(0.05)
+    // the estimator's attitude: roll right side down, pitch nose up, yaw left (degrees)
+    const roll = deg(a.roll), pitch = deg(-a.pitch), yaw = deg(wrapAngle(a.heading - a.est.h0))
+    const acc = (i) => this.specificForce()[i] + n(0.01) + a.bump * rng.normal()
     switch (name) {
       case 'stateEstimate.x': return est[0]
       case 'stateEstimate.y': return est[1]
@@ -239,52 +306,69 @@ export class Crazyflie {
       case 'stateEstimate.vx': return hc * a.vx + hs * a.vy
       case 'stateEstimate.vy': return -hs * a.vx + hc * a.vy
       case 'stateEstimate.vz': return a.vz
-      case 'stateEstimate.ax': return accFwd
-      case 'stateEstimate.ay': return accLeft
-      case 'stateEstimate.az': return accUp - 1
-      case 'stateEstimate.roll': case 'stabilizer.roll': return deg(a.roll)
-      case 'stateEstimate.pitch': return deg(-a.pitch)
-      case 'stabilizer.pitch': return deg(a.pitch)
-      case 'stateEstimate.yaw': case 'stabilizer.yaw': return deg(wrapAngle(a.heading - a.est.h0))
+      // in the estimator's frame, in g, without gravity
+      case 'stateEstimate.ax': return (hc * a.ax + hs * a.ay) / a.p.gravity
+      case 'stateEstimate.ay': return (-hs * a.ax + hc * a.ay) / a.p.gravity
+      case 'stateEstimate.az': return a.az / a.p.gravity
+      case 'stateEstimate.roll': case 'stabilizer.roll': return roll
+      // one variable logged under both names on the drone
+      case 'stateEstimate.pitch': case 'stabilizer.pitch': return pitch
+      case 'stateEstimate.yaw': case 'stabilizer.yaw': return yaw
+      case 'stateEstimate.qw': case 'stateEstimate.qx': case 'stateEstimate.qy': case 'stateEstimate.qz':
+        return quaternion(roll * DEG, -pitch * DEG, yaw * DEG)['wxyz'.indexOf(name.at(-1))]
       case 'stabilizer.thrust': return a.motors ? 36000 + 4000 * a.vz : 0
-      case 'range.front': return mm(a.rangeFront() + n(0.003))
-      case 'range.up': return mm(a.rangeUp() + n(0.003))
-      case 'range.zrange': return mm(a.rangeDown() + 0.01 + n(0.002))
-      case 'range.back': case 'range.left': case 'range.right': return OUT_OF_RANGE_MM
-      case 'motion.deltaX': return Math.round(-left * flow * 100 + n(0.6))
-      case 'motion.deltaY': return Math.round(-fwd * flow * 100 + n(0.6))
-      case 'motion.squal': return above > 0.05 ? 90 + Math.round(n(5)) : 20
-      case 'motion.motion': return 1
-      case 'acc.x': return accFwd + n(0.01) + a.bump * rng.normal()
-      case 'acc.y': return accLeft + n(0.01) + a.bump * rng.normal()
-      case 'acc.z': return accUp + n(0.01) + a.bump * rng.normal()
+      case 'range.front': return this._sample('front', () => mm(a.rangeFront() + n(0.003)))
+      case 'range.up': return this._sample('up', () => mm(a.rangeUp() + n(0.003)))
+      case 'range.zrange': return this._sample('down', () => mm(a.rangeDown() + 0.01 + n(0.002)))
+      // in the catalog, but CodeAIR has no ranger there: never written
+      case 'range.back': case 'range.left': case 'range.right': return 0
+      case 'motion.deltaX': return this._sample('flow', () => this._flow())[0]
+      case 'motion.deltaY': return this._sample('flow', () => this._flow())[1]
+      case 'motion.squal': return a.rangeDown() > 0.05 ? 90 + Math.round(n(5)) : 20
+      case 'motion.motion': return FLOW_MOTION
+      case 'motion.std': return 2.0
+      case 'acc.x': return acc(0)
+      case 'acc.y': return acc(1)
+      case 'acc.z': return acc(2)
       case 'gyro.x': return deg(a.rollRate) + n(0.2)
       case 'gyro.y': return deg(a.pitchRate) + n(0.2)
       case 'gyro.z': return deg(a.yawRate) + n(0.2)
-      case 'gyro.xRaw': return Math.round(16.4 * (deg(a.rollRate) + n(0.2)))
-      case 'gyro.yRaw': return Math.round(16.4 * (deg(a.pitchRate) + n(0.2)))
-      case 'gyro.zRaw': return Math.round(16.4 * (deg(a.yawRate) + n(0.2)))
-      // the Earth's field, about 0.2 G north and 0.45 G down, in the body frame
-      case 'mag.x': return 0.2 * s + n(0.003)
-      case 'mag.y': return 0.2 * c + n(0.003)
-      case 'mag.z': return -0.45 + n(0.003)
-      case 'baro.asl': return asl
-      case 'baro.temp': return 24 + n(0.05)
-      case 'baro.pressure': return 1013.25 - 0.12 * asl
-      case 'pm.vbat': return a.volts
-      case 'pm.vbatMV': return Math.round(a.volts * 1000)
-      case 'pm.batteryLevel': return 80
+      // raw counts, before the bias is taken off and before the turn to the
+      // airframe: CodeAIR's IMU sits turned half round, so x and y change sign
+      case 'gyro.xRaw': return Math.round(-GYRO_LSB * (deg(a.rollRate) + this.gyroBias[0] + n(0.2)))
+      case 'gyro.yRaw': return Math.round(-GYRO_LSB * (deg(a.pitchRate) + this.gyroBias[1] + n(0.2)))
+      case 'gyro.zRaw': return Math.round(GYRO_LSB * (deg(a.yawRate) + this.gyroBias[2] + n(0.2)))
+      // CodeAIR has no working magnetometer: its queue is never written
+      case 'mag.x': case 'mag.y': case 'mag.z': return 0
+      case 'baro.asl': return this._sample('baro', () => this._baro()).asl
+      case 'baro.temp': return this._sample('baro', () => this._baro()).temp
+      case 'baro.pressure': return this._sample('baro', () => this._baro()).hPa
+      case 'pm.vbat': return PM_VBAT
+      case 'pm.vbatMV': return Math.round(PM_VBAT * 1000)
+      case 'pm.batteryLevel': return PM_LEVEL
       case 'pm.state': return 0
+      case 'pm.chargeCurrent': return 0
       // The supervisor's bits: can arm, auto-arm and can fly always (it never
       // tumbles or locks here); armed with the motors on; flying once off the floor.
-      case 'supervisor.info': return 0x01 | 0x04 | 0x08 | (a.motors ? 0x02 : 0) | (a.motors && above > 0.02 ? 0x10 : 0)
+      case 'supervisor.info': return 0x01 | 0x04 | 0x08 | (a.motors ? 0x02 : 0) | (a.motors && a.rangeDown() > 0.02 ? 0x10 : 0)
       case 'sys.canfly': return 1
-      case 'sys.isFlying': return a.motors && above > 0.02 ? 1 : 0
+      case 'sys.isFlying': return a.motors && a.rangeDown() > 0.02 ? 1 : 0
       case 'sys.isTumbled': return 0
-      case 'motor.m1': case 'motor.m2': case 'motor.m3': case 'motor.m4':
+      case 'motor.m1': case 'motor.m2': case 'motor.m3': case 'motor.m4': {
+        const test = this.motorTest()
+        if (test) return test[Number(name.at(-1)) - 1]
         return a.motors ? Math.round(36000 + 4000 * a.vz) : 0
+      }
       default: return 0
     }
+  }
+
+  // The motor test (motorPowerSet): with it enabled the firmware drives each
+  // motor at the power set for it, whatever the controller asks. The four
+  // powers (0 to 65535), or null when it is off.
+  motorTest() {
+    if (!this.paramIds || !this.paramValue('motorPowerSet.enable')) return null
+    return [1, 2, 3, 4].map((i) => Math.max(0, Math.min(65535, this.paramValue(`motorPowerSet.m${i}`))))
   }
 
   // --- setpoints --------------------------------------------------------------
@@ -370,6 +454,18 @@ export class Crazyflie {
       }
     }
   }
+}
+
+// The attitude as a quaternion [w, x, y, z]: turned by yaw about z, then
+// pitch about y (nose down positive), then roll about x (radians).
+function quaternion(roll, pitch, yaw) {
+  const [sr, cr] = sincos(roll / 2), [sp, cp] = sincos(pitch / 2), [sy, cy] = sincos(yaw / 2)
+  return [
+    cr * cp * cy + sr * sp * sy,
+    sr * cp * cy - cr * sp * sy,
+    cr * sp * cy + sr * cp * sy,
+    cr * cp * sy - sr * sp * cy,
+  ]
 }
 
 function encode(kind, size, value) {
