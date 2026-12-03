@@ -10,6 +10,11 @@ adds a line under **Unreleased**.
 - The simulated CodeAIR has its camera: the camera button in the simulator's
   bar shows what it sees in a corner of the view, live, looking straight
   down from under the drone's nose as the real one does.
+- In the simulator, CodeAIR's `camera.take()` returns a real picture of
+  what is under the drone, 160 x 120 in colour or grey, as the device's does,
+  so `pipe.image(camera.take())` and CodeSpace's line-following and
+  colour-tracking lessons work: `frame[x, y]`, `displayio.Bitmap`, and
+  `img_utils.detect_color_blob` and `save_bitmap_file`.
 - A simulated CodeAIR's sensors read as the drone's own flight firmware
   reports them: the gyroscope's raw counts and the flow sensor's axes have the
   drone's signs, each ranger reads at its own rate, the magnetometer reads 0

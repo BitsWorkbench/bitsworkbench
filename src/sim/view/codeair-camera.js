@@ -5,8 +5,18 @@
 // The live view (picture in picture) is drawn into a 4:3 box in the lower
 // left corner of the simulation, after the scene, only while it is shown:
 // hidden, it costs nothing.
+//
+// A capture (camera.take() in Python) is drawn off screen when asked for, at
+// the frame's size and twice over each way, toned as the screen is, averaged
+// down and packed as the camera's bytes. The picture is the world's, so it
+// is drawn the same at every realism level (realism.js): always as Medium.
 import * as THREE from 'three'
-import { CAMERA, fieldOfView } from '../world/camera.js'
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
+import { CAMERA, fieldOfView, frameView, packFrame } from '../world/camera.js'
+import { PRESETS } from './realism.js'
+
+const SUPER = 2                 // a capture drawn this many times larger each way, then averaged
+const CAPTURE_LOOK = PRESETS.medium
 
 // The live view's box: its share of the view's width, within limits (CSS px),
 // and its gap from the view's edges.
@@ -54,5 +64,70 @@ export class CameraEye {
     renderer.setViewport(0, 0, w, h)
     renderer.autoClear = autoClear
     return b
+  }
+
+  /** A frame w x h as the camera's bytes (RGB565 high byte first, or grey), of `scene` as it stands. */
+  capture(renderer, scene, w, h, gray) {
+    const W = w * SUPER, H = h * SUPER
+    if (!this._targets || this._targets.w !== W || this._targets.h !== H) {
+      this._targets?.linear.dispose()
+      this._targets?.out.dispose()
+      this._targets = {
+        w: W, h: H,
+        linear: new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType }),
+        out: new THREE.WebGLRenderTarget(W, H),
+      }
+      this._output ??= new OutputPass()
+    }
+    const { linear, out } = this._targets
+    const cam = this.camera
+    const fov = frameView(w, h)
+    const [fov0, aspect0] = [cam.fov, cam.aspect]
+    cam.fov = fov.v
+    cam.aspect = Math.tan((fov.h * Math.PI) / 360) / Math.tan((fov.v * Math.PI) / 360)
+    cam.updateProjectionMatrix()
+    // the world's picture, not the page's: the same at every realism level
+    const shown = []
+    scene.traverse((o) => {
+      if (!o.userData.realism) return
+      shown.push([o, o.visible])
+      o.visible = CAPTURE_LOOK[o.userData.realism]
+    })
+    const before = renderer.getRenderTarget()
+    renderer.setRenderTarget(linear)
+    renderer.clear()
+    renderer.render(scene, cam)
+    this._output.render(renderer, out, linear)
+    const px = new Uint8Array(W * H * 4)
+    renderer.readRenderTargetPixels(out, 0, 0, W, H, px)
+    renderer.setRenderTarget(before)
+    for (const [o, v] of shown) o.visible = v
+    cam.fov = fov0
+    cam.aspect = aspect0
+    cam.updateProjectionMatrix()
+    // averaged down, and turned top row first (the target's rows start at the bottom)
+    const rgba = new Uint8Array(w * h * 4)
+    const n = SUPER * SUPER
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const o = (y * w + x) * 4
+        for (let c = 0; c < 3; c++) {
+          let sum = 0
+          for (let sy = 0; sy < SUPER; sy++) {
+            const row = H - 1 - (y * SUPER + sy)
+            for (let sx = 0; sx < SUPER; sx++) sum += px[(row * W + x * SUPER + sx) * 4 + c]
+          }
+          rgba[o + c] = Math.round(sum / n)
+        }
+        rgba[o + 3] = 255
+      }
+    }
+    return packFrame(rgba, w, h, gray)
+  }
+
+  dispose() {
+    this._targets?.linear.dispose()
+    this._targets?.out.dispose()
+    this._output?.dispose()
   }
 }

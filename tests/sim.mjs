@@ -1322,6 +1322,87 @@ await test('CodeAIR\'s camera: 66 degrees across the diagonal, 160 x 120, ahead 
   }
 })
 
+// A frame headless is the floor under the drone (world/camera.js floorFrame):
+// here a dark tape ahead of it and one to its left, 0.5 m below.
+const CAM_PRE = `from codeair import *
+import espcamera, time, img_utils
+`
+const camAir = (source) => runHeadless({
+  kind: 'codeair', env: 'empty', seconds: 5, source: CAM_PRE + source,
+  setup: (w, d) => {
+    // held 0.5 m up, level (as on a stand), while the program starts
+    w.onTick(() => { d.z = 0.5; d.vz = 0 })
+    // facing +y (the empty room's spawn): ahead is +y, its left is -x
+    d.env.floor.addTape([[-1, 0.12], [1, 0.12]], 0.06)
+    d.env.floor.addTape([[-0.15, -1], [-0.15, 1]], 0.06)
+  },
+})
+
+await test('CodeAIR\'s camera takes a frame as the device does: 160 x 120, RGB565 high byte first, read-only', async () => {
+  const r = await camAir(`t0 = time.monotonic_ns()
+f = camera.take()
+t1 = time.monotonic_ns()
+b = img_utils.get_bitmap_bytes(f)
+print(f.width, f.height, f.bits_per_value, len(b), camera.frame_available)
+print(hex(b[0]), hex(b[1]), hex(f[0, 0]))
+print((t1 - t0) // 1000000)
+try:
+    f[0, 0] = 0
+except TypeError:
+    print('read-only')
+`)
+  assert.equal(r.error, undefined, r.output)
+  const [size, bytes, ms, ro] = r.output.trim().split('\n').map((l) => l.trim())
+  assert.equal(size, '160 120 16 38400 True')
+  // the empty room's floor (0.8) as grey 204: RGB565 0xce79, sent high byte first, read byte-swapped
+  assert.equal(bytes, '0xce 0x79 0x79ce')
+  assert.equal(ms, '25', 'a frame costs what take() costs on the device, no more')
+  assert.equal(ro, 'read-only')
+})
+
+await test('CodeAIR\'s camera: the top of the picture is ahead, its left the drone\'s left', async () => {
+  const r = await camAir(`camera.reconfigure(pixel_format=espcamera.PixelFormat.GRAYSCALE)
+f = camera.take()
+def row(y):
+    return sum(f[x, y] for x in range(80, 160)) // 80
+def col(x):
+    return sum(f[x, y] for y in range(60, 120)) // 60
+rows = [y for y in range(120) if row(y) < 100]
+cols = [x for x in range(160) if col(x) < 100]
+print(f.bits_per_value, sum(rows) // len(rows), sum(cols) // len(cols), len(rows) > 5, row(110) > 180)
+`)
+  assert.equal(r.error, undefined, r.output)
+  const [bpv, y, x, dark, light] = r.output.trim().split(/\s+/)
+  // the tape 0.12 m ahead (0.097 m ahead of the lens, 0.506 m below it): row about 30;
+  // the one 0.15 m to the left: column about 34
+  assert.equal(bpv, '8')
+  assert.ok(Math.abs(Number(y) - 30) <= 2, `the tape ahead is at row ${y}`)
+  assert.ok(Math.abs(Number(x) - 34) <= 2, `the tape to the left is at column ${x}`)
+  assert.equal(dark, 'True')
+  assert.equal(light, 'True')
+})
+
+await test('img_utils.detect_color_blob finds a red patch as the device\'s C does', async () => {
+  const r = await camAir(`import displayio
+bm = displayio.Bitmap(160, 120, 65536)
+red = 0xF800
+swapped = ((red << 8) & 0xFF00) | (red >> 8)
+for y in range(40, 70):
+    for x in range(100, 130):
+        bm[x, y] = swapped
+print(img_utils.detect_color_blob(bm, 340, 20, 30, 40, 5, 13, 100, False))
+cx, cy, conf, dbg = img_utils.detect_color_blob(bm, 340, 20, 30, 40, 5, 13, 100, True)
+print(dbg[cx, cy] == 0xFFFF, dbg[0, 0] == 0)
+print(img_utils.detect_color_blob(bm, 100, 140))
+`)
+  assert.equal(r.error, undefined, r.output)
+  const [found, dbg, none] = r.output.trim().split('\n').map((l) => l.trim())
+  // the patch is x 100..129, y 40..69; the 5 x 5 kernel needs 13 of 25, so the blob is the patch less three pixels at each corner
+  assert.equal(found, '(114, 54, 98)')
+  assert.equal(dbg, 'True True')
+  assert.equal(none, 'None')
+})
+
 function delay(ms) { return new Promise((r) => setTimeout(r, ms)) }
 // Waits until `ok()` holds, failing after `ms`.
 async function until(ok, ms = 10000) {
