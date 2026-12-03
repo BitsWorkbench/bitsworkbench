@@ -264,12 +264,19 @@ export class SimView {
     const r = this.renderer
     r.render(this.scene, this.camera)
     this._drawCompass()
-    // the camera sees the card, not the handles over it
+    this._unhanded(() => this._drawCameraView())
+  }
+
+  // Draw what CodeAIR's camera sees: the card, not the handles over it.
+  _unhanded(draw) {
     const handles = this.handles?.gizmo.root
     const shown = handles?.visible
     if (handles) handles.visible = false
-    this._drawCameraView()
-    if (handles) handles.visible = shown
+    try {
+      return draw()
+    } finally {
+      if (handles) handles.visible = shown
+    }
   }
 
   _drawCompass() {
@@ -310,6 +317,21 @@ export class SimView {
   _eye() {
     for (const f of this.figures.values()) if (f.eye) return f.eye
     return null
+  }
+
+  /**
+   * A frame from CodeAIR's camera, for camera.take() (world/camera.js
+   * CameraPort): `snapshot` the drone at the moment asked for, w x h, grey or
+   * RGB565. The camera's bytes, or null with no camera to draw from.
+   */
+  capture({ snapshot, w, h, gray }) {
+    const fig = this.figures.get(snapshot.id)
+    if (!fig?.eye) return null
+    fig.update(snapshot)
+    const px = this._unhanded(() => fig.eye.capture(this.renderer, this.scene, w, h, gray))
+    // the next frame puts the figure back where the picture has it
+    this._touch()
+    return px
   }
 
   /** Show or hide what CodeAIR's camera sees, in the view's corner. */
@@ -733,6 +755,7 @@ export class SimView {
     this.rotateEl?.remove()
     this.compassName?.remove()
     this.pipEl?.remove()
+    this._eye()?.dispose()
     this.lcdEl?.remove()
     this.handles?.dispose()
   }

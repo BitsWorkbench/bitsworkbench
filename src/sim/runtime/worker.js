@@ -7,8 +7,10 @@
 //      run { source, seed, stepFirst } | stop | pause | resume | step | stepLine
 //      speed { value } | input { what: 'button', n, down } | reset
 //      stdin { text }   (keys typed at the terminal: the REPL between programs)
+//      camera { id, px }   (a frame CodeAIR's camera asked for, drawn; px null if not)
 // out: ready { snapshot, course, vm } | course { course } (its shape, to draw)
 //      frame { snapshot } | output { bytes }
+//      camera { id, w, h, gray, snapshot }   (draw this frame for CodeAIR's camera)
 //      state { state, line } (line: main.py's, when paused) | done { result } | error { message }
 import { loadMicroPython } from './mp/micropython.mjs'
 import { Engine } from './engine.js'
@@ -96,6 +98,8 @@ function build(kind, seed) {
   world = new World(env, { seed })
   device = world.add(createDevice(kind, env, world.rng.fork(), spawn))
   for (const part of [device.radio, device.infrared]) if (part) air.add(part)
+  // CodeAIR's camera: the page draws each frame asked for (world/camera.js)
+  if (device.camera) device.camera.onRequest = ({ id, w, h, gray, snapshot }) => post({ t: 'camera', id, w, h, gray, snapshot })
   engine = new Engine({
     loadMicroPython: vm.loadMicroPython, wasmUrl: vm.wasmUrl, world, files: pythonFiles(kind), drive: driveFiles(kind, CODEX_SOUNDS),
     bridge: device.bridge,
@@ -181,6 +185,9 @@ self.onmessage = async (e) => {
         } else {
           await engine.replInput(m.text)
         }
+        break
+      case 'camera':
+        device.camera?.deliver(m.id, m.px ?? null)
         break
       case 'file':
         engine.userFiles[m.name] = m.contents

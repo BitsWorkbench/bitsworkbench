@@ -316,6 +316,14 @@ export class SimDevice extends EventTarget {
         break
       }
       case 'screen': this.view?.screen?.(m.px); break
+      // CodeAIR's camera.take(): its frame drawn here, at the drone's pose
+      // then (view.js capture); none, and the worker takes the floor's
+      case 'camera': {
+        let px = null
+        try { px = this.view?.capture?.(m) ?? null } catch (err) { console.warn('camera', err) }
+        this.worker?.postMessage({ t: 'camera', id: m.id, px }, px ? [px.buffer] : [])
+        break
+      }
       case 'saved': this._saved?.get(m.name)?.(); this._saved?.delete(m.name); break
       case 'output': this.dispatchEvent(new CustomEvent('data', { detail: m.bytes })); break
       case 'state':
