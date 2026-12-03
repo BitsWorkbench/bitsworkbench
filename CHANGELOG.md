@@ -12,6 +12,8 @@ adds a line under **Unreleased**.
   one's do on a school's floors (below that they stall). Its encoders count
   the spinning. It still climbs and comes down a line track's ramps without
   slipping.
+- The welcome offers its languages, English and Español, so a student can
+  pick Spanish before trying the demo.
 - A board on USB that is running a program when it connects is stopped, as
   Stop would, so its prompt shows and it is ready at once. Run copies to the
   board only the files beside the program that it imports, and says nothing
