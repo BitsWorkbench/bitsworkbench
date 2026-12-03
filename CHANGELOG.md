@@ -27,6 +27,13 @@ adds a line under **Unreleased**.
   move button on, the arrow keys and Page Up and Page Down slide and lift it
   (or the reflector card), Shift with them turns and tips it, and Home sets
   it level.
+- A Data tab beside the terminal shows what a program sends through CodeAIR's
+  data pipe, from a real CodeAIR on USB or a simulated board: live charts
+  (a line per series, the last five seconds or the whole run, saved as a
+  spreadsheet), pictures such as camera frames (the newest large, the ones
+  before in a strip, saved as PNG) and messages. It appears, open, the first
+  time data comes; after that a dot says new data came. With the side made
+  wide enough, the terminal and the data can sit side by side.
 - The simulated CodeAIR has its camera: the camera button in the simulator's
   bar shows what it sees in a corner of the view, live, looking straight
   down from under the drone's nose as the real one does.
