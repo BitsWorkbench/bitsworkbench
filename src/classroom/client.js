@@ -65,6 +65,15 @@ export class ClassroomClient {
     return Array.isArray(body?.rows) ? body.rows : []
   }
 
+  /**
+   * One write endpoint: how many rows it changed (a conditional write that
+   * did not land changes none), or null if the answer does not say.
+   */
+  async write(token, endpoint, params = {}, { keepalive = false } = {}) {
+    const body = await this._json('POST', `/call/${encodeURIComponent(endpoint)}`, { token, body: { params }, keepalive })
+    return Number.isInteger(body?.row_count) ? body.row_count : null
+  }
+
   /** The packs the class holds: [{ pack, title, board, parts }]. */
   async packs(token) {
     const body = await this._json('GET', '/packs', { token })

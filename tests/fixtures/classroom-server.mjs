@@ -9,6 +9,11 @@
  * `startClassroom({ port })` resolves { base, state, close }: `base` is the
  * student API's address, `state` the class's data and every request made
  * (`state.requests`), and `state.expire()` ends every session, as a lapse.
+ * A file save is conditional, as the real service's is: it lands only where
+ * the file's version is still the `base` it names (or there is no file yet),
+ * and answers `row_count` 1 when it landed, 0 when it did not.
+ * `state.beforeSave = (who, path) => ...` runs as each save arrives, until it
+ * returns true.
  */
 import { createServer } from 'node:http'
 import { createHash, randomBytes } from 'node:crypto'
@@ -177,10 +182,16 @@ export async function startClassroom({ port = 4191, data = classData() } = {}) {
         const w = mine('work')[p.path]
         return rows(w ? [{ path: p.path, text: w.text, updated_at: w.updated_at }] : [])
       }
-      case 'save_work':
+      case 'save_work': {
         if (typeof p.path !== 'string' || p.path.length > 256 || typeof p.text !== 'string' || p.text.length > 65536) return fail(400, 'invalid_params')
+        // Another computer's save arriving just before this one, as a test asks.
+        if (state.beforeSave?.(who, p.path)) state.beforeSave = null
+        // Kept only over the version the save names (`base`), or where there is none yet; else nothing changes.
+        const old = mine('work')[p.path]
+        if (old && old.updated_at !== (p.base ?? null)) return reply(200, { rows: [], row_count: 0, truncated: false })
         mine('work')[p.path] = { text: p.text, updated_at: state.stamp() }
-        return rows([])
+        return reply(200, { rows: [], row_count: 1, truncated: false })
+      }
       case 'get_feedback':
         return rows(state.feedback[who] ?? [])
       case 'raise_hand':

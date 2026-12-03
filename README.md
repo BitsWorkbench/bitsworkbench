@@ -243,6 +243,11 @@ VITE_CLASSROOM_URL=https://classroom.example.org/client/v1 npm run build
 The address is fixed at build time, never set at run time, so no link or
 setting can send a student's work anywhere else; and the app makes no request
 there until a student joins. The service must allow the site's origin (CORS).
+A class file's save names the version it goes over (`base`, the file's
+`updated_at` as the service sent it), and the service keeps it only over that
+version, answering `row_count` 1 or 0; so work saved since on another
+computer is never overwritten, and this computer's copy is kept beside it as
+"name (from this computer)".
 The code is in `src/classroom/` (the student API, the outbox of unsent writes,
 joining and My class) and `src/files/class-store.js` (My class in the files
 panel).

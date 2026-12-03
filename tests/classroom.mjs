@@ -6,7 +6,8 @@
  * saved on a pause and on Run, under the write limit; progress from the class
  * joined into the computer's (a goal met stays met) and kept apart from the
  * student's own; a Firia pack fetched once, then by its ETag; a raised hand;
- * writes kept offline and after the session lapses, sent once back; and on a
+ * writes kept offline and after the session lapses, sent once back; old work
+ * never saved over newer work, even a save landing just before it; and on a
  * shared computer, no name remembered and nothing of one student's left for
  * the next. Run after `npm run build`.
  */
@@ -207,6 +208,15 @@ await page.evaluate(() => window.openCodeBot.stores.class.read('both.py'))
 await page.evaluate(() => window.openCodeBot.stores.class.write('both.py', 'merged = True\n'))
 await page.evaluate(() => window.openCodeBot.classroom.flush())
 check(await untilNode(() => work('s-ana', 'both.py') === 'merged = True\n'), 'once this computer has read the newer work, saving over it is an ordinary save')
+
+// A save from another computer landing just before this one arrives (after this computer last read the file) is caught too.
+fake.state.saveElsewhere('s-ana', 'race.py', 'a = 1\n')
+await page.evaluate(() => window.openCodeBot.stores.class.read('race.py'))
+fake.state.beforeSave = (who, path) => path === 'race.py' && !!fake.state.saveElsewhere(who, path, 'b = "the other computer"\n')
+await page.evaluate(() => window.openCodeBot.stores.class.write('race.py', 'c = "this computer"\n'))
+await page.evaluate(() => window.openCodeBot.classroom.flush())
+check(await untilNode(() => work('s-ana', 'race (from this computer).py') === 'c = "this computer"\n') && work('s-ana', 'race.py') === 'b = "the other computer"\n', 'a save from another computer arriving between the read and the save is kept, and this one goes beside it')
+check(fake.state.calls('save_work').every((r) => 'base' in (r.params ?? {})), 'every save names the version it goes over')
 
 fake.state.expire()
 await page.evaluate(() => window.openCodeBot.stores.class.write('later.py', 'v = 1\n'))

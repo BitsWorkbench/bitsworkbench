@@ -336,47 +336,58 @@ export class Classroom extends EventTarget {
   }
 
   /**
-   * Send a file's save, never over newer work: when the class's copy is not
-   * the version this computer last read or saved (the student saved it from
-   * another computer since), this one is saved beside it, as "name (from
-   * this computer).py", and the class's copy is left as it is.
+   * Send a file's save, never over newer work. The save names its `base`,
+   * the class's version of the file this computer last read or saved (null:
+   * none), and the class keeps it only if its copy is still that version (or
+   * it has none). When it is not (the student saved from another computer
+   * since, even a moment before this save arrived), this one is saved beside
+   * it, as "name (from this computer).py", and the class's copy is left as
+   * it is.
    *
-   * The check is a read before the save, so a file save waits for the page
-   * to be open (it is not sent as the page closes: it stays in the outbox
-   * for the next visit). A save from another computer landing between the
-   * read and the save is not caught: only a save the service makes
-   * conditional on the version could catch that.
+   * A version is the service's `updated_at` exactly as it came, never parsed
+   * into a Date: a Date drops the microseconds, and the class would refuse
+   * every save.
    */
   async _sendFile(token, e, keepalive) {
     const { path, text } = e.params
-    const there = (await this.client.call(token, 'get_work', { path }))[0] ?? null
-    if (there && there.text === text) {
-      // Already there (a save whose answer was lost): nothing to send.
-      this.see(path, there.updated_at)
-      if (!(await this.outbox.settle(e, { base: there.updated_at }))) this._later(SAVE_PAUSE_MS)
-      return
+    const opts = { keepalive: keepalive && text.length < 60_000 }
+    let base = e.base ?? null
+    // What this computer itself last sent to the file, before this one.
+    const before = this._sentSum(path)
+    // At most twice: again only over this computer's own last save, once its version is known.
+    for (let tries = 0; tries < 2; tries++) {
+      // Recorded before it goes, so a lost answer never makes this computer's own save look like another's.
+      this._sent(path, text)
+      if ((await this.client.write(token, 'save_work', { path, text, base }, opts)) === 1) {
+        const saved = await this._version(token, path, text)
+        if (saved) this.see(path, saved)
+        // A change made while this went out started from what was just saved (or, if another save came between, from before).
+        await this.outbox.settle(e, { base: saved ?? base })
+        return
+      }
+      // Not kept: the class holds another version.
+      const there = (await this.client.call(token, 'get_work', { path }))[0] ?? null
+      if (there && there.text === text) {
+        // Already there (a save whose answer was lost): nothing to send.
+        this.see(path, there.updated_at)
+        if (!(await this.outbox.settle(e, { base: there.updated_at }))) this._later(SAVE_PAUSE_MS)
+        return
+      }
+      // This computer's own last save, its version not read back: saving over it is an ordinary save.
+      if (!there || before !== sum(there.text)) break
+      base = there.updated_at
     }
-    // Newer than what this computer last read or saved, and not this computer's own last save either.
-    if (there && there.updated_at !== (e.base ?? null) && this._sentSum(path) !== sum(there.text)) {
-      const copy = await this._freeCopy(token, path, text)
-      // Saves to the file still on their way from the editor follow it to the copy.
-      this._moved.set(path, copy)
-      await this.client.call(token, 'save_work', { path: copy, text }, { keepalive: keepalive && text.length < 60_000 })
-      this._sent(copy, text)
-      const saved = await this._version(token, copy, text)
-      this.see(copy, saved)
-      // Edits made here since go to the copy too, never over the newer work.
-      await this.outbox.settle(e, { key: `work:${copy}`, path: copy, base: saved })
-      this.dispatchEvent(new CustomEvent('kept-both', { detail: { path, copy } }))
-      return
-    }
-    await this.client.call(token, 'save_work', { path, text }, { keepalive: keepalive && text.length < 60_000 })
-    // Recorded at once, so a lost read-back below never makes this computer's own save look like another's.
-    this._sent(path, text)
-    const saved = await this._version(token, path, text)
-    if (saved) this.see(path, saved)
-    // A change made while this went out started from what was just saved (or, if another save came between, from before).
-    await this.outbox.settle(e, { base: saved ?? e.base ?? null })
+    const copy = await this._freeCopy(token, path, text)
+    // Saves to the file still on their way from the editor follow it to the copy.
+    this._moved.set(path, copy)
+    this._sent(copy, text)
+    // A free name, or a copy already holding this text (then the class keeps it as it is).
+    await this.client.write(token, 'save_work', { path: copy, text, base: null }, opts)
+    const saved = await this._version(token, copy, text)
+    this.see(copy, saved)
+    // Edits made here since go to the copy too, never over the newer work.
+    await this.outbox.settle(e, { key: `work:${copy}`, path: copy, base: saved })
+    this.dispatchEvent(new CustomEvent('kept-both', { detail: { path, copy } }))
   }
 
   /** The class's version of a file just saved, if it still holds `text` (else null: another save came between). */
