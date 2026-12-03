@@ -86,15 +86,18 @@ function lensesSeated() {
 // Every light's glow on the board in view (`device`, its figure's `lights`)
 // is fixed to the light and faces out of it: each light is lit alone and
 // looked at from the front (along the way it shines), at an angle, from the
-// side (along the board's face) and from behind (through the board). From
-// the front and at an angle its glow is soft and round, with no hard line
-// across it; from the side none of it lies behind the board's face, and from
-// behind none shows. Each view is drawn with the light lit and with it unlit,
-// the figure held still between them: what changes is the light and its
-// glow. Its lit views are saved under `${SHOT_DIR}/glow/`. Returns each
-// light's result, by name.
+// side (along the board's face) and from behind (through the board), the
+// figure held still and off the floor, the room hidden. From the front or at
+// an angle it glows; from no side has it a hard line across it (other than
+// where a part in front hides it, as a real part would, or where it ends at
+// the board's face); from the side none of it lies behind the board's face,
+// and from behind none shows. What is measured is the glow drawn alone, over
+// black, the board and its parts hiding it but not drawn. Its lit views are
+// saved under `${SHOT_DIR}/glow/`. Returns each light's result, by name.
 const GLOW_VIEWS = { front: [0.05, 1, 0.15], oblique: [0.8, 0.55, 0.25], side: [1, 0.04, 0], back: [0.15, -1, 0.1] }
 async function glowCheck(device) {
+  // drawing is the same on either VM: checked once, on the JSPI run
+  if (FALLBACK) return null
   const fs = await import('node:fs')
   fs.mkdirSync(`${SHOT_DIR}/glow`, { recursive: true })
   const names = await page.evaluate((device) => {
@@ -104,7 +107,7 @@ async function glowCheck(device) {
     const c = v.controls
     // the figure held as the test sets it, the camera free to go anywhere
     window.__glow = {
-      was: { pos: v.camera.position.toArray(), target: c.target.toArray(), min: c.minDistance, maxPolar: c.maxPolarAngle, mode: v.rig.mode },
+      was: { pos: v.camera.position.toArray(), target: c.target.toArray(), min: c.minDistance, maxPolar: c.maxPolarAngle, mode: v.rig.mode, ratio: v.renderer.getPixelRatio() },
       lights: f.lights,
       names: device === 'codebot'
         ? Object.entries(f.leds).flatMap(([g, ls]) => ls.map((_, n) => ({ user: `user LED ${n}`, ls: `line sensor LED ${n}`, prox: `proximity LED ${n}`, pwr: 'power LED' })[g]))
@@ -113,18 +116,16 @@ async function glowCheck(device) {
           : [...f.leds.map((_, n) => (n < 8 ? `BYTE LED ${n}` : 'STA LED')), ...['2 top', '2 under', '1 top', '1 under', '3 under', '3 top', '4 top', '4 under'].map((p) => `NeoPixel ${p}`)],
     }
     f.update = () => {}
+    v.renderer.setPixelRatio(1)              // one pixel read back for each pixel of the page
     f.root.position.y += 0.3                 // off the floor, so a light under the board is seen from below
+    // the room hidden: only the board is drawn, so no wall comes between the camera and a light
+    window.__glow.room = v.scene.children.filter((o) => o.visible && !o.isLight && !o.isCamera && o !== f.root && !o.getObjectById(f.root.id))
+    for (const o of window.__glow.room) o.visible = false
+    window.__glow.clear = v.renderer.getClearColor(new (f.lights[0].color.constructor)())
+    window.__glow.clearAlpha = v.renderer.getClearAlpha()
     v.rig.setMode('rotate')                  // a camera that follows the board (CodeAIR's) stays where it is put
     c.minDistance = 0
     c.maxPolarAngle = Math.PI
-    // each light's body: the part a NeoPixel's lens sits in, an LED's lens, or the mesh lit
-    window.__glow.body = (l) => {
-      if (l.part) return l.part
-      if (l.mesh) return l.mesh
-      let m = null
-      f.root.traverse((o) => { if (o.isMesh && o.material === l.mat) m = o })
-      return m
-    }
     // light n alone, or none
     window.__glow.light = (n) => window.__glow.lights.forEach((l, i) => {
       if (i !== n) l.show(l.color, 0)
@@ -134,8 +135,8 @@ async function glowCheck(device) {
     })
     // the camera looking at light n's glow from `dir` (in the glow's frame:
     // y the way it shines), its size about a sixth of the view's height;
-    // where the glow's centre, a point just behind it and the light's body
-    // fall on the view, in pixels
+    // where the glow's centre and a point just behind it fall on the view,
+    // in pixels
     window.__glow.aim = (n, dir) => {
       const h = window.__glow.lights[n].halo
       h.updateMatrixWorld(true)
@@ -152,79 +153,116 @@ async function glowCheck(device) {
       const r = v.renderer.domElement.getBoundingClientRect()
       const px = (p) => { const s = p.clone().project(v.camera); return [((s.x + 1) / 2) * r.width, ((1 - s.y) / 2) * r.height] }
       const back = ctr.clone().addScaledVector(axes[1], -size * 0.2)
-      const body = window.__glow.body(window.__glow.lights[n])
-      let box = null
-      if (body) {
-        const pts = []
-        body.updateMatrixWorld(true)
-        body.traverse((o) => {
-          if (!o.isMesh) return
-          o.geometry.computeBoundingBox()
-          const b = o.geometry.boundingBox
-          for (let i = 0; i < 8; i++) pts.push(px(new C(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(o.matrixWorld)))
+      return { centre: px(ctr), back: px(back), rect: [r.left, r.top, r.width, r.height] }
+    }
+    // light n alone (-1 none), drawn at once, and the view S pixels
+    // square from (x, y) read back as it was drawn (RGBA, top row first,
+    // base64): what the scene draws, without the page over it. Only that
+    // square is drawn. `mode`: 'scene' as it looks; 'glow' its glow alone
+    // over black, the board and its parts hiding it where they stand in
+    // front of it but not drawn (the glow's own strength, whatever is
+    // behind it); 'through' its glow alone with nothing hiding it.
+    window.__glow.grab = (n, x, y, S, mode = 'scene') => {
+      window.__glow.light(n)
+      const halo = n >= 0 && window.__glow.lights[n].halo
+      const r = v.renderer
+      const alone = mode !== 'scene'
+      const was = []
+      const background = v.scene.background
+      if (alone) {
+        v.scene.background = null
+        r.setClearColor(0x000000, 1)
+        v.scene.traverse((o) => {
+          if (o === halo || !o.material) return
+          for (const m of [o.material].flat()) { was.push([m, m.colorWrite]); m.colorWrite = false }
         })
-        box = [Math.min(...pts.map((p) => p[0])) - 4, Math.min(...pts.map((p) => p[1])) - 4, Math.max(...pts.map((p) => p[0])) + 4, Math.max(...pts.map((p) => p[1])) + 4]
+        if (mode === 'through') halo.material.depthTest = false
       }
-      return { centre: px(ctr), back: px(back), body: box }
+      r.setScissor(x, v.host.clientHeight - y - S, S, S)
+      r.setScissorTest(true)
+      r.render(v.scene, v.camera)
+      r.setScissorTest(false)
+      if (alone) {
+        for (const [m, w] of was) m.colorWrite = w
+        v.scene.background = background
+        r.setClearColor(window.__glow.clear, window.__glow.clearAlpha)
+        halo.material.depthTest = true
+      }
+      const gl = v.renderer.getContext()
+      const k = v.renderer.getPixelRatio()
+      const w = Math.round(S * k)
+      const px = new Uint8Array(w * w * 4)
+      gl.readPixels(Math.round(x * k), gl.drawingBufferHeight - Math.round(y * k) - w, w, w, gl.RGBA, gl.UNSIGNED_BYTE, px)
+      const rows = new Uint8Array(px.length)
+      for (let r = 0; r < w; r++) rows.set(px.subarray((w - 1 - r) * w * 4, (w - r) * w * 4), r * w * 4)
+      let bin = ""
+      for (let i = 0; i < rows.length; i += 0x8000) bin += String.fromCharCode(...rows.subarray(i, i + 0x8000))
+      return btoa(bin)
     }
     return window.__glow.names
   }, device)
-  const shot = async () => {
-    const { data, info } = await sharp(await page.locator('.sim-view').screenshot()).raw().toBuffer({ resolveWithObject: true })
-    return { data, w: info.width, h: info.height, ch: info.channels }
+  // the view round the light, S pixels square
+  const S = 360
+  const shot = async (n, x, y, mode = 'scene') => {
+    const data = Buffer.from(await page.evaluate(([n, x, y, S, mode]) => window.__glow.grab(n, x, y, S, mode), [n, x, y, S, mode]), 'base64')
+    const w = Math.round(Math.sqrt(data.length / 4))
+    return { data, w, h: w, ch: 4 }
   }
   // one view drawn before the first is measured (the glow's shader is built on first use)
-  await page.evaluate(() => { window.__glow.aim(0, [0, 1, 0.1]); window.__glow.light(0); window.openCodeBot.device.sim.view._touch() })
-  await page.waitForTimeout(800)
-  await page.evaluate(() => { window.__glow.light(-1); window.openCodeBot.device.sim.view._touch() })
-  await page.waitForTimeout(300)
+  await page.evaluate(() => window.__glow.aim(0, [0, 1, 0.1]))
+  await shot(0, 0, 0)
+  await shot(0, 0, 0, 'glow')
   const results = {}
   for (let n = 0; n < names.length; n++) {
     const fails = []
+    let scale = 1
     for (const [name, dir] of Object.entries(GLOW_VIEWS)) {
       const where = await page.evaluate(([n, dir]) => window.__glow.aim(n, dir), [n, dir])
-      await page.evaluate((n) => { window.__glow.light(n); window.openCodeBot.device.sim.view._touch() }, n)
-      await page.waitForTimeout(250)
-      const a = await shot()
-      await page.evaluate(() => { window.__glow.light(-1); window.openCodeBot.device.sim.view._touch() })
-      await page.waitForTimeout(250)
-      const b = await shot()
-      const { centre, back, body } = where
-      // the lit view, cropped round the light
-      const S = 240
-      const left = Math.round(Math.min(Math.max(0, centre[0] - S / 2), a.w - S)), top = Math.round(Math.min(Math.max(0, centre[1] - S / 2), a.h - S))
-      await sharp(a.data, { raw: { width: a.w, height: a.h, channels: a.ch } }).extract({ left, top, width: S, height: S })
+      const [, , rw, rh] = where.rect
+      const cx = Math.round(Math.min(Math.max(0, where.centre[0] - S / 2), rw - S)), cy = Math.round(Math.min(Math.max(0, where.centre[1] - S / 2), rh - S))
+      // the view lit (saved), its glow alone, and its glow with nothing in front of it
+      const a = await shot(n, cx, cy)
+      const g = await shot(n, cx, cy, 'glow')
+      const t = await shot(n, cx, cy, 'through')
+      await sharp(a.data, { raw: { width: a.w, height: a.h, channels: a.ch } })
         .png().toFile(`${SHOT_DIR}/glow/${device}-${names[n].replace(/[^A-Za-z0-9]+/g, '-').toLowerCase()}-${name}.png`)
-      // how much the glow changed each pixel (0 to 255), and whether it is on the light's own body
-      const diff = (x, y) => { const o = (y * a.w + x) * a.ch; return Math.max(Math.abs(a.data[o] - b.data[o]), Math.abs(a.data[o + 1] - b.data[o + 1]), Math.abs(a.data[o + 2] - b.data[o + 2])) }
-      const onBody = (x, y) => name !== 'back' && body && x >= body[0] && x <= body[2] && y >= body[1] && y <= body[3]
+      // where the glow's centre and the point behind it are in the shot
+      // (its pixels may be fewer than the page's: k of them to one)
+      const k = (scale = g.w / S)
+      const at = ([x, y]) => [(x - cx) * k, (y - cy) * k]
+      const centre = at(where.centre), back = at(where.back)
+      // the glow's strength at each pixel (0 to 255), and whether a part in front of it hides it there
+      const strength = (img, x, y) => { const o = (y * img.w + x) * img.ch; return Math.max(img.data[o], img.data[o + 1], img.data[o + 2]) }
+      const d0 = (x, y) => strength(g, x, y)
+      const hidden = (x, y) => Math.abs(d0(x, y) - strength(t, x, y)) > 6
       // the side of the board's face a pixel is on: + in front, - behind (along the line from the glow's centre to the point behind it)
       const bx = back[0] - centre[0], by = back[1] - centre[1], bl = Math.hypot(bx, by)
-      const behind = (x, y) => bl > 1 && ((x - centre[0]) * bx + (y - centre[1]) * by) / bl > 3
+      const along = (x, y) => ((x - centre[0]) * bx + (y - centre[1]) * by) / bl
+      const behind = (x, y) => bl > 1 && along(x, y) > 3
+      // on the board's face, seen edge on: where the glow ends, by design
+      const onFace = (x, y) => bl > 1 && Math.abs(along(x, y)) <= 3
       let glow = 0, seam = 0, behindLit = 0
-      for (let y = 1; y < a.h - 1; y++) {
-        for (let x = 1; x < a.w - 1; x++) {
-          const d = diff(x, y)
-          if (d < 12 || onBody(x, y)) continue
+      for (let y = 1; y < g.h - 1; y++) {
+        for (let x = 1; x < g.w - 1; x++) {
+          const d = d0(x, y)
+          if (d < 12) continue
           glow++
           if (name === 'back' || (name === 'side' && behind(x, y))) behindLit++
-          // a hard line: the glow cut, stepping from strong to nothing
-          // between neighbours (not where it meets the light's body, whose
-          // own edge is sharp)
-          if (d > 45 && !onBody(x + 1, y) && !onBody(x, y + 1) && !onBody(x - 1, y) && !onBody(x, y - 1) &&
-            Math.min(diff(x + 1, y), diff(x, y + 1), diff(x - 1, y), diff(x, y - 1)) < 6) seam++
+          // a hard line in the glow itself: stepping from strong to nothing
+          // between neighbours, not where a part in front of it hides it
+          // (as a real part would) nor along the board's face, where it ends
+          const near = [[x + 1, y], [x, y + 1], [x - 1, y], [x, y - 1]]
+          if (d > 45 && !hidden(x, y) && !onFace(x, y) && near.every(([u, w]) => !hidden(u, w)) &&
+            Math.min(...near.map(([u, w]) => d0(u, w))) < 6) seam++
         }
       }
-      // a cut across the glow runs about its width; a part standing over
-      // the light (a sensor's housing, a drone's arm) hides it with a
-      // shorter edge, as the real board's parts do
-      if (seam > Math.max(12, glow * 0.02)) fails.push(`from the ${name}, a hard edge in the glow (${seam} pixels)`)
+      if (seam > 6) fails.push(`from the ${name}, a hard edge in the glow (${seam} pixels)`)
       if (behindLit > 6) fails.push(`from the ${name}, glow behind the board (${behindLit} pixels)`)
       results[names[n]] = { ...results[names[n]], [name]: { glow, seam, behind: behindLit } }
     }
     // seen from the front or at an angle (one of them may be behind the board's own parts)
     const seen = Math.max(results[names[n]].front.glow, results[names[n]].oblique.glow)
-    if (seen < 200) fails.push(`hardly any glow from the front or at an angle (${seen} pixels)`)
+    if (seen < 200 * scale * scale) fails.push(`hardly any glow from the front or at an angle (${seen} pixels)`)
     results[names[n]].fails = fails
     if (fails.length) problems.push(`glow: ${device} ${names[n]}: ${fails.join('; ')}`)
   }
@@ -234,7 +272,9 @@ async function glowCheck(device) {
     const { was } = window.__glow
     delete f.update
     f.root.position.y -= 0.3
+    for (const o of window.__glow.room) o.visible = true
     v.rig.setMode(was.mode)
+    v.renderer.setPixelRatio(was.ratio)
     v.controls.minDistance = was.min
     v.controls.maxPolarAngle = was.maxPolar
     v.camera.position.fromArray(was.pos)
