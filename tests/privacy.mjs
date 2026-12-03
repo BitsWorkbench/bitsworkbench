@@ -3,10 +3,16 @@
  * workers and its service worker, goes to the site it was loaded from. This
  * walks the app (palette, dialogs, a run, the simulator in every room, the
  * boards page) and fails on any request elsewhere. Then it goes offline and
- * reloads: the app still opens, as About says. Run after `npm run build`.
+ * reloads: the app still opens, as About says. The open build offers no class.
+ *
+ * A build with a Classroom address (src/classroom/config.js) is checked too,
+ * against the tests' class service: it makes no request there (or anywhere
+ * else) until a student joins, and then only there. Run after `npm run build`.
  */
 import { spawn } from 'node:child_process'
 import { chromium } from 'playwright'
+import { startClassroom, CODE } from './fixtures/classroom-server.mjs'
+import { configuredApp, CLASS_PORT } from './fixtures/classroom-build.mjs'
 
 const BASE = process.env.OCB_URL || 'http://localhost:4173/'
 const ORIGIN = new URL(BASE).origin
@@ -95,6 +101,15 @@ for (const room of rooms) {
 }
 check(rooms.length > 1, `the simulator visited ${rooms.length} rooms`)
 
+// No class in the open build: Learn and the files panel offer none.
+await page.click('#btn-learn')
+await page.waitForSelector('#learn-drawer-body .learn-packs')
+check(!(await page.$('#class-section, [data-class-join]')), 'the open build offers no class to join')
+await page.keyboard.press('Escape')
+await page.evaluate(() => window.openCodeBot._toggleFiles(true))
+check(!(await page.$('#files-panel [data-act="join-class"], .files-section[data-store="class"]')), 'nor does its files panel')
+await page.evaluate(() => window.openCodeBot._toggleFiles(false))
+
 // The boards page.
 await page.goto(`${BASE}boards.html`, { waitUntil: 'networkidle' })
 
@@ -111,7 +126,56 @@ const offline = await page
 check(offline, 'with no network, the app still opens')
 await context.setOffline(false)
 
+// ------------------------------------------------------------ a build with a class service
+const fake = await startClassroom({ port: CLASS_PORT })
+const app = await configuredApp()
+const APP = new URL(app.url).origin
+const CLASS = new URL(fake.base).origin
+const classContext = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'allow' })
+const seen = [] // { origin, joined }
+let joined = false
+classContext.on('request', (req) => {
+  if (/^(data|blob):/.test(req.url())) return
+  seen.push({ origin: new URL(req.url()).origin, joined })
+})
+const cpage = await classContext.newPage()
+cpage.on('pageerror', (e) => problems.push(`page error (class build): ${e.message}`))
+await cpage.goto(`${app.url}?device=loopback&board=codebot`, { waitUntil: 'networkidle' })
+await cpage.evaluate(() => {
+  localStorage.setItem('opencodebot.welcome.v1', 'off')
+  localStorage.setItem('opencodebot.device.v1', 'codebot')
+})
+await cpage.reload({ waitUntil: 'networkidle' })
+await cpage.waitForFunction(() => !!window.openCodeBot?.classroom)
+await cpage.evaluate(() => navigator.serviceWorker.ready)
+// Around the app, the class's ways in on show.
+await cpage.click('#btn-learn')
+await cpage.waitForSelector('#class-section [data-class-join]')
+await cpage.keyboard.press('Escape')
+await cpage.evaluate(() => window.openCodeBot._toggleFiles(true))
+await cpage.waitForSelector('#files-panel [data-act="join-class"]')
+await cpage.evaluate(() => window.openCodeBot._toggleFiles(false))
+await cpage.waitForLoadState('networkidle')
+check(seen.length > 5 && seen.every((r) => r.origin === APP), `with a class service, nothing leaves the app's site before a join (${seen.length} requests)`)
+check(fake.state.requests.length === 0, 'and the class service has heard nothing')
+
+// A student joins.
+joined = true
+await cpage.click('#btn-learn')
+await cpage.click('#class-section [data-class-join]')
+await cpage.fill('#class-code', CODE)
+await cpage.click('#class-dialog button[type="submit"]')
+await cpage.click('#class-dialog .class-name:has-text("Ana R.")')
+await cpage.waitForFunction(() => window.openCodeBot.classroom.joined)
+await cpage.waitForSelector('#class-section .class-assignment')
+await cpage.waitForLoadState('networkidle')
+const after = seen.filter((r) => r.joined)
+const away = [...new Set(after.filter((r) => r.origin !== APP && r.origin !== CLASS).map((r) => r.origin))]
+check(after.some((r) => r.origin === CLASS) && away.length === 0, `once joined, it reaches the class service, and only it${away.length ? ': ' + away.join(', ') : ''}`)
+
 await browser.close()
+app.close()
+await fake.close()
 server?.kill()
 
 if (problems.length) {

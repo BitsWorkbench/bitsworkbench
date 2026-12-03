@@ -7,6 +7,10 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- The simulated CodeAIR can be moved by hand from the keyboard too: with the
+  move button on, the arrow keys and Page Up and Page Down slide and lift it
+  (or the reflector card), Shift with them turns and tips it, and Home sets
+  it level.
 - A Data tab beside the terminal shows what a program sends through CodeAIR's
   data pipe, from a real CodeAIR on USB or a simulated board: live charts
   (a line per series, the last five seconds or the whole run, saved as a
@@ -22,6 +26,11 @@ adds a line under **Unreleased**.
   so `pipe.image(camera.take())` and CodeSpace's line-following and
   colour-tracking lessons work: `frame[x, y]`, `displayio.Bitmap`, and
   `img_utils.detect_color_blob` and `save_bitmap_file`.
+- The simulated CodeAIR can be picked up: a move button in the simulator's
+  bar shows arrows to slide and lift it and rings to turn and tip it, big
+  enough for a finger on a phone or Chromebook. A card button puts a
+  reflector card in front of it for its rangefinders to see, which the same
+  handles move. Turned off, the drone is let go and settles on the floor.
 - A simulated CodeAIR's `pipe.chart()`, `pipe.text()` and `pipe.image()` no
   longer print scrambled characters in the terminal: they send the same data
   a real CodeAIR does, ready for a data panel. The simulated CodeX and CodeBot

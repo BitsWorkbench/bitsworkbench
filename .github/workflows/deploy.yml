@@ -39,7 +39,7 @@ jobs:
   deploy:
     if: github.repository == 'BitsWorkbench/bitsworkbench' && vars.FIREBASE_PROJECT_ID != '' && vars.FAST_DEPLOY != 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     concurrency:
       group: deploy
       cancel-in-progress: false
@@ -198,7 +198,7 @@ jobs:
     needs: publish
     if: always() && needs.publish.outputs.published == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     concurrency:
       group: deploy-tests
       cancel-in-progress: true
