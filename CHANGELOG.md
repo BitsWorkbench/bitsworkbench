@@ -7,6 +7,9 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- In the simulator, CodeAIR's `pipe.ping()` is answered, so
+  `recorder.print_report()` prints the last flight's log, as it does on a
+  CodeAIR plugged into the page.
 - A simulated CodeAIR's `pipe.chart()`, `pipe.text()` and `pipe.image()` no
   longer print scrambled characters in the terminal: they send the same data
   a real CodeAIR does, ready for a data panel. The simulated CodeX and CodeBot

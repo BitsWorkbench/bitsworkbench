@@ -11,8 +11,11 @@
 //   messages in (pause, step, stop).
 //
 // Each run gets a fresh VM, as the device soft-reboots before each program.
+import { encodePing, PING_REPLY as PING_REPLY_TEXT } from '../../device/data-pipe.js'
 
 const FRAME_MS = 16
+const PING = encodePing()
+const PING_REPLY = [...new TextEncoder().encode(PING_REPLY_TEXT)]
 
 export class Engine {
   // opts:
@@ -41,6 +44,7 @@ export class Engine {
     this.world = opts.world
     this.userFiles = {}            // saved to the board's drive (writeFile), on every VM
     this._lines = []               // lines typed while a program runs, for its input() (typed)
+    this._serialIn = []            // bytes for the program's sys.stdin (_answerPings)
     this._typing = ''
     this.speed = opts.speed ?? 1
     this.usPerBranch = opts.usPerBranch ?? 5   // an ESP32-S2 at 240 MHz; to be measured
@@ -191,8 +195,23 @@ export class Engine {
   }
 
   _out(bytes) {
+    this._answerPings(bytes)
     this._outBuf.push(bytes)
     if (this._outBuf.length > 256) this._flushOutput()
+  }
+
+  // The embedded data pipe's ping (src/device/data-pipe.js): C0 DE CA FE 01 00 00 00
+  // asks whether a host is listening, and the board reads "OK\r" back from its
+  // serial input within a few milliseconds. The page always listens, so the
+  // board answers itself here, at once, where the program can read it.
+  _answerPings(bytes) {
+    for (const b of bytes) {
+      this._ping = b === PING[this._ping ?? 0] ? (this._ping ?? 0) + 1 : b === PING[0] ? 1 : 0
+      if (this._ping === PING.length) {
+        this._ping = 0
+        this._serialIn.push(...PING_REPLY)
+      }
+    }
   }
 
   _flushOutput() {
@@ -213,6 +232,8 @@ export class Engine {
     const mp = await this.o.loadMicroPython({
       url: this.o.wasmUrl,
       stdout: out, stderr: out, linebuffer: false,
+      // sys.stdin: what the page sends the board's serial port (a ping's reply), a byte at a time
+      stdin: () => (this._serialIn.length ? this._serialIn.shift() : null),
       heapsize: 512 * 1024,
     })
     const M = mp._module
@@ -268,6 +289,8 @@ export class Engine {
     mp.registerJsModule('_simin', {
       ready: () => (live() && this._lines.length ? 1 : 0),
       take: () => (live() ? (this._lines.shift() ?? '') : ''),
+      // bytes waiting on sys.stdin (supervisor.runtime.serial_bytes_available)
+      serial: () => (live() ? this._serialIn.length : 0),
     })
     if (this.o.lockstep) mp.realm = Object.fromEntries(REALM.map((k) => [k, globalThis[k]]))
     return mp
@@ -288,6 +311,8 @@ export class Engine {
     this.replVM = null
     this._replPending = 0
     this._lines = []             // lines typed while it runs, for input()
+    this._serialIn = []          // bytes for sys.stdin
+    this._ping = 0
     this._typing = ''            // the line being typed
     this.mp = await this._newVM()
     this._enterRealm()
