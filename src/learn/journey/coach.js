@@ -40,7 +40,7 @@ export class Coach extends EventTarget {
     this.md = md
     this.layer = document.createElement('div')
     this.layer.className = 'journey-layer'
-    this.layer.innerHTML = `<div class="journey-ring" aria-hidden="true"></div>
+    this.layer.innerHTML = `<div class="journey-ring" aria-hidden="true"></div><div class="journey-also" aria-hidden="true"></div>
       <div class="journey-strip" role="status"></div>
       <section class="journey-bubble" role="region" aria-label="${esc(t('journey.guide'))}" hidden><span class="journey-arrow" aria-hidden="true"></span>
         <button type="button" class="journey-fold" data-journey="fold" aria-label="${esc(t('journey.hide'))}" title="${esc(t('journey.hide'))}"><span aria-hidden="true">−</span></button>
@@ -135,12 +135,15 @@ export class Coach extends EventTarget {
 
   /**
    * A step: its words in the bubble beside `locate()`'s place (a function, as
-   * the place moves), the ring on it, and buttons for help. `avoid()` gives
-   * the boxes the bubble must keep clear of besides the place (where the
-   * step's block is dropped); `tip`, a line of help under the words.
+   * the place moves), the ring on it, and buttons for help. `also()` gives
+   * the boxes of more places to ring with it (both wheels' speeds), the
+   * bubble staying by the first; `avoid()` the boxes the bubble must keep
+   * clear of besides the place (where the step's block is dropped); `tip`, a
+   * line of help under the words.
    */
-  step({ index, count, html, locate, avoid = null, tip = '', hints = 0, hintShown = null, skippable = false, showMe = false, read = false, fresh = true, doneBefore = false }) {
+  step({ index, count, html, locate, also = null, avoid = null, tip = '', hints = 0, hintShown = null, skippable = false, showMe = false, read = false, fresh = true, doneBefore = false }) {
     this.locate = locate
+    this.also = also
     this.avoid = avoid
     this.lastBox = null
     this.good = false
@@ -184,6 +187,7 @@ export class Coach extends EventTarget {
   /** A question in the bubble, over the simulator; `picked` maps answer to right or wrong. */
   ask({ index, count, html, answers, picked, over, cheer }) {
     this.locate = () => over && { box: { x: over.x + over.w / 2 - 1, y: over.y + 40, w: 2, h: 2 } }
+    this.also = null
     this.avoid = null
     const right = answers.findIndex((a) => a.correct)
     const solved = picked.has(right)
@@ -279,6 +283,7 @@ export class Coach extends EventTarget {
     if (box) {
       Object.assign(ring.style, { left: `${box.x - 5}px`, top: `${box.y - 5}px`, width: `${box.w + 10}px`, height: `${box.h + 10}px` })
     }
+    this._alsoRings(found?.box)
     // While something is dragged the bubble holds still (faint, the pointer through it): no jumping under the hand.
     if (b.hidden || this.passing) return
     const W = this.folded ? 0 : Math.min(290, innerWidth - 16)
@@ -332,6 +337,20 @@ export class Coach extends EventTarget {
     const arrow = b.querySelector('.journey-arrow')
     arrow.style.setProperty('--ax', `${Math.max(14, Math.min(at.x + at.w / 2 - l - 8, w - 30))}px`)
     arrow.style.setProperty('--ay', `${Math.max(14, Math.min(at.y + at.h / 2 - tp - 8, H - 30))}px`)
+  }
+
+  /**
+   * A ring on each of the step's other places, beside the one on `main`:
+   * none on what is off the screen or is the main place itself (in blocks
+   * both wheels' speeds can be the one field). They show and hide with it.
+   */
+  _alsoRings(main) {
+    const holder = this.$('.journey-also')
+    const onScreen = (b) => b.x + b.w / 2 >= 0 && b.y + b.h / 2 >= 0 && b.x + b.w / 2 <= innerWidth && b.y + b.h / 2 <= innerHeight
+    const boxes = main && this.also ? this.also().filter((b) => onScreen(b) && overlap(b, main) < (b.w * b.h) / 2) : []
+    while (holder.children.length > boxes.length) holder.lastChild.remove()
+    while (holder.children.length < boxes.length) holder.append(Object.assign(document.createElement('div'), { className: 'journey-ring-also' }))
+    boxes.forEach((b, i) => Object.assign(holder.children[i].style, { left: `${b.x - 5}px`, top: `${b.y - 5}px`, width: `${b.w + 10}px`, height: `${b.h + 10}px` }))
   }
 
   dispose() {

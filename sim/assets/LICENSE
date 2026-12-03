@@ -24,6 +24,11 @@ its sounds/ folder (spoken words and short music clips, made by Firia Labs;
 from Firia Labs' labs-demos repository, codex/stock_sounds/). The
 simulated CodeX plays them.
 
+CodeBot's gearmotors: codebot/gearmotor.wav, the looped motor sound of
+BotSim, Firia Labs' earlier simulator (its Engine1.wav, made by Firia
+Labs), unchanged. The simulated CodeBot plays it, and the build serves a
+copy of it.
+
 Music: the rooms' music tracks, when a room brings one (none yet), are under
 the same licence. The haunted house rooms' music is by Kid Fears (Atlanta),
 commissioned by Firia Labs; credit it as "Music by Kid Fears (Atlanta),
