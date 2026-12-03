@@ -233,7 +233,6 @@ export class SimDevice extends EventTarget {
     this.room = id
     if (!this.worker || KINDS[this.targetId]?.view !== '3d') return
     this._post({ t: 'room', env: id })
-    this._moved = true              // the camera goes with it, at the next frame
     this.view?.loadRoom(id).catch((err) => console.warn('room', err))
     this._roomMusic(id)
   }
@@ -293,7 +292,10 @@ export class SimDevice extends EventTarget {
     switch (m.t) {
       // vm: which MicroPython build runs ('jspi' or 'asyncify'), for support.
       case 'ready': this._course = m.course; this.vm = m.vm; this._ready?.(m.snapshot); break
-      case 'course': this.view?.setCourse?.(m.course); break
+      // The robot back at its start, in a new room or on a new course: the
+      // camera goes with it, at the frame that follows (the worker's first
+      // there; frames still on their way from the old room come before).
+      case 'course': this.view?.setCourse?.(m.course); this._moved = true; break
       case 'frame': {
         this.view?.push(m.snapshot)
         if (this._moved) { this._moved = false; this.view?.setCamera?.(this.cameraMode, this.cameraOpts) }

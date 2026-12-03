@@ -9,6 +9,8 @@ adds a line under **Unreleased**.
 
 - On a phone, the box for changing a value in a block opens near the top of
   the screen and stays clear of the keyboard.
+- Picking another room for the simulator brings the camera back to the
+  robot, at its start in the new room.
 - The welcome offers its languages, English and Español, so a student can
   pick Spanish before trying the demo.
 - A board on USB that is running a program when it connects is stopped, as
