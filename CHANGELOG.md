@@ -7,6 +7,8 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A new version that changes a simulator room (CodeX's garden, say) shows
+  it after Update, as it does everything else: no more hard reload to see it.
 - In the simulator, CodeAIR's `pipe.ping()` is answered, so
   `recorder.print_report()` prints the last flight's log, as it does on a
   CodeAIR plugged into the page.

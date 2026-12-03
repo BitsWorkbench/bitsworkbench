@@ -22,6 +22,7 @@ import { sounds as CODEX_SOUNDS } from 'virtual:codex-sounds'
 import { files as FLIGHT_FILES } from 'virtual:sim-flight'
 import { BroadcastAir } from './broadcast-air.js'
 import { layCourse, courseShape } from '../world/courses.js'
+import { simAssetUrl } from '../asset-url.js'
 
 // MicroPython: the JSPI build, bundled with this worker; or, where the page
 // found no JSPI (src/sim/support.js), the Asyncify build, fetched only then.
@@ -59,9 +60,9 @@ const post = (msg, transfer) => self.postMessage(msg, transfer ?? [])
 
 async function loadEnv(id, base) {
   if (!id || id === 'empty') return Environment.empty()
-  const dir = `${base}env/${id}/`
-  const desc = await (await fetch(dir + 'world.json')).json()
-  const bmp = await createImageBitmap(await (await fetch(dir + desc.floor.image)).blob())
+  const dir = `env/${id}/`
+  const desc = await (await fetch(simAssetUrl(base, dir + 'world.json'))).json()
+  const bmp = await createImageBitmap(await (await fetch(simAssetUrl(base, dir + desc.floor.image))).blob())
   const c = new OffscreenCanvas(bmp.width, bmp.height)
   const g = c.getContext('2d', { willReadFrequently: true })
   g.drawImage(bmp, 0, 0)
