@@ -79,6 +79,8 @@ test('every key the code uses is in English', () => {
     ...['low', 'medium', 'high', 'ultra'].map((l) => `settings.level.${l}`),
     'music.creditKidFears',
     'example.remote', 'example.listener', 'example.codeairRemote', 'example.xfly', 'example.lights',
+    // The class service's refusals (classroom/ui.js, ERROR_CODES).
+    ...['door_closed', 'not_found', 'rate_limited', 'not_on_roster', 'pin_required', 'pin_wrong', 'session_expired', 'offline', 'unavailable', 'statement_timeout', 'invalid_request', 'invalid_params', 'not_allowed', 'no_such_endpoint', 'no_such_pack', 'not_open', 'endpoint_failed', 'too_large', 'path_too_long', 'bad_pack', 'other'].map((c) => `classroom.error.${c}`),
   ]
   for (const k of built) if (!(k in en)) missing.push(k)
   assert.deepEqual(missing, [])

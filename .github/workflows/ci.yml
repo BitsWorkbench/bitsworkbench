@@ -13,9 +13,9 @@ concurrency:
 jobs:
   build-and-test:
     runs-on: ubuntu-24.04
-    # The whole suite, the simulator's included, takes about a quarter hour; a
+    # The whole suite, the simulator's included, takes about 28 minutes; a
     # hung browser should not hold a runner for hours.
-    timeout-minutes: 30
+    timeout-minutes: 45
     # CodeAIR flight: the build fetches the flight library (sim/flight-library.json)
     # and the tests fly it.
     env:

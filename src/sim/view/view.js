@@ -16,6 +16,7 @@ import { AXIS_COLORS, worldAxes } from './axes.js'
 import { t } from '../../i18n/index.js'
 import { courseMesh } from './course-mesh.js'
 import { CameraRig } from './camera-rig.js'
+import { Handles } from './handles.js'
 import { PRESETS, AutoRealism, guessLevel, gpuName } from './realism.js'
 import { settings } from '../settings.js'
 import * as tuner from './led-tuner.js'
@@ -50,7 +51,9 @@ export class SimView {
   // `onPick(name)`: a click on a board names the part it lands on (parts.js).
   // `onOrbit()`: the student has turned the camera 45 degrees, by drag or
   // key, in all since the last time (a mission's `orbit` event).
-  constructor(host, { assetsBase, buttons = null, onPick = null, onOrbit = null }) {
+  // `hand`, for a board a hand can take (CodeAIR): { hold(pose), release(),
+  // card(c) }, which the handles (handles.js) call as the student drags.
+  constructor(host, { assetsBase, buttons = null, onPick = null, onOrbit = null, hand = null }) {
     this.host = host
     this.onOrbit = onOrbit
     this.assetsBase = assetsBase
@@ -133,6 +136,8 @@ export class SimView {
     canvas.addEventListener('blur', () => { this._releaseAll(); this.rig.held.clear() })
     if (buttons) this._bindPointer(canvas)
     if (buttons?.onOrient) this._rotateWidget()
+    // registered after the keys' and the camera's, but on the host, so a press on a handle comes to it first
+    this.handles = hand ? new Handles(this, hand) : null
     this._changedAt = 0           // when the picture last had reason to change
     // The LED tuner's key chord, anywhere in the app (led-tuner.js).
     this._onTunerKey = (e) => {
@@ -259,7 +264,19 @@ export class SimView {
     const r = this.renderer
     r.render(this.scene, this.camera)
     this._drawCompass()
-    this._drawCameraView()
+    this._unhanded(() => this._drawCameraView())
+  }
+
+  // Draw what CodeAIR's camera sees: the card, not the handles over it.
+  _unhanded(draw) {
+    const handles = this.handles?.gizmo.root
+    const shown = handles?.visible
+    if (handles) handles.visible = false
+    try {
+      return draw()
+    } finally {
+      if (handles) handles.visible = shown
+    }
   }
 
   _drawCompass() {
@@ -311,7 +328,7 @@ export class SimView {
     const fig = this.figures.get(snapshot.id)
     if (!fig?.eye) return null
     fig.update(snapshot)
-    const px = fig.eye.capture(this.renderer, this.scene, w, h, gray)
+    const px = this._unhanded(() => fig.eye.capture(this.renderer, this.scene, w, h, gray))
     // the next frame puts the figure back where the picture has it
     this._touch()
     return px
@@ -740,6 +757,24 @@ export class SimView {
     this.pipEl?.remove()
     this._eye()?.dispose()
     this.lcdEl?.remove()
+    this.handles?.dispose()
+  }
+
+  /** The move arrows and rotation rings over the drone (handles.js); hidden, the hand lets go. */
+  showHandles(on) {
+    this.handles?.show(!!on)
+    this._touch()
+  }
+
+  /** The ranger card in the room, the rangefinders' to see (handles.js). */
+  showCard(on) {
+    this.handles?.showCard(!!on)
+    this._touch()
+  }
+
+  /** Where the parts of the handles are on the page, for the tests: { centre, rings: {X,Y,Z}, arrows: {X,Y,Z} }. */
+  handlePoints() {
+    return this.handles?.points() ?? null
   }
 
   // Draw the device where it was at the playout clock: a simulated time a
@@ -792,6 +827,7 @@ export class SimView {
     // a board that stays put (CodeX): the camera is the student's
     if (devices) {
       for (const s of devices) this.figures.get(s.id)?.update(s)
+      this.handles?.update(devices[0])
       if (this.lcdOn) {
         const b = [...this.figures.values()].find((f) => f.backlight)?.backlight()
         if (b !== this._lcdBright) this._lcdDraw()

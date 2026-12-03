@@ -19,6 +19,9 @@ const ROOM_ICON = icon('M14 6l-3.75 5 2.85 3.8-1.6 1.2C9.81 13.75 7 10 7 10l-6 8
 const CAMERA_ICON = icon('M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z')
 // CodeAIR's camera view (Material Icons, Apache License 2.0: photo_camera).
 const PHOTO_ICON = icon('M12 8.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 1 0 0-6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z')
+// CodeAIR in a hand, and its ranger card (Material Icons, Apache License 2.0: open_with, crop_landscape).
+const MOVE_ICON = icon('M10 9h4V6h3l-5-5-5 5h3v3zm-1 1H6V7l-5 5 5 5v-3h3v-4zm14 2l-5-5v3h-3v4h3v3l5-5zm-9 3h-4v3H7l5 5 5-5h-3v-3z')
+const CARD_ICON = icon('M19 5H5c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 12H5V7h14v10z')
 const CENTER_ICON = icon('M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm-7 7H3v4c0 1.1.9 2 2 2h4v-2H5v-4zM5 5h4V3H5c-1.1 0-2 .9-2 2v4h2V5zm14-2h-4v2h4v4h2V5c0-1.1-.9-2-2-2zm0 16h-4v2h4c1.1 0 2-.9 2-2v-4h-2v4z')
 
 // A board's two buttons (BTN 0 and 1), as the panel and the boards page show them.
@@ -53,6 +56,8 @@ export class SimPanel {
         </span>
         <span class="sim-group sim-camgroup" data-for="codeair">
           <button type="button" class="icon-btn sim-camview" aria-pressed="false" ${both('simPanel.cameraView')}>${PHOTO_ICON}</button>
+          <button type="button" class="icon-btn sim-hands" aria-pressed="false" ${both('simPanel.handsShow')}>${MOVE_ICON}</button>
+          <button type="button" class="icon-btn sim-cardtog" aria-pressed="false" ${both('simPanel.cardShow')}>${CARD_ICON}</button>
         </span>
         <span class="sim-group" data-for="codebot">
           <label title="${tHtml('simPanel.courseTitle')}"><span aria-hidden="true">〰️</span> <select class="sim-course" aria-label="${tHtml('simPanel.course')}"></select></label>
@@ -118,6 +123,20 @@ export class SimPanel {
       this.showCameraView()
     })
     q('.sim-light').addEventListener('input', () => sim.setLight(Number(q('.sim-light').value)))
+
+    // CodeAIR in the student's hand: move arrows and rotation rings over it,
+    // and the ranger card its rangefinders see. Each kept as the student left
+    // it for the next drone.
+    this.hands = false
+    this.card = false
+    for (const [cls, key] of [['.sim-hands', 'hands'], ['.sim-cardtog', 'card']]) {
+      const b = q(cls)
+      b.addEventListener('click', () => {
+        this[key] = !this[key]
+        b.setAttribute('aria-pressed', String(this[key]))
+        this.showHands()
+      })
+    }
 
     for (const b of host.querySelectorAll('.sim-board-btn')) {
       const n = Number(b.dataset.n)
@@ -193,11 +212,19 @@ export class SimPanel {
     if (!on) this.settings.close({ focus: false })
     this.settings.refresh()
     this.showCameraView()
+    this.showHands()
     requestAnimationFrame(() => this.fold())
   }
 
   /** CodeAIR's camera view as the bar's button has it (a view made since picks it up here too). */
   showCameraView() {
     this.sim.view?.showCameraView?.(this.cameraView && this.sim.targetId === 'codeair')
+  }
+
+  /** CodeAIR's handles and ranger card as the bar's buttons have them (a view made since picks them up here too). */
+  showHands() {
+    const air = this.sim.targetId === 'codeair'
+    this.sim.view?.showHandles?.(this.hands && air)
+    this.sim.view?.showCard?.(this.card && air)
   }
 }

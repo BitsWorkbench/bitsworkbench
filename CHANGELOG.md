@@ -15,6 +15,11 @@ adds a line under **Unreleased**.
   so `pipe.image(camera.take())` and CodeSpace's line-following and
   colour-tracking lessons work: `frame[x, y]`, `displayio.Bitmap`, and
   `img_utils.detect_color_blob` and `save_bitmap_file`.
+- The simulated CodeAIR can be picked up: a move button in the simulator's
+  bar shows arrows to slide and lift it and rings to turn and tip it, big
+  enough for a finger on a phone or Chromebook. A card button puts a
+  reflector card in front of it for its rangefinders to see, which the same
+  handles move. Turned off, the drone is let go and settles on the floor.
 - A simulated CodeAIR's `pipe.chart()`, `pipe.text()` and `pipe.image()` no
   longer print scrambled characters in the terminal: they send the same data
   a real CodeAIR does, ready for a data panel. The simulated CodeX and CodeBot

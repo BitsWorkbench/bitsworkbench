@@ -6,10 +6,11 @@
  *
  * There are two: this browser's own storage, always there (browser-store.js),
  * and, where the browser can open one, a folder on the computer
- * (local-folder.js).
+ * (local-folder.js). A build with a class service adds a third once it loads,
+ * My class (class-store.js): a signed-in student's own files in their class.
  *
  * A FileStore (every method async unless marked):
- * - `kind`                    'browser' or 'folder' (property)
+ * - `kind`                    'browser', 'folder' or 'class' (property)
  * - `name`                    the open folder's name, or null while none is open (property);
  *                             the browser's store is always open
  * - `list(dir)`               the entries of a folder path ('' for the top):
@@ -20,6 +21,7 @@
  * - `mkdir(path)`             make a folder
  * - `remove(path)`            remove a file, or a folder and all in it
  * - `rename(from, to)`        rename or move a file or folder; fails if `to` is there
+ * - `canRemove`               false for a store whose files cannot be renamed or removed (property)
  * A folder store also has:
  * - `remembered()`            the name of a folder that can be reopened, or null
  * - `pickFolder()`            ask the student for a folder; its name, or null if they cancelled
