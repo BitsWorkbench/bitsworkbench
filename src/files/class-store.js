@@ -75,6 +75,7 @@ export class ClassStore {
         if (!row) throw new Error(`${path}: not found`)
         // The version read here is what a save from here may go over (classroom.js, _sendFile).
         this.classroom.see(path, row.updated_at)
+        this.classroom.reading(path)
         this.texts.set(path, row.text ?? '')
         return row.text ?? ''
       } catch (err) {

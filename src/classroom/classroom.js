@@ -67,6 +67,7 @@ export class Classroom extends EventTarget {
     }
     this._sends = []
     this._packList = null
+    this._moved = new Map() // path: the copy its work went to, beside newer work
     library.scopeOf = (id) => this.scopeOf(id)
     library.onChange = (change) => this._progressChanged(change).catch((err) => console.warn('classroom: progress', err))
     // Back online: a wait for the network ends now (a wait the write limit asked for does not).
@@ -339,6 +340,12 @@ export class Classroom extends EventTarget {
    * the version this computer last read or saved (the student saved it from
    * another computer since), this one is saved beside it, as "name (from
    * this computer).py", and the class's copy is left as it is.
+   *
+   * The check is a read before the save, so a file save waits for the page
+   * to be open (it is not sent as the page closes: it stays in the outbox
+   * for the next visit). A save from another computer landing between the
+   * read and the save is not caught: only a save the service makes
+   * conditional on the version could catch that.
    */
   async _sendFile(token, e, keepalive) {
     const { path, text } = e.params
@@ -349,9 +356,13 @@ export class Classroom extends EventTarget {
       if (!(await this.outbox.settle(e, { base: there.updated_at }))) this._later(SAVE_PAUSE_MS)
       return
     }
-    if (there && there.updated_at !== (e.base ?? null)) {
-      const copy = await this._freeCopy(token, path)
+    // Newer than what this computer last read or saved, and not this computer's own last save either.
+    if (there && there.updated_at !== (e.base ?? null) && this._sentSum(path) !== sum(there.text)) {
+      const copy = await this._freeCopy(token, path, text)
+      // Saves to the file still on their way from the editor follow it to the copy.
+      this._moved.set(path, copy)
       await this.client.call(token, 'save_work', { path: copy, text }, { keepalive: keepalive && text.length < 60_000 })
+      this._sent(copy, text)
       const saved = await this._version(token, copy, text)
       this.see(copy, saved)
       // Edits made here since go to the copy too, never over the newer work.
@@ -360,6 +371,8 @@ export class Classroom extends EventTarget {
       return
     }
     await this.client.call(token, 'save_work', { path, text }, { keepalive: keepalive && text.length < 60_000 })
+    // Recorded at once, so a lost read-back below never makes this computer's own save look like another's.
+    this._sent(path, text)
     const saved = await this._version(token, path, text)
     if (saved) this.see(path, saved)
     // A change made while this went out started from what was just saved (or, if another save came between, from before).
@@ -376,8 +389,12 @@ export class Classroom extends EventTarget {
     }
   }
 
-  /** A name beside `path` not in use: "name (from this computer).py", then with 2, 3, ... */
-  async _freeCopy(token, path) {
+  /**
+   * A name beside `path` for `text`: "name (from this computer).py", then
+   * with 2, 3, ...; a copy already holding `text` (a retry whose answer was
+   * lost) is used again rather than making another.
+   */
+  async _freeCopy(token, path, text) {
     const taken = new Set((await this.client.call(token, 'list_work')).map((r) => r.path))
     const slash = path.lastIndexOf('/') + 1
     const [, stem, ext = ''] = path.slice(slash).match(/^(.*?)(\.[^.]*)?$/)
@@ -386,7 +403,18 @@ export class Classroom extends EventTarget {
       const tag = n === 1 ? ` (${words})` : ` (${words} ${n})`
       const name = `${path.slice(0, slash)}${stem.slice(0, MAX_PATH - slash - tag.length - ext.length)}${tag}${ext}`
       if (!taken.has(name)) return name
+      if ((await this.client.call(token, 'get_work', { path: name }))[0]?.text === text) return name
     }
+  }
+
+  /** Where saves to `path` go now: the copy its work went to, if it was kept beside newer work. */
+  movedTo(path) {
+    return this._moved.get(path) ?? path
+  }
+
+  /** The student opened `path` itself again: saves go to it once more. */
+  reading(path) {
+    this._moved.delete(path)
   }
 
   /** The class's version of a file this computer last read or saved, or null. */
@@ -401,10 +429,24 @@ export class Classroom extends EventTarget {
     write(this.local, SEEN, all)
   }
 
+  /** A short sum of the text this computer last saved to `path` (not the text: the sums only tell its own save apart). */
+  _sentSum(path) {
+    return read(this.local, SEEN)?.[`${this.who}#sent`]?.[path] ?? null
+  }
+
+  _sent(path, text) {
+    if (!this.who) return
+    const all = read(this.local, SEEN) ?? {}
+    const k = `${this.who}#sent`
+    all[k] = { ...all[k], [path]: sum(text) }
+    write(this.local, SEEN, all)
+  }
+
   /** Forget the versions seen for a student (they left a shared computer). */
   _unsee(who) {
     const all = read(this.local, SEEN) ?? {}
     delete all[who]
+    delete all[`${who}#sent`]
     write(this.local, SEEN, all)
   }
 
@@ -444,6 +486,7 @@ export class Classroom extends EventTarget {
   async saveWork(path, text) {
     if (path.length > MAX_PATH) throw new ClassroomError('path_too_long')
     if (text.length > MAX_TEXT) throw new ClassroomError('too_large')
+    path = this.movedTo(path)
     await this.write('save_work', { path, text }, `work:${path}`, SAVE_PAUSE_MS, this.seenOf(path))
   }
 
@@ -580,6 +623,13 @@ export class Classroom extends EventTarget {
     const mission = p.missions[place.mission]?.id
     if (fits(mission, LIMITS.mission)) return this.write('set_place', { pack_id: pack, mission, step: place.step | 0 }, `place:${pack}`, PROGRESS_PAUSE_MS)
   }
+}
+
+/** A short sum of a text (FNV-1a, 32 bits, with its length). */
+function sum(text) {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)
+  return `${text.length}:${(h >>> 0).toString(36)}`
 }
 
 /** A refusal that means the session is over (run out, or ended by the teacher): any 401. */
