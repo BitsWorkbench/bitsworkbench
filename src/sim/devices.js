@@ -5,6 +5,7 @@ import { CodeX } from './world/codex.js'
 import { codexBridge } from './bridge/codex.js'
 import { CodeAIR } from './world/codeair.js'
 import { codeairBridge } from './bridge/codeair.js'
+import { CameraPort } from './world/camera.js'
 
 export const KINDS = {
   codebot: {
@@ -27,6 +28,7 @@ export const KINDS = {
     label: 'CodeAIR',
     create(env, rng, spawn) {
       const air = new CodeAIR(env, rng, spawn)
+      air.camera = new CameraPort(air)
       air.bridge = codeairBridge(air)
       return air
     },
