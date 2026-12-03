@@ -53,6 +53,17 @@ function ask(message, value) {
     e.preventDefault()
     dialog.close('ok')
   })
+  // The tap that opened the prompt still sends its click after the prompt is up
+  // (Blockly opens it on the touch's end), at the same spot: on Cancel, say. A
+  // click from a pointer counts only after a pointer went down in the prompt.
+  let pressed = false
+  dialog.addEventListener('pointerdown', () => { pressed = true }, true)
+  dialog.addEventListener('click', (e) => {
+    // a click from a key (Enter or Space on a button) has no pointer type
+    if (pressed || !e.pointerType) return
+    e.preventDefault()
+    e.stopPropagation()
+  }, true)
   document.body.append(dialog)
 
   const vv = window.visualViewport

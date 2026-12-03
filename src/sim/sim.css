@@ -34,9 +34,10 @@
 .sim-bar[data-fold='measure'], .sim-bar[data-fold='folded'], .sim-bar[data-fold='open'] { padding-right: 46px; }
 .sim-bar[data-fold='folded'] { max-height: calc(var(--sim-row, 34px) + 9px); overflow: hidden; }
 .sim-more { position: absolute; top: 4px; right: 6px; min-width: 32px; min-height: 30px; font-size: 16px; font-weight: 800; }
-/* There, the board's own buttons come first, on the line that shows: a running program waits for them. */
+/* There, the board's own buttons come first, on the line that shows: a running program waits for them.
+   CodeAIR's camera button too, beside them. */
 @media (max-width: 600px) {
-  .sim-bar .sim-buttons, .sim-bar .sim-toggles { order: -1; }
+  .sim-bar .sim-buttons, .sim-bar .sim-toggles, .sim-bar .sim-camgroup { order: -1; }
 }
 .sim-tog[aria-pressed='true'] { background: var(--sky); color: #fff; }
 .sim-tog, .sim-full { display: inline-flex; padding: 2px; }
@@ -166,6 +167,21 @@
 .sim-lcd[hidden] { display: none; }
 .sim-lcd canvas { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 .sim-full[aria-pressed='true'] { background: var(--sky); color: #fff; }
+
+/* CodeAIR's camera view (view.js), drawn in the view's lower left corner:
+   its frame and name, over the picture, placed by the view. */
+.sim-camview { display: inline-flex; padding: 2px; }
+.sim-camview[aria-pressed='true'] { background: var(--sky); color: #fff; }
+.sim-pip {
+  position: absolute; z-index: 2; pointer-events: none; box-sizing: border-box;
+  border: 2px solid rgba(255, 255, 255, 0.9); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+.sim-pip[hidden] { display: none; }
+.sim-pip-name {
+  position: absolute; left: 4px; top: 2px;
+  font: 700 11px var(--font-body, system-ui, sans-serif); color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 3px #000;
+}
 
 /* CodeX's keys in the bar: its direction pad, then B and A. */
 .cx-pad { display: inline-flex; gap: 2px; margin-right: 4px; }

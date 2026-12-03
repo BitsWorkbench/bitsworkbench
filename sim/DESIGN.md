@@ -202,6 +202,19 @@ doubled near the floor; a flat puck against the floor and the room's boxes, boun
 restitution and a random sideways kick; free fall with the motors off. Blocking calls
 (`fly.forward(0.5)`) poll setpoints on simulated time, as on the drone.
 
+**CodeAIR in a hand, and the ranger card.** FLY's early lessons have a student hold the
+drone: cover a ranger, slide it across the desk, tip it, turn it, feel the motor test push.
+`hold(pose)` takes it in a hand (any of x, y, z, heading, roll, pitch), and from then on it
+follows that pose through a short lag, no faster than a hand, with a small shake once off
+the floor; nothing flies it, whatever its motors do, and it never goes through the floor.
+`release()` lets go: with its motors off it falls. The accelerometer reads gravity turned
+into the tipped body, the gyroscope the hand's turn, the flow sensor the slide.
+The ranger card (`setCard`, 15 by 10 cm, a position and a quaternion) stands for a hand or
+a sheet of paper in front of a ranger: each ranger casts a ray from where it sits on the
+frame along where the tipped frame points it (`ranger()`), and reads the nearest of the
+floor, an underside above, a wall or box, and the card, so a tipped drone reads the slant.
+The card is not an obstacle to flight.
+
 **CodeX.** No physics. Its orientation comes from the user, a quaternion turning the board's
 own frame into the room's (`world/codex.js`): unturned it lies flat, face up. The rotation
 widget over the view turns it about its own X, Y and Z axes, the silkscreen's, which are drawn
@@ -750,11 +763,26 @@ reference, and the lists below wait for the bench.
 - **CodeAIR** (`AIR` in `src/sim/world/codeair.js`, constants in `crazyflie.js`): how
   closely it tracks a velocity, height and yaw rate (the lags and gains); how far it drifts
   in a hover, high and near the floor; how it bounces off a wall; how far above the floor
-  `land()` cuts the motors; what a ranger reports with nothing in range (32767 here); the
-  flow sensor's sign and scale; which way roll and pitch are signed in the log; how many log
-  packets the `crtp` module queues (two here, so `get_data` is at most one period stale);
-  the battery's voltage in flight. The LEDs and NeoPixels on the figure sit on the model's
-  own parts, which match the board's silkscreen.
+  `land()` cuts the motors; what a ranger reports with nothing in range (32767 here: the
+  firmware logs the chip's distance unchecked, so it may be some other large number); the battery (`batteryMah`, `hoverAmps`, `batteryOhms`: its voltage at rest, in a
+  hover, and after minutes of flight); the motor test's power that holds it up
+  (`hoverPwm`). The LEDs and NeoPixels on the figure sit on the model's own parts, which
+  match the board's silkscreen.
+- **CodeAIR's sensors, from its flight firmware** (`codeair-stm32-ref`, read 2026-12-03),
+  not yet checked against a drone: the rangers read front and up every 100 ms and down
+  every 25 ms, the flow sensor every 10 ms and the barometer at 50 Hz, each held between
+  reads (`PERIOD_MS`); the gyroscope's raw counts are 16.384 a degree a second, before its
+  bias is taken off and before the turn to the airframe, so x and y change sign (its IMU
+  sits turned half round); flow's `deltaX` follows forward motion and `deltaY` leftward
+  motion with its sign turned, 4.88 counts a frame per (m/s per m of height) and per rad/s
+  of pitch or roll; the magnetometer reads 0 (none works); the flight controller's
+  `pm.*` keep their starting values (3.7 V, level 10), as only the main board measures the
+  battery; `baro.asl` comes from the pressure by the firmware's formula (1015.7 hPa at the
+  sea); `stabilizer.pitch` and `stateEstimate.pitch` are one variable; the accelerometer
+  reads gravity's pull turned into the body with the frame's own acceleration;
+  `motorPowerSet.m1` to `m4` drive CodeAIR's motors 1 to 4 (front left, front right, rear
+  left, rear right). The main board's `crtp` module keeps one log packet, the newest
+  (`mod_crtp.c`), so `get_data` is at most one period stale.
 
 ## Where it stands
 

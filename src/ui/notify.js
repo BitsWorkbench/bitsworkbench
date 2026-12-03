@@ -81,11 +81,13 @@ export function notice(content) {
 /**
  * The dialog with a button per choice: resolves with the `value` of the one
  * pressed, or null when it was closed another way (Escape). The `primary`
- * choice is the green one, and takes the focus.
- * @param {{title: string, bodyHtml: string, choices: {value: string, label: string, primary?: boolean}[]}} options
+ * choice is the green one, and takes the focus. `cornerHtml`, if any, sits
+ * in the lower left, across from the buttons (the welcome's language menu); a
+ * button in it with a `value` of `choice:<value>` closes the dialog as a choice.
+ * @param {{title: string, bodyHtml: string, cornerHtml?: string, choices: {value: string, label: string, primary?: boolean}[]}} options
  * @returns {Promise<string|null>}
  */
-export function choose({ title, bodyHtml, choices }) {
+export function choose({ title, bodyHtml, cornerHtml = '', choices }) {
   const dialog = document.getElementById('modal')
   dialog.innerHTML = `
     <form method="dialog" class="modal-inner">
@@ -96,6 +98,12 @@ export function choose({ title, bodyHtml, choices }) {
   dialog.querySelector('h2').textContent = title
   dialog.querySelector('.modal-body').innerHTML = bodyHtml
   const row = dialog.querySelector('.modal-actions')
+  if (cornerHtml) {
+    const corner = document.createElement('div')
+    corner.className = 'modal-corner'
+    corner.innerHTML = cornerHtml
+    row.append(corner)
+  }
   for (const c of choices) {
     const b = document.createElement('button')
     b.className = c.primary ? 'btn' : 'btn btn-ghost'

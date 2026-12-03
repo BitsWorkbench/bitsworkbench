@@ -971,15 +971,35 @@ kbd {
 .value-prompt-label input { padding: 10px 12px; border: 2px solid var(--line-strong); border-radius: var(--r-xs); font: 600 18px/1.2 var(--font-body); color: var(--ink); background: var(--surface); }
 .value-prompt-label input:focus { outline: 3px solid var(--green-soft); border-color: var(--green-deep); }
 .value-prompt .modal-actions { margin-top: 12px; }
-/* The welcome's languages: small pills above its words, the one in use filled. */
-.welcome-lang { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; font-size: 15px; }
-.welcome-lang-btn {
-  min-height: 32px; padding: 4px 14px; font: 700 15px/1.2 var(--font-body, inherit); color: var(--ink);
-  border: 2px solid var(--line-strong); border-radius: 999px; background: var(--paper); cursor: pointer;
+/* A dialog's lower left, across from its buttons (the welcome's language menu). */
+.modal-corner { margin-right: auto; align-self: center; }
+/* The welcome's language menu: a globe and the language in use, quiet; its list opens upward. */
+.welcome-lang { position: relative; }
+.welcome-lang-toggle {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 8px;
+  font: 600 14px/1.2 var(--font-body, inherit); color: var(--ink-soft, var(--ink)); background: none;
+  border: 1px solid transparent; border-radius: var(--r-xs, 8px); cursor: pointer;
 }
-.welcome-lang-btn:hover { border-color: var(--green-strong); }
-.welcome-lang-btn[aria-pressed='true'] { background: var(--green-soft); border-color: var(--green-deep); font-weight: 800; cursor: default; }
-.welcome-lang-btn:focus-visible { outline: 3px solid var(--green-deep); outline-offset: 2px; }
+.welcome-lang-toggle:hover, .welcome-lang-toggle[aria-expanded='true'] { border-color: var(--line-strong); color: var(--ink); }
+.welcome-lang-toggle:focus-visible, .welcome-lang-item:focus-visible { outline: 3px solid var(--green-deep); outline-offset: 2px; }
+.welcome-lang-caret { font-size: 11px; opacity: 0.7; }
+/* Fixed, placed over its button when it opens (app.js), so the dialog's edge never clips it. */
+.welcome-lang-list {
+  position: fixed; z-index: 1; min-width: 200px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 6px;
+  display: flex; flex-direction: column; background: var(--surface); border: 2px solid var(--line); border-radius: var(--r-xs, 8px);
+  box-shadow: var(--shadow-lg);
+}
+.welcome-lang-list[hidden] { display: none; }
+.welcome-lang-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; padding: 4px 10px;
+  font: 600 15px/1.2 var(--font-body, inherit); color: var(--ink); text-align: left;
+  background: none; border: 0; border-radius: 6px; cursor: pointer;
+}
+.welcome-lang-item:hover:not([disabled]) { background: var(--green-soft); }
+.welcome-lang-item[aria-checked='true'] { font-weight: 800; }
+.welcome-lang-check { color: var(--green-deep); }
+.welcome-lang-item[disabled] { color: var(--ink); opacity: 0.45; cursor: default; }
+.welcome-lang-soon { font-size: 12px; font-weight: 600; }
 .save-as { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 12px; font-weight: 700; }
 .save-as input { flex: 1 1 180px; min-width: 0; padding: 8px 10px; border: 2px solid var(--line-strong); border-radius: var(--r-xs); font: 600 15px/1.2 var(--font-mono, monospace); color: var(--ink); background: var(--surface); }
 .save-as input:focus { outline: 3px solid var(--green-soft); border-color: var(--green-deep); }
@@ -1250,6 +1270,13 @@ kbd {
 /* A moment's dimming around the place, so the eye finds it. */
 .journey-ring.dim { box-shadow: 0 0 0 3px var(--gold-dark), 0 0 0 9px rgba(244, 208, 56, 0.35), 0 0 0 4000px rgba(20, 22, 30, 0.3); }
 @keyframes journey-ring { 50% { transform: scale(1.03); } }
+/* The step's other places (both wheels' speeds): the same ring, no dimming of its own, gone with the first. */
+.journey-ring-also {
+  position: absolute; border-radius: 12px;
+  box-shadow: 0 0 0 3px var(--gold-dark), 0 0 0 9px rgba(244, 208, 56, 0.35);
+  animation: journey-ring 1.6s ease-in-out infinite;
+}
+.journey-ring[hidden] + .journey-also { display: none; }
 .journey-strip {
   position: absolute; display: flex; align-items: center; gap: 10px; padding: 5px 10px;
   background: rgba(20, 22, 30, 0.8); color: #fff; font-size: 12px; font-weight: 700; border-radius: 0 0 12px 12px;

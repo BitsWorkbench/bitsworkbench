@@ -331,6 +331,7 @@ class Checker {
       id: this.id,
       title: this.text,
       code: [this.python, false],
+      pyCode: [this.python, false],
       fresh: [this.yes, false],
       file: [this.pyFile, false],
       steps: (s, where) => this.list(s, where, this.journeyStep),
@@ -349,7 +350,7 @@ class Checker {
             ask: this.md,
             answers: (a, where) => this.list(a, where, (answer, w) => this.fields(answer, w, { a: this.md, correct: [this.yes, false] }), { min: 2 }),
           }
-        : { say: this.md, point: [this.place, false], palette: [this.text, false], to: [this.place, false], pyTo: [this.place, false], do: [this.check, false] }),
+        : { say: this.md, point: [this.place, false], also: [(a, where) => this.list(a, where, (p, w) => this.place(p, w)), false], palette: [this.text, false], to: [this.place, false], pyTo: [this.place, false], do: [this.check, false] }),
       goal: [this.md, false],
       cheer: [this.md, false],
       hints: [(h, where) => this.list(h, where, this.md, { min: 0 }), false],
@@ -453,7 +454,7 @@ function allIds(pack) {
 }
 
 /** Fields that hold code, checks or names of things, where `{app}` is left as written. */
-const NOT_WORDS = new Set(['id', 'board', 'code', 'solution', 'python', 'check', 'assets', 'avatar', 'sim', 'format', 'continues', 'do', 'point', 'palette', 'to', 'pyTo', 'fx', 'mode', 'card', 'part'])
+const NOT_WORDS = new Set(['id', 'board', 'code', 'pyCode', 'solution', 'python', 'check', 'assets', 'avatar', 'sim', 'format', 'continues', 'do', 'point', 'also', 'palette', 'to', 'pyTo', 'fx', 'mode', 'card', 'part'])
 
 /**
  * The pack's words with `{app}` as the product's name (src/brand.js): titles,
