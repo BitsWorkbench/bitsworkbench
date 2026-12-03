@@ -7,6 +7,8 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- On a phone, the box for changing a value in a block opens near the top of
+  the screen and stays clear of the keyboard.
 - A board on USB that is running a program when it connects is stopped, as
   Stop would, so its prompt shows and it is ready at once. Run copies to the
   board only the files beside the program that it imports, and says nothing

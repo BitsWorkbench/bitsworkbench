@@ -70,6 +70,9 @@ export default {
 
   // Toasts and dialogs
   'modal.ok': 'Got it',
+  // A value typed into a block, on a phone (src/ui/value-prompt.js).
+  'prompt.ok': 'OK',
+  'prompt.cancel': 'Cancel',
   'switched.title': 'Switched to {device} blocks',
   'switched.detail': 'Your project still has {names} blocks in it.',
   'adopted.readyTitle': '{device} is ready!',

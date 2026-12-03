@@ -65,6 +65,9 @@ export default {
 
   // Avisos y ventanas
   'modal.ok': 'Entendido',
+  // Un valor que se escribe en un bloque, en un teléfono (src/ui/value-prompt.js).
+  'prompt.ok': 'Aceptar',
+  'prompt.cancel': 'Cancelar',
   'switched.title': 'Cambiaste a los bloques de {device}',
   'switched.detail': 'Tu proyecto todavía tiene bloques de {names}.',
   'adopted.readyTitle': '¡{device} está listo!',

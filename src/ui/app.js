@@ -29,6 +29,7 @@ import { installCodeTrek } from '../learn/trek-blocks.js'
 import { trekSnippets } from '../learn/trek.js'
 import { installPaletteSize } from './palette-size.js'
 import { HelpDrawer } from './help-drawer.js'
+import { installValuePrompt } from './value-prompt.js'
 import { esc } from '../learn/esc.js'
 import { BANNER } from '../blocks/generate.js'
 
@@ -87,6 +88,7 @@ export class App {
     this.simPanel = new SimPanel($('sim-host'), this.device.sim)
     this.pickedTarget = localStorage.getItem(PICKED_DEVICE) || null
 
+    installValuePrompt()
     this.workspace = new BlockWorkspace($('blockly-root'), this.pickedTarget)
     // The student's own saved Python blocks, in this browser, for every project.
     this.myBlocks = createMyBlocksStore()
