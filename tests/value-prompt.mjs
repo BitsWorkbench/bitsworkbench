@@ -111,6 +111,7 @@ const value = (page) => page.evaluate(() => window.openCodeBot.workspace.workspa
     await page.waitForSelector('dialog.value-prompt[open]', { timeout: 5000 })
     await page.fill('dialog.value-prompt input', '20')
     await page.click('dialog.value-prompt button[value=cancel]')
+    await page.waitForFunction(() => !document.querySelector('dialog.value-prompt'), null, { timeout: 3000 }).catch(() => {})
     check((await value(page)) === '75' && !(await page.$('dialog.value-prompt')), 'Cancel leaves it as it was')
   }
   await context.close()
