@@ -11,7 +11,7 @@ import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '.
 import { TerminalPanel } from './terminal.js'
 import { toast, showModal, choose } from './notify.js'
 import { examplesFor, exampleProject, EXAMPLE_DEVICES } from '../examples/index.js'
-import { t, listOf, LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
+import { t, listOf, LANGUAGES, SOON_LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
 import { DeviceSwitch } from '../sim/device-switch.js'
 import { SimDevice } from '../sim/sim-device.js'   // registers the 'sim' kind
 import { SimPanel } from '../sim/sim-panel.js'
@@ -1195,7 +1195,7 @@ export class App {
     return run
   }
 
-  async _missionFileNow({ folder, file, code = null, carry = false }) {
+  async _missionFileNow({ folder, file, code = null, ours = [], carry = false }) {
     if (!this._canWrite()) return false
     // A program blocks cannot show is not loaded in blocks: nothing changes.
     if (code !== null && this.workspace.mode !== 'text' && !this.blocksFromPython(code).ok) {
@@ -1234,10 +1234,12 @@ export class App {
     }
     if (code === null || sameProgram(text, code)) return open || this._openFile(kind, path, text)
 
-    // A file of that name holds something else: the student's choice, unless it is only what the demo left there.
+    // A file of that name holds something else: the student's choice, unless it is only what the demo left
+    // there, or the chapter's own program as it starts in the other mode (nothing of theirs to lose).
     const other = await this._freeName(store, folder, file)
     const left = this.learn.journey.pack?.id === DEMO_PACK ? guideLeft()[this._guideKey(kind, path)] : null
-    const how = left != null && sameProgram(text, left) ? 'replace' : await choose({
+    const theirs = !(left != null && sameProgram(text, left)) && !ours.some((p) => sameProgram(text, p))
+    const how = !theirs ? 'replace' : await choose({
       title: t('missionFile.title', { name: file }),
       bodyHtml: `${t('missionFile.bodyHtml', { name: esc(file) })}
         <label class="save-as"><span>${esc(t('missionFile.newName'))}</span> <input id="mission-save-as" type="text" value="${esc(other)}" spellcheck="false" autocomplete="off"></label>`,
@@ -2202,14 +2204,17 @@ export class App {
     } catch {
       // storage blocked: every visit is a first one
     }
-    const how = await choose({
+    const asked = choose({
       title: t(back ? 'welcome.backTitle' : 'welcome.title'),
-      bodyHtml: welcomeLanguages() + t('welcome.bodyHtml'),
+      bodyHtml: t('welcome.bodyHtml'),
+      cornerHtml: welcomeLanguages(),
       choices: [
         { value: 'go', label: t(back ? 'welcome.resume' : 'welcome.confirm'), primary: true },
         { value: 'demo', label: t('welcome.demo') },
       ],
     })
+    languageMenu(document.querySelector('#modal .welcome-lang'))
+    const how = await asked
     // Another language: the page reloads into it and welcomes again, still as a first visit.
     if (how?.startsWith('lang:')) {
       try {
@@ -2231,18 +2236,78 @@ export class App {
   }
 }
 
+const GLOBE = '<svg class="welcome-lang-globe" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.6 7.5h14.8M4.6 16.5h14.8"/></svg>'
+
 /**
- * The welcome's language row, so a student can switch before the demo: each
- * language named in its own, the one in use pressed. Another one closes the
- * welcome with `lang:<code>` (choose() in notify.js).
+ * The welcome's language menu, small in its lower left, so a student can
+ * switch before the demo: a globe and the language in use, opening a list of
+ * every language named in its own, those on the way greyed out. Another one
+ * closes the welcome with `lang:<code>` (choose() in notify.js).
  */
 function welcomeLanguages() {
-  const buttons = LANGUAGES.map((lang) =>
-    lang === language
-      ? `<button type="button" class="welcome-lang-btn" lang="${lang}" aria-pressed="true">${esc(languageName(lang))}</button>`
-      : `<button value="choice:lang:${lang}" class="welcome-lang-btn" lang="${lang}" aria-pressed="false">${esc(languageName(lang))}</button>`,
-  ).join('')
-  return `<div class="welcome-lang" role="group" aria-label="${esc(t('menu.language'))}"><span aria-hidden="true">🌐</span>${buttons}</div>`
+  const item = (lang) => {
+    const name = esc(languageName(lang))
+    if (lang === language) return `<button type="button" role="menuitemradio" aria-checked="true" class="welcome-lang-item" lang="${lang}">${name}<span class="welcome-lang-check" aria-hidden="true">✓</span></button>`
+    if (LANGUAGES.includes(lang)) return `<button value="choice:lang:${lang}" role="menuitemradio" aria-checked="false" class="welcome-lang-item" lang="${lang}">${name}</button>`
+    return `<button type="button" role="menuitemradio" aria-checked="false" aria-disabled="true" disabled class="welcome-lang-item" lang="${lang}">${name}<span class="welcome-lang-soon">${esc(t('menu.languageSoon'))}</span></button>`
+  }
+  const label = `${t('menu.language')}: ${languageName(language)}`
+  return `<div class="welcome-lang">
+    <button type="button" class="welcome-lang-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="welcome-lang-list" aria-label="${esc(label)}" title="${esc(t('menu.language'))}">${GLOBE}<span lang="${language}">${esc(languageName(language))}</span><span class="welcome-lang-caret" aria-hidden="true">▾</span></button>
+    <div class="welcome-lang-list" id="welcome-lang-list" role="menu" aria-label="${esc(t('menu.language'))}" hidden>${[...LANGUAGES, ...SOON_LANGUAGES].map(item).join('')}</div>
+  </div>`
+}
+
+/**
+ * The welcome's language menu, opened and closed: by its button, Escape (the
+ * menu, not the welcome), or a click elsewhere; the arrow keys move through
+ * the languages that can be picked.
+ */
+function languageMenu(root) {
+  if (!root) return
+  const toggle = root.querySelector('.welcome-lang-toggle')
+  const list = root.querySelector('.welcome-lang-list')
+  const items = () => [...list.querySelectorAll('.welcome-lang-item:not([disabled])')]
+  const open = (on) => {
+    if (on) {
+      // Above its button, from its left edge; below it when there is more room there.
+      const r = toggle.getBoundingClientRect()
+      const up = r.top > innerHeight - r.bottom
+      Object.assign(list.style, { left: `${r.left}px`, top: up ? '' : `${r.bottom + 6}px`, bottom: up ? `${innerHeight - r.top + 6}px` : '', maxHeight: `${(up ? r.top : innerHeight - r.bottom) - 14}px` })
+    }
+    list.hidden = !on
+    toggle.setAttribute('aria-expanded', String(on))
+    if (on) (list.querySelector('[aria-checked="true"]') || items()[0])?.focus()
+  }
+  toggle.addEventListener('click', () => open(list.hidden))
+  // The language in use: nothing to change, the menu closes.
+  list.addEventListener('click', (e) => {
+    if (e.target.closest('.welcome-lang-item[type="button"]:not([disabled])')) {
+      open(false)
+      toggle.focus()
+    }
+  })
+  root.addEventListener('keydown', (e) => {
+    if (list.hidden) return
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      open(false)
+      toggle.focus()
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const all = items()
+      const at = all.indexOf(document.activeElement)
+      all[(at + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus()
+    }
+  })
+  // The dialog is the app's one modal, used again after the welcome: this listener goes with the welcome.
+  const dialog = root.closest('dialog')
+  const done = new AbortController()
+  dialog?.addEventListener('close', () => done.abort(), { once: true })
+  dialog?.addEventListener('click', (e) => {
+    if (!list.hidden && !root.contains(e.target)) open(false)
+  }, { signal: done.signal })
 }
 
 function guideLeft() {

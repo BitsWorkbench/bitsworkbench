@@ -34,6 +34,7 @@ export default {
   'menu.help': '❓ Help & shortcuts',
   'menu.about': '💚 About {app}',
   'menu.language': 'Language',
+  'menu.languageSoon': 'Coming soon',
 
   // The work area
   'blocks.hint': 'Drag blocks from the left to build your program!',
@@ -256,12 +257,12 @@ export default {
   'demoPack.look.say': 'Meet **CodeBot**, in the simulator! Drag it to look around.',
   'demoPack.look.cheer': 'Nice view!',
   'demoPack.program.goal': 'Read your program',
-  'demoPack.program.say': '--Blocks--These blocks are your program. They run from the top down: when the program starts, CodeBot drives forward at half power for one second.--/Blocks----Python--This Python is your program. It runs from the top down: it switches the motors on, drives both wheels at half power for one second, then stops them.--/Python--',
+  'demoPack.program.say': '--Blocks--These blocks are your program. They run from the top down: when the program starts, CodeBot drives forward at half power (50%) for one second.--/Blocks----Python--This text is your program. It\'s written in a language called Python. It runs from the top down: it switches the motors on, drives both wheels at half power (50%) for one second, then switches the motors off.--/Python--',
   'demoPack.run.goal': 'Run your program',
   'demoPack.run.say': 'Press **▶ Run** to send your program to CodeBot.',
   'demoPack.run.cheer': 'It drove!',
   'demoPack.power.goal': 'Drive at full power',
-  'demoPack.power.say': '--Blocks--Click the **50** and make it **100**: full power.--/Blocks----Python--Change **both** 50s to **100**: full power for each wheel.--/Python--',
+  'demoPack.power.say': '--Blocks--Click the **50** and make it **100**: full power (100%).--/Blocks----Python--Change **both** 50s to **100**: full power (100%) for each wheel.--/Python--',
   'demoPack.power.hint': '--Blocks--The 50 is in the orange **drive** block. Click it, type 100, then click away.--/Blocks----Python--`motors.run(LEFT, 50)` and `motors.run(RIGHT, 50)`: click just after each 50, delete it, type 100.--/Python--',
   'demoPack.power.cheer': 'Full power!',
   'demoPack.run2.goal': 'Run it again',

@@ -82,22 +82,35 @@ for (const lang of LANGS) for (const [size, width, height, touch] of SIZES) {
     check((await page.locator('#modal[open] button[value="choice:go"]').innerText()) === "Let's go!", "and Let's go!")
   }
   check(await onScreen('#modal[open] button[value="choice:demo"]'), 'its buttons are on screen')
-  // Its languages, each in its own words, the one in use pressed: another reloads into it, welcomed afresh.
-  const pills = () => page.$$eval('#modal[open] .welcome-lang button', (bs) => bs.map((b) => ({ lang: b.lang, text: b.textContent, pressed: b.getAttribute('aria-pressed') })))
-  const langs = await pills()
+  // Its languages: a small menu in the lower left, the one in use on its button; open, each language
+  // in its own words, the one in use checked, those on the way greyed out. Another reloads into it, welcomed afresh.
+  const toggle = '#modal[open] .welcome-lang-toggle'
+  check(await onScreen(toggle), 'the language menu is on screen')
+  check((await page.locator(toggle).innerText()).includes(lang === 'es' ? 'Español' : 'English'), `its button says ${lang}`)
+  const box = await page.locator(toggle).boundingBox()
+  const go = await page.locator('#modal[open] button[value="choice:go"]').boundingBox()
+  check(box.x + box.width < go.x && box.y + box.height > go.y, 'it sits in the lower left, across from the buttons')
+  check(await page.locator('#modal[open] .welcome-lang-list').isHidden(), 'its list is closed until asked for')
+  await page.click(toggle)
+  const items = await page.$$eval('#modal[open] .welcome-lang-item', (bs) => bs.map((b) => ({ lang: b.lang, text: b.textContent, checked: b.getAttribute('aria-checked'), off: b.disabled })))
+  const ready = items.filter((b) => !b.off)
   check(
-    langs.length === 2 && langs.some((b) => b.lang === 'en' && b.text === 'English') && langs.some((b) => b.lang === 'es' && b.text === 'Español') && langs.every((b) => (b.pressed === 'true') === (b.lang === lang)),
-    `it offers English and Español, ${lang} pressed (${JSON.stringify(langs)})`,
+    ready.length === 2 && ready.some((b) => b.lang === 'en' && b.text.startsWith('English')) && ready.some((b) => b.lang === 'es' && b.text.startsWith('Español')) && items.every((b) => (b.checked === 'true') === (b.lang === lang)),
+    `it offers English and Español, ${lang} checked (${JSON.stringify(items)})`,
   )
-  check(await onScreen('#modal[open] .welcome-lang'), 'the languages are on screen')
+  check(items.length > 2 && items.filter((b) => b.off).every((b) => b.lang !== 'en' && b.lang !== 'es'), 'and more languages, greyed out')
+  await page.keyboard.press('Escape')
+  check((await welcome()) && (await page.locator('#modal[open] .welcome-lang-list').isHidden()), 'Escape closes the list, not the welcome')
   const other = lang === 'en' ? 'es' : 'en'
   await page.evaluate(() => { window.before = true })
-  await Promise.all([page.waitForEvent('framenavigated'), page.click(`#modal[open] .welcome-lang button[lang="${other}"]`)])
+  await page.click(toggle)
+  await Promise.all([page.waitForEvent('framenavigated'), page.click(`#modal[open] .welcome-lang-item[lang="${other}"]`)])
   await page.waitForLoadState('networkidle')
   check(await welcome(), 'choosing another language reloads into the welcome again')
   check(!(await page.evaluate(() => window.before)) && (await page.evaluate(() => document.documentElement.lang)) === other, `the page is now in ${other}`)
   check((await title()) === TABLES[other]['welcome.title'].replace('{app}', BRAND.name), 'welcomed as a first visit, in its words')
-  await Promise.all([page.waitForEvent('framenavigated'), page.click(`#modal[open] .welcome-lang button[lang="${lang}"]`)])
+  await page.click(toggle)
+  await Promise.all([page.waitForEvent('framenavigated'), page.click(`#modal[open] .welcome-lang-item[lang="${lang}"]`)])
   await page.waitForLoadState('networkidle')
   check(await welcome(), 'and back')
   await page.click('#modal[open] button[value="choice:go"]')
@@ -302,7 +315,14 @@ for (const lang of LANGS) for (const [size, width, height, touch] of SIZES) {
   await next()
   check((await at()) === 'DEMO_power' && (await pointed()), 'Python: the step points at the 50 in the editor')
   check((await say()) === W('demoPack.power.say', 'python'), `Python: in Python's words (${await say()})`)
+  // Both wheels' 50s ringed, one under the other: the student changes each.
+  const rings = await page.evaluate(() => {
+    const box = (el) => el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect()
+    return { main: box(document.querySelector('.journey-ring')), also: [...document.querySelectorAll('.journey-ring-also')].map(box) }
+  })
+  check(rings.main && rings.also.length === 1 && rings.also[0] && rings.also[0].top > rings.main.top + 4 && Math.abs(rings.also[0].left - rings.main.left) < 40, `Python: both 50s are ringed (${JSON.stringify(rings)})`)
   const py = await page.evaluate(() => window.openCodeBot._currentPython())
+  check(py.trimEnd().endsWith('motors.enable(False)') && !py.includes('motors.run(LEFT, 0)'), `Python: the program ends by switching the motors off (${py})`)
   await type(py.replaceAll(', 50)', ', 100)'))
   check(await met(), 'Python: typing 100 for both meets it')
   await next()

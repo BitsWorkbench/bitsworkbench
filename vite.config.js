@@ -212,7 +212,7 @@ export default defineConfig({
         // the simulator (its wasm, models and first room) included. The
         // other rooms are fetched when chosen, and kept from then on: a
         // class need not download three rooms it may never visit.
-        globPatterns: ['**/*.{js,css,html,svg,png,gif,cur,mp3,woff,woff2,webmanifest,wasm,glb,json,webp}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,gif,cur,mp3,wav,woff,woff2,webmanifest,wasm,glb,json,webp}'],
         // Mission packs are fetched when opened, and kept by Learn itself
         // (IndexedDB); only their list comes with the app.
         // The simulator's Asyncify MicroPython is only for browsers without

@@ -27,6 +27,7 @@
               "id": "DEMO_C1",
               "title": "@demoPack.drive",
               "code": "from botcore import *\nimport time\n\nmotors.enable(True)\n\nmotors.run(LEFT, 50)\nmotors.run(RIGHT, 50)\ntime.sleep(1)\nmotors.run(LEFT, 0)\nmotors.run(RIGHT, 0)\n",
+              "pyCode": "from botcore import *\nimport time\n\nmotors.enable(True)\n\nmotors.run(LEFT, 50)\nmotors.run(RIGHT, 50)\ntime.sleep(1)\nmotors.enable(False)\n",
               "steps": [
                 { "id": "DEMO_look", "goal": "@demoPack.look.goal", "say": "@demoPack.look.say", "point": "sim", "do": { "event": "orbit" }, "skippable": true, "cheer": "@demoPack.look.cheer" },
                 { "id": "DEMO_program", "goal": "@demoPack.program.goal", "say": "@demoPack.program.say", "point": "program" },
@@ -35,6 +36,7 @@
                   "id": "DEMO_power", "goal": "@demoPack.power.goal",
                   "say": "@demoPack.power.say",
                   "point": "field:motors.run(LEFT, ...)",
+                  "also": ["field:motors.run(RIGHT, ...)"],
                   "do": { "all": [{ "has": "motors.run(LEFT, 100)" }, { "has": "motors.run(RIGHT, 100)" }] },
                   "hints": ["@demoPack.power.hint"],
                   "cheer": "@demoPack.power.cheer"
