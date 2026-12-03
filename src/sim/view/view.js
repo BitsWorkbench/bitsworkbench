@@ -12,7 +12,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { CodeBotFigure } from './codebot-figure.js'
 import { CodeAIRFigure } from './codeair-figure.js'
 import { CodeXFigure, DEVICE_AXES } from './codex-figure.js'
-import { AXIS_COLORS, worldAxes } from './axes.js'
+import { UPRIGHT } from '../world/codex.js'
+import { worldAxes } from './axes.js'
 import { t } from '../../i18n/index.js'
 import { courseMesh } from './course-mesh.js'
 import { CameraRig } from './camera-rig.js'
@@ -24,7 +25,8 @@ const FIGURES = { codebot: CodeBotFigure, codeair: CodeAIRFigure, codex: CodeXFi
 const SKY = 0xdfe8ef
 // The showroom's sky: a panorama in sim-assets/ (equirectangular, its
 // source in sim/assets/showroom/, sim/tools/showroom-sky.mjs), or null for
-// the plain sky drawn here. A Chinese garden, after CodeSpace's Sumo Garden.
+// the plain sky drawn here. A Chinese garden, after CodeSpace's Sumo Garden,
+// out of focus so CodeX stands out from it (blurred as it is built).
 const SHOWROOM_SKY = 'env/showroom/sky.jpg'
 // Half the showroom's mat (m): the grid under the board, the garden round it.
 const MAT = 0.15
@@ -44,9 +46,11 @@ export class SimView {
   // then no longer takes; with fullScreen, F shows the board's screen alone
   // (lcdView) and F or Esc goes back. With
   // `onOrient(q)` too (a quaternion [w, x, y, z], world/codex.js orient), the
-  // rotation widget over the view turns the board about its own X, Y and Z
-  // axes, as do Shift and the arrow keys (X and Y) and Shift with Page Up and
-  // Page Down (Z), 15 degrees a press; Home sets it back flat, face up.
+  // board turns: to angles about its own X, Y and Z axes (setAngles, the
+  // panel's rotation overlay), and by Shift and the arrow keys (X and Y) and
+  // Shift with Page Up and Page Down (Z), 15 degrees a press; Home stands it
+  // upright again. A turn not asked for by setAngles tells the page with a
+  // `boardorient` event from the view's host (detail: its angles).
   // `onPick(name)`: a click on a board names the part it lands on (parts.js).
   // `onOrbit()`: the student has turned the camera 45 degrees, by drag or
   // key, in all since the last time (a mission's `orbit` event).
@@ -88,10 +92,11 @@ export class SimView {
 
     this.scene = new THREE.Scene()
     this.scene.background = new THREE.Color(SKY)
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x6b5b4b, 1.6))
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6)
+    const sky = new THREE.HemisphereLight(0xffffff, 0x6b5b4b, LIGHT)
+    const sun = new THREE.DirectionalLight(0xffffff, LIGHT)
     sun.position.set(3, 8, 2)
-    this.scene.add(sun)
+    this.scene.add(sky, sun)
+    this.lights = [sky, sun]
 
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.01, 200)
     this.camera.position.set(0.6, 0.5, 0.6)
@@ -132,7 +137,6 @@ export class SimView {
     canvas.addEventListener('keyup', key)
     canvas.addEventListener('blur', () => { this._releaseAll(); this.rig.held.clear() })
     if (buttons) this._bindPointer(canvas)
-    if (buttons?.onOrient) this._rotateWidget()
     this._changedAt = 0           // when the picture last had reason to change
     // The LED tuner's key chord, anywhere in the app (led-tuner.js).
     this._onTunerKey = (e) => {
@@ -506,59 +510,59 @@ export class SimView {
     this._orient(q.normalize())
   }
 
-  // Back to flat, face up.
+  // Back upright, face to the student (world/codex.js UPRIGHT).
   resetOrient() {
-    this._orient(new THREE.Quaternion())
+    this._orient(quat(UPRIGHT))
   }
 
-  _orient(q) {
+  // Turned from upright to `angles` (degrees, { X, Y, Z }): about the board's
+  // own X, then its Y as that leaves it, then its Z (the rotation overlay's
+  // sliders).
+  setAngles({ X = 0, Y = 0, Z = 0 }) {
+    const d = THREE.MathUtils.degToRad
+    // the silkscreen's X, Y and Z are the model's x, z and y (codex-figure.js DEVICE_AXES)
+    const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(d(X), d(Z), d(Y), 'XZY'))
+    this._orient(quat(UPRIGHT).multiply(turn).normalize(), { quiet: true })
+  }
+
+  // The board's turn from upright as angles (degrees, { X, Y, Z }, setAngles),
+  // Y within -90 to 90.
+  angles() {
+    const turn = quat(UPRIGHT).invert().multiply(this._orientIs())
+    const e = new THREE.Euler().setFromQuaternion(turn, 'XZY')
+    const g = (r) => Math.round(THREE.MathUtils.radToDeg(r) * 10) / 10 || 0
+    return { X: g(e.x), Y: g(e.z), Z: g(e.y) }
+  }
+
+  // The board's own axes drawn on it (from its accelerometer), or not.
+  showAxes(on) {
+    for (const f of this.figures.values()) f.showAxes?.(on)
+    this._touch()
+  }
+
+  // The scene lit for `lux` on the light sensor: 250, the room's light, as
+  // drawn; darker below it, to a dim room at 0, brighter above, to 1000.
+  // The board's own lights and screen glow as before, in any light.
+  setLight(lux) {
+    const f = Math.max(0, Math.min(1000, lux)) / LUX_ROOM
+    const k = f <= 1 ? LIGHT_DIM + (1 - LIGHT_DIM) * f : 1 + (LIGHT_BRIGHT - 1) * ((f - 1) / 3)
+    for (const l of this.lights) l.intensity = LIGHT * k
+    this.scene.environmentIntensity = k
+    this.scene.backgroundIntensity = k
+    this._touch()
+  }
+
+  _orient(q, { quiet = false } = {}) {
     this._orientAsked = q.clone()
     this.buttons.onOrient([q.w, q.x, q.y, q.z])
+    if (!quiet) this.host.dispatchEvent(new CustomEvent('boardorient', { bubbles: true, detail: this.angles() }))
   }
 
   // The orientation to turn from: the last one asked for (keys come faster
   // than the world's frames), else the board's as drawn.
   _orientIs() {
     if (this._orientAsked) return this._orientAsked.clone()
-    const [w, x, y, z] = this._turnFigure()?.orient ?? [1, 0, 0, 0]
-    return new THREE.Quaternion(x, y, z, w)
-  }
-
-  // The rotation widget, over the view's lower left: a row for each of the
-  // board's own axes, labelled in its colour, with a button to turn it each
-  // way (15 degrees a click, on and on while held), and Reset.
-  _rotateWidget() {
-    const el = document.createElement('div')
-    el.className = 'sim-rotate'
-    el.setAttribute('role', 'group')
-    el.setAttribute('aria-label', t('sim.rotate.label'))
-    const row = (axis) => `<div class="sim-rotate-row">
-      <button type="button" class="sim-rotate-btn" data-axis="${axis}" data-dir="-1" aria-label="${t('sim.rotate.back', { axis })}" title="${t('sim.rotate.back', { axis })}">&#x21BA;</button>
-      <span class="sim-rotate-axis" style="color:${AXIS_COLORS[axis]}">${axis}</span>
-      <button type="button" class="sim-rotate-btn" data-axis="${axis}" data-dir="1" aria-label="${t('sim.rotate.on', { axis })}" title="${t('sim.rotate.on', { axis })}">&#x21BB;</button>
-    </div>`
-    el.innerHTML = `<div class="sim-rotate-title">${t('sim.rotate.title')}</div>${['X', 'Y', 'Z'].map(row).join('')}
-      <button type="button" class="sim-rotate-reset">${t('sim.rotate.reset')}</button>`
-    let timer = null
-    const stop = () => { clearTimeout(timer); timer = null }
-    el.addEventListener('pointerdown', (e) => {
-      const b = e.target.closest('.sim-rotate-btn')
-      if (!b || e.button !== 0) return
-      e.preventDefault()
-      const go = () => this.turnBoard(b.dataset.axis, Number(b.dataset.dir) * TURN_STEP)
-      go()
-      const again = () => { go(); timer = setTimeout(again, TURN_REPEAT_MS) }
-      timer = setTimeout(again, TURN_HOLD_MS)
-    })
-    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) el.addEventListener(ev, stop)
-    el.addEventListener('click', (e) => {
-      // the keyboard's Enter or Space on a turn button (a pointer turned it on pointerdown)
-      const b = e.target.closest('.sim-rotate-btn')
-      if (b && e.detail === 0) this.turnBoard(b.dataset.axis, Number(b.dataset.dir) * TURN_STEP)
-      if (e.target.closest('.sim-rotate-reset')) this.resetOrient()
-    })
-    this.host.appendChild(el)
-    this.rotateEl = el
+    return quat(this._turnFigure()?.orient ?? UPRIGHT)
   }
 
   _releaseAll() {
@@ -683,7 +687,6 @@ export class SimView {
     this._studioTex?.dispose()
     this.renderer.dispose()
     this.renderer.domElement.remove()
-    this.rotateEl?.remove()
     this.compassName?.remove()
     this.lcdEl?.remove()
   }
@@ -808,18 +811,27 @@ const SNAPS = 30
 const PLAY_STEER = 2
 const PLAY_JUMP = 15
 
-// Turning the board: a step (15 degrees), and while a widget button is held,
-// again after a moment and then every so often. Shift and a key turn it
-// about its own axes as [axis, angle]: the right arrow its right edge down
-// (about Y), the down arrow its bottom edge down (about X), Page Up and Page
+// Turning the board with a key: a step (15 degrees). Shift and a key turn it
+// about its own axes as [axis, angle]: the right arrow its right edge back
+// (about Y), the down arrow its bottom edge back (about X), Page Up and Page
 // Down in the plane of its face (about Z).
 const TURN_STEP = Math.PI / 12
-const TURN_HOLD_MS = 400
-const TURN_REPEAT_MS = 120
 const TURN_KEYS = {
   ArrowRight: ['Y', -TURN_STEP], ArrowLeft: ['Y', TURN_STEP],
   ArrowDown: ['X', TURN_STEP], ArrowUp: ['X', -TURN_STEP],
   PageUp: ['Z', TURN_STEP], PageDown: ['Z', -TURN_STEP],
+}
+
+// The scene's light: the lights' intensity, and for setLight, the lux it
+// reads as and how much of it there is at none and at 1000 lux.
+const LIGHT = 1.6
+const LUX_ROOM = 250
+const LIGHT_DIM = 0.15
+const LIGHT_BRIGHT = 1.8
+
+// A quaternion [w, x, y, z] (world/codex.js) as Three's.
+function quat([w, x, y, z]) {
+  return new THREE.Quaternion(x, y, z, w)
 }
 
 function lerpSnap(a, b, f) {

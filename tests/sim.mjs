@@ -404,6 +404,12 @@ await test('the CodeX accelerometer reads +1 g on whichever axis points down', a
   }
 })
 
+await test('a CodeX starts upright, face to the user: +1 g on y', async () => {
+  const r = await runHeadless({ kind: 'codex', seconds: 2, source: 'from codex import *\nprint(*accel.read())' })
+  const [x, y, z] = r.output.trim().split(/\s+/).map(Number)
+  assert.ok(Math.abs(x) < 400 && Math.abs(y - 16384) < 400 && Math.abs(z) < 400, `read ${[x, y, z]}`)
+})
+
 await test('the device modules are the CB3\'s own, on the CircuitPython layer', async () => {
   const r = await runHeadless({ source: 'import botcore, botservices, board, digitalio, busio\nprint(botcore.System.__name__, hasattr(botcore, \'__doc__\'))\nprint(board.I2C().scan())' })
   assert.equal(r.output.trim(), 'System False\n[14, 28]')

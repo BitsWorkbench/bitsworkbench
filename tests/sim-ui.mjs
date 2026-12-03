@@ -889,14 +889,34 @@ if ((await page.evaluate(() => window.openCodeBot.device.sim.view.camera.positio
   await page.evaluate(() => window.openCodeBot.device.stop())
 }
 
-// Rotation: the widget over the view turns the CodeX about its own X, Y and
-// Z axes (the model turns, the accelerometer reads it, the camera stays);
-// Shift and the arrow keys turn it too, and Home lays it flat again.
+// Rotation: CodeX starts upright, face to the camera; the rotation overlay,
+// shown from the bar, turns it from there about its own X, Y and Z axes, by
+// slider or typed degrees (the model turns, the accelerometer reads it, the
+// camera stays), and draws its axes only while it shows; Shift and the arrow
+// keys turn it too, the overlay following, and Upright and Home stand it up.
 {
   const before = problems.length
-  if (await page.$('.sim-tilt-x, .sim-tilt-y')) problems.push('rotate: the bar still has tilt sliders')
-  const labels = await page.$$eval('.sim-rotate .sim-rotate-axis', (els) => els.map((e) => e.textContent))
-  if (labels.join() !== 'X,Y,Z') problems.push(`rotate: the widget's axes are ${labels}, not X, Y, Z`)
+  const overlay = () => page.evaluate(() => ({
+    shown: !document.querySelector('.sim-ov-rotate').hidden,
+    pressed: document.querySelector('.sim-tog[data-ov="rotate"]').getAttribute('aria-pressed'),
+    axes: [...window.openCodeBot.device.sim.view.figures.values()][0].axes.visible,
+    nums: [...document.querySelectorAll('.sim-rot-num')].map((n) => n.value).join(),
+  }))
+  let o = await overlay()
+  if (o.shown || o.axes) problems.push(`rotate: the overlay or the board's axes show before it is asked for (${JSON.stringify(o)})`)
+  await page.click('.sim-tog[data-ov="rotate"]')
+  o = await overlay()
+  if (!o.shown || !o.axes || o.pressed !== 'true') problems.push(`rotate: its button did not show the overlay and the board's axes (${JSON.stringify(o)})`)
+  const labels = await page.$$eval('.sim-ov-rotate .sim-rot-axis', (els) => els.map((e) => e.textContent))
+  if (labels.join() !== 'X,Y,Z') problems.push(`rotate: the overlay's axes are ${labels}, not X, Y, Z`)
+  // the axes start at the accelerometer chip's centre (the model's Accelerometer part), not the board's
+  const fromChip = await page.evaluate(() => {
+    const f = [...window.openCodeBot.device.sim.view.figures.values()][0]
+    const chip = f.parts.boxes.find((b) => b.name === 'Accelerometer')
+    const c = f.parts.model.localToWorld(chip.box.getCenter(f.axes.position.clone()))
+    return { off: c.distanceTo(f.axes.getWorldPosition(f.axes.position.clone())), fromCentre: f.axes.position.length() }
+  })
+  if (!(fromChip.off < 0.001 && fromChip.fromCentre > 0.005)) problems.push(`rotate: the board's axes are not at the accelerometer's centre (${JSON.stringify(fromChip)})`)
   await page.evaluate(() => { window.__sim.out = ''; window.openCodeBot.device.run(`from codex import *
 import time
 while True:
@@ -916,37 +936,96 @@ while True:
     const q = f.turn.quaternion
     return { world: window.openCodeBot.device.sim.lastFrame.devices[0].orient, model: [q.w, q.x, q.y, q.z], cam: v.camera.position.toArray().join() }
   })
-  const turn = async (axis, dir, times) => {
-    for (let i = 0; i < times; i++) await page.click(`.sim-rotate-btn[data-axis="${axis}"][data-dir="${dir}"]`)
+  // degrees typed in for an axis (Enter), or its slider moved there
+  const type = async (axis, deg) => {
+    await page.fill(`.sim-rot-num[data-axis="${axis}"]`, String(deg))
+    await page.press(`.sim-rot-num[data-axis="${axis}"]`, 'Enter')
   }
-  await reads('Math.abs(x) < 1500 && Math.abs(y) < 1500 && z < -14000', 'flat did not read flat, face up')
-  const cam0 = (await now()).cam
+  const slide = (axis, deg) => page.locator(`.sim-rot-range[data-axis="${axis}"]`).fill(String(deg))
   // (readings are gravity along the silkscreen's axes, x right, y down the
   // board, z out of the face, as a CodeX reads: an axis pointing down reads
   // above zero on it)
-  await turn('Y', -1, 6)               // 90 degrees about Y the other way: right edge down
-  await reads('x > 15000 && Math.abs(z) < 2000', 'six turns back about Y did not stand it on its right edge')
-  await turn('Z', 1, 6)                // 90 degrees about Z, in the face's plane: now its bottom edge down
-  await reads('y > 15000 && Math.abs(x) < 2000', 'six turns about Z did not stand it on its bottom edge')
+  await reads('Math.abs(x) < 1500 && y > 14000 && Math.abs(z) < 1500', 'it did not start upright (y down)')
+  const cam0 = (await now()).cam
+  await type('X', -90)                 // its bottom edge brought forward and up: flat, face up
+  await reads('Math.abs(x) < 1500 && Math.abs(y) < 1500 && z < -14000', '-90 about X did not lay it flat, face up')
+  await type('X', 0)
+  await slide('Z', 90)                 // in the face's plane: its x arrow up
+  await reads('x < -14000 && Math.abs(y) < 1500', 'the Z slider at 90 did not stand it with its x arrow up')
+  o = await overlay()
+  if (o.nums !== '0.0,0.0,90.0') problems.push(`rotate: the degrees read ${o.nums}, not 0.0, 0.0, 90.0`)
   const t = await now()
   if (t.model.some((v, i) => Math.abs(v - t.world[i]) > 0.01)) problems.push(`rotate: the model turned to ${t.model}, the board is at ${t.world}`)
   if (t.cam !== cam0) problems.push('rotate: turning the board turned the camera')
   await page.screenshot({ path: `${SHOT_DIR}/ocb-sim-codex-rotate.png` })
   await page.click('.sim-rotate-reset')
-  await reads('Math.abs(x) < 1500 && Math.abs(y) < 1500 && z < -14000', 'Reset did not lay it flat, face up')
+  await reads('Math.abs(x) < 1500 && y > 14000', 'Upright did not stand it up')
+  o = await overlay()
+  if (o.nums !== '0.0,0.0,0.0') problems.push(`rotate: Upright left the degrees at ${o.nums}`)
   await page.focus('.sim-canvas')
-  await page.keyboard.press('Shift+ArrowLeft')
-  await page.keyboard.press('Shift+ArrowLeft')
-  await reads('x < -6000 && Math.abs(y) < 1500', 'Shift+Left did not tilt the left edge down')
   await page.keyboard.press('Shift+ArrowDown')
-  await reads('x < -6000 && y > 2000', 'Shift+Down did not tilt the bottom edge down')
+  await page.keyboard.press('Shift+ArrowDown')
+  await reads('y > 12000 && y < 15500 && Math.abs(x) < 1500', 'Shift+Down did not lean it back')
+  o = await overlay()
+  if (o.nums !== '30.0,0.0,0.0') problems.push(`rotate: two Shift+Down left the degrees at ${o.nums}, not 30.0, 0.0, 0.0`)
   await page.keyboard.press('Home')
-  await reads('Math.abs(x) < 1500 && Math.abs(y) < 1500 && z < -14000', 'Home did not lay it flat')
+  await reads('Math.abs(x) < 1500 && y > 14000 && Math.abs(z) < 1500', 'Home did not stand it upright')
+  await page.click('.sim-tog[data-ov="rotate"]')
+  o = await overlay()
+  if (o.shown || o.axes) problems.push('rotate: its button again did not hide the overlay and the board\'s axes')
   await page.evaluate(() => window.openCodeBot.device.stop())
-  if (problems.length === before) console.log('sim-ui: the rotation widget turns CodeX about its own X, Y and Z, the keys too, Reset and Home lay it flat')
+  if (problems.length === before) console.log('sim-ui: CodeX starts upright; the rotation overlay turns it about its own X, Y and Z by slider and degrees, its axes from the accelerometer showing with it; the keys too, Upright and Home stand it up')
 }
 
-// The full-screen button in CodeX's bar shows its screen alone, filling the
+// Ambient light: its overlay sets the light the sensor reads and lights the scene to match.
+{
+  const before = problems.length
+  await page.click('.sim-tog[data-ov="light"]')
+  if (await page.evaluate(() => document.querySelector('.sim-ov-light').hidden)) problems.push('light: its button did not show the overlay')
+  const lit = () => page.evaluate(() => window.openCodeBot.device.sim.view.lights[0].intensity)
+  const room = await lit()
+  await page.evaluate(() => { window.__sim.out = ''; window.openCodeBot.device.run(`from codex import *
+import time
+while True:
+    print('L', light.read())
+    time.sleep(0.1)
+`) })
+  const lightReads = (ok, what) => page.waitForFunction((src) => {
+    const m = [...window.__sim.out.matchAll(/L (\d+)/g)].pop()
+    return m && new Function('v', `return ${src}`)(Number(m[1])) && Number(m[1])
+  }, ok, { timeout: 5000 }).then((h) => h.jsonValue(), () => { problems.push(`light: ${what}`); return null })
+  const at250 = await lightReads('v > 0', 'the sensor read nothing in the room\'s light')
+  await page.locator('.sim-light').fill('1000')
+  if (at250 != null) await lightReads(`v > ${at250} * 2`, 'the sensor did not read more at 1000 lux')
+  if (!((await lit()) > room)) problems.push('light: 1000 lux did not light the scene more')
+  if ((await page.textContent('.sim-light-out')).trim() !== '1,000 lux' && (await page.textContent('.sim-light-out')).trim() !== '1000 lux') problems.push(`light: the overlay reads ${await page.textContent('.sim-light-out')}`)
+  await page.locator('.sim-light').fill('0')
+  if (!((await lit()) < room)) problems.push('light: 0 lux did not darken the scene')
+  await page.locator('.sim-light').fill('250')
+  await page.click('.sim-tog[data-ov="light"]')
+  await page.evaluate(() => window.openCodeBot.device.stop())
+  if (problems.length === before) console.log('sim-ui: the ambient light overlay sets what the sensor reads and lights the scene to match')
+}
+
+// The buttons overlay shows from the start, and its keys press CodeX's buttons.
+{
+  const before = problems.length
+  if (await page.evaluate(() => document.querySelector('.sim-ov-buttons').hidden)) problems.push('buttons: the overlay does not show from the start')
+  if (await page.$('.sim-bar .cx-btn, .sim-bar .sim-light')) problems.push('buttons: the bar still has the board\'s keys or the light slider')
+  await page.evaluate(() => window.openCodeBot.device.run(`from codex import *
+while not buttons.was_pressed(BTN_B):
+    pass
+`))
+  await page.waitForTimeout(1000)
+  await page.click('.sim-ov-buttons .cx-B', { delay: 150 })
+  await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 15000 }).catch(() => problems.push('buttons: the overlay\'s B did not press button B'))
+  await page.click('.sim-tog[data-ov="buttons"]')
+  if (!(await page.evaluate(() => document.querySelector('.sim-ov-buttons').hidden))) problems.push('buttons: its button did not hide the overlay')
+  await page.click('.sim-tog[data-ov="buttons"]')
+  if (problems.length === before) console.log('sim-ui: the buttons overlay presses CodeX\'s buttons, and hides and shows from the bar')
+}
+
+// The display button in CodeX's bar shows its screen alone, filling the
 // view, crisp, and the program's picture on it; again, or Esc, the board.
 {
   const before = problems.length
@@ -971,7 +1050,7 @@ while True:
   await page.click('.sim-full')
   if (await page.evaluate(() => !document.querySelector('.sim-lcd').hidden || document.querySelector('.sim-full').getAttribute('aria-pressed') !== 'false')) problems.push('lcd: the button again did not go back to the board')
   await page.evaluate(() => window.openCodeBot.device.stop())
-  if (problems.length === before) console.log('sim-ui: the full-screen button shows the CodeX screen alone, filling the view; again or Esc, the board')
+  if (problems.length === before) console.log('sim-ui: the display button shows the CodeX screen alone, filling the view; again or Esc, the board')
 }
 
 // CodeAIR flies only in a build with its flight library (SIM_FLIGHT=1,

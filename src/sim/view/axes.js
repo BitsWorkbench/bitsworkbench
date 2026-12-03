@@ -2,8 +2,9 @@
 // blue, as most 3D tools draw them) and a text label that always faces the
 // camera.
 import * as THREE from 'three'
+import { AXIS_COLORS } from './axis-colors.js'
 
-export const AXIS_COLORS = { X: '#e5484d', Y: '#30a46c', Z: '#3e7bfa' }
+export { AXIS_COLORS }
 
 // `text` on a label `size` tall, drawn over everything: in `color` on a pale
 // disc (the board's own axes), or with `pill`, in white on a pill of `color`

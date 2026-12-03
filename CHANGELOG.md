@@ -7,6 +7,15 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- The simulated CodeX now stands upright, its screen facing you, and its
+  accelerometer reads that way (+1 g on y), in front of a softly blurred
+  garden so the board stands out. Three buttons under the view show or hide
+  its controls over it: rotation (a slider and an editable angle, to tenths
+  of a degree, for each of its own axes, with its axes drawn from the
+  accelerometer chip while it shows), ambient light (which the light sensor
+  reads, and which visibly lights the scene), and its buttons (the arrow keys
+  and A and B on the keyboard work too). The screen-only view has a display
+  icon.
 - A simulated CodeBot that drives into a wall at 50% power or more no longer
   stops dead: its wheels slip and keep spinning, a little slower, as a real
   one's do on a school's floors (below that they stall). Its encoders count
