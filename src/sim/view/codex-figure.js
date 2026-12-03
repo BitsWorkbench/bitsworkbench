@@ -14,7 +14,7 @@
 // right, Y down the board, Z out of its face. The rotation overlay
 // (sim-panel.js, view.js setAngles) turns it about them.
 import * as THREE from 'three'
-import { Light, glowSprite, neoPixel, wear } from './led.js'
+import { Light, glowDome, neoPixel, wear } from './led.js'
 import { Keys } from './keys.js'
 import { Parts, loadParts } from './parts.js'
 import { AXIS_COLORS, textSprite } from './axes.js'
@@ -198,7 +198,7 @@ export class CodeXFigure {
   _light(mesh, glow) {
     const mat = mesh.material.clone()
     mesh.material = mat
-    const halo = glowSprite(glow)
+    const halo = glowDome(glow)
     halo.position.copy(centre(mesh)).add(new THREE.Vector3(0, 1.2, 0))
     mesh.parent.add(halo)
     return new Light(mat, halo)

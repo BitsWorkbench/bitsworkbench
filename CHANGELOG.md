@@ -16,6 +16,9 @@ adds a line under **Unreleased**.
   reads, and which visibly lights the scene), and its buttons (the arrow keys
   and A and B on the keyboard work too). The screen-only view has a display
   icon.
+- A lit LED's or NeoPixel's glow in the simulator stays on the light,
+  facing out of the board: no line cuts across it as the camera turns, and
+  none of it shows behind the board.
 - A simulated CodeBot that drives into a wall at 50% power or more no longer
   stops dead: its wheels slip and keep spinning, a little slower, as a real
   one's do on a school's floors (below that they stall). Its encoders count
