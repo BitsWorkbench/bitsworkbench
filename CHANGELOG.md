@@ -7,6 +7,8 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- The welcome offers its languages, English and Español, so a student can
+  pick Spanish before trying the demo.
 - A board on USB that is running a program when it connects is stopped, as
   Stop would, so its prompt shows and it is ready at once. Run copies to the
   board only the files beside the program that it imports, and says nothing
