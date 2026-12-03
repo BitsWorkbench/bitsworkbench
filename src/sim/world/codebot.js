@@ -82,7 +82,17 @@ export const CB3 = {
   // Body. (assumed: mass, inertia, the skid's share of the weight, the frictions)
   mass: 0.40,                 // kg, with batteries
   yawInertia: 2.0e-3,         // kg m^2 about the axle's midpoint
-  tyreGrip: 0.8,              // friction coefficient, tyre on floor: the most a wheel can push
+  // The tyres on a school's hard floor (gym, classroom, cafeteria, stage):
+  // the most a gripping wheel can push, then what a spinning one still
+  // pushes, which falls from the grip toward tyreSlide as it slides faster
+  // (half way at tyreSlideSpeed), as rubber's does. Chosen for two things a
+  // CB3 does: driven at 50% or more into a wall, its wheels break loose and
+  // spin on, a little slower (below that, they grip again and stall); and it
+  // climbs and comes down the ramps of a classroom line track, up to 23
+  // degrees, without slipping. sim/DESIGN.md "Calibration".
+  tyreGrip: 0.6,
+  tyreSlide: 0.2,
+  tyreSlideSpeed: 0.03,       // m/s, rim over floor
   rollingResistance: 0.02,    // of each wheel's load
   skidLoad: 0.15,             // share of the weight on the front skid
   skidFriction: 0.25,         // the skid sliding on the floor, any direction
@@ -171,13 +181,9 @@ export class CodeBot {
     const gearFriction = kt * p.motorNoLoadAmps
     const ke = (p.nominalVolts - p.motorNoLoadAmps * motorOhms) / p.motorNoLoad
     const weight = p.mass * p.gravity
-    const r2 = p.wheelRadius * p.wheelRadius
-    const b = p.track / 2
     return {
       kt, ke, gearFriction,
       ohms: motorOhms + p.bridgeOhms,
-      massV: p.mass + (2 * p.wheelInertia) / r2,                  // forward, wheels' inertia included
-      inertiaW: p.yawInertia + (2 * p.wheelInertia * b * b) / r2, // turning, likewise
       wheelLoad: (weight * (1 - p.skidLoad)) / 2,
       skidLoad: weight * p.skidLoad,
     }
@@ -194,6 +200,9 @@ export class CodeBot {
     this.power = [0, 0]
     this.enabled = false
     this.blocked = false
+    this.wall = 0                                  // 1: pressed against something ahead; -1: behind
+    this.slipping = [false, false]                 // each wheel spinning over the floor
+    this.slide = [0, 0]                            // and how fast its rim slides over it, m/s
     this.hits = new Hits()                         // knocks, for their sound
     this.accelBody = [0, 0]                      // filtered body-frame acceleration, m/s^2
     this.volts = this.p.nominalVolts
@@ -221,53 +230,88 @@ export class CodeBot {
     // its PWM duty from the power; in the off part of each 1 ms period the
     // bridge shorts the motor, so on average it sees duty x battery volts and
     // brakes as readily as it drives. At power 0, or disabled, the bridge
-    // lets go and the motor coasts. A wheel pushes no harder than its grip.
-    const force = [0, 0]
+    // lets go and the motor coasts. The motor turns its wheel; the tyre, on
+    // the floor, turns that into a push on the body (below).
+    const wheel = this.wheel, I = p.wheelInertia
     let batteryAmps = 0
     for (let i = 0; i < 2; i++) {
       const pw = this.power[i]
       if (!this.enabled || pw === 0) continue
       const duty = Math.abs(pw) / 100
-      const amps = (Math.sign(pw) * duty * this.volts - k.ke * this.wheel[i]) / k.ohms
+      const amps = (Math.sign(pw) * duty * this.volts - k.ke * wheel[i]) / k.ohms
       batteryAmps += duty * Math.sign(pw) * amps
-      const grip = p.tyreGrip * k.wheelLoad
-      force[i] = clamp((k.kt * amps) / r, -grip, grip)
+      wheel[i] += (dt * k.kt * amps) / I
     }
     // What the battery delivers sags with the current drawn (next step's).
     this.volts = p.nominalVolts - p.batteryOhms * Math.max(0, batteryAmps)
 
-    let v = this.v + (dt * (force[0] + force[1])) / k.massV
-    let om = this.omega + (dt * (force[1] - force[0]) * b) / k.inertiaW
+    let v = this.v, om = this.omega
+    // Still against it? (It may have turned away.) A couple of millimetres on
+    // toward it would meet it.
+    if (this.wall) {
+      const [s, c] = sincos(this.heading), ahead = p.bodyCenter + this.wall * 0.002
+      if (!Environment.pushOut(this.x + ahead * c, this.y + ahead * s, p.bodyRadius, this.boxes).hit) this.wall = 0
+    }
 
     // Friction, as impulses that can stop a motion but never reverse it (so a
-    // robot at rest stays at rest until the motors overcome it: the deadband):
-    // each wheel's gears and rolling resistance against that wheel's speed over
-    // the floor, and the skid against its own sliding. A few passes settle them.
-    const iv = 1 / k.massV, iw = 1 / k.inertiaW
-    const wheelMax = (k.gearFriction / r +p.rollingResistance * k.wheelLoad) * dt
+    // robot at rest stays at rest until the motors overcome it: the deadband),
+    // settled together in a few passes:
+    //   gears     against the wheel's turning
+    //   rolling   each wheel's rolling resistance, against its speed over the floor
+    //   tyre      the tyre's grip, holding the wheel's rim to the floor; past
+    //             tyreGrip it breaks loose and spins, pushing only tyreSlide,
+    //             until rim and floor move together again
+    //   skid      the skid, against its own sliding
+    //   wall      what the body presses against (the last step's): it stops
+    //             the body, so the motors' whole push goes into the tyres
+    const iv = 1 / p.mass, iw = 1 / p.yawInertia
+    const gearMax = k.gearFriction * dt
+    const rollMax = p.rollingResistance * k.wheelLoad * dt
+    const gripMax = p.tyreGrip * k.wheelLoad * dt
+    // a spinning tyre's push, by how fast it slid at the end of the last step
+    const slideMax = this.slide.map((u) => (p.tyreSlide + ((p.tyreGrip - p.tyreSlide) * p.tyreSlideSpeed) / (p.tyreSlideSpeed + Math.abs(u))) * k.wheelLoad * dt)
     const skidMax = p.skidFriction * k.skidLoad * dt
     const a = p.skidAhead
     const wheelMass = 1 / (iv + b * b * iw)
-    const acc = [0, 0], skid = [0, 0]
-    for (let pass = 0; pass < 6; pass++) {
+    const gear = [0, 0], roll = [0, 0], tyre = [0, 0], skid = [0, 0]
+    const wanted = [0, 0]
+    let pressing = false
+    for (let pass = 0; pass < 8; pass++) {
       for (let i = 0; i < 2; i++) {
         const s = i ? b : -b
-        const old = acc[i]
-        acc[i] = clamp(old - wheelMass * (v + s * om), -wheelMax, wheelMax)
-        const d = acc[i] - old
+        let old = gear[i]
+        gear[i] = clamp(old - I * wheel[i], -gearMax, gearMax)
+        wheel[i] += (gear[i] - old) / I
+        old = roll[i]
+        roll[i] = clamp(old - wheelMass * (v + s * om), -rollMax, rollMax)
+        v += (roll[i] - old) * iv
+        om += (roll[i] - old) * s * iw
+        // the rim's speed over the floor, and the push at the floor that ends it
+        const u = wheel[i] * r - (v + s * om)
+        old = tyre[i]
+        wanted[i] = old + u / ((r * r) / I + iv + s * s * iw)
+        if (!this.slipping[i] && Math.abs(wanted[i]) > gripMax) this.slipping[i] = true
+        const most = this.slipping[i] ? slideMax[i] : gripMax
+        tyre[i] = clamp(wanted[i], -most, most)
+        const d = tyre[i] - old
+        wheel[i] -= (d * r) / I
         v += d * iv
         om += d * s * iw
       }
-      let nx = skid[0] - k.massV * v
+      let nx = skid[0] - p.mass * v
       let ny = skid[1] - (om * a) / (a * a * iw)
       const n = Math.hypot(nx, ny)
       if (n > skidMax) { nx *= skidMax / n; ny *= skidMax / n }
       v += (nx - skid[0]) * iv
       om += (ny - skid[1]) * a * iw
       skid[0] = nx; skid[1] = ny
+      if (this.wall * v > 0) { v = 0; pressing = true }
     }
-    this.wheel[0] = (v - b * om) / r
-    this.wheel[1] = (v + b * om) / r
+    // A spinning wheel grips again once the tyre's sliding push is enough to hold it.
+    for (let i = 0; i < 2; i++) {
+      if (this.slipping[i] && Math.abs(wanted[i]) <= slideMax[i]) this.slipping[i] = false
+      this.slide[i] = this.slipping[i] ? wheel[i] * r - (v + (i ? b : -b) * om) : 0
+    }
 
     // Move, then push the body out of anything it hit.
     const [s0, c0] = sincos(this.heading)
@@ -280,18 +324,23 @@ export class CodeBot {
     const out = Environment.pushOut(bx, by, p.bodyRadius, this.boxes)
     // running into something (not pressing on against it) thumps
     if (out.hit && !this.blocked && Math.abs(v0) > 0.05) this.hits.add('thump', Math.abs(v0))
-    this.blocked = out.hit
+    this.blocked = out.hit || pressing
     if (out.hit) {
       x = out.x - p.bodyCenter * c2
       y = out.y - p.bodyCenter * s2
-      // What really happened: the wheels turn only as far as the body moved,
-      // so they stall against a wall and the encoders stop.
+      // What really happened: the body moved only so far, and a wheel still
+      // gripping the floor turned only as far as it did (a spinning one spins on).
       const dx = x - this.x, dy = y - this.y
       v = (dx * c0 + dy * s0) / dt
       const half = (om * p.track) / 2
-      this.wheel[0] = (v - half) / p.wheelRadius
-      this.wheel[1] = (v + half) / p.wheelRadius
-    }
+      if (!this.slipping[0]) wheel[0] = (v - half) / r
+      if (!this.slipping[1]) wheel[1] = (v + half) / r
+      // Met more or less head on (within 45 degrees), ahead or behind, it
+      // presses against it; at a glance it slides along it, as pushed out.
+      const nx = out.x - bx, ny = out.y - by, n = Math.hypot(nx, ny)
+      const ahead = n > 1e-12 ? (nx * c2 + ny * s2) / n : 0
+      this.wall = ahead < -Math.SQRT1_2 ? 1 : ahead > Math.SQRT1_2 ? -1 : 0
+    } else if (!pressing) this.wall = 0
     this.x = x; this.y = y; this.heading = heading
     this.v = v; this.omega = om
 

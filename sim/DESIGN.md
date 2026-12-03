@@ -181,10 +181,11 @@ gearmotor (its torque falls linearly with speed from stall to no load) fed duty 
 volts by the H-bridge, coasting at power 0; the battery sagging with the current; the
 body's mass and turning inertia with the motors' rotors seen through the gears; the
 gears' friction, the tyres' rolling resistance and the front skid's sliding as friction
-that stops motion but never reverses it, which makes the deadband; the tyres' grip; the
-body as a circle or oriented box against wall segments and prop shapes,
-pushed out along the contact normal; when it is blocked, the wheels stall and the encoders
-stop, as on the real robot. Constants from the CB3 itself: positions are measured from the
+that stops motion but never reverses it, which makes the deadband; the tyres' grip, past
+which a wheel spins over the floor; the body as a circle or oriented box against wall
+segments and prop shapes, pushed out along the contact normal; pressed head on against
+something, the body stays put and the motors push on through the tyres, so the wheels
+stall, or at 50% power and more spin on, as on the real robot. Constants from the CB3 itself: positions are measured from the
 CB3's 3D model (the axle, the skid, the sensors; "Calibration" lists them), and the robot
 rests tilted on its skid as the real one does.
 
@@ -656,12 +657,31 @@ AA cells less the bridge's and battery's drops.
 - **The battery's sag** (`batteryOhms`, 0.6 ohm, 0.15 a cell). It sags with the current,
   most at a stall; `system.pwr_volts()` reads the sagging value. Confirm with fresh and
   tired cells, and on NiMH (4.8 V), which slows everything about a fifth.
-- **The floor** (`tyreGrip`, 0.8; `skidLoad`, 15% of the weight on the front skid;
-  `skidFriction`, 0.25; where the skid touches, 70 mm ahead of the axle, is measured:
-  "Geometry" above). The skid resists spinning
-  more than driving straight, which is why a spin needs more power to start. The grip caps
-  a wheel's push, so a full-power start is limited by it. Wheelspin is not modelled: a
-  wheel turns only as the robot moves, so the encoders count the robot's motion.
+- **The floor** (`tyreGrip`, 0.6; `tyreSlide`, 0.2; `tyreSlideSpeed`, 3 cm/s; `skidLoad`,
+  15% of the weight on the front skid; `skidFriction`, 0.25; where the skid touches, 70 mm
+  ahead of the axle, is measured: "Geometry" above). The skid resists spinning more than
+  driving straight, which is why a spin needs more power to start. Each wheel turns on its
+  own: its motor drives it, and its tyre grips the floor up to `tyreGrip` of the wheel's
+  load. Past that it breaks loose and spins, and a spinning tyre's friction falls toward
+  `tyreSlide` as it slides faster, as rubber's does; it grips again once the tyre can hold
+  it. The encoders count the wheels' turning, spinning or not. The values come from two
+  things a CB3 does on a school's hard floors (gym, classroom, cafeteria, stage):
+  - Driven at 50% or more into a wall, its wheels slip and keep spinning, a little slower:
+    in the simulator they spin on at about half their free speed at 50% and over 80% at
+    full power. At 45% and below they grip again and stall. What knocks them loose is the
+    hit: the wheels' own momentum. Started from rest against a wall, a wheel needs more
+    than the 50% stall push (0.83 N a wheel against a 1.0 N grip), so it stalls.
+  - It climbs and comes down the ramps of Firia Labs' classroom line track without
+    slipping. That track's ramps (in its classroom model, which this simulator's rooms
+    leave out) measure 10 to 23 degrees. In the simulator, a CodeBot driving onto a 23
+    degree ramp at 75% or more climbs it without a wheel slipping, and comes down at any
+    power; at 50% to 60% the motors cannot climb it at all, slipping or not.
+  So the grip lies between about 0.56, below which the wheels spin out on the 22 to 23
+  degree ramps (0.52 does), and somewhere above 0.7, where a 50% hit no longer knocks them
+  loose (at 0.7 it still does, at 0.8 not); 0.6 sits inside with room either side. The sliding friction, well
+  below the grip, is what keeps a knocked-loose wheel spinning, and how fast.
+  A full-power start chirps the wheels for about a fifth of a second. Confirm on a CB3:
+  the power at which it spins against a wall, how fast, and the steepest ramp it climbs.
 - **Stopping.** Coasting at power 0 against friction alone: from full speed it rolls about
   15 cm. Confirm by cutting power at full speed and measuring.
 - **Line sensor levels** (`lineDark`, 4080; `lineSaturated`, 150; `lineSpan`, 3850). The

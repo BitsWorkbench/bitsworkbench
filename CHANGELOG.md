@@ -7,6 +7,11 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A simulated CodeBot that drives into a wall at 50% power or more no longer
+  stops dead: its wheels slip and keep spinning, a little slower, as a real
+  one's do on a school's floors (below that they stall). Its encoders count
+  the spinning. It still climbs and comes down a line track's ramps without
+  slipping.
 - A board on USB that is running a program when it connects is stopped, as
   Stop would, so its prompt shows and it is ready at once. Run copies to the
   board only the files beside the program that it imports, and says nothing
