@@ -1326,6 +1326,14 @@ await flightTest('CodeAIR sends charts and text through codeair.pipe', async () 
   assert.deepEqual(r.records.at(-1), { type: 'text', text: 'hello' })
 })
 
+await flightTest('CodeAIR sends a camera frame through codeair.pipe', async () => {
+  const r = await runHeadless({ kind: 'codeair', seconds: 5, source: ['from codeair import *', 'pipe.image(camera.take())', 'print("done")', ''].join('\n') })
+  assert.ok(r.ok, r.error?.message)
+  assert.equal(r.output, 'done\n')
+  const [img] = r.records
+  assert.deepEqual([r.records.length, img.type, img.width, img.height, img.bpp, img.pixels.length], [1, 'image', 160, 120, 16, 160 * 120 * 2])
+})
+
 await test('CodeX sends a bitmap and a chart through embedded_data', async () => {
   const r = await runHeadless({ kind: 'codex', seconds: 5, source: [
     'from codex import *', 'from embedded_data import EmbeddedDataPipe', 'from bitmap import Bitmap',
