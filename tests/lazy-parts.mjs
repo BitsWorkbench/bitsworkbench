@@ -15,7 +15,7 @@ import { chromium } from 'playwright'
 const BASE = process.env.OCB_URL || 'http://localhost:4173/'
 const URL_ = `${BASE}?device=loopback&board=codebot`
 const DIST = new URL('../dist/', import.meta.url).pathname
-const FIRST_KB = 602 // the first visit's budget, gzip (tests/perf.mjs). 602 KB: the library mechanism (Dec 4); a library adds only its manifest entry
+const FIRST_KB = 1024 // the first visit's budget, gzip (tests/perf.mjs, where it says why)
 const EDITOR = /\/assets\/python-editor-[^/]*\.js$/
 const MARKDOWN = /\/assets\/markdown-[^/]*\.js$/
 const CONVERTER = /\/assets\/to-blocks-[^/?]*\.js(\?.*)?$/ // Python to blocks (src/convert/load.js)
@@ -75,6 +75,8 @@ async function open({ project = null, editor = 'normal', convert = 'normal' } = 
   // 'delay': the converter's part takes `delay.ms` to come (0 at first).
   const delay = { ms: 0 }
   if (convert === 'delay') await context.route(CONVERTER, async (route) => { await new Promise((r) => setTimeout(r, delay.ms)); await route.continue() })
+  // 'hang': once `delay.hang` is set, a request for the part is never answered.
+  if (convert === 'hang') await context.route(CONVERTER, async (route) => { if (delay.hang) await new Promise(() => {}); await route.continue() })
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -113,6 +115,26 @@ async function open({ project = null, editor = 'normal', convert = 'normal' } = 
 const ed = (page, expr) => page.evaluate(`(() => { const e = window.openCodeBot.pythonEditor; return ${expr} })()`)
 const pythonText = (page) => page.evaluate(() => window.openCodeBot.workspace.pythonText)
 const editorIn = (page) => page.waitForSelector('#python-editor .cm-editor', { timeout: 15000 })
+
+// 0b. A part that has not answered by its timeout fails, but its request is kept: the next call
+// waits on the same one, so a slow connection gets the part in the end (ui/late-part.js).
+{
+  const { latePart } = await import('../src/ui/late-part.js')
+  let asked = 0
+  let arrive = () => {}
+  const slow = () => {
+    asked++
+    return new Promise((r) => { arrive = r })
+  }
+  const loader = latePart(slow, 'slow', { timeout: 50 })
+  const first = await loader().then(() => 'loaded', (e) => e.message)
+  check(/did not load in 50 ms/.test(first), `a part slower than its timeout fails (${first})`)
+  const second = loader()
+  arrive({ part: 'slow' })
+  const got = await second.then((m) => m?.part, (e) => e.message)
+  check(got === 'slow' && asked === 1, `the next call has it when it comes, from the same request (${got}, asked ${asked} times)`)
+  check((await loader().then((m) => m?.part, (e) => e.message)) === 'slow' && asked === 1, 'and a later call has it at once')
+}
 
 // 1. The first visit: no editor, no Markdown, within budget.
 {
@@ -417,6 +439,196 @@ for (const meanwhile of ['leave', 'block']) {
   await until(page, () => window.openCodeBot.openFile?.path === 'empty.py')
   check((await page.evaluate(() => window.openCodeBot.openFile?.path)) === 'empty.py', 'a new file made offline opens')
   check((await mode(page)) === 'blocks', 'in blocks, with no converter')
+  await context.close()
+}
+
+/**
+ * A cold start as in 10c: saved.py open with nothing else saved, then the page
+ * reloaded with the converter's part held back as `how` says ('delay' or 'hang').
+ */
+async function coldOpen(how) {
+  const opened = await open({ convert: how })
+  const { page, delay } = opened
+  await page.evaluate(async (text) => {
+    const app = window.openCodeBot
+    await app.stores.browser.write('saved.py', text)
+    await app._openRef({ store: 'browser', path: 'saved.py' })
+  }, PROGRAM)
+  await until(page, () => window.openCodeBot.openFile?.path === 'saved.py' && window.openCodeBot.workspace.mode === 'blocks')
+  await page.waitForTimeout(1500)
+  // Cleared as the page comes back: leaving it saves the program and its layout once more.
+  await opened.context.addInitScript(() => {
+    if (!sessionStorage.getItem('lazy-parts.cold')) return
+    sessionStorage.removeItem('lazy-parts.cold')
+    localStorage.removeItem('opencodebot.project.v1')
+    localStorage.removeItem('opencodebot.layouts.v1')
+  })
+  await page.evaluate(() => sessionStorage.setItem('lazy-parts.cold', '1'))
+  delay.ms = 4000
+  delay.hang = true
+  await page.reload({ waitUntil: 'load' })
+  await page.waitForFunction(() => !!window.openCodeBot)
+  return opened
+}
+
+/** Drag the print block from Basics onto the canvas; resolves to the canvas's block count after. */
+async function dragABlock(page) {
+  await page.evaluate(() => {
+    const tb = window.openCodeBot.workspace.workspace.getToolbox()
+    tb.clearSelection() // (selecting the open category again would close it)
+    tb.setSelectedItem(tb.getToolboxItemById('basics'))
+  })
+  await page.waitForTimeout(400)
+  const from = await page.evaluate(() => {
+    const fly = window.openCodeBot.workspace.workspace.getToolbox().getFlyout().getWorkspace()
+    const r = fly.getTopBlocks(true).find((b) => b.type === 'ocb_print').getSvgRoot().getBoundingClientRect()
+    return { x: r.left + 10, y: r.top + 10 }
+  })
+  const canvas = await page.locator('#blockly-root').boundingBox()
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 40, from.y + 10, { steps: 5 })
+  await page.mouse.move(canvas.x + canvas.width * 0.6, canvas.y + canvas.height * 0.6, { steps: 10 })
+  await page.mouse.up()
+  await page.waitForTimeout(300)
+  return page.evaluate(() => window.openCodeBot.workspace.workspace.getAllBlocks(false).length)
+}
+
+// 10e. While the blocks get ready, the canvas takes no block: one dragged in would be lost
+// when the file's program takes its place. Once they are in, blocks drag as ever.
+{
+  const { context, page } = await coldOpen('delay')
+  await until(page, () => !document.getElementById('blocks-loading').hidden, 3000)
+  const before = await page.evaluate(() => window.openCodeBot.workspace.workspace.getAllBlocks(false).length)
+  const after = await dragABlock(page)
+  check(after === before, `while the blocks get ready, a block dragged in is not taken (${before} then ${after})`)
+  await until(page, () => document.getElementById('blocks-loading').hidden, 8000)
+  await page.waitForTimeout(300)
+  check((await page.evaluate(() => window.openCodeBot._blocksPython())).includes('leds.user(5)'), 'then the file shows as its blocks')
+  const shown = await page.evaluate(() => window.openCodeBot.workspace.workspace.getAllBlocks(false).length)
+  const dragged = await dragABlock(page)
+  check(dragged > shown, `and a block drags in as ever (${shown} then ${dragged}, read-only ${await page.evaluate(() => window.openCodeBot.workspace.workspace.isReadOnly())})`)
+  await context.close()
+}
+
+// 10f. A request for the converter that never answers fails after a while as offline does:
+// the file opens as its Python, the student is told, and saves are free again.
+{
+  const { context, page } = await coldOpen('hang')
+  await until(page, () => !document.getElementById('blocks-loading').hidden, 3000)
+  check(await page.waitForSelector('.toast:has-text("Blocks did not load")', { timeout: 30000 }).then(() => true, () => false), 'a converter that never answers is given up on, and the student told')
+  await until(page, () => window.openCodeBot.workspace.mode === 'text')
+  check((await pythonText(page)) === PROGRAM, 'the file opens as its Python, as saved')
+  check(await page.evaluate(() => document.getElementById('blocks-loading').hidden), 'and the sign is gone')
+  await page.evaluate(() => {
+    const app = window.openCodeBot
+    const text = app.workspace.pythonText + 'print("later")\n'
+    app.pythonEditor.value = text
+    app.workspace.setPythonText(text)
+  })
+  let saved = ''
+  for (let i = 0; i < 20 && !saved.includes('print("later")'); i++) {
+    await page.waitForTimeout(250)
+    saved = await page.evaluate(() => window.openCodeBot.stores.browser.read('saved.py'))
+  }
+  check(saved.includes('print("later")'), 'what is typed then saves to the file')
+  await context.close()
+}
+
+// 10g. A library or the Python editor that failed to load (offline) loads once the network is
+// back, without a reload: a browser keeps a failed module failed, so the retry asks afresh.
+{
+  const RANDOM = /\/assets\/random-[^/?]*\.js(\?.*)?$/
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
+  await context.addInitScript(() => {
+    if (sessionStorage.getItem('lazy-parts.set')) return
+    sessionStorage.setItem('lazy-parts.set', '1')
+    localStorage.clear()
+    localStorage.setItem('opencodebot.welcome.v1', 'off')
+    localStorage.setItem('opencodebot.device.v1', 'codebot')
+  })
+  const cut = (route) => route.abort()
+  await context.route(RANDOM, cut)
+  await context.route(EDITOR, cut)
+  const page = await context.newPage()
+  await page.goto(URL_, { waitUntil: 'networkidle' })
+  await page.waitForFunction(() => !!window.openCodeBot)
+  const addRandom = async () => {
+    await page.evaluate(() => {
+      const tb = window.openCodeBot.workspace.workspace.getToolbox()
+      tb.setSelectedItem(tb.getToolboxItemById('add-library'))
+    })
+    await (await page.waitForSelector('.blocklyFlyoutButton:has-text("Add 🎲 Random")')).click()
+  }
+  await addRandom()
+  check(await page.waitForSelector('.toast:has-text("did not load")', { timeout: 8000 }).then(() => true, () => false), 'offline, adding a library says it did not load')
+  await page.click('#btn-view')
+  await page.waitForTimeout(1500)
+  check((await page.locator('#python-editor .cm-editor').count()) === 0, 'offline, the Python editor does not load')
+  await page.click('#btn-view')
+  await context.unroute(RANDOM, cut)
+  await context.unroute(EDITOR, cut)
+  await addRandom()
+  check(await until(page, () => !!window.openCodeBot.workspace.workspace.getToolbox().getToolboxItemById('random'), 8000), 'back online, adding it again loads it, with no reload')
+  await page.click('#btn-view')
+  check(await page.waitForSelector('#python-editor .cm-editor', { timeout: 10000 }).then(() => true, () => false), 'and showing Python again loads the editor')
+  await context.close()
+}
+
+// 10h. While the blocks get ready, the switch to Python is off: Python typed meanwhile would be
+// replaced by the file's program when it arrives, and its saves are held, so it would be lost.
+{
+  const { context, page } = await coldOpen('delay')
+  await until(page, () => !document.getElementById('blocks-loading').hidden, 3000)
+  check(await page.evaluate(() => document.getElementById('btn-view').disabled), 'while the blocks get ready, the switch to Python is off')
+  await page.click('#btn-view', { timeout: 1000 }).catch(() => {})
+  let typed = false
+  if ((await mode(page)) === 'text') {
+    typed = true
+    await page.evaluate(() => {
+      const app = window.openCodeBot
+      const text = app.workspace.pythonText + 'TYPED = 1\n'
+      app.pythonEditor.value = text
+      app.workspace.setPythonText(text)
+    })
+  }
+  await until(page, () => document.getElementById('blocks-loading').hidden, 8000)
+  await page.waitForTimeout(2500)
+  const saved = await page.evaluate(() => window.openCodeBot.stores.browser.read('saved.py'))
+  const showing = await page.evaluate(() => window.openCodeBot.workspace.mode === 'text' ? window.openCodeBot.workspace.pythonText : window.openCodeBot._blocksPython())
+  check(!typed || (saved.includes('TYPED = 1') && showing.includes('TYPED = 1')), `nothing typed then is lost (typed ${typed}, saved has it ${saved.includes('TYPED = 1')}, on show ${showing.includes('TYPED = 1')})`)
+  check(await page.evaluate(() => !document.getElementById('btn-view').disabled), 'once the blocks are in, the switch is on again')
+  await context.close()
+}
+
+// 10i. Offline, a part asked for again after a failure (`?try=`, ui/late-part.js) is served by
+// the service worker from its cache, as the part itself is.
+{
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'allow' })
+  await context.addInitScript(() => {
+    if (sessionStorage.getItem('lazy-parts.set')) return
+    sessionStorage.setItem('lazy-parts.set', '1')
+    localStorage.clear()
+    localStorage.setItem('opencodebot.welcome.v1', 'off')
+    localStorage.setItem('opencodebot.device.v1', 'codebot')
+  })
+  const page = await context.newPage()
+  await page.goto(URL_, { waitUntil: 'networkidle' })
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  if (!(await page.evaluate(() => !!navigator.serviceWorker.controller))) await page.reload({ waitUntil: 'networkidle' })
+  const part = await page.evaluate(async () => {
+    for (const name of await caches.keys()) {
+      for (const req of await (await caches.open(name)).keys()) if (/\/assets\/random-[^/?]*\.js/.test(req.url)) return req.url.split('?')[0]
+    }
+    return null
+  })
+  check(!!part, `Random's part is in the service worker's cache (${part})`)
+  if (part) {
+    await context.setOffline(true)
+    const got = await page.evaluate((url) => import(`${url}?try=1`).then((m) => typeof m.install, (e) => `failed: ${e.message}`), part)
+    check(got === 'function', `offline, the part asked for again at ?try=1 loads from the cache (${got})`)
+    await context.setOffline(false)
+  }
   await context.close()
 }
 

@@ -8,25 +8,23 @@
  * the program stays Python, as it is, and nothing of the student's changes.
  */
 
+import { latePart, PART_TIMEOUT_MS } from '../ui/late-part.js'
+
 let part = null
 let loading = null
-let failedAt = null
-let tries = 0
 
 /** Fires `load` once the part is in: what was worked out without it can be again. */
 export const converterLoads = new EventTarget()
 
 /**
- * The part's module. A browser keeps a module that failed to load as failed
- * for the life of the page, however the network has come back: a try after
- * a failure asks for the part's address with a query of its own, a fresh
- * module. (Chrome and Firefox name the address in the error; Safari does
- * not, and the address is the one the build's loader preloaded.)
+ * How long a request for the part may go unanswered: then it fails as
+ * offline does, so a file waiting on it opens as Python and its saves are
+ * free again (ui/app.js _openRef), and the student is told.
  */
-function importPart() {
-  if (!failedAt) return import('./to-blocks.js')
-  return import(/* @vite-ignore */ `${failedAt}?try=${++tries}`)
-}
+export const CONVERTER_TIMEOUT_MS = PART_TIMEOUT_MS
+
+// Waited on past a timeout, retried at a fresh address after a failure (ui/late-part.js).
+const importPart = latePart(() => import('./to-blocks.js'), 'to-blocks', { timeout: CONVERTER_TIMEOUT_MS })
 
 /**
  * Bring the converter in (once; later calls share the promise). Resolves
@@ -45,10 +43,6 @@ export function loadConverter() {
     })
     .catch((err) => {
       console.warn('Python to blocks did not load', err)
-      failedAt ??=
-        /https?:\/\/[^\s'"?]+\/to-blocks-[^\s'"?/]+\.js/.exec(String(err?.message ?? ''))?.[0] ??
-        document.querySelector('link[rel="modulepreload"][href*="/to-blocks-"]')?.href?.split('?')[0] ??
-        null
       loading = null
       return false
     })

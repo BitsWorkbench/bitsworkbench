@@ -133,14 +133,14 @@ if (!(await reachable(BASE))) {
 const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePath: process.env.OCB_CHROMIUM } : {})
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
 page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
-// Random's part, each time the page asks for it.
-const RANDOM_PART = /\/assets\/random-[\w-]+\.js$/
+// Random's part, each time the page asks for it (its retry too, ui/late-part.js).
+const RANDOM_PART = /\/assets\/random-[\w-]+\.js(\?.*)?$/
 let randomAsked = 0
 page.on('request', (r) => RANDOM_PART.test(r.url()) && randomAsked++)
 
 // The default categories' drawers' part, and the Python extras library's.
-const DRAWERS_PART = /\/assets\/drawers-[\w-]+\.js$/
-const EXTRAS_PART = /\/assets\/extras-[\w-]+\.js$/
+const DRAWERS_PART = /\/assets\/drawers-[\w-]+\.js(\?.*)?$/
+const EXTRAS_PART = /\/assets\/extras-[\w-]+\.js(\?.*)?$/
 let drawersAsked = 0
 let extrasAsked = 0
 page.on('request', (r) => {
@@ -308,10 +308,12 @@ await part('A program that uses a library keeps it', async () => {
  * reloads once onto the new build: ui/new-build.js); `offline`: it cannot be
  * fetched at all.
  */
-async function cold(storage, { gone = false, offline = false, lang = null, part = RANDOM_PART } = {}) {
+async function cold(storage, { gone = false, offline = false, hang = false, lang = null, part = RANDOM_PART } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
   if (gone) await context.route(part, (route) => route.fulfill({ status: 404, body: 'gone' }))
   if (offline) await context.route(part, (route) => route.abort('internetdisconnected'))
+  // A request for the part that is never answered (a stalled connection).
+  if (hang) await context.route(part, () => new Promise(() => {}))
   await context.addInitScript((items) => {
     if (sessionStorage.getItem('cold.set')) return
     sessionStorage.setItem('cold.set', '1')
@@ -327,10 +329,11 @@ async function cold(storage, { gone = false, offline = false, lang = null, part 
     if (RANDOM_PART.test(r.url())) asked++
     for (const re of [DRAWERS_PART, EXTRAS_PART]) if (re.test(r.url())) parts.set(re, (parts.get(re) || 0) + 1)
   })
-  await p.goto(`${BASE}?device=loopback${lang ? `&lang=${lang}` : ''}`, { waitUntil: 'networkidle' })
-  await p.waitForFunction(() => !!window.openCodeBot)
-  await p.evaluate(() => window.openCodeBot.loadConverter()) // Python to blocks, below (convert/load.js)
-  return { context, page: p, errors, asked: () => asked, askedFor: (re) => parts.get(re) || 0 }
+  // (A request held open keeps the network busy: then only to the page's load.)
+  await p.goto(`${BASE}?device=loopback${lang ? `&lang=${lang}` : ''}`, { waitUntil: hang ? 'load' : 'networkidle' })
+  const started = await p.waitForFunction(() => !!window.openCodeBot, null, { timeout: hang ? 45000 : 30000 }).then(() => true, () => false)
+  if (started) await p.evaluate(() => window.openCodeBot.loadConverter()) // Python to blocks, below (convert/load.js)
+  return { context, page: p, errors, started, asked: () => asked, askedFor: (re) => parts.get(re) || 0 }
 }
 const typesOn = (p) => p.evaluate(() => window.openCodeBot.workspace.workspace.getAllBlocks(false).map((b) => b.type))
 const opened = (p) => p.evaluate(() => !window.openCodeBot.workspace.unopened && !window.openCodeBot.workspace.readOnly && !Object.keys(localStorage).some((k) => k.startsWith('opencodebot.project.unopened.')))
@@ -387,6 +390,16 @@ await part('When a library\'s part cannot load, nothing is lost', async () => {
   c = await cold({ 'opencodebot.project.v1': JSON.stringify(saved) }, { gone: true, lang: 'es' })
   shown = await card()
   check(/no se cargó/.test(shown.title) && !/más nueva/.test(shown.text), `in Spanish too (${shown.title})`)
+  await c.context.close()
+
+  // A request for the part that never answers: the app starts after a while all the same, as
+  // when the part cannot load (ui/late-part.js PART_TIMEOUT_MS), and the program is kept aside.
+  c = await cold({ 'opencodebot.project.v1': JSON.stringify(saved) }, { hang: true })
+  check(c.started, 'a library that never answers does not keep the app from starting')
+  if (c.started) {
+    check((await c.page.evaluate(() => window.openCodeBot.workspace.unopened)) === 'missing', 'the program that needs it is not opened, as when it cannot load')
+    check((await c.page.evaluate(() => localStorage.getItem('opencodebot.project.v1'))) === JSON.stringify(saved), 'and is as it was')
+  }
   await c.context.close()
 
   // Add a library that cannot load (offline): the student is told, and nothing is kept.

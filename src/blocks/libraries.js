@@ -40,6 +40,7 @@
  * index), so it has no module, only `uses`. It loads the first time a drawer
  * opens or Python needs it, and exports `more` as { <category id>: entries }.
  */
+import { latePart, PART_TIMEOUT_MS } from '../ui/late-part.js'
 
 const FIRIA_BOARDS = ['codebot', 'codex', 'codeair']
 
@@ -79,6 +80,16 @@ export const DRAWERS = [
 
 /** Every part that loads on demand, the libraries' and the drawers'. */
 const PARTS = [...LIBRARIES, ...DRAWERS]
+
+// Each part's loader (its file is libraries/<id>.js), with a timeout: the
+// app waits for the libraries a kept program needs before it starts (main.js),
+// and a request that never answers must not keep it from starting. Waited on
+// past the timeout, retried at a fresh address after a failure (ui/late-part.js).
+const loaders = new Map()
+const loaderOf = (lib) => {
+  if (!loaders.has(lib.id)) loaders.set(lib.id, latePart(lib.load, lib.id, { timeout: PART_TIMEOUT_MS }))
+  return loaders.get(lib.id)
+}
 
 /** The part whose drawer a default category's is (DRAWERS), or null. */
 export function drawerOf(category) {
@@ -223,8 +234,7 @@ export async function loadLibraries(ids) {
       if (!loading.has(id)) {
         loading.set(
           id,
-          lib
-            .load()
+          loaderOf(lib)()
             .then((part) => {
               kit.addStrings(part.strings)
               part.install(kit)

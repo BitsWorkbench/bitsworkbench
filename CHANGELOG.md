@@ -12,6 +12,13 @@ adds a line under **Unreleased**.
   Offline before it has loaded, Python stays Python, just as it was typed or
   saved, and the page says blocks did not load; back online, the same switch
   makes it blocks.
+- While the blocks are getting ready, the canvas waits read-only and the
+  switch to Python is off, so nothing dragged in or typed then is lost when
+  the program arrives. If that part, or a library, never answers, after 20
+  seconds the program opens as its Python (or, for a library, as a program
+  that did not load) and saving goes on; should it come after all, the next
+  try has it. A library or the Python editor that failed to load offline
+  loads again once back online, with no reload.
 - More of Python as blocks, out of a beginner's way. Logic, Math and Lists
   each have a **More** drawer: a conditional expression (`a if test else b`);
   the smaller or larger of two numbers, absolute value, the whole number part,

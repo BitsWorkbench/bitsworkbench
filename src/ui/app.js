@@ -1512,16 +1512,31 @@ export class App {
     return loadConverter()
   }
 
-  /** loadConverter, with a quiet sign over the blocks while the student waits for it. */
+  /**
+   * loadConverter, with a quiet sign over the blocks while the student waits
+   * for it, and the blocks read-only and the switch to Python off meanwhile:
+   * what is on show may be about to give way to a file's program, and a block
+   * added or Python typed now would be lost.
+   */
   async _converterIn() {
     if (converterLoaded()) return true
     const sign = $('blocks-loading')
+    const ws = this.workspace.workspace
+    if (!this._converterWaits) {
+      this._wasReadOnly = ws.isReadOnly()
+      ws.setIsReadOnly(true)
+      sign.hidden = false
+    }
     this._converterWaits = (this._converterWaits || 0) + 1
-    sign.hidden = false
+    this._refreshLock()
     try {
       return await loadConverter()
     } finally {
-      if (--this._converterWaits === 0) sign.hidden = true
+      if (--this._converterWaits === 0) {
+        ws.setIsReadOnly(this._wasReadOnly)
+        sign.hidden = true
+        this._refreshLock()
+      }
     }
   }
 
@@ -1563,6 +1578,7 @@ export class App {
    * not parse).
    */
   _toggleView() {
+    if (this._converterWaits) return // the switch is off meanwhile (_refreshLock)
     if (this.workspace.mode !== 'text') return this._toText()
     // The converter, or a library the Python imports, still on its way: blocks once they are in.
     const needed = librariesIn(this.workspace.pythonText).filter((id) => !loadedLibrary(id))
@@ -1840,12 +1856,15 @@ export class App {
     this._refreshLock()
   }
 
-  /** The files and the view are out of reach while nothing may be written. */
+  /**
+   * The files and the view are out of reach while nothing may be written; the
+   * view too while the blocks get ready (_converterIn).
+   */
   _refreshLock() {
     const on = this._blocked()
     if (on) clearTimeout(this._saveTimer)
     $('btn-files').disabled = on
-    $('btn-view').disabled = on
+    $('btn-view').disabled = on || !!this._converterWaits
     if (on && this.filesPanel) this._toggleFiles(false)
   }
 
