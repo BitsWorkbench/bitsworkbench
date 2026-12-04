@@ -62,6 +62,16 @@ check('from time import sleep is met by import time', has('from time import slee
   check("same() on its own does not read the last program's imports", !same(call('sleep(1)\n'), call('time.sleep(1)\n')))
 }
 check('but not by another module', !has('from time import sleep', 'import math\n') && !has('import time', 'from time import sleep\n'))
+// A function's blocks write one `global` line naming every variable it uses.
+{
+  const blocks = 'menu_index = None\nprev_sel = None\n\ndef menu_buttons():\n    global menu_index, prev_sel, menu_y\n    menu_index = 1\n'
+  const typed = 'def menu_buttons():\n    global menu_index\n    menu_index = 1\n'
+  const forgot = 'def menu_buttons():\n    menu_index = 1\n'
+  check('global x is met by a global line naming x among others', has('global menu_index', blocks, { in: 'def menu_buttons(): ...' }) && has('global menu_index', typed, { in: 'def menu_buttons(): ...' }))
+  check('global a, b in any order, among others', has('global target_speed, power', 'def drive(cm, speed):\n    global err, power, x, target_speed\n') && has('global power, target_speed', 'global target_speed, power\n'))
+  check('but not with a name missing, nor with no global', !has('global target_speed, power', 'global target_speed, err\n') && !has('global menu_index', forgot) && !has('global menu_index', 'global menu_y, prev_sel\n'))
+  check('nor in another function, nor nonlocal for global', !has('global menu_index', 'def other():\n    global menu_index\n\ndef menu_buttons():\n    menu_index = 1\n', { in: 'def menu_buttons(): ...' }) && !has('global menu_index', 'def f():\n    nonlocal menu_index\n') && has('nonlocal n', 'def f():\n    nonlocal m, n\n'))
+}
 check('comments are not code', !has('leds.user(255)', '# leds.user(255)\nx = 1\n'))
 check('a program that does not parse meets no code check', !has('x = 1', 'x = 1\nif\n'))
 
