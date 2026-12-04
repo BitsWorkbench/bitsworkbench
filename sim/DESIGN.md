@@ -198,8 +198,13 @@ level and hold height; after 2 s: motors off, and it falls), and streams log val
 computed from the room. The device's own `flight`, `flightdb`, `cflib` and `recorder` run
 unchanged over it. Under that, the airframe (`world/codeair.js`): setpoint velocities,
 height and yaw rate reached through first-order lags; seeded Ornstein-Uhlenbeck drift,
-doubled near the floor; a flat puck against the floor and the room's boxes, bouncing with
-restitution and a random sideways kick; free fall with the motors off. Blocking calls
+doubled near the floor; against the floor and the tops and undersides of the room's boxes,
+the drone's shape as it leans (`AIR.shape`: boxes for the battery cage, battery, frame and
+guard struts, upright cylinders for the motors, their clips and the four round prop guards,
+fitted to the model so that none of it is ever drawn below the floor; `tests/codeair-floor.mjs`
+checks every vertex), and against the boxes' sides a puck, bouncing with restitution and a
+random sideways kick; free fall with the motors off, and on landing tipped it pivots down on
+the edge it met until it lies flat. Blocking calls
 (`fly.forward(0.5)`) poll setpoints on simulated time, as on the drone.
 
 **CodeAIR in a hand, and the ranger card.** FLY's early lessons have a student hold the

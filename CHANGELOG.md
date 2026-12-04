@@ -24,6 +24,10 @@ adds a line under **Unreleased**.
   own, a typed program that never turns its motors on still doesn't, and
   `round()` no longer brings `import math`. Projects saved before open with
   their numbers and choices as they were.
+- The simulated CodeAIR no longer sinks into the floor: dropped or held
+  tipped, it lands on the edge of a prop guard and tips down flat, and level
+  it stands on its battery cage's feet instead of a few millimetres into the
+  floor.
 - The simulated CodeAIR's motors, prop-guard cups and propeller hubs are
   round again, not six-sided, and the model shades smooth.
 - A new version that changes a simulator room (CodeX's garden, say) shows

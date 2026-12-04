@@ -19,7 +19,7 @@ export const CAMERA = {
   height: 120,
   diagonalDeg: 66,
   // metres, from the drone's centre at its underside: ahead, to its left, up
-  mount: { forward: 0.0231, left: 0.0001, up: 0.0057 },
+  mount: { forward: 0.0231, left: 0.0001, up: 0.0094 },
 }
 
 /** The camera's field of view in degrees, across (`h`) and front to back (`v`), from its diagonal over a 4:3 sensor. */
