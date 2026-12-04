@@ -3,16 +3,17 @@
 // green status LED lit from the snapshot, and a soft shadow on the floor below.
 //
 // The model (codeair.glb) is in metres, its front toward +z and its left
-// toward +x (the board's silkscreen arrow), its underside about 4 mm above
-// its origin. The figure's root sits at the world pose: under the drone's
-// centre at the height of its underside, facing +x.
+// toward +x (the board's silkscreen arrow), its underside (the battery cage's
+// four feet) a quarter of a millimetre above its origin. The figure's root
+// sits at the world pose: under the drone's centre at the height of its
+// underside, facing +x.
 import * as THREE from 'three'
 import { Led, boxIn, neoPixel, reflect, wear, yawIn } from './led.js'
 import { Keys } from './keys.js'
 import { Parts, loadParts } from './parts.js'
 import { CameraEye } from './codeair-camera.js'
 
-const UNDERSIDE = 0.004          // the model's lowest point above its origin
+const UNDERSIDE = 0.00027        // the model's lowest point above its origin
 
 // codeair.py's pixel numbers (TOP_FRONT_RIGHT 0, BOTTOM_FRONT_RIGHT 1, ...)
 // to the model's NeoPixels: Pixel1 front left, 2 front right, 3 rear left,

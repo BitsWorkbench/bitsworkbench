@@ -4,8 +4,9 @@
 // The flight is arcade, not real dynamics (sim/DESIGN.md, section 2): the
 // flight controller's setpoints (velocities, a height, a yaw rate) are reached
 // through first-order lags; seeded Ornstein-Uhlenbeck drift wanders it about
-// as a real one wanders; it meets the room's boxes as a flat puck and bounces
-// off them. With its motors off it falls. The setpoints come from the
+// as a real one wanders; it meets the floor and the tops of things with its
+// own shape as it leans (AIR.shape), the sides of boxes as a puck, and
+// bounces off them. With its motors off it falls. The setpoints come from the
 // simulated Crazyflie (crazyflie.js), which keeps the flight controller's own
 // rules: a setpoint is good for half a second, and after two seconds without
 // one the motors stop.
@@ -69,6 +70,25 @@ export const AIR = {
     down: { at: [0, 0, 0.01], dir: [0, 0, -1] },
   },
   cardSize: [0.15, 0.1],      // m, the ranger card's width and height
+  // What meets the floor and the tops of things, tipped or level: the model's
+  // shape (codeair.glb) as a few solids, in the frame of `rangers`, each
+  // enclosing what it stands for. Boxes are [min, max]; cylinders stand
+  // upright on the frame, centred at `at`, from z0 to z1.
+  shape: {
+    boxes: [
+      [[-0.0188, -0.0234, 0], [0.0188, 0.0234, 0.0183]],         // the battery cage, its four feet underneath
+      [[-0.0125, -0.0234, 0.004], [0.0122, 0.0492, 0.0125]],     // the battery and its leads, out to the left
+      [[-0.0639, -0.0409, 0.0196], [0.0639, 0.0409, 0.0251]],    // the frame, front to back
+      [[-0.0337, -0.0633, 0.0195], [0.0337, 0.0633, 0.0227]],    // the guards' struts, side to side
+    ],
+    cylinders: [
+      // each motor, under its arm, and the clip that holds it, lower and inboard
+      ...[[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([sx, sy]) => ({ at: [sx * 0.0325, sy * 0.0325], r: 0.0036, z0: 0.0064, z1: 0.0244 })),
+      ...[[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([sx, sy]) => ({ at: [sx * 0.0276, sy * 0.0293], r: 0.0065, z0: 0.004, z1: 0.0134 })),
+      // each propeller's round guard, about its motor, up to the propeller's top
+      ...[[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([sx, sy]) => ({ at: [sx * 0.0325, sy * 0.0325], r: 0.0325, z0: 0.0245, z1: 0.034 })),
+    ],
+  },
   // The rotors, for their whine only: speeds as shares of the hover speed.
   idleThrust: 0.5,            // share of hover thrust, motors on and still on the floor
   climbThrust: 0.8,          // thrust share per m/s of climb (less sinking): climbing takes power
@@ -90,6 +110,30 @@ export function whineVoices(rotors, p = AIR) {
     voices.push({ freq: Math.round(p.whineHz * r * p.whineDetune[i] * 10) / 10, level: Math.round(Math.min(1, r * r / 2) * 1000) / 1000 })
   })
   return voices
+}
+
+// How far the shape reaches below and above the underside's centre (m, the
+// lowest negative), leaning by `roll` and `pitch` as toWorld turns it. A
+// cylinder's lowest point is on its bottom rim, its centre less the radius
+// times how far its axis leans from upright.
+export function reach(shape, roll, pitch) {
+  const [sr, cr] = sincos(roll), [sp, cp] = sincos(pitch)
+  const up = (x, y, z) => -sp * x + cp * (sr * y + cr * z)
+  const rim = Math.sqrt(Math.max(0, 1 - (cp * cr) ** 2))
+  let lo = Infinity, hi = -Infinity
+  for (const [a, b] of shape.boxes) {
+    for (const x of [a[0], b[0]]) for (const y of [a[1], b[1]]) for (const z of [a[2], b[2]]) {
+      const h = up(x, y, z)
+      lo = Math.min(lo, h); hi = Math.max(hi, h)
+    }
+  }
+  for (const c of shape.cylinders) {
+    for (const z of [c.z0, c.z1]) {
+      const h = up(c.at[0], c.at[1], z)
+      lo = Math.min(lo, h - c.r * rim); hi = Math.max(hi, h + c.r * rim)
+    }
+  }
+  return [lo, hi]
 }
 
 export class CodeAIR {
@@ -151,7 +195,8 @@ export class CodeAIR {
     const sp = this.cf.setpointNow(this.tUs)
     const vx0 = this.vx, vy0 = this.vy, vz0 = this.vz, yaw0 = this.yawRate
     const [s, c] = sincos(this.heading)
-    const onFloor = this.rangeDown() <= 1e-6
+    const onFloor = this.clearance() <= 1e-6
+    let seat = null                                // resting on this floor, motors off
 
     // The motor test drives the motors itself: no setpoint flies it.
     const test = this.cf.motorTest()
@@ -192,7 +237,7 @@ export class CodeAIR {
       if (sp2 > p.maxV * p.maxV) { const k = p.maxV / Math.sqrt(sp2); tvx *= k; tvy *= k }
       if (tvz === null) tvz = clamp(p.zGain * (tz - this.z), -p.maxVz, p.maxVz)
 
-      const airborne = this.rangeDown() > 0.002 || tvz > 0
+      const airborne = this.clearance() > 0.002 || tvz > 0
       if (airborne) {
         this.driftStep(dt)
         tvx += this.drift[0]; tvy += this.drift[1]; tyaw += this.drift[2]
@@ -208,6 +253,7 @@ export class CodeAIR {
       this.yawRate *= 1 - 2 * dt
       if (onFloor && this.vz <= 0) {
         this.vx *= 1 - 12 * dt; this.vy *= 1 - 12 * dt; this.vz = 0; this.yawRate *= 1 - 12 * dt
+        seat = this.env.supportAt(this.x, this.y, this.z + this.reach()[0])
       } else {
         this.vz -= p.gravity * dt
         this.vx *= 1 - 0.3 * dt; this.vy *= 1 - 0.3 * dt
@@ -235,6 +281,9 @@ export class CodeAIR {
     this.rollRate = (roll - this.roll) * k / dt
     this.pitch += (pitch - this.pitch) * k
     this.roll += (roll - this.roll) * k
+    // settling flat on the floor, it tips down onto it rather than hanging
+    // from the edge it landed on
+    if (seat !== null) this.z = seat - this.reach()[0]
     this.bump *= 1 - 30 * dt
     this.spinRotors(dt, onFloor, (this.yawRate - yaw0) / dt, test)
     if (test) this.propAngle += 160 * dt * Math.max(...this.rotors)
@@ -304,17 +353,19 @@ export class CodeAIR {
     d[2] += -p.driftTheta * d[2] * dt + p.yawDriftSigma * Math.sqrt(dt) * this.rng.normal()
   }
 
-  // The puck (radius r, from z to z + height) against the floor and the
-  // room's boxes. Each overlap is undone along whichever way is shortest
-  // out, and the speed into the surface comes back off it, reduced.
+  // The shape (AIR.shape), as it leans, against the floor and the tops and
+  // undersides of the room's boxes; sideways, a puck (radius r) against their
+  // sides. Each overlap is undone along whichever way is shortest out, and
+  // the speed into the surface comes back off it, reduced.
   collide() {
     const p = this.p
-    if (this.z < 0) {
-      this.z = 0
+    const [lo, hi] = this.reach()
+    if (this.z + lo < 0) {
+      this.z = -lo
       if (this.vz < -0.3) this.knock(-this.vz, 2, p.floorRestitution)
       else this.vz = 0
     }
-    const boxes = this.env.obstaclesIn(this.z, this.z + p.height)
+    const boxes = this.env.obstaclesIn(this.z + lo, this.z + hi)
     for (const b of boxes) {
       const [cx, cy] = Environment.nearest(b, this.x, this.y)
       const dx = this.x - cx, dy = this.y - cy
@@ -322,14 +373,14 @@ export class CodeAIR {
       if (d2 >= p.radius * p.radius) continue
       const d = Math.sqrt(d2)
       const side = d > 1e-9 ? p.radius - d : Infinity
-      const up = b.max[2] - this.z                    // to sit on top of it
-      const down = this.z + p.height - b.min[2]       // to sit under it
+      const up = b.max[2] - (this.z + lo)             // to sit on top of it
+      const down = this.z + hi - b.min[2]             // to sit under it
       if (up <= side && up <= down) {
-        this.z = b.max[2]
+        this.z = b.max[2] - lo
         if (this.vz < -0.3) this.knock(-this.vz, 2, p.floorRestitution)
         else if (this.vz < 0) this.vz = 0
       } else if (down <= side) {
-        this.z = b.min[2] - p.height
+        this.z = b.min[2] - hi
         if (this.vz > 0) this.knock(this.vz, -2, p.restitution)
       } else {
         const nx = dx / d, ny = dy / d
@@ -459,14 +510,14 @@ export class CodeAIR {
     const p = this.p, h = this.held
     const vx0 = this.vx, vy0 = this.vy, vz0 = this.vz
     const k = 1 / p.holdTau
-    const z = Math.max(h.z, this.env.supportAt(h.x, h.y, Math.max(h.z, this.z) + 0.02))
+    const z = Math.max(h.z, this.env.supportAt(h.x, h.y, Math.max(h.z, this.z) + 0.02) - reach(p.shape, h.roll, h.pitch)[0])
     let vx = (h.x - this.x) * k, vy = (h.y - this.y) * k, vz = (z - this.z) * k
     const sp = Math.hypot(vx, vy, vz)
     if (sp > p.holdMaxV) { const f = p.holdMaxV / sp; vx *= f; vy *= f; vz *= f }
     this.vx = vx; this.vy = vy; this.vz = vz
     this.x += vx * dt; this.y += vy * dt; this.z += vz * dt
     // the shake, once off the floor: a little wander in each turning rate
-    const lifted = this.rangeDown() > 0.005
+    const lifted = this.clearance() > 0.005
     for (let i = 0; i < 3; i++) {
       this.tremor[i] += -10 * this.tremor[i] * dt + (lifted ? p.tremorSigma * Math.sqrt(20 * dt) * this.rng.normal() : 0)
       if (!lifted) this.tremor[i] = 0
@@ -478,10 +529,26 @@ export class CodeAIR {
     this.roll += this.rollRate * dt
     this.pitch += this.pitchRate * dt
     this.heading = wrapAngle(this.heading + this.yawRate * dt)
+    // the hand turns it, and the lag never lets a tipped edge into the floor
+    const low = this.reach()[0]
+    const floor = this.env.supportAt(this.x, this.y, this.z + low + 0.02)
+    if (this.z + low < floor) this.z = floor - low
     this.ax = (this.vx - vx0) / dt; this.ay = (this.vy - vy0) / dt; this.az = (this.vz - vz0) / dt
     this.spinRotors(dt, false, 0, test)
     if (this.motors || test) this.propAngle += 160 * dt * Math.max(...this.rotors)
     this.drain(dt)
+  }
+
+  // The shape's reach below and above the underside's centre as it leans now.
+  reach() {
+    return reach(this.p.shape, this.roll, this.pitch)
+  }
+
+  // Its lowest point, as it leans, to the floor or the top of whatever is
+  // below: 0 resting on it, level or tipped.
+  clearance() {
+    const bottom = this.z + this.reach()[0]
+    return bottom - this.env.supportAt(this.x, this.y, bottom)
   }
 
   // Down: underside to the floor or to the top of whatever is below.
