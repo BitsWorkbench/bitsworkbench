@@ -62,8 +62,25 @@ library has a default for it, say so with `omit` beside `json` and `python`:
 so the program means the same as blocks), `omit: { COLOR: true }` for a value
 input (left out, it keeps the default block the toolbox gives it). Then
 `pixels.set(0, RED)` finds the block that writes `pixels.set(0, RED, brightness=10)`.
-A name imported with `from time import sleep` is found as `time.sleep` without
-any of this.
+For a value input, `omit: { SCALE: 1 }` says that left out it is that number,
+and `keywordValue` leaves it out again when the slot holds it. A name imported
+with `from time import sleep` is found as `time.sleep` without any of this.
+
+Three more, beside `omit`, when a block needs them:
+
+- `signature: ['text', 'x', 'y', 'color', 'scale']`, the library function's
+  parameter names in order: then `draw_text("Hi", x=20, y=90)` finds the block
+  as `draw_text("Hi", 20, 90)` does.
+- `alias: { BTN_0: '0' }`, another spelling of a name the block writes, which
+  means the same: `buttons.was_pressed(0)` finds the block that writes
+  `buttons.was_pressed(BTN_0)`.
+- `upgrade(state)`, when you change a block's shape: it turns a block saved by
+  the earlier version into today's as it loads (`fieldToInput` for a number
+  field that becomes a slot). Students' saved projects must open as they were.
+
+A slot whose default is a dropdown (which wheel, which line sensor) gets a
+small block of its own, in no category, as its default: `codebot_side_pick`.
+A beginner sees the dropdown they always did; a variable can go in its place.
 
 ### Things worth knowing
 

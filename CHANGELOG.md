@@ -7,6 +7,18 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- More of the Mission Packs' Python opens as blocks. Take off, fly, turn,
+  circle, a NeoPixel, a CodeAIR blue LED, a line sensor reading, a wheel
+  encoder and one motor take a number or a variable in their slot, and still
+  show the same number or dropdown until a student puts something there.
+  Print takes several values with its +; CodeX's print and draw text take a
+  size and read every way the missions write them (`x=20, color=WHITE,
+  scale=3`); `fly.steady()` is the hover block; CodeAIR's buttons write
+  `BTN_0` and `BTN_1`; the flight plan writes `with recorder as rec:`; light
+  gray and transparent are in the color block; and a value block on a line of
+  its own (`buttons.was_pressed(0)` to clear a press) is a block. Imports a
+  program states before using them stay. Projects saved before open with
+  their numbers and choices as they were.
 - The simulated CodeAIR's motors, prop-guard cups and propeller hubs are
   round again, not six-sided, and the model shades smooth.
 - A new version that changes a simulator room (CodeX's garden, say) shows

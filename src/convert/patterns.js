@@ -17,7 +17,7 @@ import { pythonGenerator, Order } from 'blockly/python'
 import { toolboxFor } from '../blocks/index.js'
 import { resetNeeds, setFlavor } from '../blocks/context.js'
 import { flavorOf } from '../device/flavor.js'
-import { omittable } from '../blocks/define.js'
+import { omittable, signatureOf, aliasesOf } from '../blocks/define.js'
 import { tree, unwrap, statementsOf } from './tree.js'
 
 // Stand-ins plugged into inputs while a pattern is generated. Never in a toolbox.
@@ -59,10 +59,12 @@ const MAX_COMBOS = 256
 const NUMBER_BASE = 98765
 
 /**
- * Patterns for a board: { statements, values, shadows }. The first two are
- * lists of { type, fields, extraState, inputs, stmts | expr, size, comment,
- * shadows }, most specific first; `shadows` maps each toolbox block type to
- * its inputs' defaults.
+ * Patterns for a board: { statements, values, shadows, pickers }. The first
+ * two are lists of { type, fields, extraState, inputs, stmts | expr, size,
+ * comment, shadows }, most specific first; `shadows` maps each toolbox block
+ * type to its inputs' defaults; `pickers` maps a default block that is in no
+ * category (a wheel's dropdown in the encoder block's slot) to its value
+ * patterns, tried only in the slots it is the default of.
  */
 export function patternsFor(targetId) {
   // Each block's Python is the Python of the board's flavor (device/flavor.js).
@@ -71,9 +73,16 @@ export function patternsFor(targetId) {
   const statements = []
   const values = []
   const shadows = {}
+  const pickers = {}
   try {
-    for (const item of toolboxItems(targetId)) {
+    const items = toolboxItems(targetId)
+    const inToolbox = new Set(items.map((i) => i.type))
+    for (const item of items) {
       shadows[item.type] ||= item.inputs || {}
+      for (const input of Object.values(item.inputs || {})) {
+        const type = input.shadow?.type
+        if (type && !inToolbox.has(type) && !pickers[type]) pickers[type] = patternsOfItem({ type }, ws).filter((p) => p.expr)
+      }
       if (NOT_GENERIC.has(item.type)) continue
       for (const p of patternsOfItem(item, ws)) (p.expr ? values : statements).push(p)
     }
@@ -84,7 +93,7 @@ export function patternsFor(targetId) {
   // pattern with more fixed code (`time.sleep(5 / 1000)` is "wait ms").
   statements.sort((a, b) => b.stmts.length - a.stmts.length || b.size - a.size)
   values.sort((a, b) => b.size - a.size)
-  return { statements, values, shadows }
+  return { statements, values, shadows, pickers }
 }
 
 /** The blocks of the categories Blockly fills in itself. */
@@ -216,8 +225,11 @@ function build(code, item, inputs, output, combo, fields) {
     fields,
     inputs,
     shadows: item.inputs || {},
-    // Arguments the Python may leave out (define.js omittable).
+    // Arguments the Python may leave out, the call's parameter names, and other
+    // spellings of its names (define.js).
     omit: omittable(item.type),
+    signature: signatureOf(item.type),
+    alias: aliasesOf(item.type),
     output,
     code,
   }
