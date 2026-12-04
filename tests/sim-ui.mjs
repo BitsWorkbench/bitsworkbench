@@ -1731,8 +1731,12 @@ with recorder:
     }
     // wait for what the hand asked for to be where the world has the drone
     const settled = (test, what) => page.waitForFunction(test, null, { timeout: 10000 }).catch(async () => problems.push(`CodeAIR in hand: ${what} (${JSON.stringify(await air())})`))
+    // The rangers as a program reads them, 0.3 s after the room last changed:
+    // the front ranger measures every 100 ms and the flight controller keeps
+    // its newest log packet, so a read straight after the card goes in can
+    // still be the room's distance, on a CodeAIR as here.
     const rangers = async () => {
-      await page.evaluate(() => { window.__sim.out = ''; window.openCodeBot.device.run('from codeair import *\nfrom flight import *\nimport time\nr = get_data(RANGERS)\nfor i in range(100):\n    if None not in r:\n        break\n    time.sleep(0.05)\n    r = get_data(RANGERS)\nprint("R", r)\n') })
+      await page.evaluate(() => { window.__sim.out = ''; window.openCodeBot.device.run('from codeair import *\nfrom flight import *\nimport time\ntime.sleep(0.3)\nr = get_data(RANGERS)\nfor i in range(100):\n    if None not in r:\n        break\n    time.sleep(0.05)\n    r = get_data(RANGERS)\nprint("R", r)\n') })
       // (each ranger reports at its own rate: a first read may come before one has)
       await page.waitForFunction(() => /R \(/.test(window.__sim.out) && window.openCodeBot.device.state === 'ready', null, { timeout: 20000 }).catch(() => {})
       const m = await page.evaluate(() => /R \(([^)]*)\)/.exec(window.__sim.out)?.[1])
