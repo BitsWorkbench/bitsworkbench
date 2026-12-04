@@ -290,6 +290,8 @@ kbd {
 }
 .tab-elsewhere-card h2 { margin: 0 0 8px; font-size: 18px; }
 .tab-elsewhere-card p { margin: 0 0 14px; line-height: 1.45; }
+.tab-elsewhere-card .unopened-text { display: block; width: 100%; box-sizing: border-box; margin: 0 0 14px; font: 12px/1.4 var(--font-mono, monospace); }
+.tab-elsewhere-card .unopened-text[hidden] { display: none; }
 .editor-main { position: relative; flex: 1 1 auto; min-width: 0; }
 .blockly-root { position: absolute; inset: 0; }
 

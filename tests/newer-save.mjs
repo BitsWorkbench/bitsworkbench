@@ -200,6 +200,22 @@ const kept3 = (await files()).find((n) => /recovered/.test(n))
 const mine = await file('my_program.py')
 check(/student work/.test(mine) && enables(mine) === 0 && !!kept3 && enables(await file(kept3)) === 3 && (await copies()).length === 0, `with nothing saved and my_program.py open, the copy is a file of its own (${kept3}), the open file untouched`)
 
+// A copy of a newer format waits for a version that knows it: never made a file here, never let go.
+const format2 = JSON.stringify({ ...JSON.parse(project(1)), formatVersion: 99 }).replace('"type":"codebot_motors_enable"', '"type":"codebot_motors_enable","fields":{"SPEED":"FAST"}')
+await open({ [`${COPY}1000`]: format2, [OPEN_FILE]: JSON.stringify({ store: 'browser', folder: null, path: 'my_program.py', saved: work3 }) }, { 'my_program.py': work3 })
+check(JSON.stringify(await copies()) === JSON.stringify([format2]) && !(await files()).some((n) => /recovered/.test(n)), 'a copy of a newer format stays a copy, never a file that drops what it holds')
+
+// A file of comments only is the student's: the starter never goes over it.
+const notes = '# my notes\n# for the robot\n'
+await open({ [OPEN_FILE]: JSON.stringify({ store: 'browser', folder: null, path: 'my_program.py', saved: notes }) }, { 'my_program.py': notes })
+await work()
+check(/my notes/.test(await file('my_program.py')), `a file of comments only keeps them, the starter not put over it (${JSON.stringify((await file('my_program.py'))?.slice(-40))})`)
+
+// The open file in a folder this visit cannot read yet: not kept open under the starter.
+await open({ [OPEN_FILE]: JSON.stringify({ store: 'folder', folder: 'Robots', path: 'rover.py', saved: '# rover work\nprint(1)\n' }) })
+const now = await page.evaluate(() => window.openCodeBot.openFile)
+check(now?.store === 'browser' && now.path !== 'rover.py', `a folder's file that cannot be read now is not left open under the starter: ${JSON.stringify(now?.path)} in this browser is`)
+
 console.log('The format version')
 await open({ [KEY]: project(1) })
 await work()
@@ -240,11 +256,22 @@ for (const [what, script, wantFile] of [
     check(/Download it/.test(said) && !/Start over \(/.test(said), `  Start over is not offered; Download it is ("${said.slice(0, 40)}...")`)
     await work()
     check((await stored(KEY)) === damaged(7), '  and nothing is saved over it')
-    const got = page.waitForEvent('download', { timeout: 5000 }).then((d) => d.suggestedFilename(), () => null)
-    await page.click('#save-unopened button', { timeout: 3000 }).catch(() => {})
+    const button = (n) => page.click(`#save-unopened button:nth-of-type(${n})`, { timeout: 3000 }).catch(() => {})
+    let got = page.waitForEvent('download', { timeout: 5000 }).then((d) => d.suggestedFilename(), () => null)
+    await button(1)
     const name = await got
-    check(!!name && /Start over/.test(await card()), `  once downloaded (${name}), Start over is offered`)
-    await page.click('#save-unopened button', { timeout: 3000 }).catch(() => {})
+    const asked = await card()
+    check(!!name && /Did .* save/.test(asked) && !/Start over/.test(asked), `  after Download (${name}) it asks whether the file saved, Start over not yet ("${asked.slice(0, 60)}...")`)
+    // The save dialog cancelled, or downloads not allowed: No.
+    await button(2)
+    const shown = await page.evaluate(() => { const box = document.querySelector('#save-unopened textarea'); return box && !box.hidden ? box.value : null })
+    check(shown === damaged(7) && !/Start over/.test(await card()), '  on No, Start over stays off and the text is shown to copy')
+    got = page.waitForEvent('download', { timeout: 5000 }).then(() => true, () => false)
+    await button(1)
+    await got
+    await button(1) // Yes, I have it
+    check(/Start over/.test(await card()), '  on Yes, Start over is offered')
+    await button(1)
     await work()
     check((await stored(KEY)) !== damaged(7) && enables(await stored(KEY)) >= 1, '  and after it the work saves as usual')
   }

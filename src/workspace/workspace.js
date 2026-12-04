@@ -408,6 +408,8 @@ export class BlockWorkspace extends EventTarget {
     const ws = new Blockly.Workspace()
     try {
       const project = JSON.parse(raw)
+      // A newer format may hold what this version would drop: the copy waits for a version that knows it.
+      if (Number(project.formatVersion) > PROJECT_FORMAT_VERSION) return null
       Blockly.serialization.workspaces.load(project.blocks, ws)
       const device = project.device || this.targetId
       const python = project.mode === 'text' && typeof project.python === 'string' ? project.python : generatePython(ws, device)

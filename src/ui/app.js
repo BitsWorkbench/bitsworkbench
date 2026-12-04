@@ -18,7 +18,7 @@ import { SimDevice } from '../sim/sim-device.js'   // registers the 'sim' kind
 import { SimPanel } from '../sim/sim-panel.js'
 import { LazyPythonEditor } from '../editor/lazy-editor.js'
 import { SnippetPalette } from '../editor/palette.js'
-import { pythonToBlocks } from '../convert/to-blocks.js'
+import { pythonToBlocks, HEADER_COMMENT } from '../convert/to-blocks.js'
 import { createFileStores } from '../files/store.js'
 import { companionsOf, CopiedFiles, copyable } from '../files/companions.js'
 import { createMyBlocksStore } from '../my-blocks/store.js'
@@ -183,9 +183,7 @@ export class App {
     if (!restored && !fromFile) starter()
     // After the restore: bringing back the saved project does not close the open file.
     this._bindFiles()
-    // (A file with no program in it holds no work: the starter goes there, as before.)
-    if (fromFile && this.openFile) this._openRef(this.openFile, { left: true }).then((ok) => (ok && !this.workspace.isEmpty) || starter(), starter)
-    else if (fromFile) starter()
+    if (fromFile) this._openFromFile(starter)
     this._secureUnopened()
     this._showMode()
 
@@ -1800,16 +1798,47 @@ export class App {
     this._refreshLock()
   }
 
-  /** The card over the program: a title, words, and one action (or none). */
-  _unopenedCard(title, detail, action) {
+  /**
+   * Nothing saved, but a file open from the last visit: the program is that
+   * file's. A file with nothing of the student's in it (blankProgram) gets the starter, as before. A
+   * file that cannot be read now (its folder not allowed again yet, its class
+   * not joined) is not kept open under the starter, which a later save would
+   * put over it: a new file in this browser holds the starter instead, and the
+   * real one opens from Files once it can be read.
+   */
+  async _openFromFile(starter) {
+    const f = this.openFile
+    let text = null
+    try {
+      const store = f && (await this._storeFor(f, false))
+      if (store) text = await this._inTurn(() => store.read(f.path))
+    } catch {
+      text = null
+    }
+    if (typeof text === 'string' && !blankProgram(text) && (await this._openRef(f, { text, left: true }).catch(() => false))) return
+    starter()
+    if (typeof text === 'string' && blankProgram(text)) return // blank: the starter is its program
+    await this._startFile()
+  }
+
+  /**
+   * The card over the program: a title, words, its actions (one, two, or a
+   * single one or none), and, given `text`, that text in a box to copy by hand.
+   */
+  _unopenedCard(title, detail, action, { second = null, text = null } = {}) {
     const card = $('save-unopened')
     card.querySelector('h2').textContent = t(title)
     card.querySelector('p').textContent = detail
-    const button = card.querySelector('button')
-    button.hidden = !action
-    if (action) {
-      button.textContent = action.label
-      button.onclick = action.run
+    const box = card.querySelector('textarea')
+    box.hidden = text === null
+    if (text !== null) box.value = text
+    const [first, other] = card.querySelectorAll('button')
+    for (const [button, a] of [[first, action], [other, second]]) {
+      button.hidden = !a
+      if (a) {
+        button.textContent = a.label
+        button.onclick = a.run
+      }
     }
     card.hidden = false
   }
@@ -1842,15 +1871,33 @@ export class App {
       ws.copyKept = true
       this._unopenedCard('unopened.brokenTitle', t('unopened.keptAsFile', { file: path }), this._startOverAction())
     } catch {
-      this._unopenedCard('unopened.brokenTitle', t('unopened.noRoom'), {
-        label: t('unopened.download'),
-        run: () => {
-          download(t('unopened.damagedFile'), raw, 'text/plain')
-          ws.copyKept = true
-          this._unopenedCard('unopened.brokenTitle', t('unopened.downloaded', { file: t('unopened.damagedFile') }), this._startOverAction())
-        },
-      })
+      this._offerDownload(raw)
     }
+  }
+
+  /**
+   * The damaged save's text, to download: Start over only once the student
+   * says the file saved (a save dialog can be cancelled, or a school's
+   * Chromebook may not allow downloads). Until then, its text is on the card
+   * to copy by hand.
+   */
+  _offerDownload(raw, again = false) {
+    const file = t('unopened.damagedFile')
+    const ask = () =>
+      this._unopenedCard('unopened.brokenTitle', t('unopened.didItSave', { file }), {
+        label: t('unopened.savedYes'),
+        run: () => {
+          this.workspace.copyKept = true
+          this._unopenedCard('unopened.brokenTitle', t('unopened.downloaded', { file }), this._startOverAction())
+        },
+      }, { second: { label: t('unopened.savedNo'), run: () => this._offerDownload(raw, true) } })
+    this._unopenedCard('unopened.brokenTitle', t(again ? 'unopened.notSaved' : 'unopened.noRoom'), {
+      label: t('unopened.download'),
+      run: () => {
+        download(file, raw, 'text/plain')
+        ask()
+      },
+    }, again ? { text: raw } : {})
   }
 
   /**
@@ -2750,6 +2797,15 @@ function pythonName(typed) {
 /** Boards' names as a list: "CodeX and CodeAIR". */
 function deviceNames(ids) {
   return listOf(ids.map((id) => getTarget(id)?.name))
+}
+
+/**
+ * A program file with nothing of the student's in it: blank, or only the
+ * comments the blocks write themselves (the banner, "Add some blocks"). A
+ * comment of their own is theirs.
+ */
+function blankProgram(text) {
+  return text.split('\n').every((line) => !line.trim() || (/^#/.test(line.trim()) && HEADER_COMMENT(line.trim().replace(/^#\s?/, ''))))
 }
 
 /** Whether a file is open (remembered from the last visit): the program is saved into it. */
