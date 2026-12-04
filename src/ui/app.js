@@ -1512,6 +1512,19 @@ export class App {
     return loadConverter()
   }
 
+  /** loadConverter, with a quiet sign over the blocks while the student waits for it. */
+  async _converterIn() {
+    if (converterLoaded()) return true
+    const sign = $('blocks-loading')
+    this._converterWaits = (this._converterWaits || 0) + 1
+    sign.hidden = false
+    try {
+      return await loadConverter()
+    } finally {
+      if (--this._converterWaits === 0) sign.hidden = true
+    }
+  }
+
   /**
    * The typed Python, turned into blocks. Untouched Python keeps the blocks
    * it came from, as they were; code that does not parse stays Python, with
@@ -1556,7 +1569,7 @@ export class App {
     if (!needed.length && converterLoaded()) return this._toBlocks()
     // Typed on meanwhile, the student has stayed in Python: the view does not flip under them.
     const asked = this.workspace.pythonText
-    return Promise.all([loadLibraries(needed), loadConverter()]).then(() => this.workspace.mode === 'text' && this.workspace.pythonText === asked && this._toBlocks())
+    return Promise.all([loadLibraries(needed), this._converterIn()]).then(() => this.workspace.mode === 'text' && this.workspace.pythonText === asked && this._toBlocks())
   }
 
   /** Make the screen match the mode: Python is the Python view, blocks the blocks. */
@@ -1688,6 +1701,8 @@ export class App {
   async _write(ask) {
     // (Nor from a page that could not open the saved project: its file holds that program, kept.)
     if (this._blocked()) return false
+    // The open file's program is still on its way to the screen (_openRef): nothing is written over it.
+    if (this._holdSaves) return false
     const f = this.openFile
     if (!f) return true
     const text = this._currentPython()
@@ -2047,13 +2062,31 @@ export class App {
    * unchanged; else from its Python, which stays Python at a line that does
    * not parse). A file whose imports name another board switches to it.
    */
-  async _openRef(ref, { text, left = false } = {}) {
+  async _openRef(ref, options = {}) {
+    // The page already names this file as open (the last visit's), but its
+    // program is not on show yet: until it is, no save may reach it, or the
+    // canvas as it is would be written over the file.
+    const ahead = options.left && this.openFile?.store === ref.store && this.openFile?.path === ref.path
+    if (ahead) this._holdSaves = (this._holdSaves || 0) + 1
+    try {
+      return await this._openRefNow(ref, options)
+    } finally {
+      if (ahead) this._holdSaves--
+    }
+  }
+
+  async _openRefNow(ref, { text, left = false } = {}) {
     if (!this._canWrite()) return false
     const f = { store: ref.store, folder: ref.store === 'browser' ? null : (this.stores[ref.store]?.name ?? null), path: ref.path }
     // In blocks, the file may become blocks from its Python: the way back comes
     // in before the open file is left, never between leaving it and the swap,
-    // where edits made meanwhile would miss its save (offline, it opens as Python).
-    if (this.view !== 'python') await loadConverter()
+    // where edits made meanwhile would miss its save (offline, it opens as
+    // Python). An empty file needs none.
+    if (this.view !== 'python' && !(typeof text === 'string' && !text.trim())) {
+      await this._converterIn()
+      // Left already by the caller: what changed in the open file during the wait is saved to it.
+      if (left && this.openFile && (this.openFile.store !== f.store || this.openFile.path !== f.path)) await this._save(false)
+    }
     if (!left && !(await this._leaveFile())) return false
     const store = await this._storeFor(f, true)
     try {
@@ -2094,7 +2127,8 @@ export class App {
       ws.setMode('blocks')
       this._typedBack = { text, python: this._blocksPython() }
     } else {
-      const result = this.blocksFromPython(text)
+      // An empty file needs no converter to be no blocks.
+      const result = text.trim() || converterLoaded() ? this.blocksFromPython(text) : { ok: true, state: { blocks: { languageVersion: 0, blocks: [] } } }
       if (result.ok) {
         ws.setMode('blocks')
         ws.workspace.clear()

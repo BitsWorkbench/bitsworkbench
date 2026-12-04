@@ -38,6 +38,7 @@ export default {
 
   // The work area
   'blocks.hint': 'Drag blocks from the left to build your program!',
+  'blocks.loading': 'Getting the blocks ready…',
   'splitter.label': 'Resize panels. Use the arrow keys.',
   'side.hide': 'Hide the simulator and terminal, for more room to code',
   'side.show': 'Show the simulator and terminal',

@@ -33,6 +33,7 @@ export default {
 
   // El área de trabajo
   'blocks.hint': '¡Arrastra bloques desde la izquierda para armar tu programa!',
+  'blocks.loading': 'Preparando los bloques…',
   'splitter.label': 'Cambiar el tamaño de los paneles. Usa las flechas.',
   'side.hide': 'Ocultar el simulador y la terminal, para tener más espacio para programar',
   'side.show': 'Mostrar el simulador y la terminal',
