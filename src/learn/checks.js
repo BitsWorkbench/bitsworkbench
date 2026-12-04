@@ -118,7 +118,8 @@ const CLAUSED = new Set(['IfStatement', 'TryStatement', 'ForStatement', 'WhileSt
  * spellings of it (docs/mission-packs.md, "Checks"): a module's function called
  * through the module (`time.sleep(1)` for `sleep(1)`, when the program has
  * `import time`), and `import time` for `from time import sleep`, since blocks
- * write the first; and `x += 1` for `x = x + 1`, which blocks write too (but
+ * write the first; a `global` line naming more than the pattern's names, as a
+ * function's blocks write; and `x += 1` for `x = x + 1`, which blocks write too (but
  * not the other way round: a pattern `x += 1` asks for that spelling).
  */
 export function same(p, n) {
@@ -129,6 +130,7 @@ export function same(p, n) {
     return update !== null && same(update, n)
   }
   if (p.name === 'ImportStatement' && importsWhole(p, n)) return true
+  if (p.name === 'ScopeStatement' && n.name === 'ScopeStatement') return namesAmong(p, n)
   if (p.name === 'CallExpression' && n.name === 'CallExpression') {
     const callee = calledThrough(p.children[0], n.children[0])
     if (callee !== null) return callee && argsSame(parts(p.children[1]), parts(n.children[1]))
@@ -159,6 +161,18 @@ function importsWhole(p, n) {
   if (p.children[0]?.name !== 'from' || n.children[0]?.name !== 'import') return false
   const module = p.children[1]?.text
   return n.children.some((c) => c.name === 'VariableName' && c.text === module)
+}
+
+/**
+ * `global a, b` in the pattern, a `global` line naming a and b among others in the program, in
+ * any order: a function made of blocks declares every variable it uses on one line. The same
+ * for `nonlocal`.
+ */
+function namesAmong(p, n) {
+  if (p.children[0]?.name !== n.children[0]?.name) return false
+  const names = new Set(n.children.filter((c) => c.name === 'VariableName').map((c) => c.text))
+  const wanted = p.children.filter((c) => c.name === 'VariableName')
+  return wanted.length > 0 && wanted.every((c) => names.has(c.text))
 }
 
 /** `x = x + e` as the update statement `x += e` it means, or null when it is not that shape. */
