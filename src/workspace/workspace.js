@@ -5,6 +5,7 @@
 import * as Blockly from 'blockly/core'
 import { toolboxFor, cuteTheme, generatePython } from '../blocks/index.js'
 import { t } from '../i18n/index.js'
+import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
 
 const STORAGE_KEY = 'opencodebot.project.v1'
 /**
@@ -75,16 +76,23 @@ export function fileNameFor(name, extension) {
 }
 
 export class BlockWorkspace extends EventTarget {
-  constructor(container, targetId = null) {
+  /**
+   * `palette(board)` says what the toolbox shows beyond the default
+   * (workspace/libraries.js PaletteChoice.paletteFor); left out, the default.
+   */
+  constructor(container, targetId = null, { palette = () => undefined } = {}) {
     super()
     this.targetId = targetId
+    this.paletteOf = palette
     this.name = DEFAULT_PROJECT_NAME
     /** 'blocks', or 'text' once the student starts typing Python. */
     this.mode = 'blocks'
     /** The typed program, used only in text mode. */
     this.pythonText = ''
+    const toolbox = this._toolbox()
+    this._toolboxDrawn = JSON.stringify(toolbox)
     this.workspace = Blockly.inject(container, {
-      toolbox: toolboxFor(targetId),
+      toolbox,
       theme: cuteTheme,
       renderer: 'zelos',
       trashcan: true,
@@ -136,14 +144,40 @@ export class BlockWorkspace extends EventTarget {
   setTarget(targetId) {
     if (targetId === this.targetId) return
     this.targetId = targetId
-    this.workspace.updateToolbox(toolboxFor(targetId))
+    this._updateToolbox()
     this.dispatchEvent(new CustomEvent('change'))
   }
 
   /** Build the toolbox again for the same board (its flavor changed: device/flavor.js). */
   refreshToolbox() {
-    this.workspace.updateToolbox(toolboxFor(this.targetId))
+    this._updateToolbox()
     this.dispatchEvent(new CustomEvent('change'))
+  }
+
+  /**
+   * Draw the toolbox again if what it shows changed (a library switched on or
+   * off, a drawer opened), with the category that was open still open.
+   */
+  refreshPalette() {
+    const next = this._toolbox()
+    if (JSON.stringify(next) === this._toolboxDrawn) return
+    const toolbox = this.workspace.getToolbox()
+    const open = toolbox?.getSelectedItem()?.getId?.()
+    this._updateToolbox(next)
+    const item = open && toolbox.getToolboxItemById(open)
+    if (item?.isVisible?.()) toolbox.setSelectedItem(item)
+  }
+
+  /** The toolbox for the board, with what the palette shows beyond the default. */
+  _toolbox() {
+    return toolboxFor(this.targetId, this.paletteOf(this.targetId))
+  }
+
+  _updateToolbox(next = this._toolbox()) {
+    this._toolboxDrawn = JSON.stringify(next)
+    this.workspace.updateToolbox(next)
+    // Hidden categories (the CodeTrek) come back hidden: their owners show them again.
+    this.dispatchEvent(new CustomEvent('toolbox'))
   }
 
   clear() {
@@ -307,7 +341,9 @@ export class BlockWorkspace extends EventTarget {
    * Bring back the saved project. The saved project, when it opens, is always
    * the one used. One this version cannot open is never written over: it is
    * kept as a copy, and `unopened` says why ('newer': saved by a newer version,
-   * so nothing may be written from this page until it reloads; 'broken': no
+   * so nothing may be written from this page until it reloads; 'missing': its
+   * blocks need a library whose part did not load (offline, or a page left on
+   * an old build), so the same until it reloads; 'broken': no
    * version opens it, so nothing is written until the student starts over).
    * With nothing saved, the newest copy this version opens is brought back
    * (`restoredCopy`, its key: the app lets it go once it is saved again).
@@ -340,7 +376,7 @@ export class BlockWorkspace extends EventTarget {
     return false
   }
 
-  /** Load a saved project's text: null when it opened, else why not ('newer' or 'broken'). Nothing is saved meanwhile. */
+  /** Load a saved project's text: null when it opened, else why not ('newer', 'missing' or 'broken'). Nothing is saved meanwhile. */
   tryLoad(raw) {
     const was = this.unopened
     // A load that stops halfway must not be saved as it stands.
@@ -349,7 +385,9 @@ export class BlockWorkspace extends EventTarget {
       this.loadProject(JSON.parse(raw))
       return null
     } catch (err) {
-      return fromNewerVersion(err) ? 'newer' : 'broken'
+      if (!fromNewerVersion(err)) return 'broken'
+      // Blocks this version has, in a library whose part did not load: not a newer version's (blocks/libraries.js).
+      return librariesIn(raw).some((id) => !loadedLibrary(id)) ? 'missing' : 'newer'
     } finally {
       this.unopened = was
     }

@@ -20,6 +20,7 @@
 import * as Blockly from 'blockly/core'
 import { tree, statementsOf, lineAt, unwrap } from './tree.js'
 import { patternsFor } from './patterns.js'
+import { loadedIds } from '../blocks/libraries.js'
 import { pythonGenerator } from 'blockly/python'
 import { generatePython, DEVICE_IMPORT, BANNER } from '../blocks/generate.js'
 import { BRAND } from '../brand.js'
@@ -29,8 +30,9 @@ import { endOfLineData } from '../blocks/comments.js'
 
 const cache = new Map()
 function patterns(targetId) {
-  // A MicroPython / CircuitPython board's blocks write the Python of its flavor.
-  const key = `${targetId}:${flavorOf(targetId)}`
+  // A MicroPython / CircuitPython board's blocks write the Python of its flavor;
+  // a library's blocks have their way back once its part has loaded.
+  const key = `${targetId}:${flavorOf(targetId)}:${loadedIds()}`
   if (!cache.has(key)) cache.set(key, patternsFor(targetId))
   return cache.get(key)
 }

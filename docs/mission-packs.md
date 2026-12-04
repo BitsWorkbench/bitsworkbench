@@ -34,7 +34,7 @@ once a pack is in use.
 
 | Field | Required | What it is |
 |---|---|---|
-| `format` | yes | `1`. A pack with a higher number needs a newer BitsWorkbench. |
+| `format` | yes | `1`, or `2` for a pack that uses `palette` (below). A pack with a higher number than the app reads is refused with "needs a newer BitsWorkbench", so a pack written for this version says so plainly in an older one instead of failing on a field it does not know. |
 | `id`, `title`, `brief` | yes | Text. |
 | `overview`, `complete` | no | Markdown. |
 | `board` | yes | `codebot`, `codex` or `codeair`: the board an objective runs on unless it names its own. The student runs it in the simulator or on a board over USB. |
@@ -119,6 +119,44 @@ mode and as a card of Python in Python mode. A chunk's imports go in once at the
 program, wherever it is dropped; in blocks they are the blocks' own business. A chunk's
 `pass  # TODO: ...` lines are "to do" blocks, and stay "to do" blocks through the round trip.
 Dragging a chunk in (or clicking its card) is the `trek-used` event.
+
+## The palette
+
+A beginner sees the same short palette in every mission: the board's categories and Python's
+basics. Blocks for later wait in **libraries**, each a category of its own with the Python
+module it imports (Random, with `random.randrange`), and in **"more" drawers** at the end of a
+library's category. A student switches a library on with **Add a library**, at the foot of
+both palettes, or by importing it in their Python; a pack, a mission or an objective can switch
+libraries on with its `palette` field, which needs `"format": 2`:
+
+```json
+{
+  "id": "LCX_Spinner",
+  "title": "Game Spinner",
+  "palette": { "libraries": ["random"], "more": ["random"], "only": null },
+  "flow": []
+}
+```
+
+| Field | What it is |
+|---|---|
+| `libraries` | Library ids, switched on in both palettes while any step of the mission is open. |
+| `more` | Category ids whose "more" drawer opens already open. The student can still close it. |
+| `only` | A list of category ids to show and no others (the CodeTrek always shows), for a quiz or a first lesson that wants a palette of a few blocks. A category named here that is a library is switched on. `null` undoes an `only` given above it. |
+
+Every field is optional, and `palette` may sit on the pack (for all its missions), on a mission,
+and on an objective or a journey: a step's libraries and drawers add to its mission's, and its
+mission's to the pack's; `only` is the nearest one given. When the mission closes, its libraries
+go away again, unless the student added them or the program uses them: a library stays while
+its blocks are in the program, or while the student's Python imports its module, and goes when
+they are deleted. An import the app writes itself (Math's random integer block writes
+`import random`) is not the student's and switches nothing on.
+
+The ids are BitsWorkbench's, one registry per board (`src/blocks/libraries.js`): today `random`,
+on every board. A pack naming a library its board does not have, a `more` drawer its board does
+not have, or an `only` category its board does not have still opens: that name is left out, and
+the console says which one and where, so a pack and the app can move separately. A
+misspelt field, or a value of the wrong shape, is an error like any other.
 
 ## Journeys
 

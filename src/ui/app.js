@@ -28,6 +28,8 @@ import { Learn, DEMO_PACK, DEMO_BOARD, comingSoon } from '../learn/learn.js'
 import { packOpens } from '../learn/open-packs.js'
 import { fileOf } from '../learn/journey/journey.js'
 import { installCodeTrek } from '../learn/trek-blocks.js'
+import { PaletteChoice, installLibraries } from '../workspace/libraries.js'
+import { librariesIn, loadLibraries, loadedLibrary, libraryOf } from '../blocks/libraries.js'
 import { trekSnippets } from '../learn/trek.js'
 import { installPaletteSize } from './palette-size.js'
 import { HelpDrawer } from './help-drawer.js'
@@ -93,7 +95,10 @@ export class App {
     this.pickedTarget = localStorage.getItem(PICKED_DEVICE) || null
 
     installValuePrompt()
-    this.workspace = new BlockWorkspace($('blockly-root'), this.pickedTarget)
+    // The libraries both palettes show beyond the default, and their open "more" drawers.
+    this.paletteChoice = new PaletteChoice()
+    this.workspace = new BlockWorkspace($('blockly-root'), this.pickedTarget, { palette: (board) => this.paletteChoice.paletteFor(board) })
+    installLibraries(this.workspace, this.paletteChoice)
     // The student's own saved Python blocks, in this browser, for every project.
     this.myBlocks = createMyBlocksStore()
     installMyBlocks(this.workspace.workspace, this.myBlocks, {
@@ -114,6 +119,7 @@ export class App {
       program: () => this._currentPython(),
       connectedProgram: () => this._connectedPython(),
       onTrek: (trek) => this._showTrek(trek),
+      onPalette: (palette) => this.paletteChoice.setMission(palette, this.workspace.targetId),
       blocksFromPython: (python, board) => pythonToBlocks(python, board),
       toPython: () => this.workspace.mode === 'text' || this._toText(),
       blocks: this.workspace,
@@ -1289,8 +1295,15 @@ export class App {
       trek: () => (this.trek ? trekSnippets(this.trek) : []),
       used: (snippet) => snippet.trek && this.learn.event('trek-used'),
       opened: (id) => this.learn.event('palette', id),
+      choice: this.paletteChoice,
     })
     this.myBlocks.addEventListener('change', () => this.palette.refresh())
+    this.paletteChoice.addEventListener('change', () => this.palette.refresh())
+    // A library added while its part cannot load (offline): it is not kept, and the student is told.
+    this.paletteChoice.addEventListener('unavailable', (e) => {
+      const name = t(libraryOf(this.workspace.targetId, e.detail)?.name || e.detail)
+      toast({ kind: 'error', title: t('library.unavailableTitle', { name }), detail: t('library.unavailableDetail') })
+    })
     $('btn-view').addEventListener('click', () => this._toggleView())
     this.workspace.addEventListener('mode', () => this._showMode())
   }
@@ -1325,6 +1338,7 @@ export class App {
 
   async _missionFileNow({ folder, file, code = null, ours = [], carry = false }) {
     if (!this._canWrite()) return false
+    if (code !== null) await this._librariesFor(code)
     // A program blocks cannot show is not loaded in blocks: nothing changes.
     if (code !== null && this.workspace.mode !== 'text' && !this.blocksFromPython(code).ok) {
       toast({ kind: 'error', title: t('missionFile.failed', { name: file }) })
@@ -1466,6 +1480,16 @@ export class App {
     return true
   }
 
+  /**
+   * Load the libraries a program or a project needs (its Python's imports, a
+   * project's blocks) before it becomes blocks: a library's blocks and their
+   * way back from Python come with its part (blocks/libraries.js).
+   */
+  _librariesFor(text) {
+    // Resolves to the ids of those that could not load.
+    return loadLibraries(librariesIn(text))
+  }
+
   /** Python as blocks for the picked board: { ok, state } or { ok: false, line }. */
   blocksFromPython(text) {
     return pythonToBlocks(text, this.workspace.targetId)
@@ -1504,8 +1528,11 @@ export class App {
    * not parse).
    */
   _toggleView() {
-    if (this.workspace.mode === 'text') this._toBlocks()
-    else this._toText()
+    if (this.workspace.mode !== 'text') return this._toText()
+    // A library the Python imports whose part is still on its way: blocks once it is in.
+    const needed = librariesIn(this.workspace.pythonText).filter((id) => !loadedLibrary(id))
+    if (!needed.length) return this._toBlocks()
+    return loadLibraries(needed).then(() => this.workspace.mode === 'text' && this._toBlocks())
   }
 
   /** Make the screen match the mode: Python is the Python view, blocks the blocks. */
@@ -1757,7 +1784,7 @@ export class App {
   /** False, and says why, where nothing may be written from this page. */
   _canWrite() {
     if (this.workspace.unopened) {
-      toast({ kind: 'warn', title: t('unopened.offTitle'), detail: t(this.workspace.unopened === 'newer' ? 'unopened.newerOff' : 'unopened.brokenOff') })
+      toast({ kind: 'warn', title: t('unopened.offTitle'), detail: t({ newer: 'unopened.newerOff', missing: 'unopened.missingOff' }[this.workspace.unopened] || 'unopened.brokenOff') })
       return false
     }
     if (!this._readOnly) return true
@@ -1784,11 +1811,14 @@ export class App {
   /**
    * The saved program could not be opened here: a card over the program says
    * so and stays. Saved by a newer version: reload (offline, once back online).
+   * A part of the app it needs did not load: check the connection and reload.
    * Opened by no version: start over, its copy kept.
    */
   _showUnopened(why) {
     if (why === 'newer') {
       this._unopenedCard('unopened.title', t('unopened.detail'), { label: t('unopened.reload'), run: () => location.reload() })
+    } else if (why === 'missing') {
+      this._unopenedCard('unopened.missingTitle', t('unopened.missingDetail'), { label: t('unopened.reload'), run: () => location.reload() })
     } else if (this.workspace.copyKept) {
       this._unopenedCard('unopened.brokenTitle', t('unopened.brokenDetail'), this._startOverAction())
     } else {
@@ -2007,18 +2037,31 @@ export class App {
     this._typedBack = null
     this._saveFailed = false
     const ws = this.workspace
-    const layout = this._layoutFor(f, text)
+    const kept = this._layoutFor(f, text)
+    const missing = await this._librariesFor(`${text}\n${JSON.stringify(kept || null)}`)
+    // Blocks of a library whose part did not load cannot be laid out: the file opens from its Python instead.
+    let layout = kept && !librariesIn(JSON.stringify(kept)).some((id) => missing.includes(id)) ? kept : null
+    // The blocks as the file was left; on a layout that will not load, none: never a half-loaded canvas under an open file.
+    const laidOut = () => {
+      try {
+        Blockly.serialization.workspaces.load(layout, ws.workspace)
+        return true
+      } catch (err) {
+        console.warn('layout', err)
+        ws.workspace.clear()
+        layout = null
+        return false
+      }
+    }
     this._setOpenFile({ ...f, saved: text })
     if (this.view === 'python') {
       // The blocks behind it, for the way back: as it was left, or none yet.
-      if (layout) Blockly.serialization.workspaces.load(layout, ws.workspace)
-      else ws.workspace.clear()
+      if (!layout || !laidOut()) ws.workspace.clear()
       ws.setMode('text', text)
       this.pythonEditor.value = text
       this.pythonEditor.focus()
-    } else if (layout) {
+    } else if (layout && laidOut()) {
       ws.setMode('blocks')
-      Blockly.serialization.workspaces.load(layout, ws.workspace)
       this._typedBack = { text, python: this._blocksPython() }
     } else {
       const result = this.blocksFromPython(text)
@@ -2568,6 +2611,7 @@ export class App {
    * that is taken, in the store the open file is in.
    */
   async _openAsNewFile(project, name) {
+    await this._librariesFor(JSON.stringify(project))
     if (!(await this._leaveFile())) return false
     const ws = this.workspace
     const f = this.openFile

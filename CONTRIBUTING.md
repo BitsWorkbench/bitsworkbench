@@ -104,6 +104,45 @@ A beginner sees the dropdown they always did; a variable can go in its place.
 - **Emoji earn their place.** One at the start of a label helps a young or
   pre-literate student find a block. Two is clutter.
 
+## Adding a library
+
+A block a beginner does not need on day one goes in a library, not in the
+default palette (docs/mission-packs.md, "The palette").
+
+**A library loads on demand.** The first visit carries only its registry
+entry; its blocks, their Python, their words and its toolbox entries are a
+part of their own, loaded the first time something switches it on (Add a
+library, an import in the student's Python, a pack's `palette`, a saved
+program with its blocks). That way the first visit's download budget
+(`tests/lazy-parts.mjs`) does not grow with each library. So nothing outside
+the library's own file may import it, and its file imports nothing: it is
+handed what it needs.
+
+To add one:
+
+1. Give it an entry in `LIBRARIES` in `src/blocks/libraries.js`: its id, its
+   category's name (a string key), its colour, the Python modules whose import
+   switches it on, the boards that have it, its block types, and
+   `load: () => import('./libraries/<id>.js')`. The id is also its category's
+   id and its colour's name, so it must be no board's category id, and its
+   colour no other category's (`tests/libraries.mjs` checks).
+2. Write `src/blocks/libraries/<id>.js` (`random.js` is the Random library's),
+   with no imports. It exports `strings` (`{ en: {...}, es: {...} }`: each
+   block's `block.<type>.message0` and `block.<type>.tooltip`), `install(kit)`
+   (defines its blocks with `kit.defineBlocks`, `kit.value` and `kit.Order`, as
+   any other block is defined), `contents` (its category's toolbox entries) and
+   `more` (its "more" drawer's).
+3. Add its name to `src/i18n/en.js` and `src/i18n/es.js`: `cat.<id>` and
+   `cat.<id>.about` (one line for Add a library). These two are in the first
+   visit, so the list can name a library before it loads.
+
+Both palettes, the way back from Python, Add a library and a mission's
+`palette` field then all know it, once it loads.
+
+A variant of a block already in a library (a value input where the block has
+a field, a rarer form) goes in that library's `more`, so the category reads
+the same until the student opens the drawer.
+
 ## Adding a whole new board
 
 1. Add it to `src/device/targets.js` with its USB vendor and product ids and

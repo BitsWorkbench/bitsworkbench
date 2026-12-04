@@ -192,6 +192,9 @@ export default {
   'unopened.title': 'Your saved program needs the newest {app}',
   'unopened.detail': 'A newer version of {app} saved it, and it is kept safe in this browser. Saving, files and Run are off on this page so nothing writes over it. Reload the page to get the newest version and your program. Offline, reload once you are back online: until then this page is the version you have.',
   'unopened.reload': 'Reload',
+  'unopened.missingTitle': 'Part of {app} did not load',
+  'unopened.missingDetail': 'Your program is kept safe in this browser. Check your connection, then reload the page. Saving, files and Run are off on this page until then, so nothing writes over it.',
+  'unopened.missingOff': 'Part of {app} did not load: check your connection, then reload the page.',
   'unopened.brokenTitle': 'Your saved program could not be opened',
   'unopened.brokenDetail': 'It may have been cut off or damaged. A copy of it is kept in this browser. Saving, files and Run are off until you start over.',
   'unopened.startOver': 'Start over (your copy is kept)',
@@ -226,6 +229,8 @@ export default {
   'palette.hint': 'Drag it into your program, or press Enter to add it where the cursor is.',
   'palette.smaller': 'Make the palette smaller',
   'palette.bigger': 'Show the palette’s names',
+  'palette.more': 'More ▾',
+  'palette.fewer': 'Fewer ▴',
   // The Python editor's own panels (find and replace, folding)
   'editor.find': 'Find',
   'editor.replace': 'Replace',
@@ -518,6 +523,17 @@ export default {
   'cat.fly': '🚁 Fly',
   'cat.pins': '📌 Pins',
   'cat.basics': '🧩 Basics',
+  // Libraries (blocks/libraries.js): a category each, off until something switches it on.
+  'cat.addLibrary': '➕ Add a library',
+  'cat.random': '🎲 Random',
+  'cat.random.about': 'Random numbers, from Python’s random module.',
+  'library.unavailableTitle': '{name} did not load',
+  'library.unavailableDetail': 'Check your connection, then try again.',
+  'library.add': 'Add {name}',
+  'library.remove': 'Remove {name}',
+  'library.inUse': 'Your program uses it, so it stays.',
+  'library.forMission': 'This mission uses it.',
+  'library.none': 'This board has no libraries yet.',
 
   // Starter programs
   'starter.hello': 'Hi there!',

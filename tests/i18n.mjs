@@ -90,7 +90,8 @@ test('every key the code uses is in English', () => {
 // (src/blocks/define.js fills them in by type).
 test('every block has its words, and every block string has a block', () => {
   const types = new Set()
-  for (const f of fs.readdirSync('src/blocks')) {
+  // A library's blocks are in libraries/, with their words in their part (checked below).
+  for (const f of fs.readdirSync('src/blocks').filter((f) => f.endsWith('.js'))) {
     for (const m of fs.readFileSync(path.join('src/blocks', f), 'utf8').matchAll(/^ {6}type: '(\w+)',$/gm)) types.add(m[1])
   }
   assert.ok(types.size > 50, `found ${types.size} block types`)
@@ -109,6 +110,26 @@ const marks = (v) =>
     .map((m) => m[0])
     .sort()
     .join(' ')
+
+// A library's blocks carry their own words, in its part (src/blocks/libraries.js):
+// each block its words in English and in each language, and no word for a block it has not.
+const { LIBRARIES } = await import('../src/blocks/libraries.js')
+for (const lib of LIBRARIES) {
+  test(`library ${lib.id}: its name, and its blocks' words in its part`, async () => {
+    assert.ok(lib.name in en && `${lib.name}.about` in en, `${lib.name} and ${lib.name}.about in en.js`)
+    const { strings } = await lib.load()
+    const keys = (table) => Object.keys(table || {})
+    const wanted = lib.blocks.flatMap((type) => [`block.${type}.message0`, `block.${type}.tooltip`])
+    assert.deepEqual(wanted.filter((k) => !(k in strings.en)), [], 'its blocks with no words in English')
+    assert.deepEqual(keys(strings.en).filter((k) => !lib.blocks.includes(k.split('.')[1])), [], 'words for blocks it has not')
+    for (const lang of LANGUAGES.filter((l) => l !== 'en')) {
+      assert.deepEqual(keys(strings[lang]).filter((k) => !(k in strings.en)), [], `${lang}: keys English has not`)
+      assert.deepEqual(wanted.filter((k) => !(k in (strings[lang] || {}))), [], `${lang}: its blocks with no words`)
+      assert.deepEqual(keys(strings[lang]).filter((k) => marks(strings[lang][k]) !== marks(strings.en[k])), [], `${lang}: the same placeholders as English`)
+    }
+    assert.ok(!JSON.stringify(strings).includes('\u2014'), 'no em dashes')
+  })
+}
 for (const lang of LANGUAGES.filter((l) => l !== 'en')) {
   const table = (await import(`../src/i18n/${lang}.js`)).default
   test(`${lang}: every key is one English has`, () => {

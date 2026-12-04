@@ -40,6 +40,8 @@ export function installCodeTrek(blockWorkspace, { used }) {
     if (trek) contents = flyoutOf(trek, board)
     showIt()
   })
+  // The toolbox drawn again (a library switched on): the category comes back hidden.
+  blockWorkspace.addEventListener('toolbox', () => showIt())
 
   // A chunk dragged out is the student's own blocks from then on.
   workspace.addChangeListener((e) => {

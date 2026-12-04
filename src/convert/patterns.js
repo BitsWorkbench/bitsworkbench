@@ -15,6 +15,7 @@
 import * as Blockly from 'blockly/core'
 import { pythonGenerator, Order } from 'blockly/python'
 import { toolboxFor } from '../blocks/index.js'
+import { FULL_PALETTE } from '../blocks/toolbox.js'
 import { resetNeeds, setFlavor } from '../blocks/context.js'
 import { flavorOf } from '../device/flavor.js'
 import { omittable, signatureOf, aliasesOf } from '../blocks/define.js'
@@ -105,11 +106,15 @@ const CUSTOM_ITEMS = {
   ],
 }
 
-/** Every block in a board's toolbox, once per type and extra state. */
+/**
+ * Every block in a board's toolbox, once per type and extra state: every
+ * library's too, switched on or not, so a library's Python always comes back
+ * as its blocks (and its import then switches it on: workspace/libraries.js).
+ */
 function toolboxItems(targetId) {
   const seen = new Set()
   const out = []
-  for (const entry of toolboxFor(targetId).contents) {
+  for (const entry of toolboxFor(targetId, FULL_PALETTE).contents) {
     for (const item of entry.contents || CUSTOM_ITEMS[entry.custom] || []) {
       if (item.kind !== 'block') continue
       const key = item.type + JSON.stringify(item.extraState || {})

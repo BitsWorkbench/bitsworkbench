@@ -10,11 +10,24 @@
  * changes are told to `onChange`, for the class (classroom/classroom.js).
  */
 import { readPack, readRest, joinRest, PackError } from './pack.js'
+import { loadLibraries } from '../blocks/libraries.js'
+import { categoriesOf } from '../blocks/toolbox.js'
 
 const DB = 'opencodebot-learn'
 const PACKS = 'packs' // { id, text, rest? }
 const PLACES = 'places' // { id, mission, step }
 const DONE = 'done' // { key: 'pack/objective', goals: [met?] }
+
+/** A pack, after saying in the console what its palette names that this app leaves out (palette-warnings.js, loaded then). */
+function warned(pack) {
+  if (pack.palette || pack.missions.some((m) => m.palette || m.flow.some((s) => s.palette))) {
+    const named = [pack, ...pack.missions, ...pack.missions.flatMap((m) => m.flow)].flatMap((p) => [...(p.palette?.libraries || []), ...(p.palette?.more || []), ...(p.palette?.only || [])])
+    Promise.all([import('./palette-warnings.js'), loadLibraries(named)])
+      .then(([{ paletteWarnings }]) => paletteWarnings(pack, categoriesOf).forEach((w) => console.warn(`${pack.id}: ${w}`)))
+      .catch(() => {})
+  }
+  return pack
+}
 
 export class Library {
   /**
@@ -63,13 +76,13 @@ export class Library {
       if (!entry) throw new PackError([`this is the rest of pack ${rest.id}: open the pack itself first`])
       const pack = joinRest(readPack(this.words(entry.text)), rest)
       await tx(PACKS, 'readwrite', (s) => s.put({ ...entry, rest: text }))
-      return pack
+      return warned(pack)
     }
     const pack = readPack(this.words(text))
     const old = await tx(PACKS, 'readonly', (s) => s.get(pack.id))
     const entry = { id: pack.id, text, ...(old?.rest ? { rest: old.rest } : {}) }
     await tx(PACKS, 'readwrite', (s) => s.put(entry))
-    return this._joined(entry)
+    return warned(await this._joined(entry))
   }
 
   /** Whether a pack is kept, and with its rest: { pack, rest } (each true or false). */

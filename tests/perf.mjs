@@ -18,7 +18,7 @@ import path from 'node:path'
 import { chromium } from 'playwright'
 
 const BUDGET = {
-  firstKB: 600,         // first visit, gzip: the app, Blockly, the terminal, fonts
+  firstKB: 602,         // first visit, gzip: the app, Blockly, the terminal, fonts. 602 KB: the library mechanism (Dec 4); a library adds only its manifest entry
   firstLoadMs: 3000,    // to the page's load event
   simKB: 1400,          // the simulator's start, gzip: MicroPython, the room, the model
   simStartMs: 5000,     // Simulate pressed to ready
