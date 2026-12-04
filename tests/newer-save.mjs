@@ -98,7 +98,7 @@ const settle = (promise, ms = 5000) => Promise.race([promise.catch(() => 'error'
 const stored = (key, p = page) => p.evaluate((k) => localStorage.getItem(k), key)
 const copies = (p = page) => p.evaluate((prefix) => Object.keys(localStorage).filter((k) => k.startsWith(prefix)).sort().map((k) => localStorage.getItem(k)), COPY)
 const card = () => page.evaluate(() => { const c = document.getElementById('save-unopened'); return c && !c.hidden ? c.textContent.replace(/\s+/g, ' ').trim() : '' })
-const file = (path) => page.evaluate((p) => window.openCodeBot.stores.browser.read(p).catch(() => null), path)
+const file = (path) => (path ? page.evaluate((p) => window.openCodeBot.stores.browser.read(p).catch(() => null), path).catch(() => null) : Promise.resolve(null))
 const files = () => page.evaluate(async () => (await window.openCodeBot.stores.browser.list('')).map((e) => e.name))
 
 console.log('Saved by a newer version')
@@ -183,6 +183,75 @@ check(enables(await stored(KEY)) === 2 && (await copies()).length === 0, 'with n
 await open({ [KEY]: project(1), [`${COPY}1000`]: newerBlock })
 await work()
 check(JSON.stringify(await copies()) === JSON.stringify([newerBlock]) && enables(await stored(KEY)) === 2, 'a copy this version cannot open either stays, and the saved program works as usual')
+
+// The copy key the first version of this guard used: the same rule holds for it.
+await open({ [KEY]: project(5), [`${COPY}v1`]: project(2) })
+check(enables(await stored(KEY)) === 5 && (await files()).some((n) => /recovered/.test(n)) && (await copies()).length === 0, 'a copy under the first key (unopened.v1) never goes over newer work either')
+
+// With a file open, a copy is never brought back in place: its Python would go over the file's.
+const work3 = 'print("student work")\n'
+await open({ [`${COPY}1000`]: project(3), [OPEN_FILE]: JSON.stringify({ store: 'browser', folder: null, path: 'my_program.py', saved: work3 }) }, { 'my_program.py': work3 })
+await page.evaluate(() => {
+  Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+  document.dispatchEvent(new Event('visibilitychange'))
+})
+await page.waitForTimeout(1500)
+const kept3 = (await files()).find((n) => /recovered/.test(n))
+const mine = await file('my_program.py')
+check(/student work/.test(mine) && enables(mine) === 0 && !!kept3 && enables(await file(kept3)) === 3 && (await copies()).length === 0, `with nothing saved and my_program.py open, the copy is a file of its own (${kept3}), the open file untouched`)
+
+console.log('The format version')
+await open({ [KEY]: project(1) })
+await work()
+check(JSON.parse(await stored(KEY)).formatVersion >= 1, 'every save carries the format version')
+const newerField = JSON.stringify({ ...JSON.parse(project(1)), formatVersion: 99 }).replace('"type":"codebot_motors_enable"', '"type":"codebot_motors_enable","fields":{"SPEED":"FAST"}')
+await open({ [KEY]: newerField })
+await work()
+check((await stored(KEY)) === newerField && /newest/.test(await card()), 'a save of a newer format (a field this version lacks) is not opened, and never written over')
+
+console.log('Start over only once the damaged save is safe')
+const damaged = (i) => project(1).slice(0, 100) + i
+const eight = Object.fromEntries([...Array(8)].map((_, i) => [`${COPY}${1000 + i}`, damaged(i)]))
+await open({ ...eight, [KEY]: damaged(99) })
+await page.waitForTimeout(800)
+const asFile = (await files()).find((n) => /damaged/.test(n))
+check(!!asFile && (await file(asFile)) === damaged(99) && /Files/.test(await card()) && /Start over/.test(await card()), `with no room for a ninth copy, its text is kept as a file (${asFile}) before Start over is offered`)
+await page.click('#save-unopened button', { timeout: 3000 }).catch(() => {})
+await work()
+check((await file(asFile)) === damaged(99), '  and Start over leaves that file')
+
+// Storage too full for any copy: the same, as a file.
+for (const [what, script, wantFile] of [
+  ['storage full for a copy', `(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (String(k).startsWith('${COPY}')) throw new DOMException('full', 'QuotaExceededError'); return set.call(this, k, v) } })()`, true],
+  ['no room for a copy or a file', `(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (String(k).startsWith('${COPY}')) throw new DOMException('full', 'QuotaExceededError'); return set.call(this, k, v) }; const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (v, k) { if (/damaged|dañado/.test(JSON.stringify(v))) throw new DOMException('full', 'QuotaExceededError'); return put.call(this, v, k) } })()`, false],
+]) {
+  await context.close()
+  context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true })
+  await context.addInitScript(script)
+  page = await context.newPage()
+  await open({ [KEY]: damaged(7) })
+  await page.waitForTimeout(800)
+  check((await copies()).length === 0, `${what}: no copy could be kept`)
+  if (wantFile) {
+    const f = (await files()).find((n) => /damaged/.test(n))
+    check(!!f && (await file(f)) === damaged(7) && /Start over/.test(await card()), `  its text is kept as a file (${f}), then Start over is offered`)
+  } else {
+    const said = await card()
+    check(/Download it/.test(said) && !/Start over \(/.test(said), `  Start over is not offered; Download it is ("${said.slice(0, 40)}...")`)
+    await work()
+    check((await stored(KEY)) === damaged(7), '  and nothing is saved over it')
+    const got = page.waitForEvent('download', { timeout: 5000 }).then((d) => d.suggestedFilename(), () => null)
+    await page.click('#save-unopened button', { timeout: 3000 }).catch(() => {})
+    const name = await got
+    check(!!name && /Start over/.test(await card()), `  once downloaded (${name}), Start over is offered`)
+    await page.click('#save-unopened button', { timeout: 3000 }).catch(() => {})
+    await work()
+    check((await stored(KEY)) !== damaged(7) && enables(await stored(KEY)) >= 1, '  and after it the work saves as usual')
+  }
+}
+await context.close()
+context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+page = await context.newPage()
 
 console.log('Two tabs')
 await open({ [KEY]: project(5) })

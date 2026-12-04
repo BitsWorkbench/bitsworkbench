@@ -25,9 +25,28 @@ function readStorage(key) {
   }
 }
 
-/** A load error from a newer version's save: a block type or a slot this version does not have. */
+/**
+ * The blocks' format, stamped on every saved project (`formatVersion`). A
+ * version that finds a newer one than it knows does not open the project
+ * (restore keeps it, untouched): its blocks may hold a field, a slot or a
+ * dropdown choice this version would drop without a word.
+ *
+ * BUMP IT whenever a block gains or loses a field, an input or a dropdown
+ * choice, or a saved value comes to mean something else (CONTRIBUTING.md,
+ * "Adding a block"). Projects saved before it existed are format 0.
+ */
+export const PROJECT_FORMAT_VERSION = 1
+
+/** A project from a version newer than this one (loadProject). */
+class NewerProjectError extends Error {}
+
+/** A load error from a newer version's save: a newer format, a block type or a slot this version does not have. */
 function fromNewerVersion(err) {
-  return err instanceof Blockly.serialization.exceptions.MissingConnection || /^Invalid block definition for type/.test(err?.message || '')
+  return (
+    err instanceof NewerProjectError ||
+    err instanceof Blockly.serialization.exceptions.MissingConnection ||
+    /^Invalid block definition for type/.test(err?.message || '')
+  )
 }
 export const DEFAULT_PROJECT_NAME = t('project.default')
 
@@ -250,6 +269,7 @@ export class BlockWorkspace extends EventTarget {
     return {
       format: 'opencodebot',
       version: 1,
+      formatVersion: PROJECT_FORMAT_VERSION,
       name: this.name,
       device: this.targetId,
       blocks: Blockly.serialization.workspaces.save(this.workspace),
@@ -259,6 +279,7 @@ export class BlockWorkspace extends EventTarget {
 
   loadProject(project) {
     if (!project?.blocks) throw new Error(t('openFailed.notProject'))
+    if (Number(project.formatVersion) > PROJECT_FORMAT_VERSION) throw new NewerProjectError(t('openFailed.newer'))
     if (project.device) this.setTarget(project.device)
     // Starter programs carry no name; keep whatever the student called it.
     if (project.name) this.name = cleanProjectName(project.name)
@@ -292,19 +313,24 @@ export class BlockWorkspace extends EventTarget {
    * (`restoredCopy`, its key: the app lets it go once it is saved again).
    * Copies are otherwise the app's to settle (copies, pythonOfCopy, dropCopy).
    */
-  restore() {
+  restore({ fileOpen = false } = {}) {
     const raw = readStorage(STORAGE_KEY)
     if (raw) {
       const why = this.tryLoad(raw)
       // (Its text as it was: a copy of it, kept by an older visit, can go.)
       if (!why) this.openedRaw = raw
       if (!why) return true
-      this.keepCopy(raw)
+      // `unopenedRaw`: the text kept; `copyKept`: whether a copy of it is stored for sure.
+      this.unopenedRaw = raw
+      this.copyKept = this.keepCopy(raw)
       this.unopened = why
       this.workspace.clear()
       this.dispatchEvent(new CustomEvent('unopened', { detail: why }))
       return false
     }
+    // A copy is brought back in place only where no file is open: its program would go over the file's.
+    // (With one open, the app makes the copy a file of its own: _settleCopies.)
+    if (fileOpen) return false
     for (const copy of this.copies().reverse()) {
       if (!this.tryLoad(copy.raw)) {
         this.restoredCopy = copy.key
@@ -343,10 +369,11 @@ export class BlockWorkspace extends EventTarget {
     return out.sort((a, b) => Number(a.key.slice(COPY_PREFIX.length)) - Number(b.key.slice(COPY_PREFIX.length)))
   }
 
-  /** Keep a save this version could not open, under a key of its own (once: the same text is kept already). */
+  /** Keep a save this version could not open, under a key of its own: true once a copy with this text is stored for sure. */
   keepCopy(raw) {
     const copies = this.copies()
-    if (copies.some((c) => c.raw === raw) || copies.length >= MAX_COPIES) return
+    if (copies.some((c) => c.raw === raw)) return true
+    if (copies.length >= MAX_COPIES) return false
     let at = Date.now()
     while (readStorage(COPY_PREFIX + at) !== null) at++
     try {
@@ -354,6 +381,8 @@ export class BlockWorkspace extends EventTarget {
     } catch {
       // storage full or blocked: the saved project is still there, not written over
     }
+    // Kept only if it reads back the same.
+    return readStorage(COPY_PREFIX + at) === raw
   }
 
   /** Whether a project is saved in this browser. */
@@ -392,7 +421,7 @@ export class BlockWorkspace extends EventTarget {
 
   /** Start over from a saved project no version opens (its copy is kept): saving works again. */
   startOver() {
-    if (this.unopened !== 'broken') return
+    if (this.unopened !== 'broken' || !this.copyKept) return
     this.unopened = null
     this.dispatchEvent(new CustomEvent('startover'))
   }

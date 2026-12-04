@@ -12,7 +12,11 @@ adds a line under **Unreleased**.
   page keeps a copy, writes nothing (no saving, no files, no Run) and says
   what to do: reload for the newest version, or start over with the copy
   kept. A copy a later version opens never goes over newer work: it becomes
-  a file of its own.
+  a file of its own. Every save now carries the blocks' format version, so
+  a later version whose blocks changed is recognised the same way (for
+  contributors: bump it with any block change, see CONTRIBUTING.md). A
+  program file left open with nothing else saved now opens, instead of
+  the starter program going over it.
 - More of the Mission Packs' Python opens as blocks. Take off, fly, turn,
   circle, a NeoPixel, a CodeAIR blue LED, a line sensor reading, a wheel
   encoder and one motor take a number or a variable in their slot, and still

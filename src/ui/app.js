@@ -174,11 +174,19 @@ export class App {
       if (!this.openFile) this._startFile()
       this.workspace.save()
     })
-    if (!this.workspace.restore() && this.pickedTarget) {
-      this.workspace.loadProject(STARTER_PROJECTS[this.pickedTarget] || { blocks: {} })
-    }
+    // (A file open: a kept copy is never brought back over it, workspace restore.)
+    const fileOpen = hasOpenFile()
+    const restored = this.workspace.restore({ fileOpen })
+    // Nothing saved, but a file open: the program is the file's, never the starter over it.
+    const fromFile = !restored && fileOpen && !this.workspace.unopened
+    const starter = () => this.pickedTarget && this.workspace.loadProject(STARTER_PROJECTS[this.pickedTarget] || { blocks: {} })
+    if (!restored && !fromFile) starter()
     // After the restore: bringing back the saved project does not close the open file.
     this._bindFiles()
+    // (A file with no program in it holds no work: the starter goes there, as before.)
+    if (fromFile && this.openFile) this._openRef(this.openFile, { left: true }).then((ok) => (ok && !this.workspace.isEmpty) || starter(), starter)
+    else if (fromFile) starter()
+    this._secureUnopened()
     this._showMode()
 
     this._greet()
@@ -1781,15 +1789,68 @@ export class App {
    * Opened by no version: start over, its copy kept.
    */
   _showUnopened(why) {
-    const card = $('save-unopened')
-    const newer = why === 'newer'
-    card.querySelector('h2').textContent = t(newer ? 'unopened.title' : 'unopened.brokenTitle')
-    card.querySelector('p').textContent = t(newer ? 'unopened.detail' : 'unopened.brokenDetail')
-    const button = card.querySelector('button')
-    button.textContent = t(newer ? 'unopened.reload' : 'unopened.startOver')
-    button.onclick = () => (newer ? location.reload() : this.workspace.startOver())
-    card.hidden = false
+    if (why === 'newer') {
+      this._unopenedCard('unopened.title', t('unopened.detail'), { label: t('unopened.reload'), run: () => location.reload() })
+    } else if (this.workspace.copyKept) {
+      this._unopenedCard('unopened.brokenTitle', t('unopened.brokenDetail'), this._startOverAction())
+    } else {
+      // No copy could be kept (storage full, or too many): Start over waits until the text is safe (_secureUnopened).
+      this._unopenedCard('unopened.brokenTitle', t('unopened.keeping'), null)
+    }
     this._refreshLock()
+  }
+
+  /** The card over the program: a title, words, and one action (or none). */
+  _unopenedCard(title, detail, action) {
+    const card = $('save-unopened')
+    card.querySelector('h2').textContent = t(title)
+    card.querySelector('p').textContent = detail
+    const button = card.querySelector('button')
+    button.hidden = !action
+    if (action) {
+      button.textContent = action.label
+      button.onclick = action.run
+    }
+    card.hidden = false
+  }
+
+  _startOverAction() {
+    return { label: t('unopened.startOver'), run: () => this.workspace.startOver() }
+  }
+
+  /**
+   * A saved program no version opens, of which no copy could be kept: before
+   * Start over may write over it, its text goes into a file in this browser,
+   * or failing that to the student as a download. Until one of them is done,
+   * the page stays as it is, writing nothing.
+   */
+  async _secureUnopened() {
+    const ws = this.workspace
+    if (ws.unopened !== 'broken' || ws.copyKept) return
+    const raw = ws.unopenedRaw
+    try {
+      // (Not in turn with saves: none run while the page is blocked, and a write
+      // that never answers must not hold up every save after Start over.)
+      const kept = (async () => {
+        const path = await this._freePath(this.stores.browser, '', t('unopened.damagedFile'))
+        await this.stores.browser.write(path, raw)
+        if ((await this.stores.browser.read(path)) !== raw) throw new Error('not written')
+        return path
+      })()
+      // A write that never answers (storage in trouble) counts as not written.
+      const path = await Promise.race([kept, new Promise((_, no) => setTimeout(() => no(new Error('no answer')), 5000))])
+      ws.copyKept = true
+      this._unopenedCard('unopened.brokenTitle', t('unopened.keptAsFile', { file: path }), this._startOverAction())
+    } catch {
+      this._unopenedCard('unopened.brokenTitle', t('unopened.noRoom'), {
+        label: t('unopened.download'),
+        run: () => {
+          download(t('unopened.damagedFile'), raw, 'text/plain')
+          ws.copyKept = true
+          this._unopenedCard('unopened.brokenTitle', t('unopened.downloaded', { file: t('unopened.damagedFile') }), this._startOverAction())
+        },
+      })
+    }
   }
 
   /**
@@ -2689,6 +2750,15 @@ function pythonName(typed) {
 /** Boards' names as a list: "CodeX and CodeAIR". */
 function deviceNames(ids) {
   return listOf(ids.map((id) => getTarget(id)?.name))
+}
+
+/** Whether a file is open (remembered from the last visit): the program is saved into it. */
+function hasOpenFile() {
+  try {
+    return !!JSON.parse(localStorage.getItem(OPEN_FILE))
+  } catch {
+    return false
+  }
 }
 
 function download(filename, contents, type) {
