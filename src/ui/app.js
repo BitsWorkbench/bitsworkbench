@@ -29,6 +29,7 @@ import { packOpens } from '../learn/open-packs.js'
 import { fileOf } from '../learn/journey/journey.js'
 import { installCodeTrek } from '../learn/trek-blocks.js'
 import { PaletteChoice, installLibraries } from '../workspace/libraries.js'
+import { librariesIn, loadLibraries, loadedLibrary } from '../blocks/libraries.js'
 import { trekSnippets } from '../learn/trek.js'
 import { installPaletteSize } from './palette-size.js'
 import { HelpDrawer } from './help-drawer.js'
@@ -1332,6 +1333,7 @@ export class App {
 
   async _missionFileNow({ folder, file, code = null, ours = [], carry = false }) {
     if (!this._canWrite()) return false
+    if (code !== null) await this._librariesFor(code)
     // A program blocks cannot show is not loaded in blocks: nothing changes.
     if (code !== null && this.workspace.mode !== 'text' && !this.blocksFromPython(code).ok) {
       toast({ kind: 'error', title: t('missionFile.failed', { name: file }) })
@@ -1473,6 +1475,15 @@ export class App {
     return true
   }
 
+  /**
+   * Load the libraries a program or a project needs (its Python's imports, a
+   * project's blocks) before it becomes blocks: a library's blocks and their
+   * way back from Python come with its part (blocks/libraries.js).
+   */
+  _librariesFor(text) {
+    return loadLibraries(librariesIn(text))
+  }
+
   /** Python as blocks for the picked board: { ok, state } or { ok: false, line }. */
   blocksFromPython(text) {
     return pythonToBlocks(text, this.workspace.targetId)
@@ -1511,8 +1522,11 @@ export class App {
    * not parse).
    */
   _toggleView() {
-    if (this.workspace.mode === 'text') this._toBlocks()
-    else this._toText()
+    if (this.workspace.mode !== 'text') return this._toText()
+    // A library the Python imports whose part is still on its way: blocks once it is in.
+    const needed = librariesIn(this.workspace.pythonText).filter((id) => !loadedLibrary(id))
+    if (!needed.length) return this._toBlocks()
+    return loadLibraries(needed).then(() => this.workspace.mode === 'text' && this._toBlocks())
   }
 
   /** Make the screen match the mode: Python is the Python view, blocks the blocks. */
@@ -2015,6 +2029,7 @@ export class App {
     this._saveFailed = false
     const ws = this.workspace
     const layout = this._layoutFor(f, text)
+    await this._librariesFor(`${text}\n${JSON.stringify(layout || null)}`)
     this._setOpenFile({ ...f, saved: text })
     if (this.view === 'python') {
       // The blocks behind it, for the way back: as it was left, or none yet.
@@ -2575,6 +2590,7 @@ export class App {
    * that is taken, in the store the open file is in.
    */
   async _openAsNewFile(project, name) {
+    await this._librariesFor(JSON.stringify(project))
     if (!(await this._leaveFile())) return false
     const ws = this.workspace
     const f = this.openFile

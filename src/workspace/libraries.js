@@ -12,8 +12,11 @@
  * - the open mission names it (docs/mission-packs.md, `palette`), for as long
  *   as one of its steps is open.
  * With none of these, the palette is the default a beginner always sees.
+ *
+ * A library's part loads when it is switched on (blocks/libraries.js
+ * loadLibraries), and its category shows once it has.
  */
-import { LIBRARIES, librariesFor, libraryOf, librariesImportedBy, librariesUsedBy } from '../blocks/libraries.js'
+import { LIBRARIES, librariesFor, libraryOf, librariesImportedBy, librariesUsedBy, librariesIn, loadLibraries, loadedLibrary, libraryLoads } from '../blocks/libraries.js'
 import { ADD_LIBRARY_ID, MORE_KEY } from '../blocks/toolbox.js'
 import { generatePython } from '../blocks/index.js'
 import { t } from '../i18n/index.js'
@@ -34,6 +37,8 @@ export class PaletteChoice extends EventTarget {
     this.mission = null
     /** Drawers the student opened (true) or closed (false), by category id. */
     this.drawers = new Map()
+    // A library's part in: its category can show.
+    libraryLoads.addEventListener('load', () => this.dispatchEvent(new CustomEvent('change')))
   }
 
   _read() {
@@ -53,11 +58,13 @@ export class PaletteChoice extends EventTarget {
     }
   }
 
-  /** Run `change` and say so if it changed what the palettes show. */
+  /** Run `change` and say so if it changed what the palettes show; load the parts of the libraries now on. */
   _changing(board, change) {
     const before = JSON.stringify(this.paletteFor(board))
     change()
-    if (JSON.stringify(this.paletteFor(board)) !== before) this.dispatchEvent(new CustomEvent('change'))
+    const after = this.paletteFor(board)
+    loadLibraries(after.libraries.filter((id) => !loadedLibrary(id)))
+    if (JSON.stringify(after) !== before) this.dispatchEvent(new CustomEvent('change'))
   }
 
   /** The libraries the student added for a board, that the board has. */
@@ -135,6 +142,34 @@ export class PaletteChoice extends EventTarget {
     const open = [...ids].filter((id) => (this.drawers.has(id) ? this.drawers.get(id) : !!this.mission?.more?.includes(id)))
     return { libraries, open, only: this.mission?.only || null }
   }
+}
+
+/**
+ * The libraries what this browser keeps needs, by id: the saved program, its
+ * kept copies and the files' layouts (anything in storage that names a
+ * library's blocks or imports its module), and the libraries the student
+ * added. The app loads them before it opens any of it, so nothing opens as
+ * blocks this version does not know.
+ */
+export function librariesKept() {
+  const ids = new Set()
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      const kept = localStorage.getItem(key) || ''
+      // The libraries added: { board: [id] }.
+      if (key === STORAGE_KEY) {
+        try {
+          Object.values(JSON.parse(kept) || {}).flat().forEach((id) => ids.add(String(id)))
+        } catch {
+          // not as this version keeps it: nothing added
+        }
+      } else librariesIn(kept).forEach((id) => ids.add(id))
+    }
+  } catch {
+    // storage blocked: nothing kept
+  }
+  return [...ids]
 }
 
 /**

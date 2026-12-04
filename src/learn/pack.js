@@ -8,7 +8,6 @@ import { riskyRegex } from './regex.js'
 import { BRAND } from '../brand.js'
 import { CAMERA_MODES } from '../sim/kinds.js'
 import { libraryOf } from '../blocks/libraries.js'
-import { toolboxFor, FULL_PALETTE } from '../blocks/toolbox.js'
 
 /**
  * The newest format this build reads. A pack says the format it is written
@@ -278,7 +277,7 @@ class Checker {
   /**
    * What the palette shows: libraries switched on, "more" drawers open, and
    * perhaps only some categories. Ids are text here; whether the app knows a
-   * library is a warning, not an error (paletteWarnings), so a pack and the app
+   * library is a warning, not an error (palette-warnings.js), so a pack and the app
    * can move separately.
    */
   palette(v, at) {
@@ -498,34 +497,6 @@ export function named(value, key = '') {
   if (Array.isArray(value)) return value.map((v) => named(v))
   if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, named(v, k)]))
   return value
-}
-
-/**
- * A pack's palette fields that name what its board does not have: a library
- * (blocks/libraries.js), a "more" drawer, or a category for `only`. `where:
- * what` each. A pack may name a library a newer app has; this one leaves it
- * out, and an `only` with nothing it knows would leave the palette empty.
- */
-export function paletteWarnings(pack) {
-  const out = []
-  const unknown = (palette, at, board) => {
-    const cats = toolboxFor(board, FULL_PALETTE).contents.filter((c) => c.kind === 'category')
-    palette?.libraries?.forEach((id, i) => {
-      if (!libraryOf(board, id)) out.push(`${at}.palette.libraries[${i}]: no library ${id} on ${board}; it is left out`)
-    })
-    palette?.more?.forEach((id, i) => {
-      if (!cats.some((c) => c.toolboxitemid === id && c.more?.length)) out.push(`${at}.palette.more[${i}]: no "more" drawer ${id} on ${board}; nothing opens`)
-    })
-    palette?.only?.forEach((id, i) => {
-      if (!cats.some((c) => c.toolboxitemid === id)) out.push(`${at}.palette.only[${i}]: no category ${id} on ${board}; it is not shown`)
-    })
-  }
-  unknown(pack.palette, 'pack', pack.board)
-  pack.missions.forEach((m, i) => {
-    unknown(m.palette, `missions[${i}]`, pack.board)
-    m.flow.forEach((s, j) => unknown(s.palette, `missions[${i}].flow[${j}]`, s.board || pack.board))
-  })
-  return out
 }
 
 /**

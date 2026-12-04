@@ -5,7 +5,10 @@
  * their program uses it (its blocks, or an import they wrote), or while the
  * open mission names it, in both palettes alike; an import the app writes for
  * its own blocks switches nothing on; a library's "more" drawer opens and
- * closes; and what the student added survives a reload. Run after `npm run build`.
+ * closes; and what the student added survives a reload. A library's blocks
+ * are a part of their own, loaded when something needs them: never on a first
+ * visit, and always before a saved program or Python that uses them becomes
+ * blocks. Run after `npm run build`.
  *
  * Each part runs on its own and reports what it found, so that against a
  * build without libraries every check fails by what it sees, not by a crash.
@@ -36,7 +39,7 @@ const load = (path) => import(path).catch(() => ({}))
 
 const { toolboxFor, DEFAULT_PALETTE, FULL_PALETTE } = await load('../src/blocks/toolbox.js')
 const { LIBRARIES = [], librariesImportedBy = () => [], librariesUsedBy = () => [] } = await load('../src/blocks/libraries.js')
-// theme.js needs Blockly, which runs only in the page: its colour names are read from its text.
+// theme.js needs Blockly, which runs only in the page: the board's colours are read from its text.
 const themeText = readFileSync(new URL('../src/blocks/theme.js', import.meta.url), 'utf8')
 const HUE = Object.fromEntries([...(/export const HUE = \{([\s\S]*?)\n\}/.exec(themeText)?.[1] ?? '').matchAll(/^\s+(\w+): '(#[0-9a-f]{6})'/gm)].map((m) => [m[1], m[2]]))
 const { setGenericFlavor } = await load('../src/device/flavor.js')
@@ -62,16 +65,10 @@ await part('The default palette, block for block', () => {
   }
 })
 
-await part('A library in the toolbox', () => {
-  const ids = (tb) => tb.contents.map((c) => (c.kind === 'sep' ? '|' : c.toolboxitemid)).join(' ')
-  const withRandom = toolboxFor('codex', { libraries: ['random'], open: [], only: null })
-  const random = withRandom.contents.find((c) => c.toolboxitemid === 'random')
-  check(ids(withRandom).includes('radio | random | logic'), 'a library switched on is a category after the board\'s own, set apart')
-  check(JSON.stringify(random?.contents.map((i) => i.type || i.kind)) === '["random_below","button"]', 'its drawer is closed: its block, then the "more" button')
-  const opened = toolboxFor('codex', { libraries: ['random'], open: ['random'], only: null }).contents.find((c) => c.toolboxitemid === 'random')
-  check(JSON.stringify(opened?.contents.map((i) => i.type || i.kind)) === '["random_below","button","random_range"]', 'open, the drawer\'s blocks follow the button')
-  const only = toolboxFor('codex', { libraries: ['random'], open: [], only: ['screen', 'random'] })
-  check(ids(only) === 'codetrek screen | random', 'a mission\'s `only` shows those categories and no others (the CodeTrek stays), with no separator left over')
+await part('A library before its part loads', () => {
+  // Its blocks are defined in the page, when it loads: until then a library switched on has no category to show.
+  check(!toolboxFor('codex', { libraries: ['random'], open: [], only: null }).contents.some((c) => c.toolboxitemid === 'random'), 'a library switched on whose part has not loaded has no category yet')
+  check(LIBRARIES.every((lib) => typeof lib.load === 'function' && lib.blocks?.length && /^#[0-9a-f]{6}$/.test(lib.colour)), 'each library\'s registry entry has its part to load, its block types and its colour')
 })
 
 await part('One name for one thing', () => {
@@ -90,10 +87,10 @@ await part('One name for one thing', () => {
     }
   }
   check(Object.keys(HUE).length > 10, 'the colours are read from theme.js')
-  for (const id of libIds) {
-    check(!others.has(id), `library ${id} is no other category's id on any board`)
-    check(!styles.has(id), `library ${id}'s colour is no other category's`)
-    check(!!HUE[id], `library ${id} has its colour in HUE`)
+  for (const lib of LIBRARIES) {
+    check(!others.has(lib.id), `library ${lib.id} is no other category's id on any board`)
+    check(!styles.has(lib.id) && !(lib.id in HUE), `library ${lib.id}'s colour's name is no other category's`)
+    check(!Object.values(HUE).includes(lib.colour), `library ${lib.id}'s colour is its own`)
   }
 })
 
@@ -136,6 +133,10 @@ if (!(await reachable(BASE))) {
 const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePath: process.env.OCB_CHROMIUM } : {})
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
 page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
+// Random's part, each time the page asks for it.
+const RANDOM_PART = /\/assets\/random-[\w-]+\.js$/
+let randomAsked = 0
+page.on('request', (r) => RANDOM_PART.test(r.url()) && randomAsked++)
 
 const LIBS_KEY = 'opencodebot.libraries.v1'
 /** A fresh CodeX page: nothing saved, nothing added. */
@@ -197,13 +198,17 @@ const DEFAULT_CODEX = ['basics', 'screen', 'lights', 'sound', 'sensors', 'radio'
 
 await part('A beginner\'s palette', async () => {
   await fresh()
+  randomAsked = 0
+  await reload()
   check(JSON.stringify(await blockCats()) === JSON.stringify(DEFAULT_CODEX), 'CodeX\'s blocks palette is the default, then "Add a library"')
+  check(randomAsked === 0, 'a visit with nothing that uses Random does not load its part')
 })
 
 await part('Add a library, in blocks', async () => {
   await openBlockCat('add-library')
   check(await clickWhenThere('.blocklyFlyoutButton:has-text("Add 🎲 Random")'), 'the list has an Add button for Random')
   check(await randomOn(), 'it puts the Random category in the palette')
+  check(randomAsked === 1, 'its part loads then, once')
   check(await waitFor(() => [...document.querySelectorAll('.blocklyFlyoutButton')].some((b) => b.textContent.includes('Remove 🎲 Random'))), 'and the list, still open, offers to remove it again')
   await openBlockCat('random')
   check(await flyoutHas('random_below'), 'the category shows its block')
@@ -213,6 +218,22 @@ await part('Add a library, in blocks', async () => {
   check((await page.evaluate(() => window.openCodeBot.workspace.workspace.getToolbox().getSelectedItem()?.getId())) === 'random', 'with the same category still open')
   check(await clickWhenThere('.blocklyFlyoutButton:has-text("Fewer")'), 'then a Fewer button')
   check(await waitFor(() => !window.openCodeBot.workspace.workspace.getToolbox().getFlyout().getWorkspace().getTopBlocks(true).some((b) => b.type === 'random_range')), 'which closes it')
+})
+
+await part('A library\'s category', async () => {
+  const shape = (palette) =>
+    page.evaluate((palette) => {
+      const tb = window.openCodeBotInternals.toolboxFor('codex', palette)
+      const random = tb.contents.find((c) => c.toolboxitemid === 'random')
+      return { ids: tb.contents.map((c) => (c.kind === 'sep' ? '|' : c.toolboxitemid)).join(' '), random: random?.contents.map((i) => i.type || i.kind) }
+    }, palette)
+  const closed = await shape({ libraries: ['random'], open: [], only: null })
+  check(closed.ids.includes('radio | random | logic'), 'a library switched on is a category after the board\'s own, set apart')
+  check(JSON.stringify(closed.random) === '["random_below","button"]', 'its drawer is closed: its block, then the "more" button')
+  check(JSON.stringify((await shape({ libraries: ['random'], open: ['random'], only: null })).random) === '["random_below","button","random_range"]', 'open, the drawer\'s blocks follow the button')
+  check((await shape({ libraries: ['random'], open: [], only: ['screen', 'random'] })).ids === 'codetrek screen | random', 'a mission\'s `only` shows those categories and no others (the CodeTrek stays), with no separator left over')
+  const types = await page.evaluate(() => window.openCodeBotInternals.toolboxFor('codex', { libraries: ['random'], open: ['random'], only: null }).contents.find((c) => c.toolboxitemid === 'random').contents.filter((i) => i.kind === 'block').map((i) => i.type))
+  check(JSON.stringify(types) === JSON.stringify(LIBRARIES.find((l) => l.id === 'random')?.blocks), 'the registry names the blocks its part has')
 })
 
 await part('Kept over a reload', async () => {
@@ -265,6 +286,65 @@ await part('A program that uses a library keeps it', async () => {
   check(await randomOn(), 'with Random added too, it opens again with Random in the palette')
   check(await page.evaluate(() => window.openCodeBot.workspace.workspace.getAllBlocks(false).some((b) => b.type === 'random_below')), 'and the program as it was saved')
   check(await page.evaluate(() => !window.openCodeBot.workspace.unopened && !window.openCodeBot.workspace.readOnly), 'and saving works (the guard did not hold it back)')
+})
+
+/** A browser that has never loaded Random's part, with this in storage; its page once the app is up. */
+async function cold(storage) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  await context.addInitScript((items) => {
+    if (sessionStorage.getItem('cold.set')) return
+    sessionStorage.setItem('cold.set', '1')
+    localStorage.clear()
+    for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v)
+  }, { 'opencodebot.welcome.v1': 'off', 'opencodebot.device.v1': 'codex', ...storage })
+  const p = await context.newPage()
+  const errors = []
+  p.on('pageerror', (e) => errors.push(e.message))
+  let asked = 0
+  p.on('request', (r) => RANDOM_PART.test(r.url()) && asked++)
+  await p.goto(`${BASE}?device=loopback`, { waitUntil: 'networkidle' })
+  await p.waitForFunction(() => !!window.openCodeBot)
+  return { context, page: p, errors, asked: () => asked }
+}
+const typesOn = (p) => p.evaluate(() => window.openCodeBot.workspace.workspace.getAllBlocks(false).map((b) => b.type))
+const opened = (p) => p.evaluate(() => !window.openCodeBot.workspace.unopened && !window.openCodeBot.workspace.readOnly && !Object.keys(localStorage).some((k) => k.startsWith('opencodebot.project.unopened.')))
+
+await part('On a cold load, a library loads before what uses it opens', async () => {
+  // The program saved above, with Random's block in it.
+  const saved = JSON.parse(await page.evaluate(() => localStorage.getItem('opencodebot.project.v1')))
+  check(saved?.blocks && JSON.stringify(saved.blocks).includes('random_below'), 'the saved program has a Random block')
+  let c = await cold({ 'opencodebot.project.v1': JSON.stringify(saved) })
+  check(c.asked() === 1, 'a saved program with Random blocks loads Random\'s part')
+  check((await typesOn(c.page)).includes('random_below'), 'and opens with its Random block')
+  check(await opened(c.page), 'as a program this version opens (nothing kept aside, saving works)')
+  check(await c.page.evaluate(() => !!window.openCodeBot.workspace.workspace.getToolbox().getToolboxItemById('random')?.isVisible()), 'with Random in the palette')
+  check(!c.errors.length, `no errors (${c.errors.join('; ')})`)
+  await c.context.close()
+
+  // A program saved in Python, with randrange, opened and turned into blocks.
+  const python = 'from codex import *\nimport random\n\nn = random.randrange(1, 7)\ndisplay.show(n)\n'
+  c = await cold({ 'opencodebot.project.v1': JSON.stringify({ ...saved, mode: 'text', python, blocks: { blocks: { languageVersion: 0, blocks: [] } } }) })
+  check(c.asked() === 1, 'a saved Python program that imports random loads Random\'s part')
+  await c.page.click('#btn-view')
+  check(await c.page.waitForFunction(() => window.openCodeBot.workspace.mode === 'blocks', null, { timeout: 8000 }).then(() => true, () => false), 'it turns into blocks')
+  check((await typesOn(c.page)).includes('random_range'), 'randrange(1, 7) as Random\'s block')
+  check(await opened(c.page), 'and nothing is kept aside')
+  await c.context.close()
+
+  // Python pasted, and turned into blocks at once: the part loads first.
+  c = await cold({})
+  check(c.asked() === 0, 'with nothing that uses it, a cold page has not loaded Random')
+  await c.page.click('#btn-view')
+  await c.page.waitForFunction(() => window.openCodeBot.workspace.mode === 'text')
+  await c.page.evaluate((text) => {
+    window.openCodeBot.pythonEditor.value = text
+    window.openCodeBot.workspace.setPythonText(text)
+    document.getElementById('btn-view').click()
+  }, 'from codex import *\nimport random\n\nn = random.randrange(4)\ndisplay.show(n)\n')
+  check(await c.page.waitForFunction(() => window.openCodeBot.workspace.mode === 'blocks', null, { timeout: 8000 }).then(() => true, () => false), 'Python with randrange, turned into blocks the moment it is typed, becomes blocks')
+  check((await typesOn(c.page)).includes('random_below'), 'with randrange(4) as Random\'s block')
+  check(c.asked() === 1, 'its part loaded on the way')
+  await c.context.close()
 })
 
 await part('The app\'s own imports switch nothing on', async () => {

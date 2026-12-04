@@ -4,7 +4,10 @@
  * pack split in two joins back into one.
  */
 import { readFileSync } from 'node:fs'
-import { readPack, readRest, joinRest, PackError, FORMAT, missionPalette, paletteWarnings } from '../src/learn/pack.js'
+import { readPack, readRest, joinRest, PackError, FORMAT, missionPalette } from '../src/learn/pack.js'
+import { paletteWarnings as warningsWith } from '../src/learn/palette-warnings.js'
+import { categoriesOf } from '../src/blocks/toolbox.js'
+const paletteWarnings = (pack) => warningsWith(pack, categoriesOf)
 import { renderMarkdown } from '../src/learn/markdown.js'
 import { BRAND } from '../src/brand.js'
 import { offersBlocks, greyShare, codeLines, MOST_GREY } from '../src/learn/offer.js'

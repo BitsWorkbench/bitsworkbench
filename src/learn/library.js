@@ -9,16 +9,23 @@
  * progress made outside it, or by a classmate on the same computer; and its
  * changes are told to `onChange`, for the class (classroom/classroom.js).
  */
-import { readPack, readRest, joinRest, PackError, paletteWarnings } from './pack.js'
+import { readPack, readRest, joinRest, PackError } from './pack.js'
+import { loadLibraries } from '../blocks/libraries.js'
+import { categoriesOf } from '../blocks/toolbox.js'
 
 const DB = 'opencodebot-learn'
 const PACKS = 'packs' // { id, text, rest? }
 const PLACES = 'places' // { id, mission, step }
 const DONE = 'done' // { key: 'pack/objective', goals: [met?] }
 
-/** A pack, after saying in the console which of its palette's libraries this app leaves out. */
+/** A pack, after saying in the console what its palette names that this app leaves out (palette-warnings.js, loaded then). */
 function warned(pack) {
-  for (const w of paletteWarnings(pack)) console.warn(`${pack.id}: ${w}`)
+  if (pack.palette || pack.missions.some((m) => m.palette || m.flow.some((s) => s.palette))) {
+    const named = [pack, ...pack.missions, ...pack.missions.flatMap((m) => m.flow)].flatMap((p) => [...(p.palette?.libraries || []), ...(p.palette?.more || []), ...(p.palette?.only || [])])
+    Promise.all([import('./palette-warnings.js'), loadLibraries(named)])
+      .then(([{ paletteWarnings }]) => paletteWarnings(pack, categoriesOf).forEach((w) => console.warn(`${pack.id}: ${w}`)))
+      .catch(() => {})
+  }
   return pack
 }
 

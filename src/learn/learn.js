@@ -12,6 +12,7 @@ import { isGuided, speaksPython, journeyOf, chapterStates, missionStates, firstT
 import { Library } from './library.js'
 import { packWords } from './words.js'
 import { PackError, named, missionPalette } from './pack.js'
+import { librariesIn, loadLibraries } from '../blocks/libraries.js'
 import { Tutorial, loadMarkdown } from './tutorial.js'
 import { GoalWatcher } from './goals.js'
 import { RegexTester } from './regex.js'
@@ -513,6 +514,8 @@ export class Learn {
       return
     }
     await loadMarkdown()
+    // The libraries its code and blocks use (blocks/libraries.js), before any of it becomes blocks.
+    await loadLibraries(librariesIn(JSON.stringify(pack)))
     this.tutorial.finished = await this.library.finished(pack)
     const place = await this.library.place(id)
     this.journey.stop()

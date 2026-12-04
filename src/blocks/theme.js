@@ -1,4 +1,5 @@
 import * as Blockly from 'blockly/core'
+import { LIBRARIES } from './libraries.js'
 
 /** Category colours, kept friendly and clearly distinct from each other. */
 export const HUE = {
@@ -22,10 +23,12 @@ export const HUE = {
   python: '#b4b8bf',
   // A mission's CodeTrek, and the "to do" steps it leaves for the student.
   trek: '#c58b00',
-  // Libraries (libraries.js), each its own colour, and the "Add a library" category's.
-  random: '#c2504a',
+  // The "Add a library" category. Each library's own colour is in its registry entry (libraries.js).
   library: '#8a8f98',
 }
+
+/** Every category's colour by its name: the board's and Python's (HUE), and each library's. */
+const COLOURS = { ...HUE, ...Object.fromEntries(LIBRARIES.map((lib) => [lib.id, lib.colour])) }
 
 /** The style names Blockly's built-in blocks use, and the category each belongs to. */
 export const BUILT_IN = {
@@ -76,11 +79,11 @@ export const cuteTheme = Blockly.Theme.defineTheme('opencodebot', {
     selectedGlowOpacity: 0.9,
   },
   categoryStyles: Object.fromEntries(
-    Object.entries(HUE).map(([name, colour]) => [`${name}_category`, { colour }]),
+    Object.entries(COLOURS).map(([name, colour]) => [`${name}_category`, { colour }]),
   ),
   blockStyles: {
     ...Object.fromEntries(
-      Object.entries(HUE).map(([name, colour]) => [`${name}_blocks`, style(colour)]),
+      Object.entries(COLOURS).map(([name, colour]) => [`${name}_blocks`, style(colour)]),
     ),
     // Blockly's own blocks (loops, lists, variables, functions) ask for these
     // style names; without them they would keep the base theme's colours.

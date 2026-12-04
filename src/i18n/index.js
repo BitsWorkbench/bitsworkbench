@@ -62,6 +62,15 @@ const plural = new Intl.PluralRules(language)
 const number = new Intl.NumberFormat(language)
 const list = new Intl.ListFormat(language, { type: 'conjunction' })
 
+/**
+ * A library's words, added when its part loads (blocks/libraries.js):
+ * { en: { key: text }, es: { ... } }, one table per language, as en.js and es.js.
+ */
+export function addStrings(tables) {
+  Object.assign(en, tables.en)
+  if (table !== en) Object.assign(table, tables[language] || {})
+}
+
 /** A language's own name for itself: "Español". */
 export function languageName(lang) {
   return OFFERED[lang]?.name ?? lang

@@ -5,7 +5,7 @@
 
 import { t } from '../i18n/index.js'
 import { flavorOf } from '../device/flavor.js'
-import { librariesFor } from './libraries.js'
+import { librariesFor, loadedLibrary } from './libraries.js'
 
 const num = (value) => ({ shadow: { type: 'math_number', fields: { NUM: value } } })
 const str = (text) => ({ shadow: { type: 'text', fields: { TEXT: text } } })
@@ -267,27 +267,27 @@ export const MORE_KEY = 'more:'
  */
 export const DEFAULT_PALETTE = Object.freeze({ libraries: [], open: [], only: null })
 
-/** Every block there is for a board: the way back from Python finds any of them (convert/patterns.js). */
+/** Every block there is for a board, its loaded libraries' too: the way back from Python finds any of them (convert/patterns.js). */
 export const FULL_PALETTE = Object.freeze({ libraries: true, open: true, only: null })
 
 /**
- * A library's category (blocks/libraries.js), with its "more" drawer: the
- * drawer's button, and its blocks while it is open. `base`, `more` and
- * `moreOpen` are for the Python palette, which draws the drawer itself.
+ * A library's category (blocks/libraries.js), from its loaded part, with its
+ * "more" drawer: the drawer's button, and its blocks while it is open. `base`,
+ * `more` and `moreOpen` are for the Python palette, which draws the drawer itself.
  */
-function libraryCategory(lib, open) {
+function libraryCategory(lib, { contents, more }, open) {
   const moreOpen = open === true || open.includes(lib.id)
-  const drawer = lib.more.length
-    ? [{ kind: 'button', text: t(moreOpen ? 'palette.fewer' : 'palette.more'), callbackKey: MORE_KEY + lib.id }, ...(moreOpen ? lib.more : [])]
+  const drawer = more.length
+    ? [{ kind: 'button', text: t(moreOpen ? 'palette.fewer' : 'palette.more'), callbackKey: MORE_KEY + lib.id }, ...(moreOpen ? more : [])]
     : []
   return {
     kind: 'category',
     toolboxitemid: lib.id,
     name: t(lib.name),
     categorystyle: `${lib.id}_category`,
-    contents: [...lib.contents, ...drawer],
-    base: lib.contents,
-    more: lib.more,
+    contents: [...contents, ...drawer],
+    base: contents,
+    more,
     moreOpen,
   }
 }
@@ -308,7 +308,10 @@ export function toolboxFor(targetId, palette = DEFAULT_PALETTE) {
   const deviceCats = typeof cats === 'function' ? cats(flavorOf(targetId)) : cats
   const { libraries = [], open = [], only = null } = palette
   const boardLibs = librariesFor(targetId)
-  const libCats = boardLibs.filter((lib) => libraries === true || libraries.includes(lib.id)).map((lib) => libraryCategory(lib, open))
+  // A library switched on shows once its part has loaded (blocks/libraries.js loadLibraries).
+  const libCats = boardLibs
+    .filter((lib) => (libraries === true || libraries.includes(lib.id)) && loadedLibrary(lib.id))
+    .map((lib) => libraryCategory(lib, loadedLibrary(lib.id), open))
   const contents = [
     // A mission's CodeTrek (src/learn/trek-blocks.js): shown only while an
     // objective with one is open, filled in as it opens.
@@ -321,6 +324,25 @@ export function toolboxFor(targetId, palette = DEFAULT_PALETTE) {
     ...(boardLibs.length ? [{ kind: 'category', toolboxitemid: ADD_LIBRARY_ID, name: t('cat.addLibrary'), categorystyle: 'library_category', custom: 'LIBRARIES' }] : []),
   ]
   return { kind: 'categoryToolbox', contents: only ? onlyThese(contents, only) : contents }
+}
+
+/**
+ * A board's categories, every block there is (FULL_PALETTE), for checking
+ * what a pack's palette names: { id, library, drawer } each, `drawer` whether
+ * it has a "more" drawer, null for a library whose part has not loaded yet.
+ */
+export function categoriesOf(board) {
+  const cats = toolboxFor(board, FULL_PALETTE)
+    .contents.filter((c) => c.kind === 'category')
+    .map((c) => ({ id: c.toolboxitemid, library: false, drawer: !!c.more?.length }))
+  for (const lib of librariesFor(board)) {
+    const part = loadedLibrary(lib.id)
+    const drawer = part ? part.more.length > 0 : null
+    const at = cats.find((c) => c.id === lib.id)
+    if (at) Object.assign(at, { library: true, drawer })
+    else cats.push({ id: lib.id, library: true, drawer })
+  }
+  return cats
 }
 
 /** Every block type that belongs to a specific board. */
