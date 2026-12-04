@@ -29,7 +29,7 @@ import { packOpens } from '../learn/open-packs.js'
 import { fileOf } from '../learn/journey/journey.js'
 import { installCodeTrek } from '../learn/trek-blocks.js'
 import { PaletteChoice, installLibraries } from '../workspace/libraries.js'
-import { librariesIn, loadLibraries, loadedLibrary } from '../blocks/libraries.js'
+import { librariesIn, loadLibraries, loadedLibrary, libraryOf } from '../blocks/libraries.js'
 import { trekSnippets } from '../learn/trek.js'
 import { installPaletteSize } from './palette-size.js'
 import { HelpDrawer } from './help-drawer.js'
@@ -1299,6 +1299,11 @@ export class App {
     })
     this.myBlocks.addEventListener('change', () => this.palette.refresh())
     this.paletteChoice.addEventListener('change', () => this.palette.refresh())
+    // A library added while its part cannot load (offline): it is not kept, and the student is told.
+    this.paletteChoice.addEventListener('unavailable', (e) => {
+      const name = t(libraryOf(this.workspace.targetId, e.detail)?.name || e.detail)
+      toast({ kind: 'error', title: t('library.unavailableTitle', { name }), detail: t('library.unavailableDetail') })
+    })
     $('btn-view').addEventListener('click', () => this._toggleView())
     this.workspace.addEventListener('mode', () => this._showMode())
   }

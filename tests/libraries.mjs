@@ -371,6 +371,18 @@ await part('When a library\'s part cannot load, nothing is lost', async () => {
   check(/no se cargó/.test(shown.title) && !/más nueva/.test(shown.text), `in Spanish too (${shown.title})`)
   await c.context.close()
 
+  // Add a library that cannot load (offline): the student is told, and nothing is kept.
+  c = await cold({}, { offline: true })
+  await c.page.evaluate(() => {
+    const tb = window.openCodeBot.workspace.workspace.getToolbox()
+    tb.setSelectedItem(tb.getToolboxItemById('add-library'))
+  })
+  await (await c.page.waitForSelector('.blocklyFlyoutButton:has-text("Add 🎲 Random")')).click()
+  check(await c.page.waitForSelector('.toast:has-text("did not load")', { timeout: 8000 }).then(() => true, () => false), 'adding a library that cannot load (offline) says so')
+  check(!(await c.page.evaluate(() => window.openCodeBot.workspace.workspace.getToolbox().getToolboxItemById('random'))), 'and no Random category appears')
+  check(!((await c.page.evaluate((k) => localStorage.getItem(k), LIBS_KEY)) || '').includes('random'), 'and does not keep it')
+  await c.context.close()
+
   // A file whose blocks were laid out with Random's: it opens from its Python, and is never written over.
   const fileFlow = async ({ gone, layoutOf }) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })

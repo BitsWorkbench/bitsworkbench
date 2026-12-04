@@ -72,9 +72,18 @@ export class PaletteChoice extends EventTarget {
     return (this.added[board] || []).filter((id) => libraryOf(board, id))
   }
 
-  /** The student adds a library for a board: on until they remove it. */
-  add(board, id) {
+  /**
+   * The student adds a library for a board: on until they remove it. Kept
+   * once its part has loaded; one that cannot load (offline) is not kept, and
+   * says 'unavailable' (detail: its id), for the app to tell the student.
+   */
+  async add(board, id) {
     if (!libraryOf(board, id) || this.addedFor(board).includes(id)) return
+    if ((await loadLibraries([id])).length) {
+      this.dispatchEvent(new CustomEvent('unavailable', { detail: id }))
+      return
+    }
+    if (this.addedFor(board).includes(id)) return
     this._changing(board, () => {
       this.added[board] = [...this.addedFor(board), id]
       this._write()

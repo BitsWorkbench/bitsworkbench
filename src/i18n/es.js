@@ -505,6 +505,8 @@ export default {
   'cat.addLibrary': '➕ Agregar una biblioteca',
   'cat.random': '🎲 Azar',
   'cat.random.about': 'Números al azar, del módulo random de Python.',
+  'library.unavailableTitle': '{name} no se cargó',
+  'library.unavailableDetail': 'Revisa tu conexión y vuelve a intentarlo.',
   'library.add': 'Agregar {name}',
   'library.remove': 'Quitar {name}',
   'library.inUse': 'Tu programa la usa, así que se queda.',

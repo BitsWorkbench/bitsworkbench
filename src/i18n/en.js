@@ -527,6 +527,8 @@ export default {
   'cat.addLibrary': '➕ Add a library',
   'cat.random': '🎲 Random',
   'cat.random.about': 'Random numbers, from Python’s random module.',
+  'library.unavailableTitle': '{name} did not load',
+  'library.unavailableDetail': 'Check your connection, then try again.',
   'library.add': 'Add {name}',
   'library.remove': 'Remove {name}',
   'library.inUse': 'Your program uses it, so it stays.',

@@ -117,8 +117,9 @@ export class SnippetPalette {
   }
 
   /** Do something that draws the palette again, then give the focus back to the same control. */
-  _keepFocus(selector, act) {
-    act()
+  async _keepFocus(selector, act) {
+    // (Adding a library waits for its part: the palette is drawn again once it is in.)
+    await act()
     this.list.querySelector(selector)?.focus()
   }
 
