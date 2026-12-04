@@ -10,7 +10,7 @@ import { BlockWorkspace, STARTER_PROJECTS, fileNameFor } from '../workspace/work
 import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '../blocks/index.js'
 import { TerminalPanel } from './terminal.js'
 import { DataPanel } from './data-panel.js'
-import { toast, notice, showModal, choose } from './notify.js'
+import { toast, showModal, choose } from './notify.js'
 import { examplesFor, exampleProject, EXAMPLE_DEVICES } from '../examples/index.js'
 import { t, listOf, LANGUAGES, SOON_LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
 import { DeviceSwitch } from '../sim/device-switch.js'
@@ -166,14 +166,13 @@ export class App {
     // Both palettes small or full, for small screens.
     installPaletteSize({ root: document.querySelector('.editor-main'), button: $('btn-palette-size'), onChange: () => this.workspace.resize() })
 
-    // A project saved by a newer version, which this one cannot open: kept, and the student told to reload.
-    this.workspace.addEventListener('unopened', () => {
-      notice({
-        kind: 'warn',
-        title: t('unopened.title'),
-        detail: t('unopened.detail'),
-        actions: [{ label: t('unopened.reload'), primary: true, run: () => location.reload() }, { label: t('unopened.later') }],
-      })
+    // A saved program this version cannot open: kept, nothing written from this page, and the student told what to do.
+    this.workspace.addEventListener('unopened', (e) => this._showUnopened(e.detail))
+    this.workspace.addEventListener('startover', () => {
+      $('save-unopened').hidden = true
+      this._refreshLock()
+      if (!this.openFile) this._startFile()
+      this.workspace.save()
     })
     if (!this.workspace.restore() && this.pickedTarget) {
       this.workspace.loadProject(STARTER_PROJECTS[this.pickedTarget] || { blocks: {} })
@@ -415,6 +414,8 @@ export class App {
   }
 
   async _run() {
+    // Not from a page that could not open the saved program: it would put another program on the board.
+    if (this.workspace.unopened && !this._canWrite()) return
     // A run is to be watched: the side comes back if it was hidden.
     if (this.sideOpen === false) this._setSideOpen(true)
     const textMode = this.workspace.mode === 'text'
@@ -1558,7 +1559,7 @@ export class App {
     // Leaving the page: the open file saved, and class work sent while the page can still send it.
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'hidden') return
-      const saved = this.openFile && !this._readOnly ? this._save(false) : Promise.resolve()
+      const saved = this.openFile && !this._blocked() ? this._save(false) : Promise.resolve()
       saved.then(() => this.classroom?.flush({ keepalive: true }))
     })
     $('btn-use-tab').addEventListener('click', () => this._claimTab(true))
@@ -1608,7 +1609,7 @@ export class App {
   _fileChanged() {
     this._refreshFile()
     this.learn.programChanged()
-    if (this._readOnly) return
+    if (this._blocked()) return
     clearTimeout(this._saveTimer)
     this._saveTimer = setTimeout(() => this._save(false), 750)
   }
@@ -1627,7 +1628,7 @@ export class App {
   /** _save's work, for a job already in turn. */
   async _write(ask) {
     // (Nor from a page that could not open the saved project: its file holds that program, kept.)
-    if (this._readOnly || this.workspace.unopened) return false
+    if (this._blocked()) return false
     const f = this.openFile
     if (!f) return true
     const text = this._currentPython()
@@ -1679,7 +1680,7 @@ export class App {
     const d = this.device
     if (d.isConnected && d.state === State.RUNNING) costs.push(t('update.costRunning'))
     if (d.isConnected && !d.simulating) costs.push(t('update.costBoard', { device: getTarget(d.targetId)?.name ?? t('update.board') }))
-    if (this.openFile && !this._readOnly && !(await this._save(false).catch(() => false))) costs.push(t('update.costFile', { file: baseName(this.openFile.path) }))
+    if (this.openFile && !this._blocked() && !(await this._save(false).catch(() => false))) costs.push(t('update.costFile', { file: baseName(this.openFile.path) }))
     return costs
   }
 
@@ -1724,20 +1725,35 @@ export class App {
    * instead, which takes the lock (the first tab then only shows).
    */
   _claimTab(take = false) {
-    if (!navigator.locks) return
+    if (!navigator.locks) return this._settleCopies()
     navigator.locks
       .request(TAB_LOCK, take ? { steal: true } : { ifAvailable: true }, (lock) => {
         if (!lock) return this._setReadOnly(true)
         // Taken from another tab: start again from what that tab saved.
         if (take) location.reload()
-        else this._setReadOnly(false)
+        else {
+          this._setReadOnly(false)
+          this._settleCopies()
+        }
         return new Promise(() => {}) // held while this tab is open
       })
       .catch(() => this._setReadOnly(true)) // another tab took it
   }
 
-  /** False, and says why, in a tab that only shows the program: nothing may be written from it. */
+  /**
+   * Nothing may be written from this page: another tab is the one editing, or
+   * the saved program could not be opened here (workspace restore).
+   */
+  _blocked() {
+    return this._readOnly || !!this.workspace.unopened
+  }
+
+  /** False, and says why, where nothing may be written from this page. */
   _canWrite() {
+    if (this.workspace.unopened) {
+      toast({ kind: 'warn', title: t('unopened.offTitle'), detail: t(this.workspace.unopened === 'newer' ? 'unopened.newerOff' : 'unopened.brokenOff') })
+      return false
+    }
     if (!this._readOnly) return true
     toast({ kind: 'warn', title: t('tabs.elsewhereTitle'), detail: t('tabs.elsewhereBody') })
     return false
@@ -1746,16 +1762,77 @@ export class App {
   _setReadOnly(on) {
     this._readOnly = on
     this.workspace.readOnly = on
-    if (on) clearTimeout(this._saveTimer)
     $('tab-elsewhere').hidden = !on
+    this._refreshLock()
+  }
+
+  /** The files and the view are out of reach while nothing may be written. */
+  _refreshLock() {
+    const on = this._blocked()
+    if (on) clearTimeout(this._saveTimer)
     $('btn-files').disabled = on
     $('btn-view').disabled = on
-    if (on) this._toggleFiles(false)
+    if (on && this.filesPanel) this._toggleFiles(false)
+  }
+
+  /**
+   * The saved program could not be opened here: a card over the program says
+   * so and stays. Saved by a newer version: reload (offline, once back online).
+   * Opened by no version: start over, its copy kept.
+   */
+  _showUnopened(why) {
+    const card = $('save-unopened')
+    const newer = why === 'newer'
+    card.querySelector('h2').textContent = t(newer ? 'unopened.title' : 'unopened.brokenTitle')
+    card.querySelector('p').textContent = t(newer ? 'unopened.detail' : 'unopened.brokenDetail')
+    const button = card.querySelector('button')
+    button.textContent = t(newer ? 'unopened.reload' : 'unopened.startOver')
+    button.onclick = () => (newer ? location.reload() : this.workspace.startOver())
+    card.hidden = false
+    this._refreshLock()
+  }
+
+  /**
+   * Saved programs an older visit could not open (workspace copies), settled
+   * once this tab is the one editing: the copy brought back into an empty
+   * browser is saved again; one the saved program already is goes; any other
+   * this version opens becomes a file of its own in this browser, never put
+   * over anything. A copy no version here opens yet stays.
+   */
+  async _settleCopies() {
+    const ws = this.workspace
+    if (this._blocked()) return
+    if (ws.restoredCopy) {
+      ws.save()
+      if (ws.isSaved()) ws.dropCopy(ws.restoredCopy)
+      ws.restoredCopy = null
+    }
+    for (const copy of ws.copies()) {
+      if (copy.raw === ws.openedRaw) {
+        ws.dropCopy(copy.key)
+        continue
+      }
+      const got = ws.pythonOfCopy(copy.raw)
+      if (!got) continue
+      try {
+        const path = await this._inTurn(async () => {
+          const path = await this._freePath(this.stores.browser, '', fileNameFor(t('unopened.recoveredName', { name: got.name }), 'py'))
+          await this.stores.browser.write(path, got.python)
+          if ((await this.stores.browser.read(path)) !== got.python) throw new Error('not written')
+          return path
+        })
+        ws.dropCopy(copy.key)
+        if (!$('files-panel').hidden) this.filesPanel.render()
+        toast({ kind: 'info', title: t('unopened.recoveredTitle'), detail: t('unopened.recoveredDetail', { file: path }) })
+      } catch {
+        // not written: the copy stays, and is tried again next time
+      }
+    }
   }
 
   _setOpenFile(file) {
     this.openFile = file
-    if (this._readOnly) return this._refreshFile()
+    if (this._blocked()) return this._refreshFile()
     try {
       if (file) localStorage.setItem(OPEN_FILE, JSON.stringify(file))
       else localStorage.removeItem(OPEN_FILE)
@@ -1807,6 +1884,7 @@ export class App {
    * not parse). A file whose imports name another board switches to it.
    */
   async _openRef(ref, { text, left = false } = {}) {
+    if (!this._canWrite()) return false
     const f = { store: ref.store, folder: ref.store === 'browser' ? null : (this.stores[ref.store]?.name ?? null), path: ref.path }
     if (!left && !(await this._leaveFile())) return false
     const store = await this._storeFor(f, true)

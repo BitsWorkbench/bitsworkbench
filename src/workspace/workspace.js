@@ -8,11 +8,27 @@ import { t } from '../i18n/index.js'
 
 const STORAGE_KEY = 'opencodebot.project.v1'
 /**
- * A saved project this version could not open (one saved by a newer version,
- * with blocks this one does not have), kept aside until a version that opens
- * it does (restore).
+ * Saved projects this version could not open, each kept under its own key by
+ * the time it was found (`opencodebot.project.unopened.<ms>`), never over an
+ * earlier one: one saved by a newer version (a block or a slot this one does
+ * not have), or one no version opens (cut off, say). See restore.
  */
-const BACKUP_KEY = 'opencodebot.project.unopened.v1'
+const COPY_PREFIX = 'opencodebot.project.unopened.'
+/** At most this many copies: past them a new one is not kept (the saved project is still not written over). */
+const MAX_COPIES = 8
+
+function readStorage(key) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+/** A load error from a newer version's save: a block type or a slot this version does not have. */
+function fromNewerVersion(err) {
+  return err instanceof Blockly.serialization.exceptions.MissingConnection || /^Invalid block definition for type/.test(err?.message || '')
+}
 export const DEFAULT_PROJECT_NAME = t('project.default')
 
 /** Space between stacks lined up below the others (workspace units). */
@@ -267,58 +283,118 @@ export class BlockWorkspace extends EventTarget {
   }
 
   /**
-   * Bring back the saved project. One this version cannot open (saved by a
-   * newer version: a block or a slot this one does not have) is never written
-   * over: it is copied aside, nothing is saved from this page, and `unopened`
-   * says so (the app tells the student to reload). The copy goes only when a
-   * version that opens it has done so.
+   * Bring back the saved project. The saved project, when it opens, is always
+   * the one used. One this version cannot open is never written over: it is
+   * kept as a copy, and `unopened` says why ('newer': saved by a newer version,
+   * so nothing may be written from this page until it reloads; 'broken': no
+   * version opens it, so nothing is written until the student starts over).
+   * With nothing saved, the newest copy this version opens is brought back
+   * (`restoredCopy`, its key: the app lets it go once it is saved again).
+   * Copies are otherwise the app's to settle (copies, pythonOfCopy, dropCopy).
    */
   restore() {
-    const read = (key) => {
-      try {
-        return localStorage.getItem(key)
-      } catch {
-        return null
+    const raw = readStorage(STORAGE_KEY)
+    if (raw) {
+      const why = this.tryLoad(raw)
+      // (Its text as it was: a copy of it, kept by an older visit, can go.)
+      if (!why) this.openedRaw = raw
+      if (!why) return true
+      this.keepCopy(raw)
+      this.unopened = why
+      this.workspace.clear()
+      this.dispatchEvent(new CustomEvent('unopened', { detail: why }))
+      return false
+    }
+    for (const copy of this.copies().reverse()) {
+      if (!this.tryLoad(copy.raw)) {
+        this.restoredCopy = copy.key
+        return true
       }
     }
-    const kept = read(BACKUP_KEY)
-    if (kept && this.tryLoad(kept)) {
-      // Opened at last: it is the project again, and the copy can go.
-      this.save()
-      try {
-        if (read(STORAGE_KEY) === JSON.stringify(this.toProject())) localStorage.removeItem(BACKUP_KEY)
-      } catch {
-        // storage blocked: the copy stays, and opens again next time
-      }
-      return true
-    }
-    const raw = read(STORAGE_KEY)
-    if (!raw) return false
-    if (this.tryLoad(raw)) return true
-    try {
-      if (!kept) localStorage.setItem(BACKUP_KEY, raw)
-    } catch {
-      // storage full or blocked: the saved project is still there, unwritten
-    }
-    this.unopened = true
-    this.workspace.clear()
-    this.dispatchEvent(new CustomEvent('unopened'))
     return false
   }
 
-  /** Load a saved project's text; false (and nothing saved meanwhile) if this version cannot. */
+  /** Load a saved project's text: null when it opened, else why not ('newer' or 'broken'). Nothing is saved meanwhile. */
   tryLoad(raw) {
     const was = this.unopened
     // A load that stops halfway must not be saved as it stands.
-    this.unopened = true
+    this.unopened = 'loading'
     try {
       this.loadProject(JSON.parse(raw))
-      return true
-    } catch {
-      return false
+      return null
+    } catch (err) {
+      return fromNewerVersion(err) ? 'newer' : 'broken'
     } finally {
       this.unopened = was
     }
+  }
+
+  /** The copies kept, oldest first: [{ key, raw }]. */
+  copies() {
+    const out = []
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i)
+        if (key?.startsWith(COPY_PREFIX)) out.push({ key, raw: localStorage.getItem(key) })
+      }
+    } catch {
+      // storage blocked: no copies to see
+    }
+    return out.sort((a, b) => Number(a.key.slice(COPY_PREFIX.length)) - Number(b.key.slice(COPY_PREFIX.length)))
+  }
+
+  /** Keep a save this version could not open, under a key of its own (once: the same text is kept already). */
+  keepCopy(raw) {
+    const copies = this.copies()
+    if (copies.some((c) => c.raw === raw) || copies.length >= MAX_COPIES) return
+    let at = Date.now()
+    while (readStorage(COPY_PREFIX + at) !== null) at++
+    try {
+      localStorage.setItem(COPY_PREFIX + at, raw)
+    } catch {
+      // storage full or blocked: the saved project is still there, not written over
+    }
+  }
+
+  /** Whether a project is saved in this browser. */
+  isSaved() {
+    return readStorage(STORAGE_KEY) !== null
+  }
+
+  /** Let a copy go: only once its program is safe elsewhere. */
+  dropCopy(key) {
+    if (!key.startsWith(COPY_PREFIX)) return
+    try {
+      localStorage.removeItem(key)
+    } catch {
+      // storage blocked: it stays, and is settled again next time
+    }
+  }
+
+  /**
+   * A copy's program as Python, read without touching the canvas: { python,
+   * name, device }, or null where this version cannot open it either.
+   */
+  pythonOfCopy(raw) {
+    const ws = new Blockly.Workspace()
+    try {
+      const project = JSON.parse(raw)
+      Blockly.serialization.workspaces.load(project.blocks, ws)
+      const device = project.device || this.targetId
+      const python = project.mode === 'text' && typeof project.python === 'string' ? project.python : generatePython(ws, device)
+      return { python, name: cleanProjectName(project.name), device }
+    } catch {
+      return null
+    } finally {
+      ws.dispose()
+    }
+  }
+
+  /** Start over from a saved project no version opens (its copy is kept): saving works again. */
+  startOver() {
+    if (this.unopened !== 'broken') return
+    this.unopened = null
+    this.dispatchEvent(new CustomEvent('startover'))
   }
 
   /** Flash a block red, e.g. when a program throws. */
