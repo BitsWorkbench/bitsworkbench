@@ -7,6 +7,11 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- The first visit downloads less: turning Python into blocks loads the first
+  time it is needed (showing Python, opening a Python file, opening a pack).
+  Offline before it has loaded, Python stays Python, just as it was typed or
+  saved, and the page says blocks did not load; back online, the same switch
+  makes it blocks.
 - More of Python as blocks, out of a beginner's way. Logic, Math and Lists
   each have a **More** drawer: a conditional expression (`a if test else b`);
   the smaller or larger of two numbers, absolute value, the whole number part,

@@ -108,6 +108,7 @@ for (const [name, width, height, touch, motion = 'no-preference'] of SIZES) {
   })
   await page.reload({ waitUntil: 'networkidle' })
   await page.waitForFunction(() => !!window.openCodeBot)
+  await page.evaluate(() => window.openCodeBot.loadConverter()) // Python to blocks, below (convert/load.js)
   // The program the journey starts from, and the simulator up.
   await page.evaluate((py) => {
     const app = window.openCodeBot

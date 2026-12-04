@@ -160,8 +160,9 @@ for (const lang of LANGS) for (const [size, width, height, touch] of SIZES) {
     await page.waitForSelector('#btn-run:not([hidden]):not([disabled])', { timeout: 15000 })
     await page.click('#btn-run')
   }
-  const load = (py) => page.evaluate((py) => {
+  const load = (py) => page.evaluate(async (py) => {
     const app = window.openCodeBot
+    await app.loadConverter()
     app.workspace.replaceBlocks(app.blocksFromPython(py).state)
   }, py)
   const at = () => page.evaluate(() => window.openCodeBot.learn.journey.steps[window.openCodeBot.learn.journey.index]?.id)

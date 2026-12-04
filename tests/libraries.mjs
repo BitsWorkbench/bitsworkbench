@@ -164,10 +164,12 @@ async function fresh() {
   })
   await page.goto(`${BASE}?device=loopback`, { waitUntil: 'networkidle' })
   await page.waitForFunction(() => !!window.openCodeBot)
+  await page.evaluate(() => window.openCodeBot.loadConverter()) // Python to blocks, below (convert/load.js)
 }
 async function reload() {
   await page.reload({ waitUntil: 'networkidle' })
   await page.waitForFunction(() => !!window.openCodeBot)
+  await page.evaluate(() => window.openCodeBot.loadConverter()) // Python to blocks, below (convert/load.js)
 }
 
 /** The blocks' categories on show, by id. */
@@ -327,6 +329,7 @@ async function cold(storage, { gone = false, offline = false, lang = null, part 
   })
   await p.goto(`${BASE}?device=loopback${lang ? `&lang=${lang}` : ''}`, { waitUntil: 'networkidle' })
   await p.waitForFunction(() => !!window.openCodeBot)
+  await p.evaluate(() => window.openCodeBot.loadConverter()) // Python to blocks, below (convert/load.js)
   return { context, page: p, errors, asked: () => asked, askedFor: (re) => parts.get(re) || 0 }
 }
 const typesOn = (p) => p.evaluate(() => window.openCodeBot.workspace.workspace.getAllBlocks(false).map((b) => b.type))
@@ -413,6 +416,7 @@ await part('When a library\'s part cannot load, nothing is lost', async () => {
     const up = async () => {
       await p.goto(`${BASE}?device=loopback`, { waitUntil: 'networkidle' })
       await p.waitForFunction(() => !!window.openCodeBot)
+      await p.evaluate(() => window.openCodeBot.loadConverter()) // Python to blocks, below (convert/load.js)
     }
     await up()
     await p.click('#btn-view')

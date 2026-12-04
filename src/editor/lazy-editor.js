@@ -62,6 +62,11 @@ export class LazyPythonEditor {
     return this.editor ? this.editor.markedLines() : []
   }
 
+  /** Mark the lines with no block again; the editor marks them as it comes in anyway. */
+  markAgain() {
+    this.editor?.markAgain()
+  }
+
   /**
    * Bring CodeMirror in (once; later calls get the same promise). Until it
    * is in, the text box stands in. Resolves to the editor, or null when it

@@ -13,6 +13,7 @@ import { Library } from './library.js'
 import { packWords } from './words.js'
 import { PackError, named, missionPalette } from './pack.js'
 import { librariesIn, loadLibraries } from '../blocks/libraries.js'
+import { loadConverter, converterLoaded, converterLoads } from '../convert/load.js'
 import { Tutorial, loadMarkdown } from './tutorial.js'
 import { GoalWatcher } from './goals.js'
 import { RegexTester } from './regex.js'
@@ -74,10 +75,14 @@ export class Learn {
     const offered = new WeakMap() // objective: taught in blocks? Packs do not change once read.
     this.tutorial = new Tutorial(pane, {
       offersBlocks: (objective, board) => {
+        // With no way to blocks (offline), blocks are offered, and judged once it is in.
+        if (!offered.has(objective) && !converterLoaded()) return true
         if (!offered.has(objective)) offered.set(objective, offersBlocks(objective, board, blocksFromPython))
         return offered.get(objective)
       },
     })
+    // Judged without the converter (offline), an objective is judged again once it is in.
+    converterLoads.addEventListener('load', () => this.tutorial.refresh())
     this.tutorial.addEventListener('python', () => toPython())
     this.tutorial.addEventListener('place', (e) => {
       this.library.setPlace(this.tutorial.pack.id, e.detail)
@@ -514,8 +519,9 @@ export class Learn {
       return
     }
     await loadMarkdown()
-    // The libraries its code and blocks use (blocks/libraries.js), before any of it becomes blocks.
-    await loadLibraries(librariesIn(JSON.stringify(pack)))
+    // The libraries its code and blocks use (blocks/libraries.js), and the way
+    // from Python to blocks (convert/load.js), before any of it becomes blocks.
+    await Promise.all([loadLibraries(librariesIn(JSON.stringify(pack))), loadConverter()])
     this.tutorial.finished = await this.library.finished(pack)
     const place = await this.library.place(id)
     this.journey.stop()

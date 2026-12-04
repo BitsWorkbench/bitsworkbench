@@ -22,7 +22,7 @@ import { tree, statementsOf, lineAt, unwrap } from './tree.js'
 import { patternsFor } from './patterns.js'
 import { loadedIds, loadedLibrary } from '../blocks/libraries.js'
 import { pythonGenerator } from 'blockly/python'
-import { generatePython, DEVICE_IMPORT, BANNER } from '../blocks/generate.js'
+import { generatePython, DEVICE_IMPORT, HEADER_COMMENT } from '../blocks/generate.js'
 import { BRAND } from '../brand.js'
 import { flavorOf } from '../device/flavor.js'
 import { isPinSetupLine } from '../blocks/pins.js'
@@ -46,21 +46,6 @@ function partsConvert() {
 
 /** What a part's `convert` is handed, beside the converter itself as `this`. */
 const HELPERS = { statementsOf, codeEnd, lineAt }
-
-/**
- * The banner the blocks write, under the product's name today or any past one
- * (a file saved then still starts with it): "Made with LabBlocks 💚 — blocks
- * in, Python out." Matched by its words, not the name, so a renamed product
- * still reads every file it ever wrote.
- */
-const PAST_BANNER = /^Made with \S+ 💚 (— )?[Bb]locks in, Python out\.$/
-
-/** Comments the blocks write themselves, at the top of every program. */
-export const HEADER_COMMENT = (text) =>
-  text === BANNER.replace(/^# /, '') ||
-  PAST_BANNER.test(text) ||
-  /^Device: /.test(text) ||
-  text === 'Add some blocks and press Run!'
 
 /**
  * { ok: true, state, targetId }: the blocks, as a Blockly workspace state, and
