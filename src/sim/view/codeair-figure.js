@@ -55,11 +55,6 @@ export class CodeAIRFigure {
     this.parts = new Parts(gltf.scene, parts)
     gltf.scene.traverse((o) => {
       if (/^Prop\d$/.test(o.name)) this.props.push(o)
-      // The model comes without normals (sim/tools/build-models.mjs): shade it flat.
-      if (o.isMesh && !o.geometry.attributes.normal) {
-        for (const m of [o.material].flat()) m.flatShading = true
-        o.geometry.computeVertexNormals()
-      }
     })
     this.props.sort((a, b) => a.name.localeCompare(b.name))
 
