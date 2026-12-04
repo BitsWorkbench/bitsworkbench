@@ -637,6 +637,53 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
     return app._blocksPython()
   })
   check(/^with recorder as rec:$/m.test(plain), 'and as rec in a program with no rec of its own')
+  /** The program's own lines, as Python comes back: no banner, no blank lines. */
+  const body = (r) => r.back.split('\n').filter((l) => l.trim() && !/^# (Made with|Device:)/.test(l)).join('\n')
+
+  // A name the program gives a meaning of its own is never a block's other spelling of it.
+  r = await from('from codeair import *\nfrom flight import *\nrec = 5\nwith recorder:\n    fly.land()\nprint(rec)\n')
+  check(body(r) === 'from codeair import *\nfrom flight import *\nrec = None\nrec = 5\nwith recorder:\n    fly.land()\nprint(rec)', `rec = 5, a flight plan with no name, print(rec): comes back as written (${JSON.stringify(body(r))})`)
+  r = await from('from codeair import *\nBTN_0 = 1\nprint(buttons.was_pressed(0))\n')
+  check(lineOf(r, 'print(') === 'print(buttons.was_pressed(0))', `after BTN_0 = 1, buttons.was_pressed(0) stays button 0 (${lineOf(r, 'print(')})`)
+  r = await from('from codeair import *\ndef BTN_1():\n    pass\nprint(buttons.was_pressed(1))\n')
+  check(lineOf(r, 'print(') === 'print(buttons.was_pressed(1))', `after def BTN_1, buttons.was_pressed(1) stays button 1 (${lineOf(r, 'print(')})`)
+  await board('codebot')
+  r = await from('from botcore import *\nLEFT = 1\nmotors.enable(True)\nmotors.run(LEFT, 30)\n')
+  const run = JSON.stringify(r.shape).match(/"type":"codebot_motor[^]*?"SIDE":\{[^}]*\}/)?.[0] || ''
+  check(lineOf(r, 'motors.run(') === 'motors.run(LEFT, 30)' && /"SIDE":\{"type":"variables_get"/.test(run), `after LEFT = 1, motors.run(LEFT, 30) takes the variable LEFT, not the wheel dropdown (${run.slice(-80)})`)
+  await board('codex')
+  r = await from('from codex import *\nWHITE = RED\ndisplay.print("x", WHITE)\n')
+  check(lineOf(r, 'display.print(') === "display.print('x', WHITE)", `after WHITE = RED, display.print("x", WHITE) keeps its colour (${lineOf(r, 'display.print(')})`)
+  r = await from('from codex import *\ndisplay.print("x", WHITE)\n')
+  check(lineOf(r, 'display.print(') === "display.print('x')", `display.print("x", WHITE) with the library's own white leaves it out (${lineOf(r, 'display.print(')})`)
+
+  // A robot whose typed program never turns its motors on is not turned on by its blocks.
+  await board('codebot')
+  r = await from('from botcore import *\nside = 1\nmotors.run(side, 30)\n')
+  check(!/motors\.enable/.test(r.back) && lineOf(r, 'motors.run(') === 'motors.run(side, 30)', `motors.run with no motors.enable gains none (${JSON.stringify(body(r))})`)
+  const again2 = await from(r.back)
+  check(again2.back === r.back, 'and comes back the same')
+  r = await from('from botcore import *\nmotors.enable(True)\nmotors.run(LEFT, 30)\n')
+  check(/^motors\.enable\(True\)$/m.test(r.back), 'a program that turns them on still does')
+
+  // A program of imports only keeps them, in an empty "on start".
+  r = await from('import radio\n')
+  check(/^import radio$/m.test(r.back), `import radio alone stays (${JSON.stringify(body(r))})`)
+  r = await from('import radio\nimport time\n# start here\n')
+  check(/^import radio$/m.test(r.back) && /^import time$/m.test(r.back) && /^# start here$/m.test(r.back), `imports and a comment alone stay (${JSON.stringify(body(r))})`)
+  r = await from('from botcore import *\nfrom botcore import leds as L\nmotors.enable(True)\nmotors.run(LEFT, 30)\n')
+  check(/^from botcore import leds as L$/m.test(r.back), `from botcore import leds as L, unused yet, stays (${JSON.stringify(body(r))})`)
+  await board('codeair')
+  r = await from('import radio\nfrom codeair import *\n')
+  check(/^import radio$/m.test(r.back), `on CodeAIR too (${JSON.stringify(body(r))})`)
+
+  // Rounding is Python's own round(): no import math for it.
+  await board('codebot')
+  r = await from('from botcore import *\nn = 1\nn.bit_length()\nround(2.5)\nmin(3, 4)\nprint(round(2.5))\n')
+  check(!/import math/.test(r.back), `round(), min() and n.bit_length() bring no import math (${JSON.stringify(body(r))})`)
+  r = await from('import math\nprint(math.ceil(2.5))\n')
+  check(/^import math$/m.test(r.back), 'rounding up still does')
+  await board('codeair')
 
   // A print with a keyword or a starred argument has no block: it stays as typed.
   await board('codebot')

@@ -74,8 +74,12 @@ defineBlocks([
     python: (block, gen) => {
       codex()
       // White and scale 2 are the library's own (canvas.py print): left out, as students write it.
-      const color = value(gen, block, 'COLOR', 'WHITE')
-      return `display.print(${value(gen, block, 'THING', "''")}${color === 'WHITE' ? '' : `, ${color}`}${keywordValue(gen, block, 'SCALE', 'scale', 2)})\n`
+      // Only the colour block's own white: a variable or Python that says WHITE (a student's
+      // `WHITE = RED`) is written as it is.
+      const slot = block.getInputTargetBlock('COLOR')
+      const white = !slot || (slot.type === 'ocb_color' && slot.getFieldValue('COLOR') === 'WHITE')
+      const color = white ? '' : `, ${value(gen, block, 'COLOR', 'WHITE')}`
+      return `display.print(${value(gen, block, 'THING', "''")}${color}${keywordValue(gen, block, 'SCALE', 'scale', 2)})\n`
     },
     // display.print(text) prints in WHITE, the block's own default colour, at
     // the library's scale 2, both of which the block then leaves out.

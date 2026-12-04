@@ -270,13 +270,16 @@ function greyNeeds(block) {
  * (`import radio` before the code that uses it: convert/to-blocks.js).
  */
 function headerNeeds(block) {
-  let lines
+  let data
   try {
-    lines = JSON.parse(block.data || 'null')?.header
+    data = JSON.parse(block.data || 'null')
   } catch {
     return
   }
+  const lines = data?.header
   if (Array.isArray(lines)) for (const line of lines) if (typeof line === 'string') need(`line:${line}`)
+  // A program typed with no `motors.enable(...)`, made into blocks: the blocks add none (generate.js setupLines).
+  if (data?.motorsAsTyped === true) need('motors_as_typed')
 }
 
 /** One piece of Python that never needs brackets around it. */

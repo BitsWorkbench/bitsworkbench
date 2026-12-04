@@ -125,7 +125,9 @@ export function importLines(needs) {
 
 /** The one-time setup lines a set of needs calls for, after the imports. */
 export function setupLines(needs) {
-  return [...(needs.has('motors_enable') ? ['motors.enable(True)'] : []), ...pinSetupLines(needs)]
+  // (Not for a program typed without it, made into blocks: its motors stay as it left them.)
+  const enable = needs.has('motors_enable') && !needs.has('motors_as_typed')
+  return [...(enable ? ['motors.enable(True)'] : []), ...pinSetupLines(needs)]
 }
 
 /**
