@@ -101,14 +101,23 @@ A beginner sees the dropdown they always did; a variable can go in its place.
 ## Adding a library
 
 A block a beginner does not need on day one goes in a library, not in the
-default palette (docs/mission-packs.md, "The palette"). A library is an entry
-in `src/blocks/libraries.js`: its id (also its colour's name in `HUE`, in
-`src/blocks/theme.js`), its category's name, the
-Python modules whose import switches it on, the boards that have it, its
-blocks, and the blocks of its "more" drawer. Define the blocks as any other
-(`src/blocks/random.js` is the Random library's) and import the file from
-`src/blocks/index.js`. Both palettes, the way back from Python, Add a library
-and a mission's `palette` field then all know it.
+default palette (docs/mission-packs.md, "The palette"). To add one:
+
+1. Give it an entry in `LIBRARIES` in `src/blocks/libraries.js`: its id, its
+   category's name (a string key), the Python modules whose import switches it
+   on, the boards that have it, its blocks, and the blocks of its "more"
+   drawer. The id is also its category's id and its colour's name, so it must
+   be no board's category id (`tests/libraries.mjs` checks).
+2. Define its blocks in a file of their own, as any other block
+   (`src/blocks/random.js` is the Random library's), and import that file from
+   `src/blocks/index.js`.
+3. Give it a colour in `HUE` in `src/blocks/theme.js`, named by its id.
+4. Add its strings to `src/i18n/en.js` and `src/i18n/es.js`: `cat.<id>` (its
+   name), `cat.<id>.about` (one line for Add a library), and each block's
+   `message0` and `tooltip`.
+
+Both palettes, the way back from Python, Add a library and a mission's
+`palette` field then all know it.
 
 A variant of a block already in a library (a value input where the block has
 a field, a rarer form) goes in that library's `more`, so the category reads

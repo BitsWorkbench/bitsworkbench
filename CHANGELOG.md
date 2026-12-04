@@ -10,9 +10,11 @@ adds a line under **Unreleased**.
 - Libraries: blocks that wait out of a beginner's way until something asks
   for them. The palette a student sees is the same as before, with **Add a
   library** at its foot; a library added there is a category of its own in
-  blocks and in Python, and stays after a reload. Typing its import in Python
-  (`import random`), or opening Python that has one, switches it on too, and
-  a mission can switch it on while it is open. A library's rarer blocks sit
+  blocks and in Python, and stays after a reload. A program switches it on
+  for as long as it uses it: its blocks on the canvas, or its import typed in
+  Python (`import random`), until they are deleted. An import the app writes
+  itself switches nothing on. A mission can switch it on while it is open
+  (a pack's `palette` field, format 2). A library's rarer blocks sit
   in a **More** drawer at the end of its category. The first library is
   **Random**: a random number below a number (`random.randrange(10)`), and
   in its drawer one from a number below another (`random.randrange(1, 7)`).
