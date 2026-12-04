@@ -76,6 +76,7 @@ try {
       offer: await import('/src/learn/offer.js'),
       checks: await import('/src/learn/checks.js'),
       toolbox: await import('/src/blocks/toolbox.js'),
+      libraries: await import('/src/blocks/libraries.js'),
     }
   })
 
@@ -86,6 +87,11 @@ try {
       window.openCodeBot._pickTarget(b)
     }, pack.board)
     await page.waitForFunction((b) => window.openCodeBot.workspace.targetId === b, pack.board)
+    // The parts the pack's code needs load first, as the app loads them when a pack opens (learn.js).
+    await page.evaluate((code) => {
+      const { librariesIn, loadLibraries } = window.__cov.libraries
+      return loadLibraries(librariesIn(code))
+    }, pack.objectives.map((o) => o.solution || '').join('\n'))
 
     const palette = await page.evaluate((board) => {
       const types = []
