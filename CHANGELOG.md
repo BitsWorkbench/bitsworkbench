@@ -28,6 +28,8 @@ adds a line under **Unreleased**.
   in a **More** drawer at the end of its category. The first library is
   **Random**: a random number below a number (`random.randrange(10)`), and
   in its drawer one from a number below another (`random.randrange(1, 7)`).
+  A library's blocks load the first time something needs them, so a first
+  visit carries only its name.
 - More of the Mission Packs' Python opens as blocks. Take off, fly, turn,
   circle, a NeoPixel, a CodeAIR blue LED, a line sensor reading, a wheel
   encoder and one motor take a number or a variable in their slot, and still
