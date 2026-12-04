@@ -56,6 +56,9 @@ const FILL = {
   lists_length: { VALUE: { block: { type: 'lists_create_with', extraState: { itemCount: 0 } } } },
   codebot_led_set: byValue,
   codebot_ls_led_set: byValue,
+  // A list's item at an index counted from 0: with a fixed number, the get or set item block's.
+  ocb_item_at: { INDEX: byValue.NUM },
+  ocb_set_item_at: { INDEX: byValue.NUM },
 }
 
 // Helpers in the page: a block program's Python, and the same program back from it.
@@ -141,9 +144,11 @@ for (const [id, speaks] of [['codebot'], ['codex'], ['codeair'], ['generic', 'mi
   await page.evaluate((b) => {
     const choice = window.openCodeBot.paletteChoice
     for (const cat of window.openCodeBotInternals.toolboxFor(b, { libraries: true, open: [], only: null }).contents) {
-      if (cat.more?.length && !choice.paletteFor(b).open.includes(cat.toolboxitemid)) choice.toggleMore(b, cat.toolboxitemid)
+      if (cat.drawer && !choice.paletteFor(b).open.includes(cat.toolboxitemid)) choice.toggleMore(b, cat.toolboxitemid)
     }
   }, id)
+  // A default category's drawer fills once its part has loaded.
+  await page.waitForFunction(() => window.openCodeBot.workspace.workspace.options.languageTree.contents.every((c) => !c.drawer || c.more.length))
   const result = await page.evaluate((FILL) => {
     const ws = window.openCodeBot.workspace.workspace
     const seen = new Set()
@@ -168,7 +173,8 @@ for (const [id, speaks] of [['codebot'], ['codex'], ['codeair'], ['generic', 'mi
     let trips = 0
     for (const item of items) {
       // Its dropdowns and their choices.
-      const probe = ws.newBlock(item.type)
+      // (As the palette makes it: a tuple's values are slots only once it has its extra state.)
+      const probe = window.openCodeBotInternals.Blockly.serialization.blocks.append({ type: item.type, ...(item.extraState ? { extraState: item.extraState } : {}) }, ws)
       const output = !!probe.outputConnection
       const drops = []
       // An empty slot has no Python of its own (an empty "if" makes `if False:`),
@@ -266,7 +272,7 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   check(!r.back.includes('from time import sleep') && /^import time$/m.test(r.back) && r.back.includes('time.sleep(1)'), 'and the blocks write it as import time and time.sleep(1)')
   const as = await from('from time import sleep as pause\npause(2)\n')
   check(as.shape[0].inputs.DO.type === 'ocb_wait', 'an import under another name works too')
-  const kept = await from('from time import sleep\nsleep(1)\ntry:\n    sleep(2)\nexcept OSError:\n    pass\n')
+  const kept = await from('from time import sleep\nsleep(1)\nwhile ready():\n    sleep(2)\nelse:\n    pass\n')
   check(kept.back.includes('from time import sleep') && kept.back.includes('    sleep(2)'), 'the import stays while Python left as Python uses the name')
   const own = await from('from time import sleep\nsleep = 3\nsleep(1)\n')
   check(!JSON.stringify(own.shape).includes('ocb_wait'), 'a name the program sets itself is not the import')
@@ -354,12 +360,12 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
 }
 {
   // Python with no block: a whole statement, and a piece of one.
-  const r = await from('try:\n    leds.user(0xFF)\nexcept OSError:\n    pass\nprint(f"{1 + 1} wheels")\n')
+  const r = await from('while ready():\n    leds.user(0xFF)\nelse:\n    pass\nprint(f"{1 + 1} wheels")\n')
   const first = r.shape[0].inputs.DO
-  check(first.type === 'ocb_python' && first.fields.CODE === 'try:\n    leds.user(0xFF)\nexcept OSError:\n    pass', 'a statement with no block is a Python block holding its exact text, all its lines')
+  check(first.type === 'ocb_python' && first.fields.CODE === 'while ready():\n    leds.user(0xFF)\nelse:\n    pass', 'a statement with no block is a Python block holding its exact text, all its lines')
   const print = first.next
   check(print.type === 'ocb_print' && print.inputs.TEXT.type === 'ocb_python_value' && print.inputs.TEXT.fields.CODE === 'f"{1 + 1} wheels"', 'a piece with no block is a Python value in its block\'s slot')
-  check(r.back.includes('try:\n    leds.user(0xFF)\nexcept OSError:\n    pass\nprint(f"{1 + 1} wheels")'), 'and both make the same Python again')
+  check(r.back.includes('while ready():\n    leds.user(0xFF)\nelse:\n    pass\nprint(f"{1 + 1} wheels")'), 'and both make the same Python again')
 }
 {
   // A piece of Python inside arithmetic keeps its brackets.
@@ -550,7 +556,7 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   const own = await from('# Made with love 💚 for my class\n\nfrom botcore import *\n\nleds.user(0xFF)\n')
   check(own.back.includes('# Made with love 💚 for my class'), "a student's own comment that starts the same way stays")
   // An import at the top is never a grey block of its own: one the grey Python uses goes with it.
-  const kept = await from('import math\nprint(math.pi)\n')
+  const kept = await from('import math\nprint(math.e)\n')
   check(JSON.stringify(types(kept.shape)) === JSON.stringify(['ocb_on_start', 'ocb_print', 'ocb_python_value']), `an import at the top is no block of its own (${JSON.stringify(types(kept.shape))})`)
   check(/^import math$/m.test(kept.back), 'and the Python that uses it still imports it')
   // An import the program states before the code that uses it (a mission's "import radio
@@ -782,6 +788,70 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   check(bad.line === 2, `an unclosed bracket names its line (${bad.line})`)
   const bad2 = await from("print('one')\nif True\n    print('two')\n")
   check(bad2.line === 2, `a missing colon names its line (${bad2.line})`)
+}
+// ------------------------------- Python's own: the "more" drawers and the Python extras library
+// (Their parts loaded above, with every library on and every drawer open.) Each form, as the
+// missions write it, is its block, with nothing left as Python; its blocks' Python is the line
+// as written, or the one form named; and that Python makes the same blocks and Python again.
+{
+  await board('codex')
+  const greyIn = (r) => JSON.stringify(r.shape).includes('ocb_python')
+  const cases = [
+    ['min, max, abs, int, round to places and floor division', 'x = 5\ny = 2\nprint(min(x, y))\nprint(max(x - 1, 0))\nprint(abs(x - 9))\nprint(int(x / 2))\nprint(round(x / 3, 2))\nprint(x // y)\n', ['ocb_min_max', 'ocb_abs', 'ocb_int', 'ocb_round_to', 'ocb_floor_div']],
+    ['pi and the trigonometry of radians', 'import math\nangle = 30\nprint(math.sin(angle) * 2)\nd = math.asin(0.5) / math.pi\n', ['ocb_trig', 'ocb_pi']],
+    ['a conditional expression', 'cmax = 0\ndiff = 1\nsat = 0 if cmax == 0 else diff / cmax\n', ['logic_ternary']],
+    ['an item at an index by a variable, from 0, and a copy and a clear', 'items = [1, 2, 3]\ni = 1\nprint(items[i])\nitems[i] = 5\nitems[i - 1] = items[i] + 1\nstart = items.copy()\nitems.clear()\nprint(items[0])\n', ['ocb_item_at', 'ocb_set_item_at', 'ocb_list_copy', 'ocb_list_clear', 'lists_getIndex']],
+    ['a tuple, names set from one, and a tuple compared', 'ball_pos = (120, 60)\nx, y = ball_pos\nif (x, y) == (1, 0):\n    print(x)\none = (x,)\n', ['ocb_tuple', 'ocb_unpack']],
+    ['try with except, and try with finally', 'try:\n    print(1)\nexcept:\n    print(2)\ntry:\n    print(3)\nexcept MemoryError as e:\n    print(4)\ntry:\n    print(5)\nfinally:\n    print(6)\n', ['ocb_try_except', 'ocb_try_finally']],
+  ]
+  for (const [what, src, want] of cases) {
+    const r = await from(src)
+    const got = r.shape ? types(r.shape) : []
+    check(!r.line && want.every((t) => got.includes(t)) && !greyIn(r), `${what} are blocks (${JSON.stringify(got)})`)
+    const lines = r.back?.split('\n') || []
+    const missing = src.split('\n').filter((l) => l && !/^(from|import) /.test(l) && !lines.includes(l))
+    check(!missing.length, `${what}: the same Python again (missing ${JSON.stringify(missing)})`)
+    const again = r.back && (await from(r.back))
+    check(again && JSON.stringify(again.shape) === JSON.stringify(r.shape) && again.back === r.back, `${what}: its blocks' Python makes the same blocks and Python again`)
+  }
+  // Names set from values written apart are set from a tuple of them.
+  let r = await from('fwd, up, down = 1, 0.5, 2\n')
+  check(lineOf(r, 'fwd, up, down') === 'fwd, up, down = (1, 0.5, 2)' && !greyIn(r), `a, b, c = 1, 2, 3 is set from a tuple (${lineOf(r, 'fwd, up, down')})`)
+  // with: its body stays blocks; what it opens is a value (here Python, with no block).
+  r = await from("with open('data.txt') as fp:\n    print(1)\nwith lock:\n    print(2)\n")
+  const withs = r.shape[0].inputs.DO
+  check(withs?.type === 'ocb_with' && withs.fields?.NAME === 'fp' && withs.inputs?.DO?.type === 'ocb_print' && withs.next?.type === 'ocb_with' && withs.next.fields?.NAME === '', `with ... as fp: and with lock: are the with block, their bodies blocks (${JSON.stringify(types(r.shape))})`)
+  check(lineOf(r, 'with open') === "with open('data.txt') as fp:" && lineOf(r, 'with lock') === 'with lock:', 'and write the same lines again')
+  // A docstring is its function's comment, and the function's again in Python.
+  r = await from('def area(w, h):\n    """Area of a box.\n\n    In square units.\n    """\n    return w * h\n\nprint(area(2, 3))\n')
+  check(r.shape[0].type === 'procedures_defreturn' && r.shape[0].comment === 'Area of a box.\n\nIn square units.' && !greyIn(r), `a docstring is its function's comment (${JSON.stringify(r.shape[0].comment)})`)
+  check(r.back.includes('def area(w, h):\n    """Area of a box.\n\n    In square units.\n    """\n'), `and its docstring again, after the def line (${JSON.stringify(r.back.split('def ')[1]?.slice(0, 80))})`)
+  r = await from('def tick():\n    """One tick."""\n    print(1)\n\ntick()\n')
+  check(r.shape[0].comment === 'One tick.' && r.back.includes('def tick():\n    """One tick."""\n'), 'a one-line docstring is one line again')
+  // The program's docstring is its "on start" comment, and opens the program again, before its imports.
+  r = await from('"""Safety module - safe flying."""\nfrom codex import *\n\ndef check():\n    display.clear()\n\ncheck()\n')
+  const start = r.shape.find((b) => b.type === 'ocb_on_start')
+  check(start?.comment === 'Safety module - safe flying.' && !greyIn(r), `a program's docstring is its "on start" comment (${JSON.stringify(start?.comment)})`)
+  const code = r.back.split('\n').filter((l) => l && !l.startsWith('#'))
+  check(code[0] === '"""Safety module - safe flying."""' && code[1] === 'from codex import *', `and opens its Python again, before the imports (${JSON.stringify(code.slice(0, 2))})`)
+  // A function with a comment of its own keeps its docstring as Python; a comment that was never a docstring stays a comment.
+  r = await from('# Ticks.\ndef tick():\n    """One tick."""\n    print(1)\n\ntick()\n')
+  check(r.shape[0].comment === 'Ticks.' && r.back.includes('# Ticks.\ndef tick():\n    """One tick."""'), 'a function with a comment of its own keeps its docstring as written')
+  // A comment keeps its place in a try: at the end of the `except` or `finally` line, or above it,
+  // the block has no place for it, so that try stays Python; inside a body, the try is blocks.
+  for (const [where, src] of [
+    ['at the end of the except line', 'x = 0\ntry:\n    x = 1\nexcept ValueError:  # bad\n    print(1)\n'],
+    ['above except', 'x = 0\ntry:\n    x = 1\n# then\nexcept ValueError:\n    print(1)\n'],
+    ['above except, indented as the try body', 'x = 0\ntry:\n    x = 1\n    # then\nexcept ValueError:\n    print(1)\n'],
+    ['at the end of the finally line', 'x = 0\ntry:\n    x = 1\nfinally:  # always\n    print(1)\n'],
+  ]) {
+    r = await from(src)
+    const tried = src.slice(src.indexOf('try:'))
+    check(r.back?.includes(tried), `a comment ${where} stays where it was (${JSON.stringify(r.back?.slice(r.back.indexOf('try:')))})`)
+  }
+  r = await from('x = 0\ntry:  # careful\n    # set it\n    x = 1  # one\nexcept ValueError:\n    # say so\n    print(1)\n')
+  check(JSON.stringify(r.shape).includes('ocb_try_except') && !greyIn(r) && r.back.includes('try:  # careful\n    # set it\n    x = 1  # one\nexcept ValueError:\n    # say so\n    print(1)\n'), `comments on the try line and inside its bodies keep their places, as blocks (${JSON.stringify(r.back?.slice(r.back.indexOf('try:')))})`)
+  await board('codebot')
 }
 
 await browser.close()

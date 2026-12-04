@@ -54,9 +54,10 @@ const CUSTOM = {
  * Category: { kind: 'category', name, colour, snippets, hint? }; separator: { kind: 'sep' }.
  * `myBlocks` is the student's library ([{ name, code, value }]), for its category;
  * `trek` the open objective's CodeTrek, as snippets: its category is hidden without one.
- * `palette` the libraries switched on and drawers open (blocks/toolbox.js); a library's
- * category has `more` (its drawer's card count), `moreOpen` and `base` (where the drawer
- * starts), and "Add a library" is a category with `libraries: true` and no snippets.
+ * `palette` the libraries switched on and drawers open (blocks/toolbox.js); a category
+ * with a "more" drawer has `drawer`, `more` (its drawer's card count), `moreOpen` and
+ * `base` (where the drawer starts), and "Add a library" is a category with
+ * `libraries: true` and no snippets.
  */
 export function snippetsFor(targetId, myBlocks = [], trek = [], palette = undefined) {
   setFlavor(flavorOf(targetId))
@@ -79,7 +80,7 @@ export function snippetsFor(targetId, myBlocks = [], trek = [], palette = undefi
           : entry.custom
           ? CUSTOM[entry.custom].map(complete)
           : cards(entry.base || entry.contents)
-      if (more.length) Object.assign(category, { more: more.length, moreOpen: entry.moreOpen, base: snippets.length })
+      if (entry.drawer) Object.assign(category, { more: more.length, moreOpen: entry.moreOpen, base: snippets.length, drawer: true })
       category.snippets = [...snippets, ...(entry.moreOpen ? more : [])].map((s) => ({ ...s, colour }))
       if (mine && !snippets.length) category.hint = t('myBlocks.emptyPython')
       if (entry.custom === 'CODETREK') category.hidden = !snippets.length

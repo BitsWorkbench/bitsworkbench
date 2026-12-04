@@ -38,7 +38,7 @@ const load = (path) => import(path).catch(() => ({}))
 // ------------------------------------------------------------ no browser
 
 const { toolboxFor, DEFAULT_PALETTE, FULL_PALETTE } = await load('../src/blocks/toolbox.js')
-const { LIBRARIES = [], librariesImportedBy = () => [], librariesUsedBy = () => [] } = await load('../src/blocks/libraries.js')
+const { LIBRARIES = [], DRAWERS = [], librariesImportedBy = () => [], librariesUsedBy = () => [] } = await load('../src/blocks/libraries.js')
 // theme.js needs Blockly, which runs only in the page: the board's colours are read from its text.
 const themeText = readFileSync(new URL('../src/blocks/theme.js', import.meta.url), 'utf8')
 const HUE = Object.fromEntries([...(/export const HUE = \{([\s\S]*?)\n\}/.exec(themeText)?.[1] ?? '').matchAll(/^\s+(\w+): '(#[0-9a-f]{6})'/gm)].map((m) => [m[1], m[2]]))
@@ -138,10 +138,20 @@ const RANDOM_PART = /\/assets\/random-[\w-]+\.js$/
 let randomAsked = 0
 page.on('request', (r) => RANDOM_PART.test(r.url()) && randomAsked++)
 
+// The default categories' drawers' part, and the Python extras library's.
+const DRAWERS_PART = /\/assets\/drawers-[\w-]+\.js$/
+const EXTRAS_PART = /\/assets\/extras-[\w-]+\.js$/
+let drawersAsked = 0
+let extrasAsked = 0
+page.on('request', (r) => {
+  if (DRAWERS_PART.test(r.url())) drawersAsked++
+  if (EXTRAS_PART.test(r.url())) extrasAsked++
+})
 const LIBS_KEY = 'opencodebot.libraries.v1'
 /** A fresh CodeX page: nothing saved, nothing added. */
 async function fresh() {
-  await page.goto(`${BASE}?device=loopback`, { waitUntil: 'networkidle' })
+  // Cleared from a page without the app, which saves its program as it goes.
+  await page.goto(`${BASE}boards.html`)
   await page.evaluate(async () => {
     localStorage.clear()
     localStorage.setItem('opencodebot.welcome.v1', 'off')
@@ -152,7 +162,8 @@ async function fresh() {
       req.onsuccess = req.onerror = req.onblocked = r
     })
   })
-  await reload()
+  await page.goto(`${BASE}?device=loopback`, { waitUntil: 'networkidle' })
+  await page.waitForFunction(() => !!window.openCodeBot)
 }
 async function reload() {
   await page.reload({ waitUntil: 'networkidle' })
@@ -295,10 +306,10 @@ await part('A program that uses a library keeps it', async () => {
  * reloads once onto the new build: ui/new-build.js); `offline`: it cannot be
  * fetched at all.
  */
-async function cold(storage, { gone = false, offline = false, lang = null } = {}) {
+async function cold(storage, { gone = false, offline = false, lang = null, part = RANDOM_PART } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
-  if (gone) await context.route(RANDOM_PART, (route) => route.fulfill({ status: 404, body: 'gone' }))
-  if (offline) await context.route(RANDOM_PART, (route) => route.abort('internetdisconnected'))
+  if (gone) await context.route(part, (route) => route.fulfill({ status: 404, body: 'gone' }))
+  if (offline) await context.route(part, (route) => route.abort('internetdisconnected'))
   await context.addInitScript((items) => {
     if (sessionStorage.getItem('cold.set')) return
     sessionStorage.setItem('cold.set', '1')
@@ -309,10 +320,14 @@ async function cold(storage, { gone = false, offline = false, lang = null } = {}
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
   let asked = 0
-  p.on('request', (r) => RANDOM_PART.test(r.url()) && asked++)
+  const parts = new Map()
+  p.on('request', (r) => {
+    if (RANDOM_PART.test(r.url())) asked++
+    for (const re of [DRAWERS_PART, EXTRAS_PART]) if (re.test(r.url())) parts.set(re, (parts.get(re) || 0) + 1)
+  })
   await p.goto(`${BASE}?device=loopback${lang ? `&lang=${lang}` : ''}`, { waitUntil: 'networkidle' })
   await p.waitForFunction(() => !!window.openCodeBot)
-  return { context, page: p, errors, asked: () => asked }
+  return { context, page: p, errors, asked: () => asked, askedFor: (re) => parts.get(re) || 0 }
 }
 const typesOn = (p) => p.evaluate(() => window.openCodeBot.workspace.workspace.getAllBlocks(false).map((b) => b.type))
 const opened = (p) => p.evaluate(() => !window.openCodeBot.workspace.unopened && !window.openCodeBot.workspace.readOnly && !Object.keys(localStorage).some((k) => k.startsWith('opencodebot.project.unopened.')))
@@ -510,6 +525,151 @@ await part('A mission\'s palette', async () => {
   check(await randomOff(), 'closing the pack, its libraries go')
   check(JSON.stringify(await blockCats()) === JSON.stringify(DEFAULT_CODEX), 'and its `only` with them: the default palette is back')
   check(!(await added())?.includes('random'), 'and nothing was kept')
+})
+
+await part('Python\'s own blocks: the drawers of Logic, Math and Lists, and the Python extras', async () => {
+  await fresh()
+  drawersAsked = extrasAsked = 0
+  await reload()
+  check(drawersAsked === 0 && extrasAsked === 0, 'a first visit loads neither the drawers\' part nor the Python extras')
+  check(JSON.stringify(await blockCats()) === JSON.stringify(DEFAULT_CODEX), 'and its palette is the default')
+  await openBlockCat('math')
+  check(!(await flyoutHas('ocb_abs')), 'Math\'s drawer starts closed')
+  check(await clickWhenThere('.blocklyFlyoutButton:has-text("More")'), 'Math has a More button')
+  check(await flyoutHas('ocb_abs'), 'which opens its drawer, with absolute value in it')
+  check(drawersAsked === 1, 'the drawers\' part loads then, once')
+  // Registry against part: the drawers name exactly the blocks their part shows.
+  const shown = await page.evaluate(() =>
+    window.openCodeBotInternals
+      .toolboxFor('codex', { libraries: [], open: ['logic', 'math', 'lists'], only: null })
+      .contents.filter((c) => ['logic', 'math', 'lists'].includes(c.toolboxitemid))
+      .flatMap((c) => c.more || [])
+      .filter((i) => i.kind === 'block')
+      .map((i) => i.type),
+  )
+  const drawerBlocks = DRAWERS.flatMap((d) => d.blocks)
+  check(drawerBlocks.length > 0 && JSON.stringify(shown) === JSON.stringify(drawerBlocks), `the registry names the blocks the drawers show (${shown.join(' ')})`)
+  // The same drawer in the Python palette, open there too: one answer for both.
+  await toPython()
+  check(await clickWhenThere('.py-cat[data-id="math"]'), 'the Python palette has Math')
+  const cards = () => page.evaluate(() => [...document.querySelectorAll('.py-flyout .snippet')].map((s) => s.innerText))
+  check(await waitFor(() => [...document.querySelectorAll('.py-flyout .snippet')].some((s) => s.innerText === 'abs(5)')), `with its drawer open, abs(5) in it (${(await cards()).join(' | ')})`)
+  check((await cards()).includes('7 // 2'), 'and 7 // 2')
+  check(await clickWhenThere('.py-more'), 'its button')
+  check(await waitFor(() => ![...document.querySelectorAll('.py-flyout .snippet')].some((s) => s.innerText === 'abs(5)')), 'closes the drawer')
+  await toBlocks()
+
+  // The Python extras: a library with no module, on while the program is Python's own.
+  check(!(await blockCats()).includes('extras'), 'the Python extras are not in the palette until something uses them')
+  // As the app turns Python into blocks: the parts it needs first.
+  await page.evaluate(async (python) => {
+    const app = window.openCodeBot
+    await app._librariesFor(python)
+    app.workspace.replaceBlocks(app.blocksFromPython(python).state)
+  }, 'from codex import *\n\ntry:\n    a, b = 1, 2\nexcept:\n    pass\n')
+  check(await waitFor(() => !!window.openCodeBot.workspace.workspace.getToolbox().getToolboxItemById('extras')?.isVisible()), 'a program with try and unpacking puts the Python extras in the palette')
+  check(extrasAsked === 1, 'its part loaded, once')
+  await openBlockCat('extras')
+  await flyoutHas('ocb_tuple')
+  const extrasShown = await page.evaluate(() => window.openCodeBot.workspace.workspace.getToolbox().getFlyout().getWorkspace().getTopBlocks(true).map((b) => b.type))
+  check(JSON.stringify(extrasShown) === JSON.stringify(LIBRARIES.find((l) => l.id === 'extras')?.blocks), `the registry names the blocks the extras show (${extrasShown.join(' ')})`)
+  const typed = await page.evaluate(() => window.openCodeBot._blocksPython())
+  check(typed.includes('try:\n    a, b = (1, 2)\nexcept:\n    pass'), `and its Python is what was typed (${JSON.stringify(typed)})`)
+})
+
+await part('On a cold load, the drawers and the extras load before what uses them opens', async () => {
+  await fresh()
+  const python = '"""Counts down."""\nfrom codex import *\nimport math\n\ndef half(n):\n    """Half of n, in whole numbers."""\n    return n // 2\n\nx, y = 3, 4\nwith open("log.txt") as f:\n    pass\ndisplay.show(round(math.pi, 2))\ndisplay.show(abs(x - y) if x > y else half(y))\n'
+  // As the app turns Python into blocks: the parts it needs first.
+  await page.evaluate(async (python) => {
+    const app = window.openCodeBot
+    await app._librariesFor(python)
+    app.workspace.replaceBlocks(app.blocksFromPython(python).state)
+  }, python)
+  await page.waitForFunction(() => (localStorage.getItem('opencodebot.project.v1') || '').includes('ocb_floor_div'), null, { timeout: 8000 })
+  const want = await page.evaluate(() => window.openCodeBot._blocksPython())
+  check(['"""Counts down."""\nfrom codex import *', 'def half(n):\n    """Half of n, in whole numbers."""', 'x, y = (3, 4)\nwith open("log.txt") as f:\n    pass\ndisplay.show(round(math.pi, 2))\ndisplay.show(abs(x - y) if x > y else half(y))\n'].every((line) => want.includes(line)), `it is blocks whose Python is the program's (${JSON.stringify(want)})`)
+  const saved = await page.evaluate(() => localStorage.getItem('opencodebot.project.v1'))
+  let c = await cold({ 'opencodebot.project.v1': saved })
+  check(c.askedFor(DRAWERS_PART) === 1 && c.askedFor(EXTRAS_PART) === 1, 'a saved program with drawer and extras blocks loads both parts')
+  check(await opened(c.page), 'and opens as a program this version opens')
+  const types = await typesOn(c.page)
+  check(['ocb_floor_div', 'ocb_pi', 'ocb_round_to', 'ocb_abs', 'logic_ternary', 'ocb_unpack', 'ocb_tuple', 'ocb_with'].every((t) => types.includes(t)), 'with every one of its blocks')
+  check((await c.page.evaluate(() => window.openCodeBot._blocksPython())) === want, 'and the same Python, docstrings included')
+  check(!c.errors.length, `no errors (${c.errors.join('; ')})`)
+  await c.context.close()
+
+  // Saved Python with a docstring: the extras, which write docstrings, load before it becomes blocks.
+  c = await cold({ 'opencodebot.project.v1': JSON.stringify({ ...JSON.parse(saved), mode: 'text', python: '"""Just notes."""\nfrom codex import *\n\ndisplay.show(1)\n', blocks: { blocks: { languageVersion: 0, blocks: [] } } }) })
+  check(c.askedFor(EXTRAS_PART) === 1, 'saved Python with a docstring loads the extras')
+  await c.context.close()
+})
+
+await part('When the drawers\' part cannot load, the drawer closes and says so', async () => {
+  const c = await cold({}, { offline: true, part: DRAWERS_PART })
+  await c.page.evaluate(() => {
+    const tb = window.openCodeBot.workspace.workspace.getToolbox()
+    tb.setSelectedItem(tb.getToolboxItemById('math'))
+  })
+  await (await c.page.waitForSelector('.blocklyFlyoutButton:has-text("More")', { timeout: 8000 })).click()
+  check(await c.page.waitForSelector('.toast:has-text("did not load")', { timeout: 8000 }).then(() => true, () => false), 'opening Math\'s drawer offline says it did not load')
+  check(await c.page.waitForFunction(() => !window.openCodeBot.paletteChoice.paletteFor('codex').open.includes('math'), null, { timeout: 8000 }).then(() => true, () => false), 'and the drawer is closed again')
+  check(!c.errors.length, `no errors (${c.errors.join('; ')})`)
+  await c.context.close()
+})
+
+await part('A program whose only use of the extras is a docstring, when the extras cannot load', async () => {
+  await fresh()
+  await page.evaluate(async (python) => {
+    const app = window.openCodeBot
+    await app._librariesFor(python)
+    app.workspace.replaceBlocks(app.blocksFromPython(python).state)
+  }, 'from codex import *\n\ndef f():\n    """Fn doc."""\n    display.show(1)\n\nf()\n')
+  await page.waitForFunction(() => (localStorage.getItem('opencodebot.project.v1') || '').includes('docstring'), null, { timeout: 8000 })
+  const saved = await page.evaluate(() => localStorage.getItem('opencodebot.project.v1'))
+  check(!/ocb_(tuple|unpack|try|with)/.test(saved), 'its blocks are none of the extras\'')
+  const c = await cold({ 'opencodebot.project.v1': saved }, { gone: true, part: EXTRAS_PART })
+  check((await c.page.evaluate(() => window.openCodeBot.workspace.unopened)) === 'missing', 'with the extras gone, it is not opened, as a program whose blocks did not load')
+  check(await c.page.evaluate(() => !document.getElementById('save-unopened').hidden && /did not load/.test(document.querySelector('#save-unopened h2').textContent)), 'and the card says part of the app did not load')
+  check((await c.page.evaluate(() => localStorage.getItem('opencodebot.project.v1'))) === saved, 'the saved program is as it was: its docstring is not rewritten as a comment')
+  await c.context.close()
+})
+
+await part('A mission opens a default category\'s drawer', async () => {
+  await fresh()
+  drawersAsked = 0
+  const PACK = {
+    format: 2,
+    id: 'DRAW',
+    title: 'Drawers',
+    brief: 'For the tests',
+    board: 'codex',
+    missions: [{ id: 'DRAW_A', title: 'Circles', palette: { more: ['math'] }, flow: [{ type: 'objective', id: 'DRAW_A_1', title: 'Pi', instructions: 'Pi.', code: 'from codex import *\n', goals: [{ md: 'Pi', check: { has: 'math.pi' } }] }] }],
+  }
+  await page.evaluate(async (text) => {
+    const learn = window.openCodeBot.learn
+    await learn.keepFile(new File([text], 'draw.json'))
+    await learn.open('DRAW')
+    learn.tutorial.go({ mission: 0, step: 0 })
+  }, JSON.stringify(PACK))
+  await openBlockCat('math')
+  check(await flyoutHas('ocb_pi'), 'a mission\'s `more: ["math"]` opens Math\'s drawer, with pi in it')
+  check(drawersAsked === 1, `loading the drawers' part (${drawersAsked})`)
+  await page.evaluate(() => window.openCodeBot.learn.close())
+})
+
+await part('A program saved by the version before opens unchanged', async () => {
+  // One save per board from the previous version, every palette block in it (tests/fixtures/main-saves.json).
+  const SAVES = JSON.parse(readFileSync(new URL('./fixtures/main-saves.json', import.meta.url), 'utf8'))
+  for (const { project, python } of SAVES) {
+    const c = await cold({ 'opencodebot.device.v1': project.device, 'opencodebot.project.v1': JSON.stringify(project) })
+    check(await opened(c.page), `${project.device}: it opens`)
+    const now = JSON.parse(await c.page.evaluate(() => JSON.stringify({ python: window.openCodeBot._blocksPython(), project: window.openCodeBot.workspace.toProject() })))
+    check(now.python === python, `${project.device}: its Python is what it was`)
+    check(JSON.stringify(now.project.blocks) === JSON.stringify(project.blocks), `${project.device}: its blocks are what they were`)
+    check(!c.errors.length, `${project.device}: no errors (${c.errors.join('; ')})`)
+    await c.context.close()
+  }
 })
 
 await browser.close()

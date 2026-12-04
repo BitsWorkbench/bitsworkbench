@@ -6,7 +6,8 @@
  * - the student added it (the palette's "Add a library"): kept in this
  *   browser, per board, so it survives a reload, until the student removes it;
  * - the program uses it now: its blocks are on the canvas, or the student's
- *   Python imports it, for as long as the import is there. An import the
+ *   Python imports it (or, for one with no module, is its: a `try:`), for as
+ *   long as that is there. An import the
  *   blocks write themselves (`import random` for Blockly's own random
  *   integer) is the app's, not the student's, and switches nothing on;
  * - the open mission names it (docs/mission-packs.md, `palette`), for as long
@@ -14,9 +15,10 @@
  * With none of these, the palette is the default a beginner always sees.
  *
  * A library's part loads when it is switched on (blocks/libraries.js
- * loadLibraries), and its category shows once it has.
+ * loadLibraries), and its category shows once it has; the default categories'
+ * drawers' part (Logic, Math, Lists: DRAWERS) when one first opens.
  */
-import { LIBRARIES, librariesFor, libraryOf, librariesImportedBy, librariesUsedBy, librariesIn, loadLibraries, loadedLibrary, libraryLoads } from '../blocks/libraries.js'
+import { LIBRARIES, DRAWERS, librariesFor, libraryOf, librariesImportedBy, librariesUsedBy, librariesIn, loadLibraries, loadedLibrary, libraryLoads, drawerOf } from '../blocks/libraries.js'
 import { ADD_LIBRARY_ID, MORE_KEY } from '../blocks/toolbox.js'
 import { generatePython } from '../blocks/index.js'
 import { t } from '../i18n/index.js'
@@ -58,12 +60,13 @@ export class PaletteChoice extends EventTarget {
     }
   }
 
-  /** Run `change` and say so if it changed what the palettes show; load the parts of the libraries now on. */
+  /** Run `change` and say so if it changed what the palettes show; load the parts of the libraries now on, and of the drawers open. */
   _changing(board, change) {
     const before = JSON.stringify(this.paletteFor(board))
     change()
     const after = this.paletteFor(board)
-    loadLibraries(after.libraries.filter((id) => !loadedLibrary(id)))
+    const drawers = after.open.map((id) => drawerOf(id)?.id).filter(Boolean)
+    loadLibraries([...after.libraries, ...drawers].filter((id) => !loadedLibrary(id)))
     if (JSON.stringify(after) !== before) this.dispatchEvent(new CustomEvent('change'))
   }
 
@@ -121,11 +124,23 @@ export class PaletteChoice extends EventTarget {
     })
   }
 
-  /** Open a category's "more" drawer, or close it. */
-  toggleMore(board, id) {
+  /**
+   * Open a category's "more" drawer, or close it. A default category's drawer
+   * whose part cannot load (offline) closes again, and says 'unavailable'
+   * (detail: the category's name key).
+   */
+  async toggleMore(board, id) {
+    const opening = !this.paletteFor(board).open.includes(id)
     this._changing(board, () => {
-      this.drawers.set(id, !this.paletteFor(board).open.includes(id))
+      this.drawers.set(id, opening)
     })
+    const part = drawerOf(id)
+    if (opening && part && (await loadLibraries([part.id])).length) {
+      this._changing(board, () => {
+        this.drawers.set(id, false)
+      })
+      this.dispatchEvent(new CustomEvent('unavailable', { detail: `cat.${id}` }))
+    }
   }
 
   /** Why a library is on for a board: 'used', 'mission' or 'added'; null when it is off. */
@@ -219,7 +234,9 @@ export function installLibraries(blockWorkspace, choice) {
   for (const lib of LIBRARIES) {
     workspace.registerButtonCallback(ADD_KEY + lib.id, () => choice.add(board(), lib.id))
     workspace.registerButtonCallback(REMOVE_KEY + lib.id, () => choice.remove(board(), lib.id))
-    workspace.registerButtonCallback(MORE_KEY + lib.id, () => choice.toggleMore(board(), lib.id))
+  }
+  for (const id of [...LIBRARIES.map((lib) => lib.id), ...DRAWERS.flatMap((d) => d.categories)]) {
+    workspace.registerButtonCallback(MORE_KEY + id, () => choice.toggleMore(board(), id))
   }
   choice.addEventListener('change', () => blockWorkspace.refreshPalette())
   // In Python, the blocks stay as they were when the student switched: the

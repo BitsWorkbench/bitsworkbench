@@ -85,7 +85,7 @@ const REST = {
       flow: [
         objective('UI_B_1', 'Drive On', { solution: 'from botcore import *\n\nleds.user(0b11111111)\n' }),
         // Mostly Python with no block: taught in Python.
-        objective('UI_B_2', 'Careful Driving', { solution: 'from botcore import *\n\ntry:\n    leds.user(255)\nexcept OSError as err:\n    print(err)\n' }),
+        objective('UI_B_2', 'Careful Driving', { solution: 'from botcore import *\n\nwhile ready():\n    leds.user(255)\nelse:\n    print(0)\n' }),
       ],
     },
   ],

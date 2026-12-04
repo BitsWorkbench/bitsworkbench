@@ -86,6 +86,8 @@ export function generatePython(workspace, targetId) {
   const target = getTarget(targetId)
   if (target) header.push(`# Device: ${target.fullName}`)
   header.push('')
+  // The program's docstring, before any import: a `docstring:` need (blocks/comments.js provideDocstrings).
+  header.push(...[...needs].filter((key) => key.startsWith('docstring:')).map((key) => key.slice('docstring:'.length)))
   header.push(...imports, ...extra.filter((line) => !imports.includes(line)))
   const setup = setupLines(needs)
 

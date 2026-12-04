@@ -527,6 +527,8 @@ export default {
   'cat.addLibrary': '➕ Add a library',
   'cat.random': '🎲 Random',
   'cat.random.about': 'Random numbers, from Python’s random module.',
+  'cat.extras': '🐍 Python extras',
+  'cat.extras.about': 'Tuples, try, with and docstrings: Python’s own, past the beginner’s blocks.',
   'library.unavailableTitle': '{name} did not load',
   'library.unavailableDetail': 'Check your connection, then try again.',
   'library.add': 'Add {name}',

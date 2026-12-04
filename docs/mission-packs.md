@@ -125,7 +125,11 @@ Dragging a chunk in (or clicking its card) is the `trek-used` event.
 A beginner sees the same short palette in every mission: the board's categories and Python's
 basics. Blocks for later wait in **libraries**, each a category of its own with the Python
 module it imports (Random, with `random.randrange`), and in **"more" drawers** at the end of a
-library's category. A student switches a library on with **Add a library**, at the foot of
+library's category. Logic, Math and Lists have a drawer too, with Python's own: a conditional
+expression (`a if test else b`); min and max, `abs`, `int`, `round(x, 2)`, `//`, `math.pi` and the
+trigonometry of radians; and a list's item at an index counted from 0 (`items[i]`), its copy and
+clear. The **Python extras** library holds what fits no category: tuples, `x, y = ...`,
+`try`/`except`, `try`/`finally` and `with`; a docstring is a block's comment. A student switches a library on with **Add a library**, at the foot of
 both palettes, or by importing it in their Python; a pack, a mission or an objective can switch
 libraries on with its `palette` field, which needs `"format": 2`:
 
@@ -152,8 +156,9 @@ its blocks are in the program, or while the student's Python imports its module,
 they are deleted. An import the app writes itself (Math's random integer block writes
 `import random`) is not the student's and switches nothing on.
 
-The ids are BitsWorkbench's, one registry per board (`src/blocks/libraries.js`): today `random`,
-on every board. A pack naming a library its board does not have, a `more` drawer its board does
+The ids are BitsWorkbench's, one registry per board (`src/blocks/libraries.js`): today `random`
+and `extras`, on every board. `more` also takes `logic`, `math` and `lists`, to open those
+drawers (`"more": ["math"]` for a mission about circles). A pack naming a library its board does not have, a `more` drawer its board does
 not have, or an `only` category its board does not have still opens: that name is left out, and
 the console says which one and where, so a pack and the app can move separately. A
 misspelt field, or a value of the wrong shape, is an error like any other.

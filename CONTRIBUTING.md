@@ -143,6 +143,34 @@ A variant of a block already in a library (a value input where the block has
 a field, a rarer form) goes in that library's `more`, so the category reads
 the same until the student opens the drawer.
 
+**A library with no module.** Python's own syntax (`try`, `with`, a tuple)
+has nothing to import, so its library (the Python extras, `extras.js`) has
+`modules: []` and a `uses` regular expression instead: the library is on while
+the student's Python matches it, and its part loads before such Python becomes
+blocks.
+
+**A default category's drawer.** Logic, Math and Lists keep their blocks block
+for block; what Python adds to them (min and max, `//`, pi, an item at an index
+counted from 0) is in their "more" drawers, a part of its own listed in
+`DRAWERS` in `src/blocks/libraries.js`: the categories it fills, its block
+types, a `uses` expression for the Python that needs it, and its `load`. Its
+file (`drawers.js`) exports `more` by category id, with no `contents`. A new
+default-category block that a beginner does not need goes there.
+
+**Python back to blocks.** A block written with `python` alone is read back
+by the patterns that come from its generator (`src/convert/patterns.js`). A
+part whose Python is a statement with a body, or a shape no single pattern
+reads (`try:`, `x, y = ...`), marks those blocks `byHand: true` and exports
+`convert`: `statements` and `values`, keyed by the parser's node name
+(`TryStatement`, `TupleExpression`), each `(node, ctx)` returning the block's
+saved state or null; `convert/to-blocks.js` tries them after its own. A
+docstring, written as the block's comment, is `convert.docstring` and the
+kit's `provideDocstrings`.
+
+**A block's format.** Any new block, or a change to one, bumps
+`PROJECT_FORMAT_VERSION` in `src/workspace/workspace.js`, so an older version
+keeps a save it cannot read instead of opening it wrong.
+
 ## Adding a whole new board
 
 1. Add it to `src/device/targets.js` with its USB vendor and product ids and
