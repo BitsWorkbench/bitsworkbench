@@ -7,6 +7,8 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- The simulated CodeAIR's motors, prop-guard cups and propeller hubs are
+  round again, not six-sided, and the model shades smooth.
 - A new version that changes a simulator room (CodeX's garden, say) shows
   it after Update, as it does everything else: no more hard reload to see it.
 - In the simulator, CodeAIR's `pipe.ping()` is answered, so
