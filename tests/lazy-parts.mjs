@@ -116,6 +116,26 @@ const ed = (page, expr) => page.evaluate(`(() => { const e = window.openCodeBot.
 const pythonText = (page) => page.evaluate(() => window.openCodeBot.workspace.pythonText)
 const editorIn = (page) => page.waitForSelector('#python-editor .cm-editor', { timeout: 15000 })
 
+// 0b. A part that has not answered by its timeout fails, but its request is kept: the next call
+// waits on the same one, so a slow connection gets the part in the end (ui/late-part.js).
+{
+  const { latePart } = await import('../src/ui/late-part.js')
+  let asked = 0
+  let arrive = () => {}
+  const slow = () => {
+    asked++
+    return new Promise((r) => { arrive = r })
+  }
+  const loader = latePart(slow, 'slow', { timeout: 50 })
+  const first = await loader().then(() => 'loaded', (e) => e.message)
+  check(/did not load in 50 ms/.test(first), `a part slower than its timeout fails (${first})`)
+  const second = loader()
+  arrive({ part: 'slow' })
+  const got = await second.then((m) => m?.part, (e) => e.message)
+  check(got === 'slow' && asked === 1, `the next call has it when it comes, from the same request (${got}, asked ${asked} times)`)
+  check((await loader().then((m) => m?.part, (e) => e.message)) === 'slow' && asked === 1, 'and a later call has it at once')
+}
+
 // 1. The first visit: no editor, no Markdown, within budget.
 {
   const { context, page, urls } = await open()
@@ -552,6 +572,63 @@ async function dragABlock(page) {
   check(await until(page, () => !!window.openCodeBot.workspace.workspace.getToolbox().getToolboxItemById('random'), 8000), 'back online, adding it again loads it, with no reload')
   await page.click('#btn-view')
   check(await page.waitForSelector('#python-editor .cm-editor', { timeout: 10000 }).then(() => true, () => false), 'and showing Python again loads the editor')
+  await context.close()
+}
+
+// 10h. While the blocks get ready, the switch to Python is off: Python typed meanwhile would be
+// replaced by the file's program when it arrives, and its saves are held, so it would be lost.
+{
+  const { context, page } = await coldOpen('delay')
+  await until(page, () => !document.getElementById('blocks-loading').hidden, 3000)
+  check(await page.evaluate(() => document.getElementById('btn-view').disabled), 'while the blocks get ready, the switch to Python is off')
+  await page.click('#btn-view', { timeout: 1000 }).catch(() => {})
+  let typed = false
+  if ((await mode(page)) === 'text') {
+    typed = true
+    await page.evaluate(() => {
+      const app = window.openCodeBot
+      const text = app.workspace.pythonText + 'TYPED = 1\n'
+      app.pythonEditor.value = text
+      app.workspace.setPythonText(text)
+    })
+  }
+  await until(page, () => document.getElementById('blocks-loading').hidden, 8000)
+  await page.waitForTimeout(2500)
+  const saved = await page.evaluate(() => window.openCodeBot.stores.browser.read('saved.py'))
+  const showing = await page.evaluate(() => window.openCodeBot.workspace.mode === 'text' ? window.openCodeBot.workspace.pythonText : window.openCodeBot._blocksPython())
+  check(!typed || (saved.includes('TYPED = 1') && showing.includes('TYPED = 1')), `nothing typed then is lost (typed ${typed}, saved has it ${saved.includes('TYPED = 1')}, on show ${showing.includes('TYPED = 1')})`)
+  check(await page.evaluate(() => !document.getElementById('btn-view').disabled), 'once the blocks are in, the switch is on again')
+  await context.close()
+}
+
+// 10i. Offline, a part asked for again after a failure (`?try=`, ui/late-part.js) is served by
+// the service worker from its cache, as the part itself is.
+{
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'allow' })
+  await context.addInitScript(() => {
+    if (sessionStorage.getItem('lazy-parts.set')) return
+    sessionStorage.setItem('lazy-parts.set', '1')
+    localStorage.clear()
+    localStorage.setItem('opencodebot.welcome.v1', 'off')
+    localStorage.setItem('opencodebot.device.v1', 'codebot')
+  })
+  const page = await context.newPage()
+  await page.goto(URL_, { waitUntil: 'networkidle' })
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  if (!(await page.evaluate(() => !!navigator.serviceWorker.controller))) await page.reload({ waitUntil: 'networkidle' })
+  const part = await page.evaluate(async () => {
+    for (const name of await caches.keys()) {
+      for (const req of await (await caches.open(name)).keys()) if (/\/assets\/random-[^/?]*\.js/.test(req.url)) return req.url.split('?')[0]
+    }
+    return null
+  })
+  check(!!part, `Random's part is in the service worker's cache (${part})`)
+  if (part) {
+    await context.setOffline(true)
+    const got = await page.evaluate((url) => import(`${url}?try=1`).then((m) => typeof m.install, (e) => `failed: ${e.message}`), part)
+    check(got === 'function', `offline, the part asked for again at ?try=1 loads from the cache (${got})`)
+    await context.setOffline(false)
+  }
   await context.close()
 }
 

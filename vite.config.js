@@ -261,8 +261,9 @@ export default defineConfig({
         // not the app (the navigation fallback). A parameter missing here makes
         // a page it is on the app instead (tests/subpath.mjs). A room's file
         // asked for with its hash (?v=, simAssetRevs) is still the file
-        // precached (the gym's).
-        ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^boards$/, /^lang$/, /^v$/],
+        // precached (the gym's). A part asked for again after a failure (?try=,
+        // ui/late-part.js) is still the part precached, so offline it loads.
+        ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^boards$/, /^lang$/, /^v$/, /^try$/],
       },
       manifest: {
         name: BRAND.name,

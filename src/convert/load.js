@@ -8,7 +8,7 @@
  * the program stays Python, as it is, and nothing of the student's changes.
  */
 
-import { latePart } from '../ui/late-part.js'
+import { latePart, PART_TIMEOUT_MS } from '../ui/late-part.js'
 
 let part = null
 let loading = null
@@ -21,9 +21,9 @@ export const converterLoads = new EventTarget()
  * offline does, so a file waiting on it opens as Python and its saves are
  * free again (ui/app.js _openRef), and the student is told.
  */
-export const CONVERTER_TIMEOUT_MS = 20_000
+export const CONVERTER_TIMEOUT_MS = PART_TIMEOUT_MS
 
-// Retried at a fresh address after a failure (ui/late-part.js).
+// Waited on past a timeout, retried at a fresh address after a failure (ui/late-part.js).
 const importPart = latePart(() => import('./to-blocks.js'), 'to-blocks', { timeout: CONVERTER_TIMEOUT_MS })
 
 /**
