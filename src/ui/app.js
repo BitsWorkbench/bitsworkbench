@@ -1779,7 +1779,7 @@ export class App {
   /** False, and says why, where nothing may be written from this page. */
   _canWrite() {
     if (this.workspace.unopened) {
-      toast({ kind: 'warn', title: t('unopened.offTitle'), detail: t(this.workspace.unopened === 'newer' ? 'unopened.newerOff' : 'unopened.brokenOff') })
+      toast({ kind: 'warn', title: t('unopened.offTitle'), detail: t({ newer: 'unopened.newerOff', missing: 'unopened.missingOff' }[this.workspace.unopened] || 'unopened.brokenOff') })
       return false
     }
     if (!this._readOnly) return true
@@ -1806,11 +1806,14 @@ export class App {
   /**
    * The saved program could not be opened here: a card over the program says
    * so and stays. Saved by a newer version: reload (offline, once back online).
+   * A part of the app it needs did not load: check the connection and reload.
    * Opened by no version: start over, its copy kept.
    */
   _showUnopened(why) {
     if (why === 'newer') {
       this._unopenedCard('unopened.title', t('unopened.detail'), { label: t('unopened.reload'), run: () => location.reload() })
+    } else if (why === 'missing') {
+      this._unopenedCard('unopened.missingTitle', t('unopened.missingDetail'), { label: t('unopened.reload'), run: () => location.reload() })
     } else if (this.workspace.copyKept) {
       this._unopenedCard('unopened.brokenTitle', t('unopened.brokenDetail'), this._startOverAction())
     } else {

@@ -357,6 +357,20 @@ await part('On a cold load, a library loads before what uses it opens', async ()
 
 await part('When a library\'s part cannot load, nothing is lost', async () => {
   const saved = JSON.parse(await page.evaluate(() => localStorage.getItem('opencodebot.project.v1')))
+  // A saved program with Random blocks: kept aside, and the card says what happened.
+  let c = await cold({ 'opencodebot.project.v1': JSON.stringify(saved) }, { gone: true })
+  check((await c.page.evaluate(() => window.openCodeBot.workspace.unopened)) === 'missing', 'a saved program whose library did not load is not opened')
+  const card = () => c.page.evaluate(() => ({ shown: !document.getElementById('save-unopened').hidden, title: document.querySelector('#save-unopened h2').textContent, text: document.querySelector('#save-unopened p').textContent }))
+  let shown = await card()
+  check(shown.shown && /did not load/.test(shown.title) && /reload/.test(shown.text) && /kept safe/.test(shown.text), `the card says part of the app did not load, to check the connection and reload, and that the program is safe (${shown.title})`)
+  check(!/newer|newest/.test(shown.title + shown.text), 'and not that a newer version saved it')
+  check((await c.page.evaluate(() => localStorage.getItem('opencodebot.project.v1'))) === JSON.stringify(saved), 'the saved program is as it was')
+  await c.context.close()
+  c = await cold({ 'opencodebot.project.v1': JSON.stringify(saved) }, { gone: true, lang: 'es' })
+  shown = await card()
+  check(/no se cargó/.test(shown.title) && !/más nueva/.test(shown.text), `in Spanish too (${shown.title})`)
+  await c.context.close()
+
   // A file whose blocks were laid out with Random's: it opens from its Python, and is never written over.
   const fileFlow = async ({ gone, layoutOf }) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })

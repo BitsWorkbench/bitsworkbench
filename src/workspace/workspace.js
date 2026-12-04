@@ -5,6 +5,7 @@
 import * as Blockly from 'blockly/core'
 import { toolboxFor, cuteTheme, generatePython } from '../blocks/index.js'
 import { t } from '../i18n/index.js'
+import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
 
 const STORAGE_KEY = 'opencodebot.project.v1'
 /**
@@ -340,7 +341,9 @@ export class BlockWorkspace extends EventTarget {
    * Bring back the saved project. The saved project, when it opens, is always
    * the one used. One this version cannot open is never written over: it is
    * kept as a copy, and `unopened` says why ('newer': saved by a newer version,
-   * so nothing may be written from this page until it reloads; 'broken': no
+   * so nothing may be written from this page until it reloads; 'missing': its
+   * blocks need a library whose part did not load (offline, or a page left on
+   * an old build), so the same until it reloads; 'broken': no
    * version opens it, so nothing is written until the student starts over).
    * With nothing saved, the newest copy this version opens is brought back
    * (`restoredCopy`, its key: the app lets it go once it is saved again).
@@ -373,7 +376,7 @@ export class BlockWorkspace extends EventTarget {
     return false
   }
 
-  /** Load a saved project's text: null when it opened, else why not ('newer' or 'broken'). Nothing is saved meanwhile. */
+  /** Load a saved project's text: null when it opened, else why not ('newer', 'missing' or 'broken'). Nothing is saved meanwhile. */
   tryLoad(raw) {
     const was = this.unopened
     // A load that stops halfway must not be saved as it stands.
@@ -382,7 +385,9 @@ export class BlockWorkspace extends EventTarget {
       this.loadProject(JSON.parse(raw))
       return null
     } catch (err) {
-      return fromNewerVersion(err) ? 'newer' : 'broken'
+      if (!fromNewerVersion(err)) return 'broken'
+      // Blocks this version has, in a library whose part did not load: not a newer version's (blocks/libraries.js).
+      return librariesIn(raw).some((id) => !loadedLibrary(id)) ? 'missing' : 'newer'
     } finally {
       this.unopened = was
     }
