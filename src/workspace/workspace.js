@@ -7,6 +7,12 @@ import { toolboxFor, cuteTheme, generatePython } from '../blocks/index.js'
 import { t } from '../i18n/index.js'
 
 const STORAGE_KEY = 'opencodebot.project.v1'
+/**
+ * A saved project this version could not open (one saved by a newer version,
+ * with blocks this one does not have), kept aside until a version that opens
+ * it does (restore).
+ */
+const BACKUP_KEY = 'opencodebot.project.unopened.v1'
 export const DEFAULT_PROJECT_NAME = t('project.default')
 
 /** Space between stacks lined up below the others (workspace units). */
@@ -251,6 +257,8 @@ export class BlockWorkspace extends EventTarget {
   save() {
     // Another tab is the one editing: this one must not write over its work.
     if (this.readOnly) return
+    // Nor may a version that could not open the saved project (restore).
+    if (this.unopened) return
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.toProject()))
     } catch {
@@ -258,14 +266,58 @@ export class BlockWorkspace extends EventTarget {
     }
   }
 
+  /**
+   * Bring back the saved project. One this version cannot open (saved by a
+   * newer version: a block or a slot this one does not have) is never written
+   * over: it is copied aside, nothing is saved from this page, and `unopened`
+   * says so (the app tells the student to reload). The copy goes only when a
+   * version that opens it has done so.
+   */
   restore() {
+    const read = (key) => {
+      try {
+        return localStorage.getItem(key)
+      } catch {
+        return null
+      }
+    }
+    const kept = read(BACKUP_KEY)
+    if (kept && this.tryLoad(kept)) {
+      // Opened at last: it is the project again, and the copy can go.
+      this.save()
+      try {
+        if (read(STORAGE_KEY) === JSON.stringify(this.toProject())) localStorage.removeItem(BACKUP_KEY)
+      } catch {
+        // storage blocked: the copy stays, and opens again next time
+      }
+      return true
+    }
+    const raw = read(STORAGE_KEY)
+    if (!raw) return false
+    if (this.tryLoad(raw)) return true
     try {
-      const raw = localStorage.getItem(STORAGE_KEY)
-      if (!raw) return false
+      if (!kept) localStorage.setItem(BACKUP_KEY, raw)
+    } catch {
+      // storage full or blocked: the saved project is still there, unwritten
+    }
+    this.unopened = true
+    this.workspace.clear()
+    this.dispatchEvent(new CustomEvent('unopened'))
+    return false
+  }
+
+  /** Load a saved project's text; false (and nothing saved meanwhile) if this version cannot. */
+  tryLoad(raw) {
+    const was = this.unopened
+    // A load that stops halfway must not be saved as it stands.
+    this.unopened = true
+    try {
       this.loadProject(JSON.parse(raw))
       return true
     } catch {
       return false
+    } finally {
+      this.unopened = was
     }
   }
 

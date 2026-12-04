@@ -189,6 +189,10 @@ export default {
   'files.savedDetail': '{file} is saved in {folder}.',
 
   // A new version, live while the app is open (ui/new-build.js)
+  'unopened.title': 'Your saved program needs the newest {app}',
+  'unopened.detail': 'It was saved by a newer version, and is kept safe. Reload the page to open it. Nothing you do here is saved until then.',
+  'unopened.reload': 'Reload',
+  'unopened.later': 'Later',
   'update.title': 'A new version of {app} is ready',
   'update.detail': 'Update to start using it. Your program is kept.',
   'update.now': 'Update',

@@ -162,6 +162,10 @@ export default {
   'files.savedDetail': '{file} está guardado en {folder}.',
 
   // Una versión nueva, publicada con la app abierta (ui/new-build.js)
+  'unopened.title': 'Tu programa guardado necesita la versión más nueva de {app}',
+  'unopened.detail': 'Se guardó con una versión más nueva y está a salvo. Recarga la página para abrirlo. Hasta entonces, nada de lo que hagas aquí se guarda.',
+  'unopened.reload': 'Recargar',
+  'unopened.later': 'Más tarde',
   'update.title': 'Hay una versión nueva de {app}',
   'update.detail': 'Actualiza para empezar a usarla. Tu programa se conserva.',
   'update.now': 'Actualizar',

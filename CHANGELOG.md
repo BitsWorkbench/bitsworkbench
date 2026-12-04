@@ -7,6 +7,10 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A program saved by a newer version is never lost when an older one, still
+  open in another tab or cached in the browser, cannot open it. The older
+  one keeps it safe, saves nothing over it and says to reload; the newer
+  version then opens it as it was.
 - The simulated CodeAIR no longer sinks into the floor: dropped or held
   tipped, it lands on the edge of a prop guard and tips down flat, and level
   it stands on its battery cage's feet instead of a few millimetres into the

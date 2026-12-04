@@ -10,7 +10,7 @@ import { BlockWorkspace, STARTER_PROJECTS, fileNameFor } from '../workspace/work
 import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '../blocks/index.js'
 import { TerminalPanel } from './terminal.js'
 import { DataPanel } from './data-panel.js'
-import { toast, showModal, choose } from './notify.js'
+import { toast, notice, showModal, choose } from './notify.js'
 import { examplesFor, exampleProject, EXAMPLE_DEVICES } from '../examples/index.js'
 import { t, listOf, LANGUAGES, SOON_LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
 import { DeviceSwitch } from '../sim/device-switch.js'
@@ -166,6 +166,15 @@ export class App {
     // Both palettes small or full, for small screens.
     installPaletteSize({ root: document.querySelector('.editor-main'), button: $('btn-palette-size'), onChange: () => this.workspace.resize() })
 
+    // A project saved by a newer version, which this one cannot open: kept, and the student told to reload.
+    this.workspace.addEventListener('unopened', () => {
+      notice({
+        kind: 'warn',
+        title: t('unopened.title'),
+        detail: t('unopened.detail'),
+        actions: [{ label: t('unopened.reload'), primary: true, run: () => location.reload() }, { label: t('unopened.later') }],
+      })
+    })
     if (!this.workspace.restore() && this.pickedTarget) {
       this.workspace.loadProject(STARTER_PROJECTS[this.pickedTarget] || { blocks: {} })
     }
@@ -1553,8 +1562,9 @@ export class App {
       saved.then(() => this.classroom?.flush({ keepalive: true }))
     })
     $('btn-use-tab').addEventListener('click', () => this._claimTab(true))
-    if (!this.openFile) this._startFile()
-    else this._setOpenFile(this.openFile)
+    if (!this.openFile) {
+      if (!this.workspace.unopened) this._startFile()
+    } else this._setOpenFile(this.openFile)
     this._claimTab()
   }
 
@@ -1616,7 +1626,8 @@ export class App {
 
   /** _save's work, for a job already in turn. */
   async _write(ask) {
-    if (this._readOnly) return false
+    // (Nor from a page that could not open the saved project: its file holds that program, kept.)
+    if (this._readOnly || this.workspace.unopened) return false
     const f = this.openFile
     if (!f) return true
     const text = this._currentPython()
