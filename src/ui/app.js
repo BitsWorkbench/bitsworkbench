@@ -1512,16 +1512,28 @@ export class App {
     return loadConverter()
   }
 
-  /** loadConverter, with a quiet sign over the blocks while the student waits for it. */
+  /**
+   * loadConverter, with a quiet sign over the blocks while the student waits
+   * for it, and the blocks read-only meanwhile: what is on show may be about
+   * to give way to a file's program, and a block added now would be lost.
+   */
   async _converterIn() {
     if (converterLoaded()) return true
     const sign = $('blocks-loading')
+    const ws = this.workspace.workspace
+    if (!this._converterWaits) {
+      this._wasReadOnly = ws.isReadOnly()
+      ws.setIsReadOnly(true)
+      sign.hidden = false
+    }
     this._converterWaits = (this._converterWaits || 0) + 1
-    sign.hidden = false
     try {
       return await loadConverter()
     } finally {
-      if (--this._converterWaits === 0) sign.hidden = true
+      if (--this._converterWaits === 0) {
+        ws.setIsReadOnly(this._wasReadOnly)
+        sign.hidden = true
+      }
     }
   }
 
