@@ -352,7 +352,7 @@ export const STARTER_PROJECTS = {
                     DO: {
                       block: {
                         type: 'codeair_take_off',
-                        fields: { HEIGHT: 0.4 },
+                        inputs: { HEIGHT: { shadow: { type: 'math_number', fields: { NUM: 0.4 } } } },
                         next: {
                           block: {
                             type: 'codeair_hover',

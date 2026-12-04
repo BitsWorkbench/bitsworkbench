@@ -6,6 +6,47 @@ import { msg, defineBlocks, value, body } from './define.js'
 
 registerFieldMultilineInput()
 import { need, currentFlavor } from './context.js'
+import { t } from '../i18n/index.js'
+import * as Blockly from 'blockly/core'
+// The + and - the join and list blocks have (blocks/index.js), for print's values.
+import { createPlusField } from '@blockly/block-plus-minus/src/field_plus.js'
+import { createMinusField } from '@blockly/block-plus-minus/src/field_minus.js'
+
+/**
+ * The print block's values: TEXT, then TEXT1, TEXT2 ... one more for each +.
+ * A print of one value saves as it always did, with no extra state.
+ */
+Blockly.Extensions.registerMutator(
+  'ocb_print_items',
+  {
+    itemCount_: 1,
+    saveExtraState() {
+      return this.itemCount_ > 1 ? { itemCount: this.itemCount_ } : null
+    },
+    loadExtraState(state) {
+      this.updateShape_(Math.max(1, Number(state?.itemCount) || 1))
+    },
+    updateShape_(count) {
+      if (count === this.itemCount_) return
+      while (this.itemCount_ < count) this.appendValueInput(`TEXT${this.itemCount_++}`)
+      while (this.itemCount_ > count) this.removeInput(`TEXT${--this.itemCount_}`)
+      // One value sits at the block's edge, as it always has; more go in a row.
+      this.setInputsInline(this.itemCount_ > 1)
+      const row = this.getInput('TEXT')
+      if (this.itemCount_ > 1 && !this.getField('MINUS')) row.insertFieldAt(1, createMinusField(t('block.ocb_print.fewer')), 'MINUS')
+      if (this.itemCount_ < 2 && this.getField('MINUS')) row.removeField('MINUS')
+    },
+    plus() {
+      this.updateShape_(this.itemCount_ + 1)
+    },
+    minus() {
+      if (this.itemCount_ > 1) this.updateShape_(this.itemCount_ - 1)
+    },
+  },
+  function () {
+    this.getInput('TEXT').insertFieldAt(0, createPlusField(t('block.ocb_print.more')), 'PLUS')
+  },
+)
 
 export const COLOR_CHOICES = [
   [msg('block.opt.red'), 'RED'],
@@ -22,7 +63,10 @@ export const COLOR_CHOICES = [
   [msg('block.opt.brown'), 'BROWN'],
   [msg('block.opt.white'), 'WHITE'],
   [msg('block.opt.gray'), 'GRAY'],
+  [msg('block.opt.light_gray'), 'LIGHT_GRAY'],
   [msg('block.opt.off_black'), 'BLACK'],
+  // The screen's see-through colour (colors.py): text drawn on what is there.
+  [msg('block.opt.transparent'), 'TRANSPARENT'],
 ]
 
 defineBlocks([
@@ -34,9 +78,11 @@ defineBlocks([
       style: 'start_hat',
       helpUrl: '',
     },
-    python: (block, gen) =>
+    python: (block, gen) => {
+      headerNeeds(block)
       // The body is written at top level, so peel off exactly one indent step.
-      gen.statementToCode(block, 'DO').replace(new RegExp(`^${gen.INDENT}`, 'gm'), ''),
+      return gen.statementToCode(block, 'DO').replace(new RegExp(`^${gen.INDENT}`, 'gm'), '')
+    },
   },
 
   {
@@ -46,7 +92,10 @@ defineBlocks([
       args1: [{ type: 'input_statement', name: 'DO' }],
       style: 'loop_hat',
     },
-    python: (block, gen) => `while True:\n${body(gen, block)}`,
+    python: (block, gen) => {
+      headerNeeds(block)
+      return `while True:\n${body(gen, block)}`
+    },
   },
 
   {
@@ -80,14 +129,33 @@ defineBlocks([
   },
 
   {
+    // One value, or more with its +: `print("Left:", left, "mm")`.
     json: {
       type: 'ocb_print',
       args0: [{ type: 'input_value', name: 'TEXT' }],
       previousStatement: null,
       nextStatement: null,
       style: 'basics_blocks',
+      mutator: 'ocb_print_items',
     },
-    python: (block, gen) => `print(${value(gen, block, 'TEXT', "''", Order.NONE)})\n`,
+    python: (block, gen) => {
+      const items = [value(gen, block, 'TEXT', "''", Order.NONE)]
+      for (let k = 1; k < block.itemCount_; k++) items.push(value(gen, block, `TEXT${k}`, "''", Order.NONE))
+      return `print(${items.join(', ')})\n`
+    },
+  },
+
+  // A value block run for what it does, its answer unused: `buttons.was_pressed(0)`
+  // on its own clears a press. Not in the palette: it comes from Python.
+  {
+    json: {
+      type: 'ocb_value_statement',
+      args0: [{ type: 'input_value', name: 'VALUE' }],
+      previousStatement: null,
+      nextStatement: null,
+      style: 'basics_blocks',
+    },
+    python: (block, gen) => `${value(gen, block, 'VALUE', 'None', Order.NONE)}\n`,
   },
 
   {
@@ -192,13 +260,26 @@ defineBlocks([
  */
 function greyNeeds(block) {
   need('python')
-  let lines
+  headerNeeds(block)
+}
+
+/**
+ * The import lines a block keeps in its `data` (`header`), written in the
+ * program's header: a grey block's (greyNeeds), and those "on start" or
+ * "forever" keep for a program that states an import no block writes yet
+ * (`import radio` before the code that uses it: convert/to-blocks.js).
+ */
+function headerNeeds(block) {
+  let data
   try {
-    lines = JSON.parse(block.data || 'null')?.header
+    data = JSON.parse(block.data || 'null')
   } catch {
     return
   }
+  const lines = data?.header
   if (Array.isArray(lines)) for (const line of lines) if (typeof line === 'string') need(`line:${line}`)
+  // A program typed with no `motors.enable(...)`, made into blocks: the blocks add none (generate.js setupLines).
+  if (data?.motorsAsTyped === true) need('motors_as_typed')
 }
 
 /** One piece of Python that never needs brackets around it. */
