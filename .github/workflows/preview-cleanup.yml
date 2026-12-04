@@ -31,6 +31,14 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       FIREBASE_TOOLS: firebase-tools@15.36.0
     steps:
+      # firebase-tools' channel commands refuse to run outside a Firebase app
+      # directory ("could not locate firebase.json"), so the job needs that
+      # file, and only that file.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: firebase.json
+          sparse-checkout-cone-mode: false
+
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -45,7 +53,10 @@ jobs:
 
       - name: Delete the closed pull requests' channels
         run: |
-          npx --yes "$FIREBASE_TOOLS" hosting:channel:list --project "$PROJECT" --json > channels.json
+          # With --json, firebase-tools writes its error to stdout too: show it.
+          if ! npx --yes "$FIREBASE_TOOLS" hosting:channel:list --project "$PROJECT" --json > channels.json; then
+            cat channels.json; exit 1
+          fi
           # Each channel's id, the last part of its name (projects/../channels/<id>).
           node -e '
             const r = JSON.parse(require("fs").readFileSync("channels.json", "utf8"))
