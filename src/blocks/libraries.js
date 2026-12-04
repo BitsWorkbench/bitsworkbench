@@ -57,6 +57,8 @@ export function blockTypesOf(library) {
  * lines at the start of a line count, not the word in a comment or string.
  */
 export function librariesImportedBy(text, board) {
+  // A docstring or other triple-quoted text is not code, however its lines start.
+  text = text.replace(/("""|''')[\s\S]*?(\1|$)/g, '')
   const found = []
   for (const lib of librariesFor(board)) {
     const modules = lib.modules.map((m) => m.replace(/\./g, '\\.')).join('|')

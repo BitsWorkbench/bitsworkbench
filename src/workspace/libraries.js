@@ -3,18 +3,19 @@
  * drawers are open: the one answer both palettes, blocks and Python, draw.
  *
  * A library is on when any of these says so:
- * - the student added it (the palette's "Add a library"), or an import in
- *   their Python switched it on (typed, or Python turned into blocks). Both
- *   are kept in this browser, per board, so they survive a reload, until the
- *   student removes the library again;
- * - the program uses it now: its blocks are on the canvas, or the typed
- *   Python imports it. Nothing a program uses ever leaves the palette;
+ * - the student added it (the palette's "Add a library"): kept in this
+ *   browser, per board, so it survives a reload, until the student removes it;
+ * - the program uses it now: its blocks are on the canvas, or the student's
+ *   Python imports it, for as long as the import is there. An import the
+ *   blocks write themselves (`import random` for Blockly's own random
+ *   integer) is the app's, not the student's, and switches nothing on;
  * - the open mission names it (docs/mission-packs.md, `palette`), for as long
  *   as one of its steps is open.
  * With none of these, the palette is the default a beginner always sees.
  */
 import { LIBRARIES, librariesFor, libraryOf, librariesImportedBy, librariesUsedBy } from '../blocks/libraries.js'
 import { ADD_LIBRARY_ID, MORE_KEY } from '../blocks/toolbox.js'
+import { generatePython } from '../blocks/index.js'
 import { t } from '../i18n/index.js'
 
 const STORAGE_KEY = 'opencodebot.libraries.v1'
@@ -25,8 +26,8 @@ const REMOVE_KEY = 'library-remove:'
 export class PaletteChoice extends EventTarget {
   constructor() {
     super()
-    /** { [board]: [library id] }: added by the student or switched on by an import. */
-    this.kept = this._read()
+    /** { [board]: [library id] }: the libraries the student added. */
+    this.added = this._read()
     /** The program's own use, for one board: { board, ids }. */
     this.used = { board: null, ids: [] }
     /** The open mission's palette ({ libraries, more, only }), or null. */
@@ -46,7 +47,7 @@ export class PaletteChoice extends EventTarget {
 
   _write() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.kept))
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.added))
     } catch {
       // Private browsing, or a full quota: the libraries stay on until the page goes.
     }
@@ -59,40 +60,37 @@ export class PaletteChoice extends EventTarget {
     if (JSON.stringify(this.paletteFor(board)) !== before) this.dispatchEvent(new CustomEvent('change'))
   }
 
-  /** The libraries kept on for a board (added, or switched on by an import), that the board has. */
-  keptFor(board) {
-    return (this.kept[board] || []).filter((id) => libraryOf(board, id))
+  /** The libraries the student added for a board, that the board has. */
+  addedFor(board) {
+    return (this.added[board] || []).filter((id) => libraryOf(board, id))
   }
 
-  /** Switch a library on for a board, kept until removed. */
+  /** The student adds a library for a board: on until they remove it. */
   add(board, id) {
-    if (!libraryOf(board, id) || this.keptFor(board).includes(id)) return
+    if (!libraryOf(board, id) || this.addedFor(board).includes(id)) return
     this._changing(board, () => {
-      this.kept[board] = [...this.keptFor(board), id]
+      this.added[board] = [...this.addedFor(board), id]
       this._write()
     })
   }
 
-  /** Switch a kept library off again (one the program or the mission uses stays: see status). */
+  /** The student removes a library they added (one the program or the mission uses stays: see status). */
   remove(board, id) {
-    if (!this.keptFor(board).includes(id)) return
+    if (!this.addedFor(board).includes(id)) return
     this._changing(board, () => {
-      this.kept[board] = this.keptFor(board).filter((x) => x !== id)
+      this.added[board] = this.addedFor(board).filter((x) => x !== id)
       this._write()
     })
-  }
-
-  /** Python the student typed or turned into blocks: each library it imports is switched on. */
-  switchOnImports(board, text) {
-    for (const id of librariesImportedBy(text || '', board)) this.add(board, id)
   }
 
   /**
-   * What the program uses now, from its blocks (block types) or its typed
-   * Python (text): those libraries stay on while it does.
+   * What the program uses now: in blocks, its block types; in Python, the
+   * libraries its text imports, less `ignore`, those whose import the app
+   * wrote itself. Those libraries are on while it does.
    */
-  setUsed(board, { types = [], text = '' } = {}) {
-    const ids = [...new Set([...librariesUsedBy(types, board), ...librariesImportedBy(text, board)])]
+  setUsed(board, { types = [], text = '', ignore = [] } = {}) {
+    const imported = librariesImportedBy(text, board).filter((id) => !ignore.includes(id))
+    const ids = [...new Set([...librariesUsedBy(types, board), ...imported])]
     if (this.used.board === board && this.used.ids.join() === ids.join()) return
     this._changing(board, () => {
       this.used = { board, ids }
@@ -114,12 +112,12 @@ export class PaletteChoice extends EventTarget {
     })
   }
 
-  /** Why a library is on for a board: 'used', 'mission' or 'kept'; null when it is off. */
+  /** Why a library is on for a board: 'used', 'mission' or 'added'; null when it is off. */
   why(board, id) {
     if (this.used.board === board && this.used.ids.includes(id)) return 'used'
     const mission = this.mission
     if (mission && [...(mission.libraries || []), ...(mission.only || [])].includes(id)) return 'mission'
-    if (this.keptFor(board).includes(id)) return 'kept'
+    if (this.addedFor(board).includes(id)) return 'added'
     return null
   }
 
@@ -148,7 +146,7 @@ export function libraryRows(choice, board) {
   return choice.status(board).map((lib) => {
     const name = t(lib.name)
     const row = { id: lib.id, name, about: t(`${lib.name}.about`) }
-    if (lib.why === 'kept') return { ...row, action: 'remove', text: t('library.remove', { name }) }
+    if (lib.why === 'added') return { ...row, action: 'remove', text: t('library.remove', { name }) }
     if (lib.why) return { ...row, action: null, text: t(lib.why === 'used' ? 'library.inUse' : 'library.forMission') }
     return { ...row, action: 'add', text: t('library.add', { name }) }
   })
@@ -180,13 +178,26 @@ export function installLibraries(blockWorkspace, choice) {
     workspace.registerButtonCallback(MORE_KEY + lib.id, () => choice.toggleMore(board(), lib.id))
   }
   choice.addEventListener('change', () => blockWorkspace.refreshPalette())
+  // In Python, the blocks stay as they were when the student switched: the
+  // imports their Python writes for libraries they do not use (Blockly's random
+  // integer writes `import random`) are the app's, and switch nothing on.
+  // Worked out again only when the blocks or the board change.
+  let appImports = null
+  workspace.addChangeListener((e) => {
+    if (!e.isUiEvent) appImports = null
+  })
+  blockWorkspace.addEventListener('toolbox', () => {
+    appImports = null
+  })
+  const ignored = (types) => {
+    appImports ??= librariesImportedBy(generatePython(workspace, board()), board()).filter((id) => !librariesUsedBy(types, board()).includes(id))
+    return appImports
+  }
   // The program's own use, after every change to it (blocks, or typed Python).
   blockWorkspace.addEventListener('change', () => {
-    const text = blockWorkspace.mode === 'text' ? blockWorkspace.pythonText : ''
-    // An import typed in the Python switches its library on, and it stays on.
-    if (text) choice.switchOnImports(board(), text)
-    const types = blockWorkspace.mode === 'text' ? [] : workspace.getAllBlocks(false).map((b) => b.type)
-    choice.setUsed(board(), { types, text })
+    const types = workspace.getAllBlocks(false).map((b) => b.type)
+    if (blockWorkspace.mode === 'text') choice.setUsed(board(), { text: blockWorkspace.pythonText, ignore: ignored(types) })
+    else choice.setUsed(board(), { types })
   })
   // The list of libraries shows the change at once.
   choice.addEventListener('change', () => {

@@ -1457,12 +1457,8 @@ export class App {
     return true
   }
 
-  /**
-   * Python as blocks for the picked board: { ok, state } or { ok: false, line }.
-   * A library the Python imports is switched on (workspace/libraries.js).
-   */
+  /** Python as blocks for the picked board: { ok, state } or { ok: false, line }. */
   blocksFromPython(text) {
-    this.paletteChoice.switchOnImports(this.workspace.targetId, text)
     return pythonToBlocks(text, this.workspace.targetId)
   }
 

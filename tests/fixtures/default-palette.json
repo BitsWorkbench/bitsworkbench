@@ -61,11 +61,28 @@
     {"id":"python","blocks":[{"type":"ocb_python"},{"type":"ocb_python_value"}]},
     {"id":"my-blocks","custom":"MY_BLOCKS","blocks":[]}
   ],
-  "generic": [
+  "generic:micropython": [
     {"id":"codetrek","custom":"CODETREK","hidden":"true","blocks":[]},
     {"id":"basics","blocks":[{"type":"ocb_on_start"},{"type":"ocb_forever"},{"type":"ocb_wait","inputs":{"SECS":{"shadow":{"type":"math_number","fields":{"NUM":1.5}}}}},{"type":"ocb_print","inputs":{"TEXT":{"shadow":{"type":"text","fields":{"TEXT":"Hello!"}}}}},{"type":"ocb_seconds_since_start"}]},
     "sep",
     {"id":"pins","blocks":[{"type":"pins_write","fields":{"PIN":"LED"},"inputs":{"ON":{"shadow":{"type":"logic_boolean","fields":{"BOOL":"TRUE"}}}}},{"type":"pins_read","fields":{"PIN":"GP14"}},{"type":"pins_analog","fields":{"PIN":"GP26"}},{"type":"pins_ms"}]},
+    "sep",
+    {"id":"logic","blocks":[{"type":"controls_if"},{"type":"controls_if","extraState":{"hasElse":true}},{"type":"logic_compare","inputs":{"A":{"shadow":{"type":"math_number","fields":{"NUM":1}}},"B":{"shadow":{"type":"math_number","fields":{"NUM":1}}}}},{"type":"logic_operation"},{"type":"logic_negate"},{"type":"logic_boolean"}]},
+    {"id":"loops","blocks":[{"type":"controls_repeat_ext","inputs":{"TIMES":{"shadow":{"type":"math_number","fields":{"NUM":4}}}}},{"type":"controls_whileUntil"},{"type":"controls_for","inputs":{"FROM":{"shadow":{"type":"math_number","fields":{"NUM":1}}},"TO":{"shadow":{"type":"math_number","fields":{"NUM":10}}},"BY":{"shadow":{"type":"math_number","fields":{"NUM":1}}}}},{"type":"controls_forEach"},{"type":"controls_flow_statements"}]},
+    {"id":"math","blocks":[{"type":"math_number"},{"type":"math_arithmetic","inputs":{"A":{"shadow":{"type":"math_number","fields":{"NUM":1}}},"B":{"shadow":{"type":"math_number","fields":{"NUM":1}}}}},{"type":"math_single","inputs":{"NUM":{"shadow":{"type":"math_number","fields":{"NUM":9}}}}},{"type":"math_round","inputs":{"NUM":{"shadow":{"type":"math_number","fields":{"NUM":3.1}}}}},{"type":"math_modulo","inputs":{"DIVIDEND":{"shadow":{"type":"math_number","fields":{"NUM":64}}},"DIVISOR":{"shadow":{"type":"math_number","fields":{"NUM":10}}}}},{"type":"math_random_int","inputs":{"FROM":{"shadow":{"type":"math_number","fields":{"NUM":1}}},"TO":{"shadow":{"type":"math_number","fields":{"NUM":100}}}}},{"type":"math_constrain","inputs":{"VALUE":{"shadow":{"type":"math_number","fields":{"NUM":50}}},"LOW":{"shadow":{"type":"math_number","fields":{"NUM":1}}},"HIGH":{"shadow":{"type":"math_number","fields":{"NUM":100}}}}}]},
+    {"id":"text","blocks":[{"type":"text"},{"type":"text_join"},{"type":"text_length","inputs":{"VALUE":{"shadow":{"type":"text","fields":{"TEXT":"hello"}}}}},{"type":"text_changeCase","inputs":{"TEXT":{"shadow":{"type":"text","fields":{"TEXT":"hello"}}}}},{"type":"text_isEmpty","inputs":{"VALUE":{"shadow":{"type":"text","fields":{"TEXT":""}}}}}]},
+    {"id":"lists","blocks":[{"type":"lists_create_with"},{"type":"lists_length"},{"type":"lists_getIndex"},{"type":"lists_setIndex"}]},
+    "sep",
+    {"id":"variables","custom":"VARIABLE","blocks":[]},
+    {"id":"functions","custom":"PROCEDURE","blocks":[]},
+    {"id":"python","blocks":[{"type":"ocb_python"},{"type":"ocb_python_value"}]},
+    {"id":"my-blocks","custom":"MY_BLOCKS","blocks":[]}
+  ],
+  "generic:circuitpython": [
+    {"id":"codetrek","custom":"CODETREK","hidden":"true","blocks":[]},
+    {"id":"basics","blocks":[{"type":"ocb_on_start"},{"type":"ocb_forever"},{"type":"ocb_wait","inputs":{"SECS":{"shadow":{"type":"math_number","fields":{"NUM":1.5}}}}},{"type":"ocb_print","inputs":{"TEXT":{"shadow":{"type":"text","fields":{"TEXT":"Hello!"}}}}},{"type":"ocb_seconds_since_start"}]},
+    "sep",
+    {"id":"pins","blocks":[{"type":"pins_write","fields":{"PIN":"LED"},"inputs":{"ON":{"shadow":{"type":"logic_boolean","fields":{"BOOL":"TRUE"}}}}},{"type":"pins_read","fields":{"PIN":"GP14"}},{"type":"pins_analog","fields":{"PIN":"A0"}},{"type":"pins_ms"}]},
     "sep",
     {"id":"logic","blocks":[{"type":"controls_if"},{"type":"controls_if","extraState":{"hasElse":true}},{"type":"logic_compare","inputs":{"A":{"shadow":{"type":"math_number","fields":{"NUM":1}}},"B":{"shadow":{"type":"math_number","fields":{"NUM":1}}}}},{"type":"logic_operation"},{"type":"logic_negate"},{"type":"logic_boolean"}]},
     {"id":"loops","blocks":[{"type":"controls_repeat_ext","inputs":{"TIMES":{"shadow":{"type":"math_number","fields":{"NUM":4}}}}},{"type":"controls_whileUntil"},{"type":"controls_for","inputs":{"FROM":{"shadow":{"type":"math_number","fields":{"NUM":1}}},"TO":{"shadow":{"type":"math_number","fields":{"NUM":10}}},"BY":{"shadow":{"type":"math_number","fields":{"NUM":1}}}}},{"type":"controls_forEach"},{"type":"controls_flow_statements"}]},
