@@ -256,6 +256,15 @@ await part('A program that uses a library keeps it', async () => {
   await reload()
   check(await randomOn(), 'a saved program with a Random block opens with Random in the palette, with nothing added')
   check(await page.evaluate(() => window.openCodeBot.workspace.workspace.getAllBlocks(false).some((b) => b.type === 'random_below')), 'and opens as it was saved')
+  // The restore guard (workspace.js PROJECT_FORMAT_VERSION) opens it: a library's blocks are blocks like any other.
+  const format = Number(/export const PROJECT_FORMAT_VERSION = (\d+)/.exec(readFileSync(new URL('../src/workspace/workspace.js', import.meta.url), 'utf8'))?.[1])
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('opencodebot.project.v1') || '{}'))
+  check(saved.formatVersion === format, `it is saved with the blocks' format version (${saved.formatVersion}, this version's ${format})`)
+  await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ codex: ['random'] })), LIBS_KEY)
+  await reload()
+  check(await randomOn(), 'with Random added too, it opens again with Random in the palette')
+  check(await page.evaluate(() => window.openCodeBot.workspace.workspace.getAllBlocks(false).some((b) => b.type === 'random_below')), 'and the program as it was saved')
+  check(await page.evaluate(() => !window.openCodeBot.workspace.unopened && !window.openCodeBot.workspace.readOnly), 'and saving works (the guard did not hold it back)')
 })
 
 await part('The app\'s own imports switch nothing on', async () => {
