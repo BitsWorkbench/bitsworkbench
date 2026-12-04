@@ -288,9 +288,17 @@ await part('A program that uses a library keeps it', async () => {
   check(await page.evaluate(() => !window.openCodeBot.workspace.unopened && !window.openCodeBot.workspace.readOnly), 'and saving works (the guard did not hold it back)')
 })
 
-/** A browser that has never loaded Random's part, with this in storage; its page once the app is up. */
-async function cold(storage) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+/**
+ * A browser that has never loaded Random's part, with this in storage; its
+ * page once the app is up. `gone`: Random's part is not there (404), as for a
+ * page left open on an old build after a deploy (the page then saves and
+ * reloads once onto the new build: ui/new-build.js); `offline`: it cannot be
+ * fetched at all.
+ */
+async function cold(storage, { gone = false, offline = false, lang = null } = {}) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
+  if (gone) await context.route(RANDOM_PART, (route) => route.fulfill({ status: 404, body: 'gone' }))
+  if (offline) await context.route(RANDOM_PART, (route) => route.abort('internetdisconnected'))
   await context.addInitScript((items) => {
     if (sessionStorage.getItem('cold.set')) return
     sessionStorage.setItem('cold.set', '1')
@@ -302,7 +310,7 @@ async function cold(storage) {
   p.on('pageerror', (e) => errors.push(e.message))
   let asked = 0
   p.on('request', (r) => RANDOM_PART.test(r.url()) && asked++)
-  await p.goto(`${BASE}?device=loopback`, { waitUntil: 'networkidle' })
+  await p.goto(`${BASE}?device=loopback${lang ? `&lang=${lang}` : ''}`, { waitUntil: 'networkidle' })
   await p.waitForFunction(() => !!window.openCodeBot)
   return { context, page: p, errors, asked: () => asked }
 }
@@ -345,6 +353,73 @@ await part('On a cold load, a library loads before what uses it opens', async ()
   check((await typesOn(c.page)).includes('random_below'), 'with randrange(4) as Random\'s block')
   check(c.asked() === 1, 'its part loaded on the way')
   await c.context.close()
+})
+
+await part('When a library\'s part cannot load, nothing is lost', async () => {
+  const saved = JSON.parse(await page.evaluate(() => localStorage.getItem('opencodebot.project.v1')))
+  // A file whose blocks were laid out with Random's: it opens from its Python, and is never written over.
+  const fileFlow = async ({ gone, layoutOf }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
+    const p = await context.newPage()
+    const errors = []
+    p.on('pageerror', (e) => errors.push(e.message))
+    await p.goto(`${BASE}boards.html`)
+    await p.evaluate(() => {
+      localStorage.clear()
+      localStorage.setItem('opencodebot.welcome.v1', 'off')
+      localStorage.setItem('opencodebot.device.v1', 'codex')
+    })
+    const up = async () => {
+      await p.goto(`${BASE}?device=loopback`, { waitUntil: 'networkidle' })
+      await p.waitForFunction(() => !!window.openCodeBot)
+    }
+    await up()
+    await p.click('#btn-view')
+    await p.waitForFunction(() => window.openCodeBot.workspace.mode === 'text')
+    await p.evaluate(() => (window.openCodeBot.pythonEditor.value = 'from codex import *\nimport random\n\nn = random.randrange(4)\ndisplay.show(n)\n'))
+    await p.click('#btn-view')
+    await p.waitForFunction(() => window.openCodeBot.workspace.mode === 'blocks')
+    await p.waitForTimeout(1500)
+    const file = await p.evaluate(() => window.openCodeBot.openFile)
+    await p.evaluate(() => window.openCodeBot._startFile())
+    await p.waitForTimeout(1500)
+    const read = () => p.evaluate((path) => window.openCodeBot.stores.browser.read(path), file.path)
+    const text = await read()
+    const layouts = await p.evaluate(() => localStorage.getItem('opencodebot.layouts.v1') || '')
+    await p.evaluate(
+      ([layouts]) => {
+        localStorage.setItem('opencodebot.layouts.v1', layouts)
+        localStorage.setItem('opencodebot.project.v1', JSON.stringify({ format: 'opencodebot', version: 1, formatVersion: 1, name: 'blank', device: 'codex', blocks: {} }))
+        localStorage.removeItem('opencodebot.openFile.v1')
+      },
+      [layoutOf(layouts)],
+    )
+    if (gone) await p.route(RANDOM_PART, (route) => route.fulfill({ status: 404, body: 'gone' }))
+    await up()
+    const opened = await p.evaluate((f) => window.openCodeBot._openRef({ store: 'browser', path: f.path }).catch((e) => `threw: ${e.message}`), file)
+    await p.waitForTimeout(1000)
+    const open = await p.evaluate(() => window.openCodeBot.openFile?.path)
+    const types = await p.evaluate(() => window.openCodeBot.workspace.workspace.getAllBlocks(false).map((b) => b.type))
+    // An edit, and the save after it.
+    await p.evaluate(() => {
+      const b = window.openCodeBot.workspace.workspace.newBlock('ocb_forever')
+      b.initSvg()
+      b.render()
+    })
+    await p.waitForTimeout(2500)
+    const after = await read()
+    await context.close()
+    return { text, opened, open, types, after, layoutHad: layouts.includes('random_below'), errors, path: file.path }
+  }
+  let f = await fileFlow({ gone: true, layoutOf: (l) => l })
+  check(f.layoutHad && /randrange/.test(f.text), 'a file is laid out with Random blocks')
+  check(f.opened === true && f.open === f.path, `with Random's part gone, the file still opens (${f.opened})`)
+  check(!f.types.includes('random_below') && f.types.includes('ocb_python_value'), 'from its Python: randrange as a Python block')
+  check(f.after.includes('random.randrange(4)') && f.after.includes('display.show(n)'), `an edit and a save keep its randrange and display lines (${JSON.stringify(f.after)})`)
+  f = await fileFlow({ gone: false, layoutOf: (l) => l.replaceAll('"type":"codex_show"', '"type":"no_such_block"') })
+  check(f.opened === true && f.open === f.path, `a layout that fails halfway still opens the file (${f.opened})`)
+  check(f.types.includes('random_below') && f.types.includes('codex_show'), 'from its Python, whole')
+  check(f.after.includes('random.randrange(4)') && f.after.includes('display.show(n)'), `and an edit and a save keep all of it (${JSON.stringify(f.after)})`)
 })
 
 await part('The app\'s own imports switch nothing on', async () => {

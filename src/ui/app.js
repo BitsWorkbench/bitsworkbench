@@ -1481,6 +1481,7 @@ export class App {
    * way back from Python come with its part (blocks/libraries.js).
    */
   _librariesFor(text) {
+    // Resolves to the ids of those that could not load.
     return loadLibraries(librariesIn(text))
   }
 
@@ -2028,19 +2029,31 @@ export class App {
     this._typedBack = null
     this._saveFailed = false
     const ws = this.workspace
-    const layout = this._layoutFor(f, text)
-    await this._librariesFor(`${text}\n${JSON.stringify(layout || null)}`)
+    const kept = this._layoutFor(f, text)
+    const missing = await this._librariesFor(`${text}\n${JSON.stringify(kept || null)}`)
+    // Blocks of a library whose part did not load cannot be laid out: the file opens from its Python instead.
+    let layout = kept && !librariesIn(JSON.stringify(kept)).some((id) => missing.includes(id)) ? kept : null
+    // The blocks as the file was left; on a layout that will not load, none: never a half-loaded canvas under an open file.
+    const laidOut = () => {
+      try {
+        Blockly.serialization.workspaces.load(layout, ws.workspace)
+        return true
+      } catch (err) {
+        console.warn('layout', err)
+        ws.workspace.clear()
+        layout = null
+        return false
+      }
+    }
     this._setOpenFile({ ...f, saved: text })
     if (this.view === 'python') {
       // The blocks behind it, for the way back: as it was left, or none yet.
-      if (layout) Blockly.serialization.workspaces.load(layout, ws.workspace)
-      else ws.workspace.clear()
+      if (!layout || !laidOut()) ws.workspace.clear()
       ws.setMode('text', text)
       this.pythonEditor.value = text
       this.pythonEditor.focus()
-    } else if (layout) {
+    } else if (layout && laidOut()) {
       ws.setMode('blocks')
-      Blockly.serialization.workspaces.load(layout, ws.workspace)
       this._typedBack = { text, python: this._blocksPython() }
     } else {
       const result = this.blocksFromPython(text)

@@ -126,15 +126,19 @@ export function loadedIds() {
 }
 
 /**
- * Load these libraries' parts, and define their blocks. Resolves when all
- * are in; one that cannot load (a page left on an old build) is said in the
- * console and left out, and its blocks open as nothing this version knows.
+ * Load these libraries' parts, and define their blocks. Resolves, when all
+ * have loaded or failed, to the ids of those that could not load (offline, or
+ * a page left on an old build whose parts are gone): said in the console and
+ * left out, their blocks open as nothing this version knows, so whatever
+ * needs them must not be opened as blocks (app.js _openRef, workspace.js tryLoad).
+ * A library this version does not have is not among them.
  */
-export function loadLibraries(ids) {
-  return Promise.all(
-    [...new Set(ids)].map((id) => {
+export async function loadLibraries(ids) {
+  const wanted = [...new Set(ids)].filter((id) => LIBRARIES.some((l) => l.id === id))
+  await Promise.all(
+    wanted.map((id) => {
       const lib = LIBRARIES.find((l) => l.id === id)
-      if (!lib || !kit || loaded.has(id)) return null
+      if (!kit || loaded.has(id)) return null
       if (!loading.has(id)) {
         loading.set(
           id,
@@ -155,4 +159,5 @@ export function loadLibraries(ids) {
       return loading.get(id)
     }),
   )
+  return wanted.filter((id) => !loaded.has(id))
 }
