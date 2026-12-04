@@ -140,7 +140,7 @@ export class SnippetPalette {
         `<li>${s.name ? `<span class="snippet-name" id="py-name-${j}">${esc(s.name)}</span>` : ''}<button type="button" class="snippet${s.line ? '' : ' is-value'}" data-j="${j}" style="--c: ${cat.colour}" aria-describedby="py-flyout-hint${s.name ? ` py-name-${j}` : ''}"><code>${highlightPython(s.code)}</code></button></li>`,
     )
     // A "more" drawer: its button after the category's own cards, and its cards after that while open.
-    if (cat.more) cards.splice(cat.base, 0, `<li><button type="button" class="py-more" aria-expanded="${cat.moreOpen}">${esc(t(cat.moreOpen ? 'palette.fewer' : 'palette.more'))}</button></li>`)
+    if (cat.drawer) cards.splice(cat.base, 0, `<li><button type="button" class="py-more" aria-expanded="${cat.moreOpen}">${esc(t(cat.moreOpen ? 'palette.fewer' : 'palette.more'))}</button></li>`)
     this.list.innerHTML = cat.hint ? `<li class="py-hint">${esc(cat.hint)}</li>` : cat.libraries ? this._libraryList() : cards.join('')
     this.list.scrollTop = 0
     if (focus) this.list.querySelector('.snippet')?.focus()

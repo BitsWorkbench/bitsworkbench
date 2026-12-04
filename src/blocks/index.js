@@ -23,10 +23,15 @@ import './codeair.js'
 import './radio.js'
 import './pins.js'
 // A library's part, when it loads, defines its blocks with these (libraries.js).
-import { defineBlocks, value } from './define.js'
-import { addStrings } from '../i18n/index.js'
+import * as Blockly from 'blockly/core'
+import { defineBlocks, value, body } from './define.js'
+import { need } from './context.js'
+import { provideDocstrings } from './comments.js'
+import { createPlusField } from '@blockly/block-plus-minus/src/field_plus.js'
+import { createMinusField } from '@blockly/block-plus-minus/src/field_minus.js'
+import { addStrings, t } from '../i18n/index.js'
 import { provideLibraryKit } from './libraries.js'
-provideLibraryKit({ defineBlocks, value, Order, addStrings })
+provideLibraryKit({ defineBlocks, value, body, Order, addStrings, t, Blockly, need, createPlusField, createMinusField, provideDocstrings })
 // Blocks saved by an earlier version load as today's.
 import './upgrade.js'
 

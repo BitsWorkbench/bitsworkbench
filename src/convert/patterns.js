@@ -18,7 +18,7 @@ import { toolboxFor } from '../blocks/index.js'
 import { FULL_PALETTE } from '../blocks/toolbox.js'
 import { resetNeeds, setFlavor } from '../blocks/context.js'
 import { flavorOf } from '../device/flavor.js'
-import { omittable, signatureOf, aliasesOf } from '../blocks/define.js'
+import { omittable, signatureOf, aliasesOf, byHand } from '../blocks/define.js'
 import { tree, unwrap, statementsOf } from './tree.js'
 
 // Stand-ins plugged into inputs while a pattern is generated. Never in a toolbox.
@@ -85,7 +85,7 @@ export function patternsFor(targetId) {
         const type = input.shadow?.type
         if (type && !inToolbox.has(type) && !pickers[type]) pickers[type] = patternsOfItem({ type }, ws).filter((p) => p.expr)
       }
-      if (NOT_GENERIC.has(item.type)) continue
+      if (NOT_GENERIC.has(item.type) || byHand(item.type)) continue
       for (const p of patternsOfItem(item, ws)) (p.expr ? values : statements).push(p)
     }
   } finally {

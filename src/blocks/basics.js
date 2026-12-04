@@ -237,7 +237,7 @@ defineBlocks([
   {
     json: {
       type: 'ocb_python_value',
-      args0: [{ type: 'field_input', name: 'CODE', text: 'max(1, 2)', spellcheck: false }],
+      args0: [{ type: 'field_input', name: 'CODE', text: 'pow(2, 3)', spellcheck: false }],
       output: null,
       style: 'python_blocks',
     },

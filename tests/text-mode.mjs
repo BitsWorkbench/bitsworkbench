@@ -143,7 +143,7 @@ check((await editorText()) === typedBefore, 'Python only looked at in blocks com
 // Lines that will become grey Python blocks have a quiet mark in the gutter,
 // worked out again once typing pauses.
 await page.evaluate(() => {
-  window.openCodeBot.pythonEditor.value = "print('one')\ntry:\n    print(1 / 0)\nexcept ZeroDivisionError:\n    pass\nprint(f'{2} two')\n"
+  window.openCodeBot.pythonEditor.value = "print('one')\nwhile ready():\n    print(1 / 0)\nelse:\n    pass\nprint(f'{2} two')\n"
 })
 const marked = () => page.evaluate(() => window.openCodeBot.pythonEditor.markedLines().join())
 await page.waitForFunction(() => window.openCodeBot.pythonEditor.markedLines().length > 0)

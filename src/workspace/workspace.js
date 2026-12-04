@@ -36,7 +36,7 @@ function readStorage(key) {
  * choice, or a saved value comes to mean something else (CONTRIBUTING.md,
  * "Adding a block"). Projects saved before it existed are format 0.
  */
-export const PROJECT_FORMAT_VERSION = 1
+export const PROJECT_FORMAT_VERSION = 2
 
 /** A project from a version newer than this one (loadProject). */
 class NewerProjectError extends Error {}

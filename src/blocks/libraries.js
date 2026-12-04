@@ -22,13 +22,23 @@
  *   modules   the Python modules whose import switches it on
  *   boards    the boards that have it
  *   blocks    its block types, for knowing a program uses it before it loads
+ *   uses      (with no module to import) the Python that is its blocks', a
+ *             regular expression: Python it matches loads the part before it
+ *             becomes blocks, and in Python switches the library on
  *   load      its part: () => import('./libraries/<id>.js'), which imports
  *             nothing (so the app's code is not split out of the first visit's
  *             part to share with it) and exports `strings` ({ en, es } tables),
  *             `install(kit)` (defines its blocks with the kit's defineBlocks,
  *             value and Order), `contents` (its category's toolbox entries) and
- *             `more` (its "more" drawer's)
+ *             `more` (its "more" drawer's), and may export `convert`, its way
+ *             back from Python where a block's Python is not one fixed shape
+ *             (convert/to-blocks.js: `statements` and `values` by node kind)
  * }
+ *
+ * The default palette's own categories have "more" drawers too, in a part of
+ * their own (DRAWERS): its blocks are Python's own (min, a list's item at an
+ * index), so it has no module, only `uses`. It loads the first time a drawer
+ * opens or Python needs it, and exports `more` as { <category id>: entries }.
  */
 
 const FIRIA_BOARDS = ['codebot', 'codex', 'codeair']
@@ -43,7 +53,37 @@ export const LIBRARIES = [
     blocks: ['random_below', 'random_range'],
     load: () => import('./libraries/random.js'),
   },
+  {
+    id: 'extras',
+    name: 'cat.extras',
+    colour: '#5f7f9e',
+    modules: [],
+    boards: [...FIRIA_BOARDS, 'generic'],
+    blocks: ['ocb_tuple', 'ocb_unpack', 'ocb_try_except', 'ocb_try_finally', 'ocb_with'],
+    // try, with, names set from a tuple, a tuple, and a docstring (`"""`, or a saved block's `data` saying its comment is one).
+    uses: /^\s*(?:try|with)\b|^\s*\w+\s*,[\w\s,]*=(?!=)|(?<![\w)\]])\([^()\n]*,|"""|'''|^docstring$/m,
+    load: () => import('./libraries/extras.js'),
+  },
 ]
+
+export const DRAWERS = [
+  {
+    id: 'drawers',
+    categories: ['logic', 'math', 'lists'],
+    blocks: ['logic_ternary', 'ocb_min_max', 'ocb_abs', 'ocb_int', 'ocb_round_to', 'ocb_floor_div', 'ocb_pi', 'ocb_trig', 'ocb_item_at', 'ocb_set_item_at', 'ocb_list_copy', 'ocb_list_clear'],
+    // min( and the rest, math., //, a if b else c, .copy( and .clear(, and items[i].
+    uses: /\b(?:min|max|abs|int|round|math\.\w+)\s*\(|math\.pi|[\w)\]]\s*\/\/|\bif\b.*\belse\b|\.(?:copy|clear)\(|[\w)\]]\[\s*[a-zA-Z_(]/,
+    load: () => import('./libraries/drawers.js'),
+  },
+]
+
+/** Every part that loads on demand, the libraries' and the drawers'. */
+const PARTS = [...LIBRARIES, ...DRAWERS]
+
+/** The part whose drawer a default category's is (DRAWERS), or null. */
+export function drawerOf(category) {
+  return DRAWERS.find((d) => d.categories.includes(category)) || null
+}
 
 /** The libraries a board has, in the order their categories appear; every library for none. */
 export function librariesFor(board) {
@@ -64,16 +104,21 @@ export function blockTypesOf(library) {
  * The libraries a program's Python imports, by id: `import random`,
  * `from random import randrange`, `import random as r`. Only whole import
  * lines at the start of a line count, not the word in a comment or string.
- * With no board, any library's.
+ * A library with no module is there when the Python is its (`uses`). With no
+ * board, any library's.
  */
 export function librariesImportedBy(text, board) {
   // A docstring or other triple-quoted text is not code, however its lines start.
-  text = text.replace(/("""|''')[\s\S]*?(\1|$)/g, '')
+  const code = text.replace(/("""|''')[\s\S]*?(\1|$)/g, '')
   const found = []
   for (const lib of librariesFor(board)) {
+    if (!lib.modules.length) {
+      if (lib.uses?.test(text)) found.push(lib.id)
+      continue
+    }
     const modules = lib.modules.map((m) => m.replace(/\./g, '\\.')).join('|')
     const line = new RegExp(`^[ \\t]*(?:import[ \\t]+(?:[\\w.]+[ \\t]*(?:as[ \\t]+\\w+)?[ \\t]*,[ \\t]*)*(?:${modules})\\b|from[ \\t]+(?:${modules})[ \\t]+import\\b)`, 'm')
-    if (line.test(text)) found.push(lib.id)
+    if (line.test(code)) found.push(lib.id)
   }
   return found
 }
@@ -81,7 +126,7 @@ export function librariesImportedBy(text, board) {
 /** The libraries whose blocks are among these block types, by id. */
 export function librariesUsedBy(types, board) {
   const have = new Set(types)
-  return librariesFor(board)
+  return (board === undefined ? PARTS : librariesFor(board))
     .filter((lib) => blockTypesOf(lib).some((type) => have.has(type)))
     .map((lib) => lib.id)
 }
@@ -93,9 +138,44 @@ export function librariesUsedBy(types, board) {
  */
 export function librariesIn(text) {
   const types = [...String(text).matchAll(/"type"\s*:\s*"(\w+)"/g)].map((m) => m[1])
-  // Python inside JSON has its line breaks written `\n`.
-  const python = String(text).replace(/\\n/g, '\n')
-  return [...new Set([...librariesUsedBy(types), ...librariesImportedBy(python)])]
+  const python = textOf(String(text))
+  const drawers = DRAWERS.filter((d) => d.uses.test(python)).map((d) => d.id)
+  return [...new Set([...librariesUsedBy(types), ...librariesImportedBy(python), ...drawers])]
+}
+
+/**
+ * What kept text says, to look for Python in: JSON's keys and strings, one to
+ * a line (a block's `data`, itself JSON, opened too), less its ids, which are
+ * random and could read as anything; text that is no JSON, as it is.
+ */
+function textOf(text) {
+  let kept
+  try {
+    kept = JSON.parse(text)
+  } catch {
+    return text
+  }
+  const strings = []
+  const walk = (v, key) => {
+    if (typeof v === 'string') {
+      if (/id$/i.test(key)) return
+      if (v.startsWith('{')) {
+        try {
+          return walk(JSON.parse(v), key)
+        } catch {
+          // text that starts with a brace
+        }
+      }
+      strings.push(v)
+    } else if (v && typeof v === 'object') {
+      for (const [k, x] of Object.entries(v)) {
+        if (!Array.isArray(v)) strings.push(k)
+        walk(x, Array.isArray(v) ? key : k)
+      }
+    }
+  }
+  walk(kept, '')
+  return strings.join('\n')
 }
 
 // ------------------------------------------------------------ loading
@@ -106,7 +186,8 @@ let kit = null
 
 /**
  * What a library's part is given to install itself: { defineBlocks, value,
- * Order, addStrings }. blocks/index.js provides it; until then (the pack
+ * body, Order, addStrings, t, Blockly, need, createPlusField, createMinusField,
+ * provideDocstrings }. blocks/index.js provides it; until then (the pack
  * checker, outside the page) no library loads.
  */
 export function provideLibraryKit(given) {
@@ -122,7 +203,7 @@ export function loadedLibrary(id) {
 
 /** The ids of the libraries loaded so far, in the registry's order. */
 export function loadedIds() {
-  return LIBRARIES.filter((lib) => loaded.has(lib.id)).map((lib) => lib.id)
+  return PARTS.filter((lib) => loaded.has(lib.id)).map((lib) => lib.id)
 }
 
 /**
@@ -134,10 +215,10 @@ export function loadedIds() {
  * A library this version does not have is not among them.
  */
 export async function loadLibraries(ids) {
-  const wanted = [...new Set(ids)].filter((id) => LIBRARIES.some((l) => l.id === id))
+  const wanted = [...new Set(ids)].filter((id) => PARTS.some((l) => l.id === id))
   await Promise.all(
     wanted.map((id) => {
-      const lib = LIBRARIES.find((l) => l.id === id)
+      const lib = PARTS.find((l) => l.id === id)
       if (!kit || loaded.has(id)) return null
       if (!loading.has(id)) {
         loading.set(

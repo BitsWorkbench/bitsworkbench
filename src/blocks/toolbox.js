@@ -5,7 +5,7 @@
 
 import { t } from '../i18n/index.js'
 import { flavorOf } from '../device/flavor.js'
-import { librariesFor, loadedLibrary } from './libraries.js'
+import { librariesFor, loadedLibrary, drawerOf } from './libraries.js'
 
 const num = (value) => ({ shadow: { type: 'math_number', fields: { NUM: value } } })
 const str = (text) => ({ shadow: { type: 'text', fields: { TEXT: text } } })
@@ -83,13 +83,14 @@ const lists = [
   block('lists_setIndex'),
 ]
 
-const generalTail = [
+// Logic, Math and Lists have a "more" drawer (blocks/libraries.js DRAWERS).
+const generalTail = (open) => [
   SEP,
-  category(t('cat.logic'), 'logic_category', logic),
+  withDrawer(category(t('cat.logic'), 'logic_category', logic), open),
   category(t('cat.loops'), 'loops_category', loops),
-  category(t('cat.math'), 'math_category', math),
+  withDrawer(category(t('cat.math'), 'math_category', math), open),
   category(t('cat.text'), 'text_category', text),
-  category(t('cat.lists'), 'lists_category', lists),
+  withDrawer(category(t('cat.lists'), 'lists_category', lists), open),
   SEP,
   { kind: 'category', toolboxitemid: 'variables', name: t('cat.variables'), categorystyle: 'variables_category', custom: 'VARIABLE' },
   { kind: 'category', toolboxitemid: 'functions', name: t('cat.functions'), categorystyle: 'functions_category', custom: 'PROCEDURE' },
@@ -271,25 +272,26 @@ export const DEFAULT_PALETTE = Object.freeze({ libraries: [], open: [], only: nu
 export const FULL_PALETTE = Object.freeze({ libraries: true, open: true, only: null })
 
 /**
- * A library's category (blocks/libraries.js), from its loaded part, with its
- * "more" drawer: the drawer's button, and its blocks while it is open. `base`,
- * `more` and `moreOpen` are for the Python palette, which draws the drawer itself.
+ * A category with a "more" drawer: the drawer's button after its blocks, and
+ * the drawer's blocks while it is open. `base`, `more`, `moreOpen` and `drawer`
+ * are for the Python palette, which draws the drawer itself.
  */
+function drawn(cat, more, open) {
+  const moreOpen = open === true || open.includes(cat.toolboxitemid)
+  const button = { kind: 'button', text: t(moreOpen ? 'palette.fewer' : 'palette.more'), callbackKey: MORE_KEY + cat.toolboxitemid }
+  return { ...cat, contents: [...cat.contents, button, ...(moreOpen ? more : [])], base: cat.contents, more, moreOpen, drawer: true }
+}
+
+/** A default category whose drawer is a part's (blocks/libraries.js DRAWERS): its blocks show once the part has loaded. */
+function withDrawer(cat, open) {
+  const part = drawerOf(cat.toolboxitemid)
+  return part ? drawn(cat, loadedLibrary(part.id)?.more[cat.toolboxitemid] || [], open) : cat
+}
+
+/** A library's category (blocks/libraries.js), from its loaded part, with its "more" drawer if it has one. */
 function libraryCategory(lib, { contents, more }, open) {
-  const moreOpen = open === true || open.includes(lib.id)
-  const drawer = more.length
-    ? [{ kind: 'button', text: t(moreOpen ? 'palette.fewer' : 'palette.more'), callbackKey: MORE_KEY + lib.id }, ...(moreOpen ? more : [])]
-    : []
-  return {
-    kind: 'category',
-    toolboxitemid: lib.id,
-    name: t(lib.name),
-    categorystyle: `${lib.id}_category`,
-    contents: [...contents, ...drawer],
-    base: contents,
-    more,
-    moreOpen,
-  }
+  const cat = { kind: 'category', toolboxitemid: lib.id, name: t(lib.name), categorystyle: `${lib.id}_category`, contents }
+  return more.length ? drawn(cat, more, open) : { ...cat, base: contents, more }
 }
 
 /** Only the categories named (and the CodeTrek), with no separator left at an end or doubled. */
@@ -319,7 +321,7 @@ export function toolboxFor(targetId, palette = DEFAULT_PALETTE) {
     category(t('cat.basics'), 'basics_category', basics),
     ...(deviceCats.length ? [SEP, ...deviceCats] : []),
     ...(libCats.length ? [SEP, ...libCats] : []),
-    ...generalTail,
+    ...generalTail(open),
     // The board's libraries, to switch on and off (workspace/libraries.js fills it in as it opens).
     ...(boardLibs.length ? [{ kind: 'category', toolboxitemid: ADD_LIBRARY_ID, name: t('cat.addLibrary'), categorystyle: 'library_category', custom: 'LIBRARIES' }] : []),
   ]
@@ -334,7 +336,7 @@ export function toolboxFor(targetId, palette = DEFAULT_PALETTE) {
 export function categoriesOf(board) {
   const cats = toolboxFor(board, FULL_PALETTE)
     .contents.filter((c) => c.kind === 'category')
-    .map((c) => ({ id: c.toolboxitemid, library: false, drawer: !!c.more?.length }))
+    .map((c) => ({ id: c.toolboxitemid, library: false, drawer: !!c.drawer }))
   for (const lib of librariesFor(board)) {
     const part = loadedLibrary(lib.id)
     const drawer = part ? part.more.length > 0 : null

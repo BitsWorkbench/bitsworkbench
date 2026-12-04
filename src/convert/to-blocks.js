@@ -20,7 +20,7 @@
 import * as Blockly from 'blockly/core'
 import { tree, statementsOf, lineAt, unwrap } from './tree.js'
 import { patternsFor } from './patterns.js'
-import { loadedIds } from '../blocks/libraries.js'
+import { loadedIds, loadedLibrary } from '../blocks/libraries.js'
 import { pythonGenerator } from 'blockly/python'
 import { generatePython, DEVICE_IMPORT, BANNER } from '../blocks/generate.js'
 import { BRAND } from '../brand.js'
@@ -36,6 +36,16 @@ function patterns(targetId) {
   if (!cache.has(key)) cache.set(key, patternsFor(targetId))
   return cache.get(key)
 }
+
+/** The loaded parts' ways back from Python (a part's `convert`: blocks/libraries.js). */
+function partsConvert() {
+  return loadedIds()
+    .map((id) => loadedLibrary(id)?.convert)
+    .filter(Boolean)
+}
+
+/** What a part's `convert` is handed, beside the converter itself as `this`. */
+const HELPERS = { statementsOf }
 
 /**
  * The banner the blocks write, under the product's name today or any past one
@@ -62,7 +72,7 @@ export function pythonToBlocks(source, targetId, { imports = '' } = {}) {
   const { root, comments } = tree(source)
   if (root.error) return { ok: false, line: root.error.line }
   const board = boardOf(source) || targetId
-  const ctx = new Context(source, patterns(board))
+  const ctx = new Context(source, patterns(board), partsConvert())
   ctx.assigned = assignedNames(root)
   // Names the program gives a meaning of its own: a block never spells them its own way.
   ctx.own = new Set([...ctx.assigned, ...definedNames(root)])
@@ -76,6 +86,9 @@ export function pythonToBlocks(source, targetId, { imports = '' } = {}) {
   for (const [name, full] of [...ctx.imported]) if (!aliasHolds(root, source, name, full, extra)) ctx.imported.delete(name)
 
   let top = statementsOf(root)
+  // A docstring opening the program is the comment of its "on start", when a loaded part reads docstrings (`convert.docstring`).
+  ctx.moduleDoc = top.length && !comments.some((c) => c.from < top[0].from && !HEADER_COMMENT(c.text)) ? ctx.docstring(top[0]) : null
+  if (ctx.moduleDoc !== null) top = top.slice(1)
   // The header the blocks make: pulled out now, put back below if the
   // blocks do not make it again.
   const header = []
@@ -386,6 +399,9 @@ function assignedNames(node, names = new Set()) {
   const first = node.children?.[0]
   if ((node.name === 'AssignStatement' || node.name === 'UpdateStatement') && first?.name === 'VariableName') {
     names.add(first.text)
+    // `x, y = ...`: each name.
+    const op = node.children.findIndex((c) => c.name === 'AssignOp')
+    for (const c of node.children.slice(1, op < 0 ? 1 : op)) if (c.name === 'VariableName') names.add(c.text)
   }
   if (node.name === 'ForStatement' && node.children[1]?.name === 'VariableName') names.add(node.children[1].text)
   // A function's parameters are variables too, as Blockly has them.
@@ -445,9 +461,10 @@ function madeLines(state, board) {
 }
 
 class Context {
-  constructor(source, pats) {
+  constructor(source, pats, parts = []) {
     this.source = source
     this.pats = pats
+    this.parts = parts // the loaded parts' `convert` (partsConvert)
     this.variables = new Map()
     this.notes = new Map() // statement node -> [comment]
     this.assigned = new Set() // names the program gives a value: its variables
@@ -557,7 +574,7 @@ class Context {
     if (todo) return { block: todo, count: 1 }
     // `pass` holds a place only Python needs; an empty slot is the block's.
     if (s.name === 'PassStatement' && !this.notes.has(s)) return { block: null, count: 1 }
-    const byHand = HAND[s.name]?.call(this, s)
+    const byHand = HAND[s.name]?.call(this, s) || this.byPart('statements', s)
     if (byHand) {
       if (!byHand.icons) this.note(byHand, [s])
       return { block: byHand, count: 1 }
@@ -614,6 +631,9 @@ class Context {
     let body = statementsOf(s.children[3])
     body = body.filter((st) => !(this.isGlobal(st) && !this.notes.has(st)))
     const end = info.returns ? body.pop() : null
+    // A docstring is the function's comment, where it has no other, when a loaded part reads docstrings.
+    const doc = this.notes.has(s) || (end && this.notes.has(end)) || !body.length ? null : this.docstring(body[0])
+    if (doc !== null) body = body.slice(1)
     const block = { type: info.returns ? 'procedures_defreturn' : 'procedures_defnoreturn', fields: { NAME: info.name } }
     if (info.params.length) block.extraState = { params: info.params.map((p) => ({ name: p, id: this.variable(p) })) }
     this.fn = info
@@ -624,7 +644,33 @@ class Context {
     this.fn = null
     if (Object.keys(inputs).length) block.inputs = inputs
     this.note(block, end ? [s, end] : [s])
+    if (doc !== null) this.docOn(block, doc, true)
     return block
+  }
+
+  /** A part's way back from Python for this node (`kind`: 'statements' or 'values'), or null. */
+  byPart(kind, node) {
+    for (const convert of this.parts) {
+      const block = convert[kind]?.[node.name]?.call(this, node, HELPERS)
+      if (block) return block
+    }
+    return null
+  }
+
+  /** The text of a docstring statement, as its block's comment (a part's `docstring`), or null. */
+  docstring(s) {
+    if (this.notes.has(s)) return null
+    for (const convert of this.parts) {
+      const text = convert.docstring?.call(this, s, HELPERS)
+      if (typeof text === 'string') return text
+    }
+    return null
+  }
+
+  /** A docstring as a block's comment: the function's (`true`), or the program's ('module'). */
+  docOn(block, text, kind) {
+    block.icons = { comment: { text, pinned: false } }
+    block.data = JSON.stringify({ ...JSON.parse(block.data || '{}'), docstring: kind })
   }
 
   /** `global x, y` naming only the program's variables. */
@@ -733,6 +779,9 @@ class Context {
       byHand = HAND_VALUE[u.name]?.call(this, u)
       if (byHand) return byHand
     }
+    // A library's own forms, after every block's (CodeX's colour `(r, g, b)` before a tuple).
+    const byPart = this.byPart('values', u)
+    if (byPart) return byPart
     // A name the program gives a value somewhere is a variable.
     if (u.name === 'VariableName' && this.assigned.has(u.text)) {
       return { type: 'variables_get', fields: { VAR: { id: this.variable(u.text) } } }
@@ -870,8 +919,10 @@ class Context {
     const kept = { ...(stated ? { header: stated } : {}), ...(this.motorsAsTyped ? { motorsAsTyped: true } : {}) }
     const keeps = Object.keys(kept).length > 0
     let hat = null
+    const doc = this.moduleDoc ?? null
     if (first) hat = { type: 'ocb_on_start', inputs: { DO: { block: first } } }
-    else if (keeps && !forever) hat = { type: 'ocb_on_start' }
+    else if ((keeps && !forever) || doc !== null) hat = { type: 'ocb_on_start' }
+    if (doc !== null) this.docOn(hat, doc, 'module')
     const last = forever ? copy(forever) : null
     const holder = hat || last
     if (keeps && holder) holder.data = JSON.stringify({ ...JSON.parse(holder.data || '{}'), ...kept })

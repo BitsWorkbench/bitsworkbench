@@ -505,6 +505,8 @@ export default {
   'cat.addLibrary': '➕ Agregar una biblioteca',
   'cat.random': '🎲 Azar',
   'cat.random.about': 'Números al azar, del módulo random de Python.',
+  'cat.extras': '🐍 Más Python',
+  'cat.extras.about': 'Tuplas, try, with y docstrings: lo propio de Python, más allá de los bloques del principio.',
   'library.unavailableTitle': '{name} no se cargó',
   'library.unavailableDetail': 'Revisa tu conexión y vuelve a intentarlo.',
   'library.add': 'Agregar {name}',

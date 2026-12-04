@@ -14,14 +14,18 @@ export function endOfLineData(text) {
   return JSON.stringify({ commentAtEnd: text })
 }
 
-/** The text of a block's comment that ends its first line, or null. */
-function atEnd(block, comment) {
-  let saved
+/** A block's `data`, read: an object, or null. */
+function dataOf(block) {
   try {
-    saved = JSON.parse(block.data || 'null')?.commentAtEnd
+    return JSON.parse(block.data || 'null')
   } catch {
     return null
   }
+}
+
+/** The text of a block's comment that ends its first line, or null. */
+function atEnd(block, comment) {
+  const saved = dataOf(block)?.commentAtEnd
   if (typeof saved !== 'string') return null
   const last = comment.split('\n').pop()
   return last === saved ? saved : null
@@ -40,12 +44,25 @@ function onFirstLine(code, text) {
   return lines.join('\n')
 }
 
-/** Blockly's scrub_, with a comment that ended a line put back at its end. */
+/**
+ * How a comment that was a docstring is written again, as a library's part
+ * provides it (blocks/libraries.js, the kit): (block, comment, code, kind,
+ * generator) => the code with it, or null. Without one it is written as a comment.
+ */
+let docstring = () => null
+export function provideDocstrings(write) {
+  docstring = write
+}
+
+/** Blockly's scrub_, with a comment that ended a line put back at its end, and a docstring as one. */
 pythonGenerator.scrub_ = function (block, code, thisOnly = false) {
   let above = ''
   if (!block.outputConnection || !block.outputConnection.targetConnection) {
     const comment = block.getCommentText()
-    if (comment) {
+    const doc = comment && dataOf(block)?.docstring
+    const written = doc ? docstring(block, comment, code, doc, this) : null
+    if (written !== null) code = written
+    else if (comment) {
       const lines = comment.split('\n')
       const end = atEnd(block, comment)
       const placed = end !== null && code ? onFirstLine(code, end) : null

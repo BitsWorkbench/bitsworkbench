@@ -7,6 +7,18 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- More of Python as blocks, out of a beginner's way. Logic, Math and Lists
+  each have a **More** drawer: a conditional expression (`a if test else b`);
+  the smaller or larger of two numbers, absolute value, the whole number part,
+  rounding to decimal places, whole-number division (`//`), pi, and sine,
+  cosine and tangent in radians; and a list's item at an index counted from 0
+  as Python counts (`items[0]`), setting one, a copy and emptying a list. A
+  new **🐍 Python extras** library has tuples, setting several names at once
+  (`x, y = 3, 4`), `try`/`except`, `try`/`finally` and `with`. A docstring
+  becomes the comment of its function or of "on start", and is written back
+  as a docstring. Python with any of these now turns into these blocks
+  instead of grey Python blocks. The palette a beginner sees is unchanged,
+  and a program saved before opens as it was.
 - A saved program is never lost when a version cannot open it: one saved by
   a newer version, still cached in the browser, or one that was cut off. The
   page keeps a copy, writes nothing (no saving, no files, no Run) and says

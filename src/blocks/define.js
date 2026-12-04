@@ -40,7 +40,18 @@ export function defineBlocks(defs) {
     if (def.signature) SIGNATURE.set(def.json.type, def.signature)
     if (def.alias) ALIAS.set(def.json.type, def.alias)
     if (def.upgrade) UPGRADE.set(def.json.type, def.upgrade)
+    if (def.byHand) BY_HAND.add(def.json.type)
   }
+}
+
+/**
+ * Blocks whose way back from Python is written by hand, as a definition's
+ * `byHand: true` (a library part's `convert`): their Python is not one fixed
+ * shape, so no pattern is read off their generator (convert/patterns.js).
+ */
+const BY_HAND = new Set()
+export function byHand(type) {
+  return BY_HAND.has(type)
 }
 
 /**
