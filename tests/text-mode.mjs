@@ -80,8 +80,11 @@ check(view.python && !view.blocks, 'the blocks are out of sight while writing Py
 const editorText = () => page.evaluate(() => window.openCodeBot.pythonEditor.value)
 const seeded = await editorText()
 check(seeded.includes('from botcore import *'), 'the editor starts with the blocks\' Python')
-check(await page.isVisible('#python-editor .cm-content[aria-label]'), 'the editor is labelled for screen readers')
-check((await page.locator('#python-editor .k').count()) > 0, 'the editor colours Python keywords')
+// CodeMirror comes in on the first switch to Python, a plain text box holding
+// the program until then (src/editor/lazy-editor.js): wait for it to be there.
+const present = (sel) => page.waitForSelector(sel, { timeout: 20000 }).then(() => true, () => false)
+check(await present('#python-editor .cm-content[aria-label]'), 'the editor is labelled for screen readers')
+check(await present('#python-editor .k'), 'the editor colours Python keywords')
 
 // A colon's Enter indents; Tab and Shift+Tab move the line a level
 await page.click('#python-editor .cm-content')
