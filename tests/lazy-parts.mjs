@@ -15,7 +15,7 @@ import { chromium } from 'playwright'
 const BASE = process.env.OCB_URL || 'http://localhost:4173/'
 const URL_ = `${BASE}?device=loopback&board=codebot`
 const DIST = new URL('../dist/', import.meta.url).pathname
-const FIRST_KB = 600 // the first visit's budget, gzip (tests/perf.mjs)
+const FIRST_KB = 602 // the first visit's budget, gzip (tests/perf.mjs). 602 KB: the library mechanism (Dec 4); a library adds only its manifest entry
 const EDITOR = /\/assets\/python-editor-[^/]*\.js$/
 const MARKDOWN = /\/assets\/markdown-[^/]*\.js$/
 
