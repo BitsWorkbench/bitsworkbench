@@ -83,6 +83,7 @@ await page.evaluate(() => {
 })
 await page.reload({ waitUntil: 'networkidle' })
 await page.waitForFunction(() => !!window.openCodeBot)
+await page.evaluate(() => window.openCodeBot.loadConverter()) // Python to blocks, below (convert/load.js)
 
 let count = 0
 let withImports = 0

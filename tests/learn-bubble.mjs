@@ -77,6 +77,7 @@ for (const [size, device, touch] of SIZES) {
     }, [pack.board, pack.id])
     await page.goto(BASE, { waitUntil: 'networkidle' })
     await page.waitForFunction(() => !!window.openCodeBot)
+    await page.evaluate(() => window.openCodeBot.loadConverter()) // Python to blocks, below (convert/load.js)
     const cdp = touch ? await context.newCDPSession(page) : null
 
     /** A press, a slow drag and a release: a finger on the phone, the mouse on the Chromebook; `halfway` runs with the hand at the end, still down. */

@@ -7,7 +7,7 @@
  */
 import * as Blockly from 'blockly/core'
 import { CODETREK_ID } from '../blocks/toolbox.js'
-import { pythonToBlocks } from '../convert/to-blocks.js'
+import { pythonToBlocks, converterLoads, converterLoaded } from '../convert/load.js'
 import { t } from '../i18n/index.js'
 import { caption } from './trek.js'
 
@@ -42,6 +42,12 @@ export function installCodeTrek(blockWorkspace, { used }) {
   })
   // The toolbox drawn again (a library switched on): the category comes back hidden.
   blockWorkspace.addEventListener('toolbox', () => showIt())
+  // The chunks become blocks once the converter is in (a pack opened offline has captions only until then).
+  converterLoads.addEventListener('load', () => {
+    if (!trek) return
+    contents = flyoutOf(trek, board)
+    workspace.refreshToolboxSelection()
+  })
 
   // A chunk dragged out is the student's own blocks from then on.
   workspace.addChangeListener((e) => {
@@ -74,7 +80,7 @@ function flyoutOf(trek, targetId) {
   return trek.flatMap((chunk, i) => {
     const label = { kind: 'label', text: caption(chunk.md, i + 1, 'blocks') }
     const stacks = stacksOf(chunk.python, targetId, imports)
-    if (!stacks.length) return [label, { kind: 'label', text: t('trek.noBlocks') }]
+    if (!stacks.length) return [label, { kind: 'label', text: t(converterLoaded() ? 'trek.noBlocks' : 'trek.blocksNotLoaded') }]
     return [label, ...stacks.map((s) => ({ kind: 'block', ...s, data: JSON.stringify({ trek: i }) }))]
   })
 }

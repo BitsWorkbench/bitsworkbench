@@ -47,6 +47,7 @@ async function fresh(lang = 'en') {
   })
   await page.reload({ waitUntil: 'networkidle' })
   await page.waitForFunction(() => !!window.openCodeBot)
+  await page.evaluate(() => window.openCodeBot.loadConverter()) // Python to blocks, below (convert/load.js)
 }
 
 /** Open Learn on a board, with its other examples unfolded; returns every example it lists. */

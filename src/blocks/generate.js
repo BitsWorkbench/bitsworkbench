@@ -61,6 +61,21 @@ export function boardOfPython(text) {
 
 export const BANNER = `# Made with ${BRAND.name} 💚 Blocks in, Python out.`
 
+/**
+ * The banner the blocks write, under the product's name today or any past one
+ * (a file saved then still starts with it): "Made with LabBlocks 💚 — blocks
+ * in, Python out." Matched by its words, not the name, so a renamed product
+ * still reads every file it ever wrote.
+ */
+const PAST_BANNER = /^Made with \S+ 💚 (— )?[Bb]locks in, Python out\.$/
+
+/** Comments the blocks write themselves, at the top of every program. */
+export const HEADER_COMMENT = (text) =>
+  text === BANNER.replace(/^# /, '') ||
+  PAST_BANNER.test(text) ||
+  /^Device: /.test(text) ||
+  text === 'Add some blocks and press Run!'
+
 export function generatePython(workspace, targetId) {
   resetNeeds()
   setFlavor(flavorOf(targetId))

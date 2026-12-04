@@ -177,6 +177,11 @@ export class PythonEditor {
     this._markLater()
   }
 
+  /** Work the lines with no block out again (the converter came in). */
+  markAgain() {
+    this._markLater()
+  }
+
   /** Work out the lines with no block once typing pauses. */
   _markLater() {
     if (!this.noBlockLines) return

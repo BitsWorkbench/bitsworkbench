@@ -18,7 +18,7 @@ import { SimDevice } from '../sim/sim-device.js'   // registers the 'sim' kind
 import { SimPanel } from '../sim/sim-panel.js'
 import { LazyPythonEditor } from '../editor/lazy-editor.js'
 import { SnippetPalette } from '../editor/palette.js'
-import { pythonToBlocks, HEADER_COMMENT } from '../convert/to-blocks.js'
+import { pythonToBlocks, loadConverter, converterLoaded, converterLoads } from '../convert/load.js'
 import { createFileStores } from '../files/store.js'
 import { companionsOf, CopiedFiles, copyable } from '../files/companions.js'
 import { createMyBlocksStore } from '../my-blocks/store.js'
@@ -35,7 +35,7 @@ import { installPaletteSize } from './palette-size.js'
 import { HelpDrawer } from './help-drawer.js'
 import { installValuePrompt } from './value-prompt.js'
 import { esc } from '../learn/esc.js'
-import { BANNER } from '../blocks/generate.js'
+import { BANNER, HEADER_COMMENT } from '../blocks/generate.js'
 import { CLASSROOM_URL } from '../classroom/config.js'
 
 const SEEN_WELCOME = 'opencodebot.welcomed.v1' // been here before: Welcome back
@@ -1282,12 +1282,14 @@ export class App {
       label: t('text.editorLabel'),
       describedBy: 'python-editor-help',
       onChange: (text) => this.workspace.setPythonText(text),
-      // Lines that would become grey Python blocks; none while the code does not parse.
+      // Lines that would become grey Python blocks; none while the code does
+      // not parse, or the converter is not in yet (they are marked once it is).
       noBlockLines: (text) => {
         const result = this.blocksFromPython(text)
         return result.ok ? result.pythonLines : []
       },
     })
+    converterLoads.addEventListener('load', () => this.pythonEditor.markAgain())
     this.palette = new SnippetPalette($('py-palette'), {
       editor: () => this.pythonEditor,
       beforeUse: () => {},
@@ -1338,11 +1340,18 @@ export class App {
 
   async _missionFileNow({ folder, file, code = null, ours = [], carry = false }) {
     if (!this._canWrite()) return false
-    if (code !== null) await this._librariesFor(code)
-    // A program blocks cannot show is not loaded in blocks: nothing changes.
-    if (code !== null && this.workspace.mode !== 'text' && !this.blocksFromPython(code).ok) {
-      toast({ kind: 'error', title: t('missionFile.failed', { name: file }) })
-      return false
+    if (code !== null) await Promise.all([this._librariesFor(code), loadConverter()])
+    // A program blocks cannot show (or with no way to blocks, offline) is not loaded in blocks: nothing changes.
+    if (code !== null && this.workspace.mode !== 'text') {
+      const result = this.blocksFromPython(code)
+      if (result.unavailable) {
+        toast({ kind: 'error', title: t('text.noConverterTitle'), detail: t('library.unavailableDetail') })
+        return false
+      }
+      if (!result.ok) {
+        toast({ kind: 'error', title: t('missionFile.failed', { name: file }) })
+        return false
+      }
     }
     const f = this.openFile
     const kind = this._kindBeside(f)
@@ -1490,9 +1499,30 @@ export class App {
     return loadLibraries(librariesIn(text))
   }
 
-  /** Python as blocks for the picked board: { ok, state } or { ok: false, line }. */
+  /**
+   * Python as blocks for the picked board: { ok, state } or { ok: false, line },
+   * or { ok: false, unavailable: true } until the converter is in (loadConverter).
+   */
   blocksFromPython(text) {
     return pythonToBlocks(text, this.workspace.targetId)
+  }
+
+  /** Bring the converter in (convert/load.js): true once it is, false when it cannot load. */
+  loadConverter() {
+    return loadConverter()
+  }
+
+  /** loadConverter, with a quiet sign over the blocks while the student waits for it. */
+  async _converterIn() {
+    if (converterLoaded()) return true
+    const sign = $('blocks-loading')
+    this._converterWaits = (this._converterWaits || 0) + 1
+    sign.hidden = false
+    try {
+      return await loadConverter()
+    } finally {
+      if (--this._converterWaits === 0) sign.hidden = true
+    }
   }
 
   /**
@@ -1504,6 +1534,11 @@ export class App {
     const typed = this.workspace.pythonText
     if (typed.trim() !== this._blocksPython().trim()) {
       const result = this.blocksFromPython(typed)
+      if (result.unavailable) {
+        // No way to blocks (offline, the part not in yet): the Python stays, as typed.
+        toast({ kind: 'error', title: t('text.noConverterTitle'), detail: t('text.noConverterDetail') })
+        return false
+      }
       if (!result.ok) {
         this.pythonEditor.showLine(result.line)
         this.pythonEditor.focus()
@@ -1529,10 +1564,12 @@ export class App {
    */
   _toggleView() {
     if (this.workspace.mode !== 'text') return this._toText()
-    // A library the Python imports whose part is still on its way: blocks once it is in.
+    // The converter, or a library the Python imports, still on its way: blocks once they are in.
     const needed = librariesIn(this.workspace.pythonText).filter((id) => !loadedLibrary(id))
-    if (!needed.length) return this._toBlocks()
-    return loadLibraries(needed).then(() => this.workspace.mode === 'text' && this._toBlocks())
+    if (!needed.length && converterLoaded()) return this._toBlocks()
+    // Typed on meanwhile, the student has stayed in Python: the view does not flip under them.
+    const asked = this.workspace.pythonText
+    return Promise.all([loadLibraries(needed), this._converterIn()]).then(() => this.workspace.mode === 'text' && this.workspace.pythonText === asked && this._toBlocks())
   }
 
   /** Make the screen match the mode: Python is the Python view, blocks the blocks. */
@@ -1540,6 +1577,8 @@ export class App {
     const python = this.workspace.mode === 'text'
     if (python && this.pythonEditor.value !== this.workspace.pythonText) this.pythonEditor.value = this.workspace.pythonText
     if (python) this.pythonEditor.load()
+    // Python on show may become blocks: its way back comes in now, and marks the lines with no block.
+    if (python) loadConverter()
     this.view = python ? 'python' : 'blocks'
     $('code-pane').hidden = !python
     $('blockly-root').hidden = python
@@ -1662,6 +1701,8 @@ export class App {
   async _write(ask) {
     // (Nor from a page that could not open the saved project: its file holds that program, kept.)
     if (this._blocked()) return false
+    // The open file's program is still on its way to the screen (_openRef): nothing is written over it.
+    if (this._holdSaves) return false
     const f = this.openFile
     if (!f) return true
     const text = this._currentPython()
@@ -2021,9 +2062,31 @@ export class App {
    * unchanged; else from its Python, which stays Python at a line that does
    * not parse). A file whose imports name another board switches to it.
    */
-  async _openRef(ref, { text, left = false } = {}) {
+  async _openRef(ref, options = {}) {
+    // The page already names this file as open (the last visit's), but its
+    // program is not on show yet: until it is, no save may reach it, or the
+    // canvas as it is would be written over the file.
+    const ahead = options.left && this.openFile?.store === ref.store && this.openFile?.path === ref.path
+    if (ahead) this._holdSaves = (this._holdSaves || 0) + 1
+    try {
+      return await this._openRefNow(ref, options)
+    } finally {
+      if (ahead) this._holdSaves--
+    }
+  }
+
+  async _openRefNow(ref, { text, left = false } = {}) {
     if (!this._canWrite()) return false
     const f = { store: ref.store, folder: ref.store === 'browser' ? null : (this.stores[ref.store]?.name ?? null), path: ref.path }
+    // In blocks, the file may become blocks from its Python: the way back comes
+    // in before the open file is left, never between leaving it and the swap,
+    // where edits made meanwhile would miss its save (offline, it opens as
+    // Python). An empty file needs none.
+    if (this.view !== 'python' && !(typeof text === 'string' && !text.trim())) {
+      await this._converterIn()
+      // Left already by the caller: what changed in the open file during the wait is saved to it.
+      if (left && this.openFile && (this.openFile.store !== f.store || this.openFile.path !== f.path)) await this._save(false)
+    }
     if (!left && !(await this._leaveFile())) return false
     const store = await this._storeFor(f, true)
     try {
@@ -2064,13 +2127,20 @@ export class App {
       ws.setMode('blocks')
       this._typedBack = { text, python: this._blocksPython() }
     } else {
-      const result = this.blocksFromPython(text)
+      // An empty file needs no converter to be no blocks.
+      const result = text.trim() || converterLoaded() ? this.blocksFromPython(text) : { ok: true, state: { blocks: { languageVersion: 0, blocks: [] } } }
       if (result.ok) {
         ws.setMode('blocks')
         ws.workspace.clear()
         ws.replaceBlocks(result.state)
         ws.workspace.cleanUp()
         this._typedBack = { text, python: this._blocksPython() }
+      } else if (result.unavailable) {
+        // No way to blocks (offline): the file opens as its Python, as it is.
+        ws.workspace.clear()
+        ws.setMode('text', text)
+        this.pythonEditor.value = text
+        toast({ kind: 'info', title: t('text.noConverterTitle'), detail: t('files.openedAsPython') })
       } else {
         ws.setMode('text', text)
         this.pythonEditor.showLine(result.line)

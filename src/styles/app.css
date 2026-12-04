@@ -401,6 +401,22 @@ kbd {
 .blocks-hint img { flex: 0 0 auto; }
 .blocks-hint p { margin: 0; }
 .blocks-hint[hidden] { display: none; }
+.blocks-loading {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 4px 12px;
+  background: var(--surface);
+  border-radius: var(--r-pill);
+  color: var(--green-deep);
+  font-size: 0.9rem;
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
+  z-index: 75;
+}
+.blocks-loading[hidden] { display: none; }
 
 .splitter {
   background: var(--line);
