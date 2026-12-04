@@ -18,7 +18,7 @@ import { SimDevice } from '../sim/sim-device.js'   // registers the 'sim' kind
 import { SimPanel } from '../sim/sim-panel.js'
 import { LazyPythonEditor } from '../editor/lazy-editor.js'
 import { SnippetPalette } from '../editor/palette.js'
-import { pythonToBlocks } from '../convert/to-blocks.js'
+import { pythonToBlocks, HEADER_COMMENT } from '../convert/to-blocks.js'
 import { createFileStores } from '../files/store.js'
 import { companionsOf, CopiedFiles, copyable } from '../files/companions.js'
 import { createMyBlocksStore } from '../my-blocks/store.js'
@@ -171,11 +171,25 @@ export class App {
     // Both palettes small or full, for small screens.
     installPaletteSize({ root: document.querySelector('.editor-main'), button: $('btn-palette-size'), onChange: () => this.workspace.resize() })
 
-    if (!this.workspace.restore() && this.pickedTarget) {
-      this.workspace.loadProject(STARTER_PROJECTS[this.pickedTarget] || { blocks: {} })
-    }
+    // A saved program this version cannot open: kept, nothing written from this page, and the student told what to do.
+    this.workspace.addEventListener('unopened', (e) => this._showUnopened(e.detail))
+    this.workspace.addEventListener('startover', () => {
+      $('save-unopened').hidden = true
+      this._refreshLock()
+      if (!this.openFile) this._startFile()
+      this.workspace.save()
+    })
+    // (A file open: a kept copy is never brought back over it, workspace restore.)
+    const fileOpen = hasOpenFile()
+    const restored = this.workspace.restore({ fileOpen })
+    // Nothing saved, but a file open: the program is the file's, never the starter over it.
+    const fromFile = !restored && fileOpen && !this.workspace.unopened
+    const starter = () => this.pickedTarget && this.workspace.loadProject(STARTER_PROJECTS[this.pickedTarget] || { blocks: {} })
+    if (!restored && !fromFile) starter()
     // After the restore: bringing back the saved project does not close the open file.
     this._bindFiles()
+    if (fromFile) this._openFromFile(starter)
+    this._secureUnopened()
     this._showMode()
 
     this._greet()
@@ -411,6 +425,8 @@ export class App {
   }
 
   async _run() {
+    // Not from a page that could not open the saved program: it would put another program on the board.
+    if (this.workspace.unopened && !this._canWrite()) return
     // A run is to be watched: the side comes back if it was hidden.
     if (this.sideOpen === false) this._setSideOpen(true)
     const textMode = this.workspace.mode === 'text'
@@ -1556,12 +1572,13 @@ export class App {
     // Leaving the page: the open file saved, and class work sent while the page can still send it.
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'hidden') return
-      const saved = this.openFile && !this._readOnly ? this._save(false) : Promise.resolve()
+      const saved = this.openFile && !this._blocked() ? this._save(false) : Promise.resolve()
       saved.then(() => this.classroom?.flush({ keepalive: true }))
     })
     $('btn-use-tab').addEventListener('click', () => this._claimTab(true))
-    if (!this.openFile) this._startFile()
-    else this._setOpenFile(this.openFile)
+    if (!this.openFile) {
+      if (!this.workspace.unopened) this._startFile()
+    } else this._setOpenFile(this.openFile)
     this._claimTab()
   }
 
@@ -1605,7 +1622,7 @@ export class App {
   _fileChanged() {
     this._refreshFile()
     this.learn.programChanged()
-    if (this._readOnly) return
+    if (this._blocked()) return
     clearTimeout(this._saveTimer)
     this._saveTimer = setTimeout(() => this._save(false), 750)
   }
@@ -1623,7 +1640,8 @@ export class App {
 
   /** _save's work, for a job already in turn. */
   async _write(ask) {
-    if (this._readOnly) return false
+    // (Nor from a page that could not open the saved project: its file holds that program, kept.)
+    if (this._blocked()) return false
     const f = this.openFile
     if (!f) return true
     const text = this._currentPython()
@@ -1675,7 +1693,7 @@ export class App {
     const d = this.device
     if (d.isConnected && d.state === State.RUNNING) costs.push(t('update.costRunning'))
     if (d.isConnected && !d.simulating) costs.push(t('update.costBoard', { device: getTarget(d.targetId)?.name ?? t('update.board') }))
-    if (this.openFile && !this._readOnly && !(await this._save(false).catch(() => false))) costs.push(t('update.costFile', { file: baseName(this.openFile.path) }))
+    if (this.openFile && !this._blocked() && !(await this._save(false).catch(() => false))) costs.push(t('update.costFile', { file: baseName(this.openFile.path) }))
     return costs
   }
 
@@ -1720,20 +1738,35 @@ export class App {
    * instead, which takes the lock (the first tab then only shows).
    */
   _claimTab(take = false) {
-    if (!navigator.locks) return
+    if (!navigator.locks) return this._settleCopies()
     navigator.locks
       .request(TAB_LOCK, take ? { steal: true } : { ifAvailable: true }, (lock) => {
         if (!lock) return this._setReadOnly(true)
         // Taken from another tab: start again from what that tab saved.
         if (take) location.reload()
-        else this._setReadOnly(false)
+        else {
+          this._setReadOnly(false)
+          this._settleCopies()
+        }
         return new Promise(() => {}) // held while this tab is open
       })
       .catch(() => this._setReadOnly(true)) // another tab took it
   }
 
-  /** False, and says why, in a tab that only shows the program: nothing may be written from it. */
+  /**
+   * Nothing may be written from this page: another tab is the one editing, or
+   * the saved program could not be opened here (workspace restore).
+   */
+  _blocked() {
+    return this._readOnly || !!this.workspace.unopened
+  }
+
+  /** False, and says why, where nothing may be written from this page. */
   _canWrite() {
+    if (this.workspace.unopened) {
+      toast({ kind: 'warn', title: t('unopened.offTitle'), detail: t(this.workspace.unopened === 'newer' ? 'unopened.newerOff' : 'unopened.brokenOff') })
+      return false
+    }
     if (!this._readOnly) return true
     toast({ kind: 'warn', title: t('tabs.elsewhereTitle'), detail: t('tabs.elsewhereBody') })
     return false
@@ -1742,16 +1775,179 @@ export class App {
   _setReadOnly(on) {
     this._readOnly = on
     this.workspace.readOnly = on
-    if (on) clearTimeout(this._saveTimer)
     $('tab-elsewhere').hidden = !on
+    this._refreshLock()
+  }
+
+  /** The files and the view are out of reach while nothing may be written. */
+  _refreshLock() {
+    const on = this._blocked()
+    if (on) clearTimeout(this._saveTimer)
     $('btn-files').disabled = on
     $('btn-view').disabled = on
-    if (on) this._toggleFiles(false)
+    if (on && this.filesPanel) this._toggleFiles(false)
+  }
+
+  /**
+   * The saved program could not be opened here: a card over the program says
+   * so and stays. Saved by a newer version: reload (offline, once back online).
+   * Opened by no version: start over, its copy kept.
+   */
+  _showUnopened(why) {
+    if (why === 'newer') {
+      this._unopenedCard('unopened.title', t('unopened.detail'), { label: t('unopened.reload'), run: () => location.reload() })
+    } else if (this.workspace.copyKept) {
+      this._unopenedCard('unopened.brokenTitle', t('unopened.brokenDetail'), this._startOverAction())
+    } else {
+      // No copy could be kept (storage full, or too many): Start over waits until the text is safe (_secureUnopened).
+      this._unopenedCard('unopened.brokenTitle', t('unopened.keeping'), null)
+    }
+    this._refreshLock()
+  }
+
+  /**
+   * Nothing saved, but a file open from the last visit: the program is that
+   * file's. A file with nothing of the student's in it (blankProgram) gets the starter, as before. A
+   * file that cannot be read now (its folder not allowed again yet, its class
+   * not joined) is not kept open under the starter, which a later save would
+   * put over it: a new file in this browser holds the starter instead, and the
+   * real one opens from Files once it can be read.
+   */
+  async _openFromFile(starter) {
+    const f = this.openFile
+    let text = null
+    try {
+      const store = f && (await this._storeFor(f, false))
+      if (store) text = await this._inTurn(() => store.read(f.path))
+    } catch {
+      text = null
+    }
+    if (typeof text === 'string' && !blankProgram(text) && (await this._openRef(f, { text, left: true }).catch(() => false))) return
+    starter()
+    if (typeof text === 'string' && blankProgram(text)) return // blank: the starter is its program
+    await this._startFile()
+  }
+
+  /**
+   * The card over the program: a title, words, its actions (one, two, or a
+   * single one or none), and, given `text`, that text in a box to copy by hand.
+   */
+  _unopenedCard(title, detail, action, { second = null, text = null } = {}) {
+    const card = $('save-unopened')
+    card.querySelector('h2').textContent = t(title)
+    card.querySelector('p').textContent = detail
+    const box = card.querySelector('textarea')
+    box.hidden = text === null
+    if (text !== null) box.value = text
+    const [first, other] = card.querySelectorAll('button')
+    for (const [button, a] of [[first, action], [other, second]]) {
+      button.hidden = !a
+      if (a) {
+        button.textContent = a.label
+        button.onclick = a.run
+      }
+    }
+    card.hidden = false
+  }
+
+  _startOverAction() {
+    return { label: t('unopened.startOver'), run: () => this.workspace.startOver() }
+  }
+
+  /**
+   * A saved program no version opens, of which no copy could be kept: before
+   * Start over may write over it, its text goes into a file in this browser,
+   * or failing that to the student as a download. Until one of them is done,
+   * the page stays as it is, writing nothing.
+   */
+  async _secureUnopened() {
+    const ws = this.workspace
+    if (ws.unopened !== 'broken' || ws.copyKept) return
+    const raw = ws.unopenedRaw
+    try {
+      // (Not in turn with saves: none run while the page is blocked, and a write
+      // that never answers must not hold up every save after Start over.)
+      const kept = (async () => {
+        const path = await this._freePath(this.stores.browser, '', t('unopened.damagedFile'))
+        await this.stores.browser.write(path, raw)
+        if ((await this.stores.browser.read(path)) !== raw) throw new Error('not written')
+        return path
+      })()
+      // A write that never answers (storage in trouble) counts as not written.
+      const path = await Promise.race([kept, new Promise((_, no) => setTimeout(() => no(new Error('no answer')), 5000))])
+      ws.copyKept = true
+      this._unopenedCard('unopened.brokenTitle', t('unopened.keptAsFile', { file: path }), this._startOverAction())
+    } catch {
+      this._offerDownload(raw)
+    }
+  }
+
+  /**
+   * The damaged save's text, to download: Start over only once the student
+   * says the file saved (a save dialog can be cancelled, or a school's
+   * Chromebook may not allow downloads). Until then, its text is on the card
+   * to copy by hand.
+   */
+  _offerDownload(raw, again = false) {
+    const file = t('unopened.damagedFile')
+    const ask = () =>
+      this._unopenedCard('unopened.brokenTitle', t('unopened.didItSave', { file }), {
+        label: t('unopened.savedYes'),
+        run: () => {
+          this.workspace.copyKept = true
+          this._unopenedCard('unopened.brokenTitle', t('unopened.downloaded', { file }), this._startOverAction())
+        },
+      }, { second: { label: t('unopened.savedNo'), run: () => this._offerDownload(raw, true) } })
+    this._unopenedCard('unopened.brokenTitle', t(again ? 'unopened.notSaved' : 'unopened.noRoom'), {
+      label: t('unopened.download'),
+      run: () => {
+        download(file, raw, 'text/plain')
+        ask()
+      },
+    }, again ? { text: raw } : {})
+  }
+
+  /**
+   * Saved programs an older visit could not open (workspace copies), settled
+   * once this tab is the one editing: the copy brought back into an empty
+   * browser is saved again; one the saved program already is goes; any other
+   * this version opens becomes a file of its own in this browser, never put
+   * over anything. A copy no version here opens yet stays.
+   */
+  async _settleCopies() {
+    const ws = this.workspace
+    if (this._blocked()) return
+    if (ws.restoredCopy) {
+      ws.save()
+      if (ws.isSaved()) ws.dropCopy(ws.restoredCopy)
+      ws.restoredCopy = null
+    }
+    for (const copy of ws.copies()) {
+      if (copy.raw === ws.openedRaw) {
+        ws.dropCopy(copy.key)
+        continue
+      }
+      const got = ws.pythonOfCopy(copy.raw)
+      if (!got) continue
+      try {
+        const path = await this._inTurn(async () => {
+          const path = await this._freePath(this.stores.browser, '', fileNameFor(t('unopened.recoveredName', { name: got.name }), 'py'))
+          await this.stores.browser.write(path, got.python)
+          if ((await this.stores.browser.read(path)) !== got.python) throw new Error('not written')
+          return path
+        })
+        ws.dropCopy(copy.key)
+        if (!$('files-panel').hidden) this.filesPanel.render()
+        toast({ kind: 'info', title: t('unopened.recoveredTitle'), detail: t('unopened.recoveredDetail', { file: path }) })
+      } catch {
+        // not written: the copy stays, and is tried again next time
+      }
+    }
   }
 
   _setOpenFile(file) {
     this.openFile = file
-    if (this._readOnly) return this._refreshFile()
+    if (this._blocked()) return this._refreshFile()
     try {
       if (file) localStorage.setItem(OPEN_FILE, JSON.stringify(file))
       else localStorage.removeItem(OPEN_FILE)
@@ -1803,6 +1999,7 @@ export class App {
    * not parse). A file whose imports name another board switches to it.
    */
   async _openRef(ref, { text, left = false } = {}) {
+    if (!this._canWrite()) return false
     const f = { store: ref.store, folder: ref.store === 'browser' ? null : (this.stores[ref.store]?.name ?? null), path: ref.path }
     if (!left && !(await this._leaveFile())) return false
     const store = await this._storeFor(f, true)
@@ -2607,6 +2804,24 @@ function pythonName(typed) {
 /** Boards' names as a list: "CodeX and CodeAIR". */
 function deviceNames(ids) {
   return listOf(ids.map((id) => getTarget(id)?.name))
+}
+
+/**
+ * A program file with nothing of the student's in it: blank, or only the
+ * comments the blocks write themselves (the banner, "Add some blocks"). A
+ * comment of their own is theirs.
+ */
+function blankProgram(text) {
+  return text.split('\n').every((line) => !line.trim() || (/^#/.test(line.trim()) && HEADER_COMMENT(line.trim().replace(/^#\s?/, ''))))
+}
+
+/** Whether a file is open (remembered from the last visit): the program is saved into it. */
+function hasOpenFile() {
+  try {
+    return !!JSON.parse(localStorage.getItem(OPEN_FILE))
+  } catch {
+    return false
+  }
 }
 
 function download(filename, contents, type) {

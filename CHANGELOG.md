@@ -7,6 +7,16 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A saved program is never lost when a version cannot open it: one saved by
+  a newer version, still cached in the browser, or one that was cut off. The
+  page keeps a copy, writes nothing (no saving, no files, no Run) and says
+  what to do: reload for the newest version, or start over with the copy
+  kept. A copy a later version opens never goes over newer work: it becomes
+  a file of its own. Every save now carries the blocks' format version, so
+  a later version whose blocks changed is recognised the same way (for
+  contributors: bump it with any block change, see CONTRIBUTING.md). A
+  program file left open with nothing else saved now opens, instead of
+  the starter program going over it.
 - Libraries: blocks that wait out of a beginner's way until something asks
   for them. The palette a student sees is the same as before, with **Add a
   library** at its foot; a library added there is a category of its own in

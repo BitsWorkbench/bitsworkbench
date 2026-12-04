@@ -44,7 +44,7 @@ function patterns(targetId) {
 const PAST_BANNER = /^Made with \S+ 💚 (— )?[Bb]locks in, Python out\.$/
 
 /** Comments the blocks write themselves, at the top of every program. */
-const HEADER_COMMENT = (text) =>
+export const HEADER_COMMENT = (text) =>
   text === BANNER.replace(/^# /, '') ||
   PAST_BANNER.test(text) ||
   /^Device: /.test(text) ||
