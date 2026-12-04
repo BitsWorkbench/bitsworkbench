@@ -10,6 +10,7 @@
 import { snippetsFor } from './snippets.js'
 import { highlightPython } from '../blocks/index.js'
 import { t } from '../i18n/index.js'
+import { libraryRows } from '../workspace/libraries.js'
 
 const DRAG_START_PX = 6
 
@@ -18,11 +19,13 @@ export class SnippetPalette {
    * @param {HTMLElement} host the palette's element
    * @param {{ editor: () => import('./lazy-editor.js').LazyPythonEditor, beforeUse: () => void,
    *   myBlocks?: () => Array<{ name: string, code: string, value: boolean }>,
-   *   trek?: () => Array<object>, used?: (snippet: object) => void }} options
+   *   trek?: () => Array<object>, used?: (snippet: object) => void,
+   *   choice?: import('../workspace/libraries.js').PaletteChoice }} options
    *   myBlocks gives the student's saved blocks, for the My blocks category;
-   *   trek the open objective's CodeTrek snippets; used runs after a snippet goes in
+   *   trek the open objective's CodeTrek snippets; used runs after a snippet goes in;
+   *   choice the libraries switched on and the drawers open, as the blocks' palette has them
    */
-  constructor(host, { editor, beforeUse, myBlocks, trek, used, opened }) {
+  constructor(host, { editor, beforeUse, myBlocks, trek, used, opened, choice }) {
     this.host = host
     this.root = host
     // A category opened, by its id (lights): the journey's `palette` event, as Blockly's toolbox gives it.
@@ -30,6 +33,7 @@ export class SnippetPalette {
     this.myBlocks = myBlocks || (() => [])
     this.trek = trek || (() => [])
     this.used = used || (() => {})
+    this.choice = choice || null
     this.editor = editor
     this.beforeUse = beforeUse
     this.targetId = undefined
@@ -56,6 +60,12 @@ export class SnippetPalette {
       if (this.open === i) this.opened(this.categories[i]?.id)
     })
     this.list.addEventListener('click', (e) => {
+      // A "more" drawer opened or closed, a library added or removed: the choice
+      // changes, and the app draws the palette again from it (refresh).
+      const more = e.target.closest('.py-more')
+      if (more) return this._keepFocus('.py-more', () => this.choice?.toggleMore(this.targetId, this.categories[this.open].id))
+      const lib = e.target.closest('.py-lib')
+      if (lib) return this._keepFocus(`.py-lib[data-lib="${lib.dataset.lib}"]`, () => this.choice?.[lib.dataset.do](this.targetId, lib.dataset.lib))
       const card = e.target.closest('.snippet')
       // The pointer's click that ends a drag is not a click on the card; a
       // key's click (detail 0) always is, however soon after a drag it comes.
@@ -82,7 +92,7 @@ export class SnippetPalette {
   render(targetId) {
     if (targetId === this.targetId) return
     this.targetId = targetId
-    this.categories = snippetsFor(targetId, this.myBlocks(), this.trek())
+    this.categories = snippetsFor(targetId, this.myBlocks(), this.trek(), this.choice?.paletteFor(targetId))
     this.cats.innerHTML = this.categories
       .map((c, i) =>
         c.kind === 'sep'
@@ -95,13 +105,21 @@ export class SnippetPalette {
     this.show(-1)
   }
 
-  /** Draw it again (the saved blocks changed), keeping the open category. */
+  /** Draw it again (the saved blocks or the libraries changed), keeping the open category. */
   refresh() {
-    const { targetId, open } = this
+    const { targetId } = this
     if (targetId === undefined) return
+    const id = this.categories[this.open]?.id
     this.targetId = undefined
     this.render(targetId)
+    const open = id === undefined ? -1 : this.categories.findIndex((c) => c.id === id && !c.hidden)
     if (open >= 0) this.show(open)
+  }
+
+  /** Do something that draws the palette again, then give the focus back to the same control. */
+  _keepFocus(selector, act) {
+    act()
+    this.list.querySelector(selector)?.focus()
   }
 
   /** Open category i's flyout (-1 closes it). */
@@ -116,16 +134,29 @@ export class SnippetPalette {
     this.flyout.hidden = !cat
     if (!cat) return
     this.flyout.setAttribute('aria-label', cat.name)
-    this.list.innerHTML = cat.hint
-      ? `<li class="py-hint">${esc(cat.hint)}</li>`
-      : cat.snippets
-          .map(
-            (s, j) =>
-              `<li>${s.name ? `<span class="snippet-name" id="py-name-${j}">${esc(s.name)}</span>` : ''}<button type="button" class="snippet${s.line ? '' : ' is-value'}" data-j="${j}" style="--c: ${cat.colour}" aria-describedby="py-flyout-hint${s.name ? ` py-name-${j}` : ''}"><code>${highlightPython(s.code)}</code></button></li>`,
-          )
-          .join('')
+    const cards = cat.snippets.map(
+      (s, j) =>
+        `<li>${s.name ? `<span class="snippet-name" id="py-name-${j}">${esc(s.name)}</span>` : ''}<button type="button" class="snippet${s.line ? '' : ' is-value'}" data-j="${j}" style="--c: ${cat.colour}" aria-describedby="py-flyout-hint${s.name ? ` py-name-${j}` : ''}"><code>${highlightPython(s.code)}</code></button></li>`,
+    )
+    // A "more" drawer: its button after the category's own cards, and its cards after that while open.
+    if (cat.more) cards.splice(cat.base, 0, `<li><button type="button" class="py-more" aria-expanded="${cat.moreOpen}">${esc(t(cat.moreOpen ? 'palette.fewer' : 'palette.more'))}</button></li>`)
+    this.list.innerHTML = cat.hint ? `<li class="py-hint">${esc(cat.hint)}</li>` : cat.libraries ? this._libraryList() : cards.join('')
     this.list.scrollTop = 0
     if (focus) this.list.querySelector('.snippet')?.focus()
+  }
+
+  /** The board's libraries, each with a button to add or remove it, or a word on why it stays. */
+  _libraryList() {
+    const rows = this.choice ? libraryRows(this.choice, this.targetId) : []
+    if (!rows.length) return `<li class="py-hint">${esc(t('library.none'))}</li>`
+    return rows
+      .map((row) => {
+        const action = row.action
+          ? `<button type="button" class="py-lib${row.action === 'add' ? ' is-add' : ''}" data-lib="${esc(row.id)}" data-do="${row.action}">${esc(row.text)}</button>`
+          : `<span class="py-lib-why">${esc(row.text)}</span>`
+        return `<li class="py-library"><span class="py-lib-name">${esc(row.name)}</span><span class="py-lib-about">${esc(row.about)}</span>${action}</li>`
+      })
+      .join('')
   }
 
   snippetOf(card) {

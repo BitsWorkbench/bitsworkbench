@@ -22,6 +22,9 @@ export const HUE = {
   python: '#b4b8bf',
   // A mission's CodeTrek, and the "to do" steps it leaves for the student.
   trek: '#c58b00',
+  // Libraries (libraries.js), each its own colour, and the "Add a library" category's.
+  random: '#c2504a',
+  library: '#8a8f98',
 }
 
 /** The style names Blockly's built-in blocks use, and the category each belongs to. */

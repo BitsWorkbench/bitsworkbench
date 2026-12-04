@@ -132,6 +132,14 @@ async function flavor(name) {
 for (const [id, speaks] of [['codebot'], ['codex'], ['codeair'], ['generic', 'micropython'], ['generic', 'circuitpython']]) {
   await board(id)
   if (speaks) await flavor(speaks)
+  // Every library on, every "more" drawer open: their blocks make the round trip too.
+  await page.evaluate((b) => {
+    const choice = window.openCodeBot.paletteChoice
+    for (const lib of choice.status(b)) {
+      choice.add(b, lib.id)
+      if (lib.more.length && !choice.paletteFor(b).open.includes(lib.id)) choice.toggleMore(b, lib.id)
+    }
+  }, id)
   const result = await page.evaluate((FILL) => {
     const ws = window.openCodeBot.workspace.workspace
     const seen = new Set()

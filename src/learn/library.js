@@ -9,12 +9,18 @@
  * progress made outside it, or by a classmate on the same computer; and its
  * changes are told to `onChange`, for the class (classroom/classroom.js).
  */
-import { readPack, readRest, joinRest, PackError } from './pack.js'
+import { readPack, readRest, joinRest, PackError, paletteWarnings } from './pack.js'
 
 const DB = 'opencodebot-learn'
 const PACKS = 'packs' // { id, text, rest? }
 const PLACES = 'places' // { id, mission, step }
 const DONE = 'done' // { key: 'pack/objective', goals: [met?] }
+
+/** A pack, after saying in the console which of its palette's libraries this app leaves out. */
+function warned(pack) {
+  for (const w of paletteWarnings(pack)) console.warn(`${pack.id}: ${w}`)
+  return pack
+}
 
 export class Library {
   /**
@@ -63,13 +69,13 @@ export class Library {
       if (!entry) throw new PackError([`this is the rest of pack ${rest.id}: open the pack itself first`])
       const pack = joinRest(readPack(this.words(entry.text)), rest)
       await tx(PACKS, 'readwrite', (s) => s.put({ ...entry, rest: text }))
-      return pack
+      return warned(pack)
     }
     const pack = readPack(this.words(text))
     const old = await tx(PACKS, 'readonly', (s) => s.get(pack.id))
     const entry = { id: pack.id, text, ...(old?.rest ? { rest: old.rest } : {}) }
     await tx(PACKS, 'readwrite', (s) => s.put(entry))
-    return this._joined(entry)
+    return warned(await this._joined(entry))
   }
 
   /** Whether a pack is kept, and with its rest: { pack, rest } (each true or false). */

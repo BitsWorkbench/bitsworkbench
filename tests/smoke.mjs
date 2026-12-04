@@ -57,7 +57,8 @@ for (const device of DEVICES) {
         if (item.contents) walk(item.contents)
       }
     }
-    walk(toolboxFor(deviceId).contents)
+    // Every library's blocks too, and every "more" drawer's (blocks/toolbox.js FULL_PALETTE).
+    walk(toolboxFor(deviceId, { libraries: true, open: true, only: null }).contents)
     // Waits are in seconds, and the palette's shows a fraction works.
     const waits = []
     const findWaits = (items) => {

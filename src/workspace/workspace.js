@@ -34,16 +34,23 @@ export function fileNameFor(name, extension) {
 }
 
 export class BlockWorkspace extends EventTarget {
-  constructor(container, targetId = null) {
+  /**
+   * `palette(board)` says what the toolbox shows beyond the default
+   * (workspace/libraries.js PaletteChoice.paletteFor); left out, the default.
+   */
+  constructor(container, targetId = null, { palette = () => undefined } = {}) {
     super()
     this.targetId = targetId
+    this.paletteOf = palette
     this.name = DEFAULT_PROJECT_NAME
     /** 'blocks', or 'text' once the student starts typing Python. */
     this.mode = 'blocks'
     /** The typed program, used only in text mode. */
     this.pythonText = ''
+    const toolbox = this._toolbox()
+    this._toolboxDrawn = JSON.stringify(toolbox)
     this.workspace = Blockly.inject(container, {
-      toolbox: toolboxFor(targetId),
+      toolbox,
       theme: cuteTheme,
       renderer: 'zelos',
       trashcan: true,
@@ -95,14 +102,40 @@ export class BlockWorkspace extends EventTarget {
   setTarget(targetId) {
     if (targetId === this.targetId) return
     this.targetId = targetId
-    this.workspace.updateToolbox(toolboxFor(targetId))
+    this._updateToolbox()
     this.dispatchEvent(new CustomEvent('change'))
   }
 
   /** Build the toolbox again for the same board (its flavor changed: device/flavor.js). */
   refreshToolbox() {
-    this.workspace.updateToolbox(toolboxFor(this.targetId))
+    this._updateToolbox()
     this.dispatchEvent(new CustomEvent('change'))
+  }
+
+  /**
+   * Draw the toolbox again if what it shows changed (a library switched on or
+   * off, a drawer opened), with the category that was open still open.
+   */
+  refreshPalette() {
+    const next = this._toolbox()
+    if (JSON.stringify(next) === this._toolboxDrawn) return
+    const toolbox = this.workspace.getToolbox()
+    const open = toolbox?.getSelectedItem()?.getId?.()
+    this._updateToolbox(next)
+    const item = open && toolbox.getToolboxItemById(open)
+    if (item?.isVisible?.()) toolbox.setSelectedItem(item)
+  }
+
+  /** The toolbox for the board, with what the palette shows beyond the default. */
+  _toolbox() {
+    return toolboxFor(this.targetId, this.paletteOf(this.targetId))
+  }
+
+  _updateToolbox(next = this._toolbox()) {
+    this._toolboxDrawn = JSON.stringify(next)
+    this.workspace.updateToolbox(next)
+    // Hidden categories (the CodeTrek) come back hidden: their owners show them again.
+    this.dispatchEvent(new CustomEvent('toolbox'))
   }
 
   clear() {

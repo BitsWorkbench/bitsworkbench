@@ -7,6 +7,7 @@ import { tree } from '../convert/tree.js'
 import { riskyRegex } from './regex.js'
 import { BRAND } from '../brand.js'
 import { CAMERA_MODES } from '../sim/kinds.js'
+import { libraryOf } from '../blocks/libraries.js'
 
 export const FORMAT = 1
 export const BOARDS = ['codebot', 'codex', 'codeair']
@@ -45,6 +46,7 @@ export function readPack(text) {
     runs: [(v, at) => c.oneOf(v, at, ['sim', 'usb']), false],
     avatar: [c.asset, false],
     assets: [c.assets, false],
+    palette: [c.palette, false],
     missions: (v, at) => c.list(v, at, c.mission),
   })
   // Images are checked once every asset name is known.
@@ -258,7 +260,23 @@ class Checker {
       overview: [this.md, false],
       complete: [this.md, false],
       avatar: [this.asset, false],
+      palette: [this.palette, false],
       flow: (f, where) => this.list(f, where, this.step),
+    })
+  }
+
+  /**
+   * What the palette shows: libraries switched on, "more" drawers open, and
+   * perhaps only some categories. Ids are text here; whether the app knows a
+   * library is a warning, not an error (paletteWarnings), so a pack and the app
+   * can move separately.
+   */
+  palette(v, at) {
+    const ids = (min) => (l, where) => this.list(l, where, this.text, { min })
+    this.fields(v, at, {
+      libraries: [ids(0), false],
+      more: [ids(0), false],
+      only: [(o, where) => o === null || ids(1)(o, where), false],
     })
   }
 
@@ -286,6 +304,7 @@ class Checker {
       complete: [this.md, false],
       blocks: [this.yes, false],
       sim: [this.sim, false],
+      palette: [this.palette, false],
     })
     if (Array.isArray(v.hints) && v.hints.length > 3) this.problem(`${at}.hints`, 'three at most')
   }
@@ -323,6 +342,7 @@ class Checker {
       solution: [this.python, false],
       complete: [this.md, false],
       sim: [this.sim, false],
+      palette: [this.palette, false],
     })
   }
 
@@ -467,6 +487,39 @@ export function named(value, key = '') {
   if (Array.isArray(value)) return value.map((v) => named(v))
   if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, named(v, k)]))
   return value
+}
+
+/**
+ * A pack's palette fields that name a library its board does not have
+ * (blocks/libraries.js): `where: what` each. A pack read by an older app may
+ * name one it does not know yet; the palette leaves such a library out.
+ */
+export function paletteWarnings(pack) {
+  const out = []
+  const unknown = (palette, at, board) => {
+    palette?.libraries?.forEach((id, i) => {
+      if (!libraryOf(board, id)) out.push(`${at}.palette.libraries[${i}]: no library ${id} on ${board}; it is left out`)
+    })
+  }
+  unknown(pack.palette, 'pack', pack.board)
+  pack.missions.forEach((m, i) => {
+    unknown(m.palette, `missions[${i}]`, pack.board)
+    m.flow.forEach((s, j) => unknown(s.palette, `missions[${i}].flow[${j}]`, s.board || pack.board))
+  })
+  return out
+}
+
+/**
+ * The palette while a mission's step is open: the pack's, the mission's and
+ * the step's libraries and open drawers together; `only` the nearest one
+ * given (the step's, else the mission's, else the pack's). Null when none says.
+ */
+export function missionPalette(pack, mission, step) {
+  const layers = [pack?.palette, mission?.palette, step?.palette].filter(Boolean)
+  if (!layers.length) return null
+  const union = (key) => [...new Set(layers.flatMap((p) => p[key] || []))]
+  const only = layers.reduce((o, p) => (p.only !== undefined ? p.only : o), null)
+  return { libraries: union('libraries'), more: union('more'), only }
 }
 
 function withDefaults(raw) {

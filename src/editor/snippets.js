@@ -54,23 +54,33 @@ const CUSTOM = {
  * Category: { kind: 'category', name, colour, snippets, hint? }; separator: { kind: 'sep' }.
  * `myBlocks` is the student's library ([{ name, code, value }]), for its category;
  * `trek` the open objective's CodeTrek, as snippets: its category is hidden without one.
+ * `palette` the libraries switched on and drawers open (blocks/toolbox.js); a library's
+ * category has `more` (its drawer's card count), `moreOpen` and `base` (where the drawer
+ * starts), and "Add a library" is a category with `libraries: true` and no snippets.
  */
-export function snippetsFor(targetId, myBlocks = [], trek = []) {
+export function snippetsFor(targetId, myBlocks = [], trek = [], palette = undefined) {
   setFlavor(flavorOf(targetId))
   const scratch = new Blockly.Workspace()
+  const cards = (items) => items.filter((item) => item.kind === 'block').map((item) => snippetOf(item, scratch)).filter(Boolean)
   try {
-    return toolboxFor(targetId).contents.map((entry) => {
+    return toolboxFor(targetId, palette).contents.map((entry) => {
       if (entry.kind !== 'category') return { kind: 'sep' }
       const mine = entry.custom === 'MY_BLOCKS'
+      const colour = HUE[entry.categorystyle.replace(/_category$/, '')]
+      const category = { kind: 'category', id: entry.toolboxitemid, name: entry.name, colour }
+      // The board's libraries, to add and remove: the palette draws them itself.
+      if (entry.custom === 'LIBRARIES') return { ...category, libraries: true, snippets: [] }
+      // A library's "more" drawer: its cards follow the category's own while it is open.
+      const more = entry.more ? cards(entry.more) : []
       const snippets = mine
         ? myBlocks.map((i) => complete({ code: i.code, line: !i.value, name: i.name }))
         : entry.custom === 'CODETREK'
           ? trek.map(complete)
           : entry.custom
           ? CUSTOM[entry.custom].map(complete)
-          : entry.contents.filter((item) => item.kind === 'block').map((item) => snippetOf(item, scratch)).filter(Boolean)
-      const colour = HUE[entry.categorystyle.replace(/_category$/, '')]
-      const category = { kind: 'category', id: entry.toolboxitemid, name: entry.name, colour, snippets: snippets.map((s) => ({ ...s, colour })) }
+          : cards(entry.base || entry.contents)
+      if (more.length) Object.assign(category, { more: more.length, moreOpen: entry.moreOpen, base: snippets.length })
+      category.snippets = [...snippets, ...(entry.moreOpen ? more : [])].map((s) => ({ ...s, colour }))
       if (mine && !snippets.length) category.hint = t('myBlocks.emptyPython')
       if (entry.custom === 'CODETREK') category.hidden = !snippets.length
       return category

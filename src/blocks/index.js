@@ -22,6 +22,8 @@ import './codebot.js'
 import './codeair.js'
 import './radio.js'
 import './pins.js'
+// Libraries' blocks (libraries.js): in no category until their library is switched on.
+import './random.js'
 // Blocks saved by an earlier version load as today's.
 import './upgrade.js'
 

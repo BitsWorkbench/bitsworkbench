@@ -7,6 +7,15 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- Libraries: blocks that wait out of a beginner's way until something asks
+  for them. The palette a student sees is the same as before, with **Add a
+  library** at its foot; a library added there is a category of its own in
+  blocks and in Python, and stays after a reload. Typing its import in Python
+  (`import random`), or opening Python that has one, switches it on too, and
+  a mission can switch it on while it is open. A library's rarer blocks sit
+  in a **More** drawer at the end of its category. The first library is
+  **Random**: a random number below a number (`random.randrange(10)`), and
+  in its drawer one from a number below another (`random.randrange(1, 7)`).
 - More of the Mission Packs' Python opens as blocks. Take off, fly, turn,
   circle, a NeoPixel, a CodeAIR blue LED, a line sensor reading, a wheel
   encoder and one motor take a number or a variable in their slot, and still

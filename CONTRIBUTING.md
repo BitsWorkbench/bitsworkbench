@@ -98,6 +98,22 @@ A beginner sees the dropdown they always did; a variable can go in its place.
 - **Emoji earn their place.** One at the start of a label helps a young or
   pre-literate student find a block. Two is clutter.
 
+## Adding a library
+
+A block a beginner does not need on day one goes in a library, not in the
+default palette (docs/mission-packs.md, "The palette"). A library is an entry
+in `src/blocks/libraries.js`: its id (also its colour's name in `HUE`, in
+`src/blocks/theme.js`), its category's name, the
+Python modules whose import switches it on, the boards that have it, its
+blocks, and the blocks of its "more" drawer. Define the blocks as any other
+(`src/blocks/random.js` is the Random library's) and import the file from
+`src/blocks/index.js`. Both palettes, the way back from Python, Add a library
+and a mission's `palette` field then all know it.
+
+A variant of a block already in a library (a value input where the block has
+a field, a rarer form) goes in that library's `more`, so the category reads
+the same until the student opens the drawer.
+
 ## Adding a whole new board
 
 1. Add it to `src/device/targets.js` with its USB vendor and product ids and

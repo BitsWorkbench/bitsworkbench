@@ -120,6 +120,41 @@ program, wherever it is dropped; in blocks they are the blocks' own business. A 
 `pass  # TODO: ...` lines are "to do" blocks, and stay "to do" blocks through the round trip.
 Dragging a chunk in (or clicking its card) is the `trek-used` event.
 
+## The palette
+
+A beginner sees the same short palette in every mission: the board's categories and Python's
+basics. Blocks for later wait in **libraries**, each a category of its own with the Python
+module it imports (Random, with `random.randrange`), and in **"more" drawers** at the end of a
+library's category. A student switches a library on with **Add a library**, at the foot of
+both palettes, or by importing it in their Python; a pack, a mission or an objective can switch
+libraries on with its `palette` field:
+
+```json
+{
+  "id": "LCX_Spinner",
+  "title": "Game Spinner",
+  "palette": { "libraries": ["random"], "more": ["random"], "only": null },
+  "flow": []
+}
+```
+
+| Field | What it is |
+|---|---|
+| `libraries` | Library ids, switched on in both palettes while any step of the mission is open. |
+| `more` | Category ids whose "more" drawer opens already open. The student can still close it. |
+| `only` | A list of category ids to show and no others (the CodeTrek always shows), for a quiz or a first lesson that wants a palette of a few blocks. A category named here that is a library is switched on. `null` undoes an `only` given above it. |
+
+Every field is optional, and `palette` may sit on the pack (for all its missions), on a mission,
+and on an objective or a journey: a step's libraries and drawers add to its mission's, and its
+mission's to the pack's; `only` is the nearest one given. When the mission closes, its libraries
+go away again, unless the student added them or the program uses them: a library whose blocks
+are in the program, or whose module the typed Python imports, never leaves the palette.
+
+The ids are BitsWorkbench's, one registry per board (`src/blocks/libraries.js`): today `random`,
+on every board. A pack naming a library its board does not have still opens: the library is left
+out, and the console says which one and where, so a pack and the app can move separately. A
+misspelt field, or a value of the wrong shape, is an error like any other.
+
 ## Journeys
 
 A journey is a mission's work as small guided steps instead of objectives to read. A coach

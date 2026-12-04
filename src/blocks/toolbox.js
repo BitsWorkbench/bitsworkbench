@@ -5,6 +5,7 @@
 
 import { t } from '../i18n/index.js'
 import { flavorOf } from '../device/flavor.js'
+import { librariesFor } from './libraries.js'
 
 const num = (value) => ({ shadow: { type: 'math_number', fields: { NUM: value } } })
 const str = (text) => ({ shadow: { type: 'text', fields: { TEXT: text } } })
@@ -252,21 +253,74 @@ const DEVICE_CATEGORIES = {
 /** The CodeTrek category's toolbox id, for showing and hiding it. */
 export const CODETREK_ID = 'codetrek'
 
-/** Build the toolbox for a board. Pass null for the "nothing picked" view. */
-export function toolboxFor(targetId) {
+/** The "Add a library" category's toolbox id; its flyout lists the board's libraries (workspace/libraries.js). */
+export const ADD_LIBRARY_ID = 'add-library'
+
+/** A "more" drawer's button names its category after this: `more:random`. */
+export const MORE_KEY = 'more:'
+
+/**
+ * What the palette shows beyond the default (workspace/libraries.js decides it):
+ * `libraries`, the ids of the libraries switched on, or true for all of them;
+ * `open`, the categories whose "more" drawer is open, or true for all;
+ * `only`, null, or the only categories to show (a mission's, for a quiz).
+ */
+export const DEFAULT_PALETTE = Object.freeze({ libraries: [], open: [], only: null })
+
+/** Every block there is for a board: the way back from Python finds any of them (convert/patterns.js). */
+export const FULL_PALETTE = Object.freeze({ libraries: true, open: true, only: null })
+
+/**
+ * A library's category (blocks/libraries.js), with its "more" drawer: the
+ * drawer's button, and its blocks while it is open. `base`, `more` and
+ * `moreOpen` are for the Python palette, which draws the drawer itself.
+ */
+function libraryCategory(lib, open) {
+  const moreOpen = open === true || open.includes(lib.id)
+  const drawer = lib.more.length
+    ? [{ kind: 'button', text: t(moreOpen ? 'palette.fewer' : 'palette.more'), callbackKey: MORE_KEY + lib.id }, ...(moreOpen ? lib.more : [])]
+    : []
+  return {
+    kind: 'category',
+    toolboxitemid: lib.id,
+    name: t(lib.name),
+    categorystyle: `${lib.id}_category`,
+    contents: [...lib.contents, ...drawer],
+    base: lib.contents,
+    more: lib.more,
+    moreOpen,
+  }
+}
+
+/** Only the categories named (and the CodeTrek), with no separator left at an end or doubled. */
+function onlyThese(contents, only) {
+  const kept = contents.filter((c) => c.kind !== 'category' || c.toolboxitemid === CODETREK_ID || only.includes(c.toolboxitemid))
+  return kept.filter((c, i) => c.kind !== 'sep' || (kept.slice(0, i).some((x) => x.kind === 'category' && !x.hidden) && kept[i + 1] && kept[i + 1].kind !== 'sep'))
+}
+
+/**
+ * Build the toolbox for a board. Pass null for the "nothing picked" view.
+ * `palette` (DEFAULT_PALETTE's shape) adds the libraries switched on and
+ * opens drawers; left out, it is the default palette a beginner sees.
+ */
+export function toolboxFor(targetId, palette = DEFAULT_PALETTE) {
   const cats = DEVICE_CATEGORIES[targetId] || []
   const deviceCats = typeof cats === 'function' ? cats(flavorOf(targetId)) : cats
-  return {
-    kind: 'categoryToolbox',
-    contents: [
-      // A mission's CodeTrek (src/learn/trek-blocks.js): shown only while an
-      // objective with one is open, filled in as it opens.
-      { kind: 'category', toolboxitemid: CODETREK_ID, name: t('cat.codetrek'), categorystyle: 'trek_category', custom: 'CODETREK', hidden: 'true' },
-      category(t('cat.basics'), 'basics_category', basics),
-      ...(deviceCats.length ? [SEP, ...deviceCats] : []),
-      ...generalTail,
-    ],
-  }
+  const { libraries = [], open = [], only = null } = palette
+  const boardLibs = librariesFor(targetId)
+  const libCats = boardLibs.filter((lib) => libraries === true || libraries.includes(lib.id)).map((lib) => libraryCategory(lib, open))
+  const contents = [
+    // A mission's CodeTrek (src/learn/trek-blocks.js): shown only while an
+    // objective with one is open, filled in as it opens.
+    { kind: 'category', toolboxitemid: CODETREK_ID, name: t('cat.codetrek'), categorystyle: 'trek_category', custom: 'CODETREK', hidden: 'true' },
+    category(t('cat.basics'), 'basics_category', basics),
+    ...(deviceCats.length ? [SEP, ...deviceCats] : []),
+    ...(libCats.length ? [SEP, ...libCats] : []),
+    ...generalTail,
+    // The board's libraries, to switch on and off (workspace/libraries.js fills it in as it opens).
+    ...(boardLibs.length ? [{ kind: 'category', toolboxitemid: ADD_LIBRARY_ID, name: t('cat.addLibrary'), categorystyle: 'library_category', custom: 'LIBRARIES' }] : []),
+  ]
+  return { kind: 'categoryToolbox', contents: only ? onlyThese(contents, only) : contents }
 }
 
 /** Every block type that belongs to a specific board. */

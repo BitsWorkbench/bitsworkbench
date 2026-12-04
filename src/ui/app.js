@@ -28,6 +28,7 @@ import { Learn, DEMO_PACK, DEMO_BOARD, comingSoon } from '../learn/learn.js'
 import { packOpens } from '../learn/open-packs.js'
 import { fileOf } from '../learn/journey/journey.js'
 import { installCodeTrek } from '../learn/trek-blocks.js'
+import { PaletteChoice, installLibraries } from '../workspace/libraries.js'
 import { trekSnippets } from '../learn/trek.js'
 import { installPaletteSize } from './palette-size.js'
 import { HelpDrawer } from './help-drawer.js'
@@ -93,7 +94,10 @@ export class App {
     this.pickedTarget = localStorage.getItem(PICKED_DEVICE) || null
 
     installValuePrompt()
-    this.workspace = new BlockWorkspace($('blockly-root'), this.pickedTarget)
+    // The libraries both palettes show beyond the default, and their open "more" drawers.
+    this.paletteChoice = new PaletteChoice()
+    this.workspace = new BlockWorkspace($('blockly-root'), this.pickedTarget, { palette: (board) => this.paletteChoice.paletteFor(board) })
+    installLibraries(this.workspace, this.paletteChoice)
     // The student's own saved Python blocks, in this browser, for every project.
     this.myBlocks = createMyBlocksStore()
     installMyBlocks(this.workspace.workspace, this.myBlocks, {
@@ -114,6 +118,7 @@ export class App {
       program: () => this._currentPython(),
       connectedProgram: () => this._connectedPython(),
       onTrek: (trek) => this._showTrek(trek),
+      onPalette: (palette) => this.paletteChoice.setMission(palette, this.workspace.targetId),
       blocksFromPython: (python, board) => pythonToBlocks(python, board),
       toPython: () => this.workspace.mode === 'text' || this._toText(),
       blocks: this.workspace,
@@ -1273,8 +1278,10 @@ export class App {
       trek: () => (this.trek ? trekSnippets(this.trek) : []),
       used: (snippet) => snippet.trek && this.learn.event('trek-used'),
       opened: (id) => this.learn.event('palette', id),
+      choice: this.paletteChoice,
     })
     this.myBlocks.addEventListener('change', () => this.palette.refresh())
+    this.paletteChoice.addEventListener('change', () => this.palette.refresh())
     $('btn-view').addEventListener('click', () => this._toggleView())
     this.workspace.addEventListener('mode', () => this._showMode())
   }
@@ -1450,8 +1457,12 @@ export class App {
     return true
   }
 
-  /** Python as blocks for the picked board: { ok, state } or { ok: false, line }. */
+  /**
+   * Python as blocks for the picked board: { ok, state } or { ok: false, line }.
+   * A library the Python imports is switched on (workspace/libraries.js).
+   */
   blocksFromPython(text) {
+    this.paletteChoice.switchOnImports(this.workspace.targetId, text)
     return pythonToBlocks(text, this.workspace.targetId)
   }
 

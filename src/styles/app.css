@@ -805,6 +805,25 @@ kbd {
 /* My blocks: each saved block's name above it, or a hint when there are none. */
 .py-snippets .snippet-name { display: block; margin: 0 0 4px 2px; font-size: 12px; font-weight: 700; color: var(--ink-soft); }
 .py-snippets .py-hint { max-width: 26ch; color: var(--ink-soft); font-size: 13px; line-height: 1.45; }
+/* A library's "more" drawer, and the list of libraries to add (workspace/libraries.js). */
+.py-more,
+.py-lib {
+  min-height: 32px;
+  padding: 4px 14px;
+  border: 2px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  font: 700 13px/1.2 var(--font-body, inherit);
+  color: var(--ink);
+  cursor: pointer;
+}
+.py-more:hover,
+.py-lib:hover { border-color: var(--green); color: var(--green-deep); }
+.py-lib.is-add { background: var(--green); border-color: var(--green); color: #fff; }
+.py-snippets .py-library { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 30ch; }
+.py-lib-name { font-family: var(--font-display); font-weight: 700; font-size: 14.5px; color: var(--ink); }
+.py-lib-about,
+.py-lib-why { font-size: 13px; line-height: 1.45; color: var(--ink-soft); }
 /* A snippet: its Python on a shade of its category's colour. */
 .snippet {
   display: block;

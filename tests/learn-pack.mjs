@@ -4,7 +4,7 @@
  * pack split in two joins back into one.
  */
 import { readFileSync } from 'node:fs'
-import { readPack, readRest, joinRest, PackError, FORMAT } from '../src/learn/pack.js'
+import { readPack, readRest, joinRest, PackError, FORMAT, missionPalette, paletteWarnings } from '../src/learn/pack.js'
 import { renderMarkdown } from '../src/learn/markdown.js'
 import { BRAND } from '../src/brand.js'
 import { offersBlocks, greyShare, codeLines, MOST_GREY } from '../src/learn/offer.js'
@@ -290,6 +290,33 @@ console.log('Taught in blocks')
   check('the pack says blocks: blocks', offersBlocks({ solution: lines(4, 4), blocks: true }, 'codex', convert) === true)
   check('the pack says no blocks: Python', offersBlocks({ solution: lines(4, 0), blocks: false }, 'codex', convert) === false)
   check('MOST_GREY is a quarter', MOST_GREY === 0.25)
+}
+
+console.log('A palette: libraries, drawers, only')
+{
+  const raw = good()
+  raw.palette = { libraries: ['random'] }
+  raw.missions[0].palette = { libraries: ['random'], more: ['random', 'lights'] }
+  raw.missions[0].flow[0].palette = { only: ['lights', 'random'] }
+  raw.missions[1].flow[0].palette = { libraries: ['stars'], only: null }
+  check('a pack, a mission and an objective may each have a palette', problemsOf(raw).length === 0, JSON.stringify(problemsOf(raw)))
+  const pack = readPack(JSON.stringify(raw))
+  const [a, b] = pack.missions
+  check('the step\'s palette adds to its mission\'s and its pack\'s', JSON.stringify(missionPalette(pack, a, a.flow[0])) === '{"libraries":["random"],"more":["random","lights"],"only":["lights","random"]}', JSON.stringify(missionPalette(pack, a, a.flow[0])))
+  check('a step with none has its mission\'s', JSON.stringify(missionPalette(pack, a, a.flow[2])) === '{"libraries":["random"],"more":["random","lights"],"only":null}')
+  check('only: null undoes an only given above it', missionPalette(pack, b, b.flow[0]).only === null)
+  check('no palette anywhere is null: the default', missionPalette(good(), good().missions[0], null) === null)
+  const warnings = paletteWarnings(pack)
+  check('a library the board does not have is a warning, with where it is', warnings.length === 1 && warnings[0].startsWith('missions[1].flow[0].palette.libraries[0]: no library stars on codebot'), JSON.stringify(warnings))
+  check('a library the board has is no warning', !paletteWarnings(readPack(JSON.stringify({ ...good(), palette: { libraries: ['random'] } }))).length)
+}
+{
+  const bad = (palette) => problemsOf({ ...good(), palette })
+  check('a palette is an object', has(bad(['random']), 'palette: should be an object'))
+  check('its libraries are a list of names', has(bad({ libraries: 'random' }), 'palette.libraries: should be a list'))
+  check('a name is text', has(bad({ libraries: [3] }), 'palette.libraries[0]: should be text'))
+  check('only names at least one category', has(bad({ only: [] }), 'palette.only: should have at least 1'))
+  check('a misspelt field is caught', has(bad({ library: ['random'] }), 'palette.library: not a field'))
 }
 
 if (failures) {
