@@ -77,6 +77,12 @@ Three more, beside `omit`, when a block needs them:
 - `upgrade(state)`, when you change a block's shape: it turns a block saved by
   the earlier version into today's as it loads (`fieldToInput` for a number
   field that becomes a slot). Students' saved projects must open as they were.
+- **Bump `PROJECT_FORMAT_VERSION`** (src/workspace/workspace.js) in the same
+  pull request whenever a block gains or loses a field, a slot or a dropdown
+  choice, or a saved value comes to mean something else. Every save carries
+  it, and an older version still cached in a student's browser then keeps
+  that save untouched and says to reload, instead of opening it and quietly
+  dropping what it does not know.
 
 A slot whose default is a dropdown (which wheel, which line sensor) gets a
 small block of its own, in no category, as its default: `codebot_side_pick`.
