@@ -62,6 +62,8 @@ export function pythonToBlocks(source, targetId, { imports = '' } = {}) {
   const board = boardOf(source) || targetId
   const ctx = new Context(source, patterns(board))
   ctx.assigned = assignedNames(root)
+  // Names the program gives a meaning of its own: a block never spells them its own way.
+  ctx.own = new Set([...ctx.assigned, ...definedNames(root)])
   ctx.lists = listNames(root)
   // `imports`: import lines the code runs with but does not hold (a CodeTrek
   // chunk, whose imports go at the top of the student's program).
@@ -132,14 +134,16 @@ export function pythonToBlocks(source, targetId, { imports = '' } = {}) {
   const greyCode = ctx.greyCode([...defBlocks, ...start, foreverBlock])
   // `from colors import *` goes too where the blocks import CodeX or CodeAIR, which bring the colours.
   const coloursMade = made.has('from codex import *') || made.has('from codeair import *')
+  // An import at the top that nothing uses yet (`import radio`, written before the code
+  // that needs it) is still the student's: the blocks keep it and write it again.
+  const stated = []
   const kept = header.filter((s) => {
     const line = ctx.text(s).replace(/\s+/g, ' ')
-    return (
-      !made.has(line) &&
-      !absorbed(ctx.text(s), made, greyCode) &&
-      !(coloursMade && line === 'from colors import *') &&
-      !(atTop.has(s) && unneeded(line, made, greyCode))
-    )
+    if (made.has(line) || absorbed(ctx.text(s), made, greyCode) || (coloursMade && line === 'from colors import *')) return false
+    if (!(atTop.has(s) && unneeded(line, made, greyCode))) return true
+    // (The board's own `from codex import *` is the blocks' to write: alone, it is no blocks.)
+    if (s.name === 'ImportStatement' && !covered(line, made) && !Object.values(DEVICE_IMPORT).includes(line.trim())) stated.push(line.trim())
+    return false
   })
   // An import at the top the grey Python runs with goes with it, in each grey block's `data`,
   // and is written in the header again (blocks/basics.js); never a grey block of its own. Only
@@ -154,6 +158,10 @@ export function pythonToBlocks(source, targetId, { imports = '' } = {}) {
     for (const b of greys) b.data = JSON.stringify({ ...JSON.parse(b.data || '{}'), header: lines })
   }
   start.unshift(...kept.filter((s) => !carried.includes(s)).map((s) => ctx.grey(s)))
+  ctx.stated = stated
+  // A program that never turns its motors on or off keeps it so: the motor blocks would
+  // write `motors.enable(True)`, and the robot would drive where the typed program did not.
+  ctx.motorsAsTyped = made.has('motors.enable(True)') && !/\bmotors\s*\.\s*enable\b/.test(source)
   return {
     ok: true,
     state: ctx.state(defBlocks, start, foreverBlock),
@@ -280,6 +288,17 @@ function unneeded(line, made, greyCode) {
   return parts.every((p) => !uses(p.split(' as ').pop()))
 }
 
+/**
+ * An import whose names the blocks' own imports bring already: `from botcore
+ * import leds` where the blocks import all of botcore. Nothing is lost leaving
+ * it out.
+ */
+function covered(line, made) {
+  const from = /^from ([A-Za-z_]\w*) import (?!\*)/.exec(line)
+  // (`from botcore import leds as L` names something the star import does not: it stays.)
+  return !!from && !/\bas\b/.test(line.slice(from[0].length)) && made.has(`from ${from[1]} import *`)
+}
+
 /** Every grey Python block among these blocks and the blocks in them. */
 function greyBlocks(blocks) {
   const out = []
@@ -373,6 +392,15 @@ function assignedNames(node, names = new Set()) {
   return names
 }
 
+/** Names a `def` or `class` anywhere in the program defines. */
+function definedNames(node, names = new Set()) {
+  if ((node.name === 'FunctionDefinition' || node.name === 'ClassDefinition') && node.children[1]?.name === 'VariableName') {
+    names.add(node.children[1].text)
+  }
+  for (const c of node.children || []) definedNames(c, names)
+  return names
+}
+
 /** Variables the program sets to a list (`x = [...]`), whose `len(x)` is a list's length. */
 function listNames(node, names = new Set()) {
   const [first, , value] = node.children || []
@@ -421,6 +449,7 @@ class Context {
     this.variables = new Map()
     this.notes = new Map() // statement node -> [comment]
     this.assigned = new Set() // names the program gives a value: its variables
+    this.own = new Set() // those and the names it defines (def, class)
     this.lists = new Set() // of those, the ones set to a list
     this.functions = new Map() // Python name -> { name, params, returns }: functionsOf
     this.fn = null // the function whose body is being made into blocks
@@ -543,7 +572,24 @@ class Context {
       this.note(block, stmts.slice(i, i + n), p.comment)
       return { block, count: n }
     }
+    const used = this.valueStatement(s)
+    if (used) {
+      this.note(used, [s])
+      return { block: used, count: 1 }
+    }
     return null
+  }
+
+  /**
+   * A call with a value block, on a line of its own, its answer unused:
+   * `buttons.was_pressed(0)` to clear a press. The "run" block holds it.
+   */
+  valueStatement(s) {
+    if (s.name !== 'ExpressionStatement' || s.children.length !== 1) return null
+    if (unwrap(s.children[0]).name !== 'CallExpression') return null
+    const value = this.value(s.children[0])
+    if (value.type === 'ocb_python_value') return null
+    return { type: 'ocb_value_statement', inputs: { VALUE: { block: value } } }
   }
 
   foreverBlock(s) {
@@ -661,6 +707,11 @@ class Context {
 
   value(u, check) {
     u = unwrap(u)
+    // A name the program gives a value is its variable, even one a block writes too:
+    // after `WHITE = RED`, the WHITE in `display.print("x", WHITE)` is the student's.
+    if (u.name === 'VariableName' && this.assigned.has(u.text)) {
+      return { type: 'variables_get', fields: { VAR: { id: this.variable(u.text) } } }
+    }
     let byHand = null
     for (const p of this.pats.values) {
       // A pattern with more fixed code than a hand-written form (a board's
@@ -704,8 +755,11 @@ class Context {
     for (const [name, info] of Object.entries(p.inputs)) {
       if (info.kind === 'value') {
         const u = binds.values[name]
+        // Left out: the number the library takes then, or the slot's default block (define.js omit).
+        if (!u && typeof p.omit?.[name] === 'number') inputs[name] = { shadow: { type: 'math_number', fields: { NUM: p.omit[name] } } }
+        else if (!u && p.omit?.[name] === true && p.shadows[name]?.shadow) inputs[name] = { shadow: copy(p.shadows[name].shadow) }
         if (!u) continue
-        inputs[name] = withShadow(this.value(u, info.check), p.shadows[name])
+        inputs[name] = this.picked(u, p.shadows[name]) || withShadow(this.value(u, info.check), p.shadows[name])
       } else {
         const chain = this.chain(binds.stmts[name] || [])
         if (chain) inputs[name] = { block: chain }
@@ -713,6 +767,24 @@ class Context {
     }
     if (Object.keys(inputs).length) block.inputs = inputs
     return block
+  }
+
+  /**
+   * A slot's default block that is in no category (a wheel's dropdown, patterns.js
+   * pickers), when the Python is one of its choices: `enc.read(RIGHT)` keeps
+   * the dropdown, set to right. Else null.
+   */
+  picked(u, toolboxInput) {
+    const type = toolboxInput?.shadow?.type
+    // A name the program gives a meaning of its own is its variable, not the dropdown's choice.
+    if (unwrap(u).name === 'VariableName' && this.own?.has(unwrap(u).text)) return null
+    for (const p of this.pats.pickers?.[type] || []) {
+      const binds = newBinds()
+      if (!match(p.expr, unwrap(u), binds, p, this)) continue
+      const block = this.build(p, binds)
+      if (block) return { shadow: block }
+    }
+    return null
   }
 
   /** A join of these parts: text stays text, `str(x)` is x. */
@@ -788,8 +860,21 @@ class Context {
     }
     for (const d of defs) place(copy(d), JSON.stringify(d).split('"type"').length)
     const first = link(start.map(copy))
-    if (first) place({ type: 'ocb_on_start', inputs: { DO: { block: first } } }, start.length)
-    if (forever) place(copy(forever), 1)
+    // The imports the program states that no block writes (pythonToBlocks) go with
+    // "on start", or failing that "forever", which write them in the header again.
+    // So does a program's keeping its motors as it typed them (motorsAsTyped, pythonToBlocks).
+    // With nothing else to hold them (a program of imports only), an empty "on start" does.
+    const stated = this.stated?.length ? this.stated : null
+    const kept = { ...(stated ? { header: stated } : {}), ...(this.motorsAsTyped ? { motorsAsTyped: true } : {}) }
+    const keeps = Object.keys(kept).length > 0
+    let hat = null
+    if (first) hat = { type: 'ocb_on_start', inputs: { DO: { block: first } } }
+    else if (keeps && !forever) hat = { type: 'ocb_on_start' }
+    const last = forever ? copy(forever) : null
+    const holder = hat || last
+    if (keeps && holder) holder.data = JSON.stringify({ ...JSON.parse(holder.data || '{}'), ...kept })
+    if (hat) place(hat, start.length)
+    if (last) place(last, 1)
     const state = { blocks: { languageVersion: 0, blocks } }
     if (this.loose.length) {
       state.workspaceComments = this.loose.map((text) => {
@@ -961,6 +1046,13 @@ Object.assign(HAND, {
   ExpressionStatement(s) {
     const call = this.call(s.children[0], false)
     if (call) return call
+    // `print(a, b, c)`: the print block with a slot for each (one is its pattern).
+    const printed = callArgs(s.children[0], 'print')
+    if (printed?.length > 1 && !this.assigned.has('print') && !this.functions.has('print')) {
+      const inputs = { TEXT: withShadow(this.value(printed[0]), this.pats.shadows.ocb_print?.TEXT) }
+      printed.slice(1).forEach((a, k) => (inputs[`TEXT${k + 1}`] = { block: this.value(a) }))
+      return { type: 'ocb_print', extraState: { itemCount: printed.length }, inputs }
+    }
     const method = methodCall(s.children[0])
     if (!method) return null
     // `items.pop(i)` on its own: "remove item i".
@@ -977,6 +1069,26 @@ Object.assign(HAND, {
       return this.listBlock('lists_setIndex', 'INSERT', { where: 'LAST' }, method.object, method.args[0])
     }
     return null
+  },
+
+  /**
+   * `with recorder as rec:` and `with recorder:`: the flight plan, keeping the
+   * name the program gives the recorder (or none), so its Python comes back as
+   * written and never takes another name of the program's (blocks/codeair.js).
+   */
+  WithStatement(s) {
+    const kids = s.children
+    const [, what] = kids
+    const body = kids.at(-1)
+    if (what?.name !== 'VariableName' || what.text !== 'recorder' || body?.name !== 'Body') return null
+    let name = ''
+    if (kids.length === 5 && kids[2].name === 'as' && kids[3].name === 'VariableName') name = kids[3].text
+    else if (kids.length !== 3) return null
+    if (!this.pats.shadows.codeair_safe_flight) return null
+    const block = { type: 'codeair_safe_flight', extraState: { recorder: name } }
+    const chain = this.chain(statementsOf(body))
+    if (chain) block.inputs = { DO: { block: chain } }
+    return block
   },
 
   /** `items[i] = x`: "set item i". */
@@ -1047,8 +1159,10 @@ function callArgs(node, name) {
   const [callee, list] = node.children
   if (callee?.name !== 'VariableName' || callee.text !== name || list?.name !== 'ArgList') return null
   const args = list.children.filter((c) => c.name !== '(' && c.name !== ')' && c.name !== ',')
-  // Keyword or starred arguments are not this block's.
-  return args.some((a) => a.name !== 'Number' && a.children?.some((c) => c.name === 'AssignOp' || c.text === '*')) ? null : args
+  // Keyword or starred arguments are not this block's. (The parser puts `end`, `=` and
+  // `*` straight in the argument list, beside the values.)
+  const odd = (c) => c.name === 'AssignOp' || /^\*\*?$/.test(c.text ?? c.name)
+  return args.some((a) => odd(a) || (a.name !== 'Number' && a.children?.some(odd))) ? null : args
 }
 
 /** Whether a name is used anywhere under a node. */
@@ -1097,8 +1211,12 @@ function match(p, u, binds, pat, ctx) {
   if (field) return matchField(field, p, u, binds)
   // `from time import sleep`: the program's `sleep` is the pattern's `time.sleep`.
   if (p.name === 'MemberExpression' && u.name === 'VariableName' && ctx?.imported?.get(u.text) === dotted(p)) return true
+  // Another spelling of a name the block writes (define.js alias): `0` for `BTN_0`.
+  // (Not where the program gives that name a meaning of its own: `BTN_0 = 1`.)
+  const alias = p.name === 'VariableName' && u.name === 'Number' && !ctx?.own?.has(p.text) ? pat.alias?.[p.text] : undefined
+  if (alias !== undefined) return sameLeaf({ name: 'Number', text: alias }, u)
   if (p.name !== u.name) return false
-  if (p.name === 'ArgList' && pat.omit) return matchArgs(p, u, binds, pat, ctx)
+  if (p.name === 'ArgList' && (pat.omit || pat.signature)) return matchArgs(p, u, binds, pat, ctx)
   if (p.name === 'Body') {
     const ps = statementsOf(p)
     const s = ps.length === 1 && /^__s_(\w+)__$/.exec(ps[0].children[0]?.text || '')
@@ -1114,37 +1232,51 @@ function match(p, u, binds, pat, ctx) {
 
 /**
  * A call's arguments, for a block whose Python may leave some out
- * (define.js omittable): positional ones in order, keyword ones by name, in
- * any order. A pattern argument the call does not give is fine if the block
- * says it may be left out: a field then takes the value the block gives for
- * that (the library's default), an input keeps its default block. Positional
- * arguments past the pattern's fill its keyword ones, in order, as Python
- * passes them.
+ * (define.js omittable) or whose library parameters have names (define.js
+ * signatureOf): positional ones in order, keyword ones by name, in any order.
+ * A pattern argument the call does not give is fine if the block says it may
+ * be left out: a field then takes the value the block gives for that (the
+ * library's default), an input that number, or its default block. Positional
+ * arguments past the pattern's fill its keyword ones as Python passes them: by
+ * the signature's order, or failing one, the pattern's. With a signature, a
+ * keyword naming a parameter the pattern passes by position is that argument.
  */
 function matchArgs(p, u, binds, pat, ctx) {
   const pa = argsOf(p)
   const ua = argsOf(u)
   if (!pa || !ua) return false
-  const keywords = [...pa.keyword.keys()]
+  const sig = pat.signature
+  const omit = pat.omit || {}
+  const keywords = sig ? sig.slice(pa.positional.length) : [...pa.keyword.keys()]
   const extra = ua.positional.slice(pa.positional.length)
   if (extra.length > keywords.length) return false
   for (const [k, node] of extra.entries()) {
     if (ua.keyword.has(keywords[k])) return false
     ua.keyword.set(keywords[k], node)
   }
+  // `draw_text("Hi", x=20, y=90)`: the pattern's positional x and y.
+  const positional = [...ua.positional]
+  if (sig) {
+    for (const [k, name] of sig.slice(0, pa.positional.length).entries()) {
+      if (!ua.keyword.has(name)) continue
+      if (positional[k] !== undefined) return false // given twice: an error in Python
+      positional[k] = ua.keyword.get(name)
+      ua.keyword.delete(name)
+    }
+  }
   for (const name of ua.keyword.keys()) if (!pa.keyword.has(name)) return false
   const leftOut = (pn) => {
     const slot = /^__v_(\w+)__$/.exec(pn.name === 'VariableName' ? pn.text : '')
-    if (slot) return pat.omit[slot[1]] !== undefined
+    if (slot) return omit[slot[1]] !== undefined
     const field = fieldAt(pn, pat)
-    if (!field || pat.omit[field.name] === undefined) return false
-    if (field.name in binds.fields) return binds.fields[field.name] === pat.omit[field.name]
-    binds.fields[field.name] = pat.omit[field.name]
+    if (!field || omit[field.name] === undefined) return false
+    if (field.name in binds.fields) return binds.fields[field.name] === omit[field.name]
+    binds.fields[field.name] = omit[field.name]
     return true
   }
   for (const [k, pn] of pa.positional.entries()) {
-    if (k < ua.positional.length) {
-      if (!match(pn, ua.positional[k], binds, pat, ctx)) return false
+    if (positional[k] !== undefined) {
+      if (!match(pn, positional[k], binds, pat, ctx)) return false
     } else if (!leftOut(pn)) return false
   }
   for (const [name, pn] of pa.keyword) {

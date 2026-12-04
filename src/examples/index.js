@@ -199,7 +199,7 @@ const codex = [
 const airFill = (name, bright = 40) => b('codeair_pixels_fill', { BRIGHT: bright }, { COLOR: color(name) })
 const beep = (freq, ms) => b('codeair_beep', {}, { FREQ: freq, MS: ms })
 const flight = (steps) => b('codeair_safe_flight', {}, { DO: steps })
-const takeOff = (height) => b('codeair_take_off', { HEIGHT: height })
+const takeOff = (height) => b('codeair_take_off', {}, { HEIGHT: height })
 
 const codeair = [
   {
@@ -242,8 +242,8 @@ const codeair = [
           flight([
             takeOff(0.5),
             repeat(4, [
-              b('codeair_move', { DIR: 'forward', DIST: 0.5 }),
-              b('codeair_turn', { DIR: 'turn_right', ANGLE: 90 }),
+              b('codeair_move', { DIR: 'forward' }, { DIST: 0.5 }),
+              b('codeair_turn', { DIR: 'turn_right' }, { ANGLE: 90 }),
             ]),
             b('codeair_land'),
           ]),
@@ -269,9 +269,9 @@ const codeair = [
         variables: { count: t('example.var.count') },
         start: [
           airFill('BLUE'),
-          until(b('codeair_button_was', { NUM: '0' }), [wait(0.05)]),
+          until(b('codeair_button_was', { NUM: 'BTN_0' }), [wait(0.05)]),
           countWith('count', 3, 1, 1, [beep(660, 100), wait(1)]),
-          flight([takeOff(0.5), b('codeair_circle', { DIR: 'circle_left', RADIUS: 0.5 }), b('codeair_land')]),
+          flight([takeOff(0.5), b('codeair_circle', { DIR: 'circle_left' }, { RADIUS: 0.5 }), b('codeair_land')]),
           b('codeair_pixels_off'),
         ],
       }),

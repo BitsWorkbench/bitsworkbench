@@ -1,6 +1,6 @@
 /** CodeBot CB3: driving, lights, line and proximity sensors, sound. */
 import { Order } from 'blockly/python'
-import { msg, defineBlocks, value } from './define.js'
+import { msg, defineBlocks, value, fieldToInput } from './define.js'
 import { need } from './context.js'
 
 const DIRECTIONS = [
@@ -50,6 +50,29 @@ function wheelPowers(direction, speed) {
 }
 
 defineBlocks([
+  // Defaults in a block's slot, where a number or a variable can go instead:
+  // a wheel (the motor and encoder blocks), a line sensor (its reading).
+  {
+    json: {
+      type: 'codebot_side_pick',
+      message0: '%1',
+      args0: [{ type: 'field_dropdown', name: 'PICK', options: SIDES }],
+      output: 'Number',
+      style: 'move_blocks',
+    },
+    python: (block) => [block.getFieldValue('PICK'), Order.ATOMIC],
+  },
+  {
+    json: {
+      type: 'codebot_ls_pick',
+      message0: '%1',
+      args0: [{ type: 'field_dropdown', name: 'PICK', options: LINE_SENSORS }],
+      output: 'Number',
+      style: 'sensors_blocks',
+    },
+    python: (block) => [block.getFieldValue('PICK'), Order.ATOMIC],
+  },
+
   // --------------------------------------------------------------- move
   {
     json: {
@@ -98,7 +121,7 @@ defineBlocks([
     json: {
       type: 'codebot_motor',
       args0: [
-        { type: 'field_dropdown', name: 'SIDE', options: SIDES },
+        { type: 'input_value', name: 'SIDE', check: 'Number' },
         { type: 'input_value', name: 'POWER', check: 'Number' },
       ],
       inputsInline: true,
@@ -108,8 +131,9 @@ defineBlocks([
     },
     python: (block, gen) => {
       wheels()
-      return `motors.run(${block.getFieldValue('SIDE')}, ${value(gen, block, 'POWER', '60')})\n`
+      return `motors.run(${value(gen, block, 'SIDE', 'LEFT')}, ${value(gen, block, 'POWER', '60')})\n`
     },
+    upgrade: (state) => fieldToInput(state, 'SIDE', 'codebot_side_pick'),
   },
   {
     json: {
@@ -345,16 +369,15 @@ defineBlocks([
   {
     json: {
       type: 'codebot_line_value',
-      args0: [
-        { type: 'field_dropdown', name: 'NUM', options: LINE_SENSORS },
-      ],
+      args0: [{ type: 'input_value', name: 'NUM', check: 'Number' }],
       output: 'Number',
       style: 'sensors_blocks',
     },
-    python: (block) => {
+    python: (block, gen) => {
       bot()
-      return [`ls.read(${block.getFieldValue('NUM')})`, Order.FUNCTION_CALL]
+      return [`ls.read(${value(gen, block, 'NUM', '0')})`, Order.FUNCTION_CALL]
     },
+    upgrade: (state) => fieldToInput(state, 'NUM', 'codebot_ls_pick'),
   },
   {
     json: {
@@ -419,14 +442,15 @@ defineBlocks([
   {
     json: {
       type: 'codebot_encoder',
-      args0: [{ type: 'field_dropdown', name: 'SIDE', options: SIDES }],
+      args0: [{ type: 'input_value', name: 'SIDE', check: 'Number' }],
       output: 'Number',
       style: 'sensors_blocks',
     },
-    python: (block) => {
+    python: (block, gen) => {
       bot()
-      return [`enc.read(${block.getFieldValue('SIDE')})`, Order.FUNCTION_CALL]
+      return [`enc.read(${value(gen, block, 'SIDE', 'LEFT')})`, Order.FUNCTION_CALL]
     },
+    upgrade: (state) => fieldToInput(state, 'SIDE', 'codebot_side_pick'),
   },
   {
     json: {

@@ -1,6 +1,6 @@
 /** CodeX handheld: screen, lights, sound, buttons, sensors. */
 import { Order } from 'blockly/python'
-import { msg, defineBlocks, value, numField, keywordArg } from './define.js'
+import { msg, defineBlocks, value, numField, keywordArg, keywordValue, fieldToInput } from './define.js'
 import { need } from './context.js'
 
 const BUTTONS = [
@@ -64,6 +64,7 @@ defineBlocks([
       args0: [
         { type: 'input_value', name: 'THING' },
         { type: 'input_value', name: 'COLOR' },
+        { type: 'input_value', name: 'SCALE', check: 'Number' },
       ],
       inputsInline: true,
       previousStatement: null,
@@ -72,10 +73,18 @@ defineBlocks([
     },
     python: (block, gen) => {
       codex()
-      return `display.print(${value(gen, block, 'THING', "''")}, ${value(gen, block, 'COLOR', 'WHITE')})\n`
+      // White and scale 2 are the library's own (canvas.py print): left out, as students write it.
+      // Only the colour block's own white: a variable or Python that says WHITE (a student's
+      // `WHITE = RED`) is written as it is.
+      const slot = block.getInputTargetBlock('COLOR')
+      const white = !slot || (slot.type === 'ocb_color' && slot.getFieldValue('COLOR') === 'WHITE')
+      const color = white ? '' : `, ${value(gen, block, 'COLOR', 'WHITE')}`
+      return `display.print(${value(gen, block, 'THING', "''")}${color}${keywordValue(gen, block, 'SCALE', 'scale', 2)})\n`
     },
-    // display.print(text) prints in WHITE, the block's own default colour.
-    omit: { COLOR: true },
+    // display.print(text) prints in WHITE, the block's own default colour, at
+    // the library's scale 2, both of which the block then leaves out.
+    omit: { COLOR: true, SCALE: 2 },
+    signature: ['obj', 'color', 'cursor_x', 'cursor_y', 'scale', 'end', 'background'],
   },
   {
     json: {
@@ -97,7 +106,7 @@ defineBlocks([
         { type: 'input_value', name: 'X', check: 'Number' },
         { type: 'input_value', name: 'Y', check: 'Number' },
         { type: 'input_value', name: 'COLOR' },
-        { type: 'field_number', name: 'SCALE', value: 2, min: 1, max: 8, precision: 1 },
+        { type: 'input_value', name: 'SCALE', check: 'Number' },
       ],
       inputsInline: true,
       previousStatement: null,
@@ -111,10 +120,13 @@ defineBlocks([
         value(gen, block, 'X', '0'),
         value(gen, block, 'Y', '0'),
         value(gen, block, 'COLOR', 'WHITE'),
-        `scale=${numField(block, 'SCALE', 2)}`,
       ]
-      return `display.draw_text(${args.join(', ')})\n`
+      return `display.draw_text(${args.join(', ')}${keywordValue(gen, block, 'SCALE', 'scale', 2)})\n`
     },
+    // Left out, the library draws at scale 1 (canvas.py draw_text).
+    omit: { SCALE: 1 },
+    signature: ['text', 'x', 'y', 'color', 'scale', 'background'],
+    upgrade: (state) => fieldToInput(state, 'SCALE'),
   },
   {
     json: {
@@ -236,7 +248,7 @@ defineBlocks([
     json: {
       type: 'codex_pixel_set',
       args0: [
-        { type: 'field_dropdown', name: 'NUM', options: [['0', '0'], ['1', '1'], ['2', '2'], ['3', '3']] },
+        { type: 'input_value', name: 'NUM', check: 'Number' },
         { type: 'input_value', name: 'COLOR' },
         { type: 'field_number', name: 'BRIGHT', value: 40, min: 0, max: 100 },
       ],
@@ -247,10 +259,12 @@ defineBlocks([
     },
     python: (block, gen) => {
       codex()
-      return `pixels.set(${block.getFieldValue('NUM')}, ${value(gen, block, 'COLOR', 'WHITE')}${keywordArg(block, 'BRIGHT', 'brightness', 40)})\n`
+      return `pixels.set(${value(gen, block, 'NUM', '0')}, ${value(gen, block, 'COLOR', 'WHITE')}${keywordArg(block, 'BRIGHT', 'brightness', 40)})\n`
     },
     // Left out, the library's brightness is 10 (codex.py DEFAULT_BRIGHTNESS).
     omit: { BRIGHT: 10 },
+    signature: ['num', 'value', 'brightness'],
+    upgrade: (state) => fieldToInput(state, 'NUM'),
   },
   {
     json: {

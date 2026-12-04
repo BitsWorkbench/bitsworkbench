@@ -37,3 +37,11 @@ pythonGenerator.forBlock.text_join = (block, gen) => {
   if (parts.length === 1) return [parts[0], Order.FUNCTION_CALL]
   return [parts.join(' + '), Order.ADDITIVE]
 }
+
+// Blockly imports math for every rounding, though `round(x)` is Python's own:
+// the import is written only for rounding up or down (`math.ceil`, `math.floor`).
+const mathRound = pythonGenerator.forBlock.math_round
+pythonGenerator.forBlock.math_round = (block, gen) => {
+  if (block.getFieldValue('OP') !== 'ROUND') return mathRound(block, gen)
+  return [`round(${value(gen, block, 'NUM', '0', Order.NONE)})`, Order.FUNCTION_CALL]
+}

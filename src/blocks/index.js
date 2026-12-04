@@ -22,6 +22,8 @@ import './codebot.js'
 import './codeair.js'
 import './radio.js'
 import './pins.js'
+// Blocks saved by an earlier version load as today's.
+import './upgrade.js'
 
 export { toolboxFor } from './toolbox.js'
 export { cuteTheme } from './theme.js'

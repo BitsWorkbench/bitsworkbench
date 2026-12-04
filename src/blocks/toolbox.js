@@ -9,6 +9,8 @@ import { flavorOf } from '../device/flavor.js'
 const num = (value) => ({ shadow: { type: 'math_number', fields: { NUM: value } } })
 const str = (text) => ({ shadow: { type: 'text', fields: { TEXT: text } } })
 const col = (name = 'RED') => ({ shadow: { type: 'ocb_color', fields: { COLOR: name } } })
+// A dropdown in a slot, where a number or a variable can go instead (a wheel, a line sensor).
+const pick = (type, choice) => ({ shadow: { type, fields: { PICK: choice } } })
 const bool = (on) => ({ shadow: { type: 'logic_boolean', fields: { BOOL: on ? 'TRUE' : 'FALSE' } } })
 
 const block = (type, inputs) => (inputs ? { kind: 'block', type, inputs } : { kind: 'block', type })
@@ -101,9 +103,9 @@ const codexCategories = [
   category(t('cat.screen'), 'screen_category', [
     block('codex_show', { THING: str(t('sample.hi')) }),
     block('codex_pic'),
-    block('codex_print', { THING: str(t('sample.greeting')), COLOR: col('WHITE') }),
+    block('codex_print', { THING: str(t('sample.greeting')), COLOR: col('WHITE'), SCALE: num(2) }),
     block('codex_clear'),
-    block('codex_draw_text', { TEXT: str(t('sample.score')), X: num(10), Y: num(10), COLOR: col('YELLOW') }),
+    block('codex_draw_text', { TEXT: str(t('sample.score')), X: num(10), Y: num(10), COLOR: col('YELLOW'), SCALE: num(2) }),
     block('codex_draw_rect', { X: num(20), Y: num(20), W: num(80), H: num(50), COLOR: col('GREEN') }),
     block('codex_draw_circle', { X: num(120), Y: num(120), R: num(30), COLOR: col('CYAN') }),
     block('codex_draw_line', { X1: num(0), Y1: num(0), X2: num(239), Y2: num(239), COLOR: col('MAGENTA') }),
@@ -111,7 +113,7 @@ const codexCategories = [
     block('codex_brightness', { PCT: num(80) }),
   ]),
   category(t('cat.lights'), 'lights_category', [
-    block('codex_pixel_set', { COLOR: col('PINK') }),
+    block('codex_pixel_set', { NUM: num(0), COLOR: col('PINK') }),
     block('codex_pixels_fill', { COLOR: col('PURPLE') }),
     block('codex_pixels_off'),
     block('codex_led'),
@@ -147,7 +149,7 @@ const codebotCategories = [
   category(t('cat.drive'), 'move_category', [
     block('codebot_drive', { POWER: num(60) }),
     block('codebot_drive_for', { POWER: num(60), SECS: num(1) }),
-    block('codebot_motor', { POWER: num(60) }),
+    block('codebot_motor', { SIDE: pick('codebot_side_pick', 'LEFT'), POWER: num(60) }),
     block('codebot_stop'),
     block('codebot_motors_enable', { ON: bool(false) }),
   ]),
@@ -167,13 +169,13 @@ const codebotCategories = [
   ]),
   category(t('cat.sensors'), 'sensors_category', [
     block('codebot_line_sees'),
-    block('codebot_line_value'),
+    block('codebot_line_value', { NUM: pick('codebot_ls_pick', '0') }),
     block('codebot_prox'),
     block('codebot_prox_range'),
     block('codebot_button'),
     block('codebot_button_was'),
     block('codebot_accel'),
-    block('codebot_encoder'),
+    block('codebot_encoder', { SIDE: pick('codebot_side_pick', 'LEFT') }),
     block('codebot_volts'),
     block('codebot_on_usb'),
     block('codebot_temp'),
@@ -190,18 +192,18 @@ const codebotCategories = [
 const codeairCategories = [
   category(t('cat.fly'), 'move_category', [
     block('codeair_safe_flight'),
-    block('codeair_take_off'),
-    block('codeair_move'),
-    block('codeair_turn'),
-    block('codeair_circle'),
+    block('codeair_take_off', { HEIGHT: num(0.4) }),
+    block('codeair_move', { DIST: num(0.5) }),
+    block('codeair_turn', { ANGLE: num(90) }),
+    block('codeair_circle', { RADIUS: num(0.5) }),
     block('codeair_hover', { SECS: num(2) }),
     block('codeair_land'),
   ]),
   category(t('cat.lights'), 'lights_category', [
-    block('codeair_pixel_set', { COLOR: col('CYAN') }),
+    block('codeair_pixel_set', { NUM: pick('codeair_pixel_pick', '0'), COLOR: col('CYAN') }),
     block('codeair_pixels_fill', { COLOR: col('GREEN') }),
     block('codeair_pixels_off'),
-    block('codeair_led', { BRIGHT: num(255) }),
+    block('codeair_led', { NUM: num(0), BRIGHT: num(255) }),
     block('codeair_status_led', { BRIGHT: num(255) }),
     block('ocb_color'),
     block('ocb_rgb', { R: num(255), G: num(120), B: num(200) }),

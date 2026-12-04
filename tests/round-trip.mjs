@@ -195,7 +195,8 @@ for (const [id, speaks] of [['codebot'], ['codex'], ['codeair'], ['generic', 'mi
         trips++
         const label = `${item.type} ${JSON.stringify(fields)}`
         if (r.line) failures.push(`${label}: did not parse at line ${r.line}`)
-        else if (r.before !== r.after) failures.push(`${label}: came back as ${r.after.slice(0, 300)}`)
+        // A flight plan from the palette comes back keeping the recorder name it wrote.
+        else if (r.before !== r.after.replace(',"extraState":{"recorder":"rec"}', '')) failures.push(`${label}: came back as ${r.after.slice(0, 300)}`)
         else if (r.python !== r.back) failures.push(`${label}: its Python changed`)
       }
     }
@@ -209,6 +210,8 @@ for (const [id, speaks] of [['codebot'], ['codex'], ['codeair'], ['generic', 'mi
 await board('codebot')
 const from = (python) => page.evaluate((p) => window.rtFrom(p), python)
 const types = (shape) => JSON.stringify(shape).match(/"type":"\w+"/g).map((s) => s.slice(8, -1))
+/** The line of a program's Python that starts so. */
+const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().startsWith(start))
 
 {
   // A student writes a block's line their own way.
@@ -288,7 +291,10 @@ const types = (shape) => JSON.stringify(shape).match(/"type":"\w+"/g).map((s) =>
   check(print.type === 'codex_print', `display.print("Hi") is the print block, in its default white (${print.type})`)
   // The library's default brightness stays left out, as the student wrote it; another is written.
   check(/^pixels\.set\(0, RED\)$/m.test(r.back) && /^pixels\.fill\(WHITE\)$/m.test(r.back), `a brightness left out stays left out (${JSON.stringify(r.back.split('\n').filter((l) => l.startsWith('pixels')))})`)
-  check(r.back.includes('pixels.set(1, GREEN, brightness=70)') && r.back.includes("display.print('Hi', WHITE)"), 'and any other is written in full')
+  check(r.back.includes('pixels.set(1, GREEN, brightness=70)'), 'and any other is written in full')
+  check(/^display\.print\('Hi'\)$/m.test(r.back), `display.print("Hi") comes back as written: white is the library's own colour (${lineOf(r, 'display.print')})`)
+  const red = await from('from codex import *\ndisplay.print("Hi", RED)\n')
+  check(/^display\.print\('Hi', RED\)$/m.test(red.back), 'another colour is written')
   const odd = await from('from codex import *\npixels.set(0, RED, glow=3)\n')
   check(!JSON.stringify(odd.shape).includes('codex_pixel_set'), 'an argument the block does not know stays Python')
   const wrong = await from('from codex import *\npixels.fill(brightness=20, RED)\npixels.set(0, RED, brightness=5, brightness=50)\n')
@@ -535,10 +541,228 @@ const types = (shape) => JSON.stringify(shape).match(/"type":"\w+"/g).map((s) =>
   const kept = await from('import math\nprint(math.pi)\n')
   check(JSON.stringify(types(kept.shape)) === JSON.stringify(['ocb_on_start', 'ocb_print', 'ocb_python_value']), `an import at the top is no block of its own (${JSON.stringify(types(kept.shape))})`)
   check(/^import math$/m.test(kept.back), 'and the Python that uses it still imports it')
+  // An import the program states before the code that uses it (a mission's "import radio
+  // and time first") stays the student's: written again, and still no block of its own.
   const unused = await from('import math\nprint(1)\n')
-  check(!/import math/.test(unused.back), 'an import of a module the blocks write, which nothing uses, goes')
+  check(/^import math$/m.test(unused.back) && !JSON.stringify(unused.shape).includes('ocb_python'), `an import nothing uses yet stays, with no block of its own (${JSON.stringify(types(unused.shape))})`)
   const theirs = await from('import utility\nprint(1)\n')
   check(theirs.shape[0].inputs.DO.fields?.CODE === 'import utility', "the student's own module, with no grey Python to go with, stays a Python block")
+}
+// ------------------------------------- the missions' own ways of writing a block's line
+// (The Mission Packs' solutions, measured with tools/palette-coverage.) Each line here is a
+// block, with nothing left as Python, and its blocks make the same Python again.
+{
+  const greyIn = (r) => JSON.stringify(r.shape).includes('ocb_python')
+  const sameBack = (src, r) => src.split('\n').filter((l) => l && !/^(from|import) /.test(l)).every((l) => r.back.split('\n').includes(l))
+  const cases = [
+    ['codeair', 'a height, a distance and an angle from variables', 'from codeair import *\nfrom flight import *\naltitude = 0.5\nside = 1\nangle = 45\nfly.take_off(altitude)\nfly.forward(side)\nfly.turn_left(angle)\nfly.circle_right(side)\n', ['codeair_take_off', 'codeair_move', 'codeair_turn', 'codeair_circle']],
+    ['codeair', 'a NeoPixel and a blue LED by a variable', 'from codeair import *\ni = 3\npixels.set(i, RED)\nleds.set(i, 50)\n', ['codeair_pixel_set', 'codeair_led']],
+    ['codeair', 'the buttons by their names', 'from codeair import *\nif buttons.was_pressed(BTN_0):\n    print(1)\nif buttons.is_pressed(BTN_1):\n    print(2)\n', ['codeair_button_was', 'codeair_button']],
+    ['codeair', 'a hold for no time (a flight loop\'s tick) and a hold for a while', 'from codeair import *\nfrom flight import *\nfly.steady()\nfly.steady(0.1)\n', ['codeair_hover']],
+    ['codeair', 'the flight plan, with the recorder named', 'from codeair import *\nfrom flight import *\nwith recorder as rec:\n    fly.take_off(0.5)\n    fly.land()\n', ['codeair_safe_flight']],
+    ['codebot', 'a line sensor, a wheel encoder and a motor by a variable', 'from botcore import *\nn = 2\nside = 1\nprint(ls.read(n))\nprint(enc.read(side))\nmotors.run(side, 50)\n', ['codebot_line_value', 'codebot_encoder', 'codebot_motor']],
+    ['codebot', 'print with several values', "from botcore import *\nleft_dist = 3\nprint('Left Distance: ', left_dist, 'mm')\n", ['ocb_print']],
+    ['codebot', 'a value block on its own line (clearing a press)', 'from botcore import *\nbuttons.was_pressed(0)\n', ['ocb_value_statement', 'codebot_button_was']],
+    ['codex', 'draw text with keywords', 'from codex import *\ndisplay.draw_text("MUSIC", x=20, y=90, color=WHITE, scale=3)\n', ['codex_draw_text']],
+    ['codex', 'draw text with its scale by position', 'from codex import *\ndisplay.draw_text("SCORE", 4, 0, BLUE, 1)\n', ['codex_draw_text']],
+    ['codex', 'draw text with keywords out of order', 'from codex import *\ndisplay.draw_text("FLIGHT", 22, 3, scale=2, color=BLACK)\n', ['codex_draw_text']],
+    ['codex', 'print on the screen at a scale', 'from codex import *\nnumber = 3\ndisplay.print(number, scale=3)\n', ['codex_print']],
+    ['codex', 'light gray', 'from codex import *\ndisplay.fill_rect(0, 0, 240, 30, LIGHT_GRAY)\n', ['codex_draw_rect', 'ocb_color']],
+    ['codex', 'a NeoPixel by a variable', 'from codex import *\nn = 1\npixels.set(n, GREEN)\n', ['codex_pixel_set']],
+  ]
+  for (const [id, what, src, want] of cases) {
+    await board(id)
+    const r = await from(src)
+    const got = types(r.shape || [])
+    check(!r.line && want.every((t) => got.includes(t)) && !greyIn(r), `${id}: ${what} are blocks (${JSON.stringify(got)})`)
+    if (!r.line) check(sameBack(src, r) || id === 'codex' && /draw_text|display\.print/.test(src), `${id}: ${what}: the same Python again (${JSON.stringify(r.back.split('\n').slice(4))})`)
+  }
+
+  // draw_text and display.print in any form come back in the block's own: by position,
+  // the scale by name, and left out where it is the library's own (1 to draw, 2 to print).
+  await board('codex')
+  let r = await from('from codex import *\ndisplay.draw_text("MUSIC", x=20, y=90, color=WHITE, scale=3)\ndisplay.print(3, scale=6)\ndisplay.print("Hi")\ndisplay.draw_text("HI", 5, 6, RED)\n')
+  check(lineOf(r, 'display.draw_text("MUSIC"') === "display.draw_text('MUSIC', 20, 90, WHITE, scale=3)" || lineOf(r, "display.draw_text('MUSIC'") === "display.draw_text('MUSIC', 20, 90, WHITE, scale=3)", `draw text by keywords comes back by position (${lineOf(r, 'display.draw_text')})`)
+  check(lineOf(r, "display.draw_text('HI'") === "display.draw_text('HI', 5, 6, RED)", `draw text with no scale keeps none, the library's 1 (${lineOf(r, "display.draw_text('HI'")})`)
+  check(lineOf(r, 'display.print(3') === 'display.print(3, scale=6)', `print at scale 6 keeps its scale (${lineOf(r, 'display.print(3')})`)
+  check(lineOf(r, "display.print('Hi'") === "display.print('Hi')", `print at the library's scale writes none (${lineOf(r, "display.print('Hi'")})`)
+  const twice = await from('from codex import *\ndisplay.draw_text("A", 1, 2, x=3)\ndisplay.draw_text("B", 1, 2, WHITE, 2, background=RED)\n')
+  check(!JSON.stringify(twice.shape).includes('codex_draw_text'), 'an argument given twice, or one the block does not know, stays Python')
+
+  // A choice the slot's dropdown has stays the dropdown: a beginner's block looks as it did.
+  await board('codebot')
+  r = await from('from botcore import *\nprint(enc.read(RIGHT))\nprint(ls.read(3))\nmotors.run(LEFT, 30)\n')
+  const enc = r.shape[0].inputs.DO.inputs?.TEXT
+  check(enc?.type === 'codebot_encoder' && enc.inputs?.SIDE?.type === 'codebot_side_pick' && enc.inputs.SIDE.fields?.PICK === 'RIGHT', `enc.read(RIGHT) is the encoder block, its wheel's dropdown on right (${JSON.stringify(enc)})`)
+  const ls = r.shape[0].inputs.DO.next?.inputs?.TEXT
+  check(ls?.inputs?.NUM?.type === 'codebot_ls_pick' && ls.inputs.NUM.fields?.PICK === '3', `ls.read(3) keeps the line sensor's dropdown (${JSON.stringify(ls)})`)
+  check(r.shape[0].inputs.DO.next?.next?.inputs?.SIDE?.fields?.PICK === 'LEFT', 'motors.run(LEFT, 30) keeps the wheel dropdown')
+  await board('codeair')
+  r = await from('from codeair import *\npixels.set(2, RED)\n')
+  check(r.shape[0].inputs.DO.inputs?.NUM?.type === 'codeair_pixel_pick' && r.shape[0].inputs.DO.inputs.NUM.fields?.PICK === '2', 'pixels.set(2, RED) keeps the NeoPixel dropdown, on front left top')
+
+  // CodeAIR's buttons by number, as a student may write them, are the same blocks, written by name.
+  r = await from('from codeair import *\nwhile not buttons.was_pressed(1):\n    pass\n')
+  check(!greyIn(r) && /buttons\.was_pressed\(BTN_1\)/.test(r.back), `buttons.was_pressed(1) is the button block, written with BTN_1 (${lineOf(r, 'while')})`)
+  // The flight plan keeps the recorder's name as the program wrote it, or none.
+  r = await from('from codeair import *\nfrom flight import *\nwith recorder:\n    fly.land()\n')
+  check(types(r.shape).includes('codeair_safe_flight') && !greyIn(r) && /^with recorder:$/m.test(r.back), `with recorder: is the flight plan, still with no name (${lineOf(r, 'with')})`)
+  r = await from('from codeair import *\nfrom flight import *\nwith recorder as log:\n    fly.land()\n')
+  check(!greyIn(r) && lineOf(r, 'with') === 'with recorder as log:', `with recorder as log: keeps log (${lineOf(r, 'with')})`)
+  // A student's own variable named rec is never overwritten by the recorder.
+  const own = 'from codeair import *\nfrom flight import *\nrec = 3\nwith recorder as rec:\n    fly.land()\nprint(rec)\n'
+  r = await from(own)
+  const ownAgain = await from(r.back)
+  check(!greyIn(r) && lineOf(r, 'with') === 'with recorder as rec:' && ownAgain.back === r.back, `rec = 3 then with recorder as rec: comes back as written (${lineOf(r, 'with')})`)
+  // A flight plan from the palette, in a program with a variable rec, names the recorder rec2.
+  const named = await page.evaluate(() => {
+    const app = window.openCodeBot
+    app.workspace.loadProject({ blocks: {
+      variables: [{ name: 'rec', id: 'v_rec' }],
+      blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 0, y: 0, inputs: { DO: { block: {
+        type: 'variables_set', fields: { VAR: { id: 'v_rec' } }, inputs: { VALUE: { block: { type: 'math_number', fields: { NUM: 3 } } } },
+        next: { block: { type: 'codeair_safe_flight', inputs: { DO: { block: { type: 'codeair_land' } } } } },
+      } } } }] },
+    } })
+    const python = app._blocksPython()
+    const r = app.blocksFromPython(python)
+    if (!r.ok) return { python, line: r.line }
+    app.workspace.replaceBlocks(r.state)
+    return { python, back: app._blocksPython() }
+  })
+  check(/^rec = 3$/m.test(named.python) && /^with recorder as rec2:$/m.test(named.python) && named.back === named.python, `a palette flight plan beside a variable rec writes as rec2 (${JSON.stringify(named.python.split('\n').slice(-5))})`)
+  const plain = await page.evaluate(() => {
+    const app = window.openCodeBot
+    app.workspace.loadProject({ blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 0, y: 0, inputs: { DO: { block: { type: 'codeair_safe_flight' } } } }] } } })
+    return app._blocksPython()
+  })
+  check(/^with recorder as rec:$/m.test(plain), 'and as rec in a program with no rec of its own')
+  /** The program's own lines, as Python comes back: no banner, no blank lines. */
+  const body = (r) => r.back.split('\n').filter((l) => l.trim() && !/^# (Made with|Device:)/.test(l)).join('\n')
+
+  // A name the program gives a meaning of its own is never a block's other spelling of it.
+  r = await from('from codeair import *\nfrom flight import *\nrec = 5\nwith recorder:\n    fly.land()\nprint(rec)\n')
+  check(body(r) === 'from codeair import *\nfrom flight import *\nrec = None\nrec = 5\nwith recorder:\n    fly.land()\nprint(rec)', `rec = 5, a flight plan with no name, print(rec): comes back as written (${JSON.stringify(body(r))})`)
+  r = await from('from codeair import *\nBTN_0 = 1\nprint(buttons.was_pressed(0))\n')
+  check(lineOf(r, 'print(') === 'print(buttons.was_pressed(0))', `after BTN_0 = 1, buttons.was_pressed(0) stays button 0 (${lineOf(r, 'print(')})`)
+  r = await from('from codeair import *\ndef BTN_1():\n    pass\nprint(buttons.was_pressed(1))\n')
+  check(lineOf(r, 'print(') === 'print(buttons.was_pressed(1))', `after def BTN_1, buttons.was_pressed(1) stays button 1 (${lineOf(r, 'print(')})`)
+  await board('codebot')
+  r = await from('from botcore import *\nLEFT = 1\nmotors.enable(True)\nmotors.run(LEFT, 30)\n')
+  const run = JSON.stringify(r.shape).match(/"type":"codebot_motor[^]*?"SIDE":\{[^}]*\}/)?.[0] || ''
+  check(lineOf(r, 'motors.run(') === 'motors.run(LEFT, 30)' && /"SIDE":\{"type":"variables_get"/.test(run), `after LEFT = 1, motors.run(LEFT, 30) takes the variable LEFT, not the wheel dropdown (${run.slice(-80)})`)
+  await board('codex')
+  r = await from('from codex import *\nWHITE = RED\ndisplay.print("x", WHITE)\n')
+  check(lineOf(r, 'display.print(') === "display.print('x', WHITE)", `after WHITE = RED, display.print("x", WHITE) keeps its colour (${lineOf(r, 'display.print(')})`)
+  r = await from('from codex import *\ndisplay.print("x", WHITE)\n')
+  check(lineOf(r, 'display.print(') === "display.print('x')", `display.print("x", WHITE) with the library's own white leaves it out (${lineOf(r, 'display.print(')})`)
+
+  // A robot whose typed program never turns its motors on is not turned on by its blocks.
+  await board('codebot')
+  r = await from('from botcore import *\nside = 1\nmotors.run(side, 30)\n')
+  check(!/motors\.enable/.test(r.back) && lineOf(r, 'motors.run(') === 'motors.run(side, 30)', `motors.run with no motors.enable gains none (${JSON.stringify(body(r))})`)
+  const again2 = await from(r.back)
+  check(again2.back === r.back, 'and comes back the same')
+  r = await from('from botcore import *\nmotors.enable(True)\nmotors.run(LEFT, 30)\n')
+  check(/^motors\.enable\(True\)$/m.test(r.back), 'a program that turns them on still does')
+
+  // A program of imports only keeps them, in an empty "on start".
+  r = await from('import radio\n')
+  check(/^import radio$/m.test(r.back), `import radio alone stays (${JSON.stringify(body(r))})`)
+  r = await from('import radio\nimport time\n# start here\n')
+  check(/^import radio$/m.test(r.back) && /^import time$/m.test(r.back) && /^# start here$/m.test(r.back), `imports and a comment alone stay (${JSON.stringify(body(r))})`)
+  r = await from('from botcore import *\nfrom botcore import leds as L\nmotors.enable(True)\nmotors.run(LEFT, 30)\n')
+  check(/^from botcore import leds as L$/m.test(r.back), `from botcore import leds as L, unused yet, stays (${JSON.stringify(body(r))})`)
+  await board('codeair')
+  r = await from('import radio\nfrom codeair import *\n')
+  check(/^import radio$/m.test(r.back), `on CodeAIR too (${JSON.stringify(body(r))})`)
+
+  // Rounding is Python's own round(): no import math for it.
+  await board('codebot')
+  r = await from('from botcore import *\nn = 1\nn.bit_length()\nround(2.5)\nmin(3, 4)\nprint(round(2.5))\n')
+  check(!/import math/.test(r.back), `round(), min() and n.bit_length() bring no import math (${JSON.stringify(body(r))})`)
+  r = await from('import math\nprint(math.ceil(2.5))\n')
+  check(/^import math$/m.test(r.back), 'rounding up still does')
+  await board('codeair')
+
+  // A print with a keyword or a starred argument has no block: it stays as typed.
+  await board('codebot')
+  r = await from('x = 1\nitems = [1, 2]\nprint(x, end="")\nprint(*items)\nprint(x, 2, sep="-")\n')
+  check(['print(x, end="")', 'print(*items)', 'print(x, 2, sep="-")'].every((l) => r.back.split('\n').includes(l)), `print with end=, sep= or *items stays as typed (${JSON.stringify(r.back.split('\n').filter((l) => l.startsWith('print')))})`)
+
+  // Imports a program states before using them (Telemetry's "Ground Control"): kept, in place.
+  await board('codex')
+  r = await from('import radio\nimport time\nfrom codex import *\n\ndef show():\n    display.show("Ground control")\n\nwhile True:\n    show()\n')
+  check(/^import radio$/m.test(r.back) && /^import time$/m.test(r.back) && !greyIn(r), `import radio and import time stay, with no block of their own (${JSON.stringify(r.back.split('\n').slice(2, 6))})`)
+  const again = await from(r.back)
+  check(again.back === r.back, 'and come back the same')
+  r = await from('import json\nprint(1)\n')
+  check(/^import json$/m.test(r.back), `an import of a module no block writes stays too (${JSON.stringify(types(r.shape))})`)
+}
+{
+  // print's + and -: one more value, one fewer, back to the block it always was.
+  await board('codebot')
+  const out = await page.evaluate(() => {
+    const ws = window.openCodeBot.workspace.workspace
+    ws.clear()
+    const b = ws.newBlock('ocb_print')
+    const steps = []
+    const py = () => window.openCodeBot._blocksPython().split('\n').find((l) => l.startsWith('print('))
+    const start = ws.newBlock('ocb_on_start')
+    start.getInput('DO').connection.connect(b.previousConnection)
+    steps.push(py())
+    b.plus()
+    b.plus()
+    steps.push(py(), JSON.stringify(b.saveExtraState()))
+    b.minus()
+    b.minus()
+    b.minus()
+    steps.push(py(), JSON.stringify(b.saveExtraState()))
+    return steps
+  }).catch((e) => [String(e)])
+  check(out[0] === "print('')" && out[1] === "print('', '', '')" && out[2] === '{"itemCount":3}', `+ adds a value to print (${JSON.stringify(out.slice(0, 3))})`)
+  check(out[3] === "print('')" && out[4] === 'null', `- takes them away, down to one, saved as a plain print (${JSON.stringify(out.slice(3))})`)
+}
+{
+  // Blocks saved before their numbers became slots, and the CodeAIR buttons their names,
+  // open as they were: the same numbers, the same choices.
+  const old = {
+    codeair: [
+      { type: 'codeair_take_off', fields: { HEIGHT: 1.2 } },
+      { type: 'codeair_move', fields: { DIR: 'up', DIST: 0.7 } },
+      { type: 'codeair_turn', fields: { DIR: 'turn_left', ANGLE: 45 } },
+      { type: 'codeair_circle', fields: { DIR: 'circle_right', RADIUS: 0.3 } },
+      { type: 'codeair_pixel_set', fields: { NUM: '6', BRIGHT: 40 }, inputs: { COLOR: { shadow: { type: 'ocb_color', fields: { COLOR: 'RED' } } } } },
+      { type: 'codeair_led', fields: { NUM: '5' }, inputs: { BRIGHT: { shadow: { type: 'math_number', fields: { NUM: 9 } } } } },
+      { type: 'ocb_print', inputs: { TEXT: { block: { type: 'codeair_button_was', fields: { NUM: '1' } } } } },
+    ],
+    codebot: [
+      { type: 'codebot_motor', fields: { SIDE: 'RIGHT' }, inputs: { POWER: { shadow: { type: 'math_number', fields: { NUM: 20 } } } } },
+      { type: 'ocb_print', inputs: { TEXT: { block: { type: 'codebot_encoder', fields: { SIDE: 'RIGHT' } } } } },
+      { type: 'ocb_print', inputs: { TEXT: { block: { type: 'codebot_line_value', fields: { NUM: '4' } } } } },
+    ],
+    codex: [
+      { type: 'codex_draw_text', fields: { SCALE: 3 }, inputs: { TEXT: { shadow: { type: 'text', fields: { TEXT: 'Hi' } } } } },
+      { type: 'codex_pixel_set', fields: { NUM: '2', BRIGHT: 40 } },
+    ],
+  }
+  const want = {
+    codeair: ['fly.take_off(1.2)', 'fly.up(0.7)', 'fly.turn_left(45)', 'fly.circle_right(0.3)', 'pixels.set(6, RED, brightness=40)', 'leds.set(5, 9)', 'print(buttons.was_pressed(BTN_1))'],
+    codebot: ['motors.run(RIGHT, 20)', 'print(enc.read(RIGHT))', 'print(ls.read(4))'],
+    codex: ["display.draw_text('Hi', 0, 0, WHITE, scale=3)", 'pixels.set(2, WHITE, brightness=40)'],
+  }
+  for (const [id, blocks] of Object.entries(old)) {
+    await board(id)
+    const python = await page.evaluate((stack) => {
+      const chain = stack.map((b) => JSON.parse(JSON.stringify(b)))
+      for (let k = 0; k < chain.length - 1; k++) chain[k].next = { block: chain[k + 1] }
+      window.openCodeBot.workspace.loadProject({ blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 40, y: 40, inputs: { DO: { block: chain[0] } } }] } } })
+      return window.openCodeBot._blocksPython()
+    }, blocks)
+    const lines = python.split('\n')
+    const missing = want[id].filter((l) => !lines.includes(l))
+    check(!missing.length, `${id}: a project saved before opens with its numbers and choices (missing ${JSON.stringify(missing)})`)
+  }
 }
 {
   // Where to fix: the line the mistake is on.
