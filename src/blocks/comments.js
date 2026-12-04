@@ -47,11 +47,17 @@ function onFirstLine(code, text) {
 /**
  * How a comment that was a docstring is written again, as a library's part
  * provides it (blocks/libraries.js, the kit): (block, comment, code, kind,
- * generator) => the code with it, or null. Without one it is written as a comment.
+ * generator) => the code with it, or null. Without one, it is written as a comment, and a
+ * saved program with one does not open (docstringUnwritten).
  */
-let docstring = () => null
+let docstring = null
 export function provideDocstrings(write) {
   docstring = write
+}
+
+/** Whether a block keeps a docstring that nothing loaded can write as one (its comment would be written as a `#` comment). */
+export function docstringUnwritten(block) {
+  return !docstring && !!dataOf(block)?.docstring
 }
 
 /** Blockly's scrub_, with a comment that ended a line put back at its end, and a docstring as one. */
@@ -60,7 +66,7 @@ pythonGenerator.scrub_ = function (block, code, thisOnly = false) {
   if (!block.outputConnection || !block.outputConnection.targetConnection) {
     const comment = block.getCommentText()
     const doc = comment && dataOf(block)?.docstring
-    const written = doc ? docstring(block, comment, code, doc, this) : null
+    const written = doc && docstring ? docstring(block, comment, code, doc, this) : null
     if (written !== null) code = written
     else if (comment) {
       const lines = comment.split('\n')

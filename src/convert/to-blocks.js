@@ -45,7 +45,7 @@ function partsConvert() {
 }
 
 /** What a part's `convert` is handed, beside the converter itself as `this`. */
-const HELPERS = { statementsOf }
+const HELPERS = { statementsOf, codeEnd, lineAt }
 
 /**
  * The banner the blocks write, under the product's name today or any past one
@@ -501,6 +501,11 @@ class Context {
       if (!this.notes.has(home.s)) this.notes.set(home.s, [])
       this.notes.get(home.s).push(c)
     }
+  }
+
+  /** The comments that start between these two places in the source. */
+  commentsIn(from, to) {
+    return [...this.notes.values()].flat().filter((c) => c.from >= from && c.from < to)
   }
 
   /** Whether a statement's line ends with this comment. */

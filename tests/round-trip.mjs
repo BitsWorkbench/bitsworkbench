@@ -837,6 +837,20 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   // A function with a comment of its own keeps its docstring as Python; a comment that was never a docstring stays a comment.
   r = await from('# Ticks.\ndef tick():\n    """One tick."""\n    print(1)\n\ntick()\n')
   check(r.shape[0].comment === 'Ticks.' && r.back.includes('# Ticks.\ndef tick():\n    """One tick."""'), 'a function with a comment of its own keeps its docstring as written')
+  // A comment keeps its place in a try: at the end of the `except` or `finally` line, or above it,
+  // the block has no place for it, so that try stays Python; inside a body, the try is blocks.
+  for (const [where, src] of [
+    ['at the end of the except line', 'x = 0\ntry:\n    x = 1\nexcept ValueError:  # bad\n    print(1)\n'],
+    ['above except', 'x = 0\ntry:\n    x = 1\n# then\nexcept ValueError:\n    print(1)\n'],
+    ['above except, indented as the try body', 'x = 0\ntry:\n    x = 1\n    # then\nexcept ValueError:\n    print(1)\n'],
+    ['at the end of the finally line', 'x = 0\ntry:\n    x = 1\nfinally:  # always\n    print(1)\n'],
+  ]) {
+    r = await from(src)
+    const tried = src.slice(src.indexOf('try:'))
+    check(r.back?.includes(tried), `a comment ${where} stays where it was (${JSON.stringify(r.back?.slice(r.back.indexOf('try:')))})`)
+  }
+  r = await from('x = 0\ntry:  # careful\n    # set it\n    x = 1  # one\nexcept ValueError:\n    # say so\n    print(1)\n')
+  check(JSON.stringify(r.shape).includes('ocb_try_except') && !greyIn(r) && r.back.includes('try:  # careful\n    # set it\n    x = 1  # one\nexcept ValueError:\n    # say so\n    print(1)\n'), `comments on the try line and inside its bodies keep their places, as blocks (${JSON.stringify(r.back?.slice(r.back.indexOf('try:')))})`)
   await board('codebot')
 }
 

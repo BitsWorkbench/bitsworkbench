@@ -6,6 +6,7 @@ import * as Blockly from 'blockly/core'
 import { toolboxFor, cuteTheme, generatePython } from '../blocks/index.js'
 import { t } from '../i18n/index.js'
 import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
+import { docstringUnwritten } from '../blocks/comments.js'
 
 const STORAGE_KEY = 'opencodebot.project.v1'
 /**
@@ -383,6 +384,8 @@ export class BlockWorkspace extends EventTarget {
     this.unopened = 'loading'
     try {
       this.loadProject(JSON.parse(raw))
+      // A docstring kept on a block is written back by a library's part: without it the program would change, as without its blocks.
+      if (this.workspace.getAllBlocks(false).some(docstringUnwritten)) return 'missing'
       return null
     } catch (err) {
       if (!fromNewerVersion(err)) return 'broken'

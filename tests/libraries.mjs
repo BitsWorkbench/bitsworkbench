@@ -618,6 +618,23 @@ await part('When the drawers\' part cannot load, the drawer closes and says so',
   await c.context.close()
 })
 
+await part('A program whose only use of the extras is a docstring, when the extras cannot load', async () => {
+  await fresh()
+  await page.evaluate(async (python) => {
+    const app = window.openCodeBot
+    await app._librariesFor(python)
+    app.workspace.replaceBlocks(app.blocksFromPython(python).state)
+  }, 'from codex import *\n\ndef f():\n    """Fn doc."""\n    display.show(1)\n\nf()\n')
+  await page.waitForFunction(() => (localStorage.getItem('opencodebot.project.v1') || '').includes('docstring'), null, { timeout: 8000 })
+  const saved = await page.evaluate(() => localStorage.getItem('opencodebot.project.v1'))
+  check(!/ocb_(tuple|unpack|try|with)/.test(saved), 'its blocks are none of the extras\'')
+  const c = await cold({ 'opencodebot.project.v1': saved }, { gone: true, part: EXTRAS_PART })
+  check((await c.page.evaluate(() => window.openCodeBot.workspace.unopened)) === 'missing', 'with the extras gone, it is not opened, as a program whose blocks did not load')
+  check(await c.page.evaluate(() => !document.getElementById('save-unopened').hidden && /did not load/.test(document.querySelector('#save-unopened h2').textContent)), 'and the card says part of the app did not load')
+  check((await c.page.evaluate(() => localStorage.getItem('opencodebot.project.v1'))) === saved, 'the saved program is as it was: its docstring is not rewritten as a comment')
+  await c.context.close()
+})
+
 await part('A mission opens a default category\'s drawer', async () => {
   await fresh()
   drawersAsked = 0

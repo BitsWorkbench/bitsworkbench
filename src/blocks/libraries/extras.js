@@ -115,6 +115,11 @@ export const convert = {
       const [word, first, ...rest] = s.children
       const last = rest.at(-1)
       if (word?.name !== 'try' || first?.name !== 'Body' || last?.name !== 'Body') return null
+      // A comment above `except` or `finally`, or at the end of its line, has no place on the block: the try stays Python.
+      const keyLine = h.lineAt(this.source, last.from)
+      const lineEnd = this.source.indexOf('\n', last.from)
+      const between = this.commentsIn(h.codeEnd(h.statementsOf(first)), lineEnd < 0 ? this.source.length : lineEnd)
+      if (between.some((c) => c.ownLine || c.line === keyLine)) return null
       if (rest.length === 2 && rest[0].name === 'finally' && this.pats.shadows.ocb_try_finally) {
         return bodies(this, h, { type: 'ocb_try_finally' }, { TRY: first, FINALLY: last })
       }
