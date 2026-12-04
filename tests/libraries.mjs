@@ -133,14 +133,14 @@ if (!(await reachable(BASE))) {
 const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePath: process.env.OCB_CHROMIUM } : {})
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
 page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
-// Random's part, each time the page asks for it.
-const RANDOM_PART = /\/assets\/random-[\w-]+\.js$/
+// Random's part, each time the page asks for it (its retry too, ui/late-part.js).
+const RANDOM_PART = /\/assets\/random-[\w-]+\.js(\?.*)?$/
 let randomAsked = 0
 page.on('request', (r) => RANDOM_PART.test(r.url()) && randomAsked++)
 
 // The default categories' drawers' part, and the Python extras library's.
-const DRAWERS_PART = /\/assets\/drawers-[\w-]+\.js$/
-const EXTRAS_PART = /\/assets\/extras-[\w-]+\.js$/
+const DRAWERS_PART = /\/assets\/drawers-[\w-]+\.js(\?.*)?$/
+const EXTRAS_PART = /\/assets\/extras-[\w-]+\.js(\?.*)?$/
 let drawersAsked = 0
 let extrasAsked = 0
 page.on('request', (r) => {
