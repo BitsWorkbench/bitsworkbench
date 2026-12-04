@@ -1,4 +1,5 @@
 /** CodeAIR drone: flying, lights, sound, buttons, battery. */
+import * as Blockly from 'blockly/core'
 import { Order } from 'blockly/python'
 import { msg, defineBlocks, value, body, keywordArg, fieldToInput } from './define.js'
 import { need } from './context.js'
@@ -28,6 +29,45 @@ const flight = () => {
   need('flight')
 }
 
+/**
+ * The flight plan's name for the recorder, kept with the block: the name the
+ * program wrote (`with recorder as rec:`), '' for none (`with recorder:`).
+ * A block from the palette, or saved before it had one, has none kept, and
+ * writes a name the program uses for nothing else (freeRecorderName).
+ */
+// A mutator to Blockly (it keeps extra state), with no mutator UI.
+Blockly.Extensions.registerMutator('codeair_recorder_name', {
+  recorderName_: undefined,
+  saveExtraState() {
+    return this.recorderName_ === undefined ? null : { recorder: this.recorderName_ }
+  },
+  loadExtraState(state) {
+    const name = state?.recorder
+    this.recorderName_ = typeof name === 'string' && /^([A-Za-z_]\w*)?$/.test(name) ? name : undefined
+  },
+})
+
+/**
+ * `rec`, or failing that `rec2`, `rec3` ...: the first the program does not
+ * use already, for a variable, a function or in Python with no block outside
+ * this flight plan. So the recorder never takes the place of a student's own `rec`.
+ */
+function freeRecorderName(block) {
+  const used = new Set()
+  const ws = block.workspace
+  for (const v of ws.getVariableMap().getAllVariables()) used.add(v.getName())
+  const inside = new Set(block.getDescendants(false))
+  for (const b of ws.getAllBlocks(false)) {
+    if (b.type.startsWith('procedures_def')) used.add(b.getFieldValue('NAME')?.replace(/ /g, '_'))
+    if ((b.type === 'ocb_python' || b.type === 'ocb_python_value') && !inside.has(b)) {
+      for (const word of String(b.getFieldValue('CODE')).match(/[A-Za-z_]\w*/g) || []) used.add(word)
+    }
+  }
+  let name = 'rec'
+  for (let n = 2; used.has(name); n++) name = `rec${n}`
+  return name
+}
+
 defineBlocks([
   // ----------------------------------------------------------- flying
   {
@@ -38,11 +78,14 @@ defineBlocks([
       previousStatement: null,
       nextStatement: null,
       style: 'move_blocks',
+      mutator: 'codeair_recorder_name',
     },
     python: (block, gen) => {
       flight()
-      // `as rec`: the recorder's name, as the missions write it, for logging inside.
-      return `with recorder as rec:\n${body(gen, block)}`
+      // The recorder's name inside, `rec` as the missions write it: the program's own
+      // when it came from Python (none for `with recorder:`), else a name nothing else uses.
+      const name = block.recorderName_ ?? freeRecorderName(block)
+      return `with recorder${name ? ` as ${name}` : ''}:\n${body(gen, block)}`
     },
   },
   {

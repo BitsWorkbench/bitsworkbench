@@ -1044,14 +1044,20 @@ Object.assign(HAND, {
   },
 
   /**
-   * `with recorder:`, as the flight plan block wrote it before it named the
-   * recorder (`with recorder as rec:`, its pattern): the same block.
+   * `with recorder as rec:` and `with recorder:`: the flight plan, keeping the
+   * name the program gives the recorder (or none), so its Python comes back as
+   * written and never takes another name of the program's (blocks/codeair.js).
    */
   WithStatement(s) {
-    const [, what, body] = s.children
-    if (s.children.length !== 3 || what?.name !== 'VariableName' || what.text !== 'recorder' || body?.name !== 'Body') return null
-    if (!this.pats.statements.some((p) => p.type === 'codeair_safe_flight')) return null
-    const block = { type: 'codeair_safe_flight' }
+    const kids = s.children
+    const [, what] = kids
+    const body = kids.at(-1)
+    if (what?.name !== 'VariableName' || what.text !== 'recorder' || body?.name !== 'Body') return null
+    let name = ''
+    if (kids.length === 5 && kids[2].name === 'as' && kids[3].name === 'VariableName') name = kids[3].text
+    else if (kids.length !== 3) return null
+    if (!this.pats.shadows.codeair_safe_flight) return null
+    const block = { type: 'codeair_safe_flight', extraState: { recorder: name } }
     const chain = this.chain(statementsOf(body))
     if (chain) block.inputs = { DO: { block: chain } }
     return block

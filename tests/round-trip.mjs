@@ -195,7 +195,8 @@ for (const [id, speaks] of [['codebot'], ['codex'], ['codeair'], ['generic', 'mi
         trips++
         const label = `${item.type} ${JSON.stringify(fields)}`
         if (r.line) failures.push(`${label}: did not parse at line ${r.line}`)
-        else if (r.before !== r.after) failures.push(`${label}: came back as ${r.after.slice(0, 300)}`)
+        // A flight plan from the palette comes back keeping the recorder name it wrote.
+        else if (r.before !== r.after.replace(',"extraState":{"recorder":"rec"}', '')) failures.push(`${label}: came back as ${r.after.slice(0, 300)}`)
         else if (r.python !== r.back) failures.push(`${label}: its Python changed`)
       }
     }
@@ -603,9 +604,39 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   // CodeAIR's buttons by number, as a student may write them, are the same blocks, written by name.
   r = await from('from codeair import *\nwhile not buttons.was_pressed(1):\n    pass\n')
   check(!greyIn(r) && /buttons\.was_pressed\(BTN_1\)/.test(r.back), `buttons.was_pressed(1) is the button block, written with BTN_1 (${lineOf(r, 'while')})`)
-  // The flight plan as it was written before it named the recorder is the same block.
+  // The flight plan keeps the recorder's name as the program wrote it, or none.
   r = await from('from codeair import *\nfrom flight import *\nwith recorder:\n    fly.land()\n')
-  check(types(r.shape).includes('codeair_safe_flight') && !greyIn(r) && /^with recorder as rec:$/m.test(r.back), `with recorder: is the flight plan (${JSON.stringify(types(r.shape))})`)
+  check(types(r.shape).includes('codeair_safe_flight') && !greyIn(r) && /^with recorder:$/m.test(r.back), `with recorder: is the flight plan, still with no name (${lineOf(r, 'with')})`)
+  r = await from('from codeair import *\nfrom flight import *\nwith recorder as log:\n    fly.land()\n')
+  check(!greyIn(r) && lineOf(r, 'with') === 'with recorder as log:', `with recorder as log: keeps log (${lineOf(r, 'with')})`)
+  // A student's own variable named rec is never overwritten by the recorder.
+  const own = 'from codeair import *\nfrom flight import *\nrec = 3\nwith recorder as rec:\n    fly.land()\nprint(rec)\n'
+  r = await from(own)
+  const ownAgain = await from(r.back)
+  check(!greyIn(r) && lineOf(r, 'with') === 'with recorder as rec:' && ownAgain.back === r.back, `rec = 3 then with recorder as rec: comes back as written (${lineOf(r, 'with')})`)
+  // A flight plan from the palette, in a program with a variable rec, names the recorder rec2.
+  const named = await page.evaluate(() => {
+    const app = window.openCodeBot
+    app.workspace.loadProject({ blocks: {
+      variables: [{ name: 'rec', id: 'v_rec' }],
+      blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 0, y: 0, inputs: { DO: { block: {
+        type: 'variables_set', fields: { VAR: { id: 'v_rec' } }, inputs: { VALUE: { block: { type: 'math_number', fields: { NUM: 3 } } } },
+        next: { block: { type: 'codeair_safe_flight', inputs: { DO: { block: { type: 'codeair_land' } } } } },
+      } } } }] },
+    } })
+    const python = app._blocksPython()
+    const r = app.blocksFromPython(python)
+    if (!r.ok) return { python, line: r.line }
+    app.workspace.replaceBlocks(r.state)
+    return { python, back: app._blocksPython() }
+  })
+  check(/^rec = 3$/m.test(named.python) && /^with recorder as rec2:$/m.test(named.python) && named.back === named.python, `a palette flight plan beside a variable rec writes as rec2 (${JSON.stringify(named.python.split('\n').slice(-5))})`)
+  const plain = await page.evaluate(() => {
+    const app = window.openCodeBot
+    app.workspace.loadProject({ blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 0, y: 0, inputs: { DO: { block: { type: 'codeair_safe_flight' } } } }] } } })
+    return app._blocksPython()
+  })
+  check(/^with recorder as rec:$/m.test(plain), 'and as rec in a program with no rec of its own')
 
   // A print with a keyword or a starred argument has no block: it stays as typed.
   await board('codebot')
