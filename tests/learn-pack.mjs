@@ -307,8 +307,21 @@ console.log('A palette: libraries, drawers, only')
   check('only: null undoes an only given above it', missionPalette(pack, b, b.flow[0]).only === null)
   check('no palette anywhere is null: the default', missionPalette(good(), good().missions[0], null) === null)
   const warnings = paletteWarnings(pack)
-  check('a library the board does not have is a warning, with where it is', warnings.length === 1 && warnings[0].startsWith('missions[1].flow[0].palette.libraries[0]: no library stars on codebot'), JSON.stringify(warnings))
-  check('a library the board has is no warning', !paletteWarnings(readPack(JSON.stringify({ ...good(), palette: { libraries: ['random'] } }))).length)
+  check('a library the board does not have is a warning, with where it is', warnings.some((w) => w.startsWith('missions[1].flow[0].palette.libraries[0]: no library stars on codebot')), JSON.stringify(warnings))
+  check('a "more" drawer the board does not have is a warning (Lights has none)', warnings.some((w) => w.startsWith('missions[0].palette.more[1]: no "more" drawer lights on codebot')), JSON.stringify(warnings))
+  check('and nothing else here is', warnings.length === 2, JSON.stringify(warnings))
+  const on = (palette, board = 'codebot') => paletteWarnings(readPack(JSON.stringify({ ...good(), board, palette })))
+  check('a library, a drawer and categories the board has are no warning', !on({ libraries: ['random'], more: ['random'], only: ['lights', 'random', 'variables'] }).length, JSON.stringify(on({ libraries: ['random'], more: ['random'], only: ['lights', 'random', 'variables'] })))
+  check('an `only` category the board does not have is a warning (CodeBot has no Screen)', on({ only: ['screen'] }).some((w) => w.startsWith('pack.palette.only[0]: no category screen on codebot')), JSON.stringify(on({ only: ['screen'] })))
+  check('the same category on a board that has it is none', !on({ only: ['screen'] }, 'codex').length)
+}
+{
+  const old = { ...good(), format: 1 }
+  check('format 2 is this build\'s', FORMAT === 2)
+  check('a format 1 pack with no palette still reads', problemsOf(old).length === 0, JSON.stringify(problemsOf(old)))
+  check('a palette needs format 2: a pack that says 1 is told so', has(problemsOf({ ...old, palette: { libraries: ['random'] } }), 'palette: needs format 2 or later (the pack says 1)'))
+  const objective1 = { ...old, missions: [{ ...old.missions[0], flow: [{ ...old.missions[0].flow[0], palette: { libraries: ['random'] } }] }] }
+  check('wherever it is', has(problemsOf(objective1), 'flow[0].palette: needs format 2'))
 }
 {
   const bad = (palette) => problemsOf({ ...good(), palette })

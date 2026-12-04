@@ -8,8 +8,16 @@ import { riskyRegex } from './regex.js'
 import { BRAND } from '../brand.js'
 import { CAMERA_MODES } from '../sim/kinds.js'
 import { libraryOf } from '../blocks/libraries.js'
+import { toolboxFor, FULL_PALETTE } from '../blocks/toolbox.js'
 
-export const FORMAT = 1
+/**
+ * The newest format this build reads. A pack says the format it is written
+ * in, and a pack in a newer one is refused with "needs a newer" by builds
+ * before it, rather than with a field they do not know. 2 added `palette`.
+ */
+export const FORMAT = 2
+/** The format each later field needs, for a pack that says an older one. */
+const SINCE = { palette: 2 }
 export const BOARDS = ['codebot', 'codex', 'codeair']
 export const SECTIONS = ['Blocks', 'Python', 'Concept', 'Caution', 'Peek', 'Remix', 'Run', 'Debug', 'Touch', 'ConsoleData', 'CheckTheTrek']
 export const EVENTS = ['edited', 'file-created', 'trek-used', 'stepped', 'switched', 'orbit', 'palette']
@@ -33,7 +41,7 @@ export class PackError extends Error {
 /** A pack file's text, as a pack. Objectives get their board and xp filled in. */
 export function readPack(text) {
   const raw = parse(text)
-  const c = new Checker()
+  const c = new Checker(raw?.format)
   c.fields(raw, '', {
     format: c.format,
     id: c.text,
@@ -58,7 +66,7 @@ export function readPack(text) {
 /** The second file of a split pack: its id, the mission it continues after, its missions. */
 export function readRest(text) {
   const raw = parse(text)
-  const c = new Checker()
+  const c = new Checker(raw?.format)
   c.fields(raw, '', {
     format: c.format,
     id: c.text,
@@ -86,7 +94,7 @@ export function joinRest(pack, rest) {
   allIds(joined).forEach(([id, at]) => (seen.has(id) ? problems.push(`${at}: id ${id} is also at ${seen.get(id)}`) : seen.set(id, at)))
   if (problems.length) throw new PackError(problems)
   // The rest's Markdown may use the pack's images and its own; it was checked without them.
-  const c = new Checker()
+  const c = new Checker(rest.format)
   c.assetNames = new Set(Object.keys(assets))
   rest.missions.forEach((m, i) => c.mission(m, `missions[${pack.missions.length + i}]`))
   c.finish()
@@ -107,7 +115,9 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const IMAGE = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/
 
 class Checker {
-  constructor() {
+  /** `version`: the format the pack says it is written in. */
+  constructor(version) {
+    this.version = version
     this.problems = []
     this.ids = new Map()
     this.images = [] // [name, at]: checked in finish(), once the assets are known
@@ -272,6 +282,7 @@ class Checker {
    * can move separately.
    */
   palette(v, at) {
+    if (Number.isInteger(this.version) && this.version < SINCE.palette) this.problem(at, `needs format ${SINCE.palette} or later (the pack says ${this.version})`)
     const ids = (min) => (l, where) => this.list(l, where, this.text, { min })
     this.fields(v, at, {
       libraries: [ids(0), false],
@@ -490,15 +501,23 @@ export function named(value, key = '') {
 }
 
 /**
- * A pack's palette fields that name a library its board does not have
- * (blocks/libraries.js): `where: what` each. A pack read by an older app may
- * name one it does not know yet; the palette leaves such a library out.
+ * A pack's palette fields that name what its board does not have: a library
+ * (blocks/libraries.js), a "more" drawer, or a category for `only`. `where:
+ * what` each. A pack may name a library a newer app has; this one leaves it
+ * out, and an `only` with nothing it knows would leave the palette empty.
  */
 export function paletteWarnings(pack) {
   const out = []
   const unknown = (palette, at, board) => {
+    const cats = toolboxFor(board, FULL_PALETTE).contents.filter((c) => c.kind === 'category')
     palette?.libraries?.forEach((id, i) => {
       if (!libraryOf(board, id)) out.push(`${at}.palette.libraries[${i}]: no library ${id} on ${board}; it is left out`)
+    })
+    palette?.more?.forEach((id, i) => {
+      if (!cats.some((c) => c.toolboxitemid === id && c.more?.length)) out.push(`${at}.palette.more[${i}]: no "more" drawer ${id} on ${board}; nothing opens`)
+    })
+    palette?.only?.forEach((id, i) => {
+      if (!cats.some((c) => c.toolboxitemid === id)) out.push(`${at}.palette.only[${i}]: no category ${id} on ${board}; it is not shown`)
     })
   }
   unknown(pack.palette, 'pack', pack.board)
