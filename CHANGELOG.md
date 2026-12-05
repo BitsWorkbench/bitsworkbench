@@ -237,6 +237,13 @@ adds a line under **Unreleased**.
 - A privacy policy (privacy/) and an accessibility statement (accessibility/),
   in English and Spanish, linked from About.
 
+### Tested on real hardware
+
+- **CodeX**, over USB: connected as a CodeX, and as an Other Python
+  board running the Blink example until Stop.
+- **CodeBot** and **CodeAIR** have been tested in the simulator only, not yet
+  on a real board.
+
 ## 0.1.0-beta.1 (2026-11-25)
 
 The first Beta of BitsWorkbench, ahead of its official launch on
