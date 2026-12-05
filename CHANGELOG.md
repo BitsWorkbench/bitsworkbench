@@ -7,6 +7,15 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- CodeBot's sensor missions as blocks: a new **🔧 CodeBot extras** library
+  reads both proximity sensors at once, at a power and sensitivity, and how
+  close something is on each side; checks all five line sensors at once
+  against a threshold, for a dark or a reflective line; lights the proximity
+  and user lights from a value the program works out; and reads the whole
+  accelerometer. A side's name picks one of a pair as blocks too
+  (`sensed[LEFT]`). Hot Pursuit, in Python with Robots, is now taught in
+  blocks from start to finish. The library loads the first time it is
+  needed.
 - CodeX's game and music missions as blocks: a new **🎺 Sound maker**
   library plays an instrument (trumpet, flute, violin and others) or an MP3
   track in the background while the program carries on, changes an

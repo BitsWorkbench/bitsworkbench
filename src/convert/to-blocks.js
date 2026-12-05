@@ -780,6 +780,10 @@ class Context {
     if (u.name === 'VariableName' && this.assigned.has(u.text)) {
       return { type: 'variables_get', fields: { VAR: { id: this.variable(u.text) } } }
     }
+    // A board's own name that a slot's dropdown block writes, anywhere else a value goes:
+    // the RIGHT in CodeBot's `sensed[RIGHT]` is the wheel dropdown's right.
+    const named = this.namedPick(u)
+    if (named) return named
     const grey = { type: 'ocb_python_value', fields: { CODE: this.text(u) } }
     this.greyAt.set(grey, u)
     return grey
@@ -812,6 +816,23 @@ class Context {
     }
     if (Object.keys(inputs).length) block.inputs = inputs
     return block
+  }
+
+  /**
+   * A dropdown block that is in no category (patterns.js pickers) for a bare name
+   * it writes, such as LEFT, that the program gives no meaning of its own. Else null.
+   */
+  namedPick(u) {
+    if (u.name !== 'VariableName' || this.own?.has(u.text)) return null
+    for (const pats of Object.values(this.pats.pickers || {})) {
+      for (const p of pats) {
+        const binds = newBinds()
+        if (!match(p.expr, u, binds, p, this)) continue
+        const block = this.build(p, binds)
+        if (block) return block
+      }
+    }
+    return null
   }
 
   /**

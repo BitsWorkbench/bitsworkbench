@@ -530,6 +530,8 @@ export default {
   'cat.ticks.about': 'Un reloj en milisegundos, el tiempo entre dos lecturas suyas y esperas en milisegundos.',
   'cat.codex_extras': '🔧 Más CodeX',
   'cat.codex_extras.about': 'El tamaño de la pantalla, los cuatro píxeles a la vez, el acelerómetro entero y la lectura de luz sin convertir.',
+  'cat.codebot_extras': '🔧 Más CodeBot',
+  'cat.codebot_extras.about': 'Los dos sensores de proximidad y los cinco de línea a la vez, sus luces con un valor, y el acelerómetro entero.',
   'library.unavailableTitle': '{name} no se cargó',
   'library.unavailableDetail': 'Revisa tu conexión y vuelve a intentarlo.',
   'library.add': 'Agregar {name}',
