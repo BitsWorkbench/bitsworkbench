@@ -85,6 +85,15 @@ export const LIBRARIES = [
     uses: /\bleds\.(?:toggle|set_mask)\s*\(/,
     load: () => import('./libraries/blue_leds.js'),
   },
+  {
+    id: 'state_machine',
+    name: 'cat.state_machine',
+    colour: '#8e44ad',
+    modules: ['state_machine'],
+    boards: ['codeair'],
+    blocks: ['codeair_sm_new', 'codeair_sm_task', 'codeair_sm_state', 'codeair_sm_add_task', 'codeair_sm_add_task_with', 'codeair_sm_run_tasks', 'codeair_sm_schedule', 'codeair_sm_add_state', 'codeair_sm_start', 'codeair_sm_next_state', 'codeair_sm_next_state_after', 'codeair_sm_event', 'codeair_sm_debug'],
+    load: () => import('./libraries/state_machine.js'),
+  },
 ]
 
 export const DRAWERS = [

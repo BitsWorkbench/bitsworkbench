@@ -43,6 +43,7 @@ const NEED_FOR_LINE = {
   'import radio': 'radio',
   'from colors import *': 'colors',
   'from flight import *': 'flight',
+  'from state_machine import StateMachine': 'state_machine',
   'from songplayer import song_player': 'songplayer',
   'import board': 'board',
   'import digitalio': 'digitalio',
@@ -130,6 +131,7 @@ export function importLines(needs) {
   // inside), as CodeSpace's programs assume: the line is written only when neither is.
   if (needs.has('colors') && !needs.has('codex') && !needs.has('codeair')) lines.push('from colors import *')
   if (needs.has('flight')) lines.push('from flight import *')
+  if (needs.has('state_machine')) lines.push('from state_machine import StateMachine')
   if (needs.has('songplayer')) lines.push('from songplayer import song_player')
   // A MicroPython / CircuitPython board's pins (pins.js).
   if (needs.has('machine_pin') || needs.has('machine_adc')) {

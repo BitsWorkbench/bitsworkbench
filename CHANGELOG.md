@@ -7,6 +7,15 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- CodeAIR's multitasking missions as blocks: a new **🔀 State machine**
+  library has a **task** hat for what runs every so often and a **state**
+  hat for what the drone does in each state, as it enters, leaves or is sent
+  an event, with blocks to make the machine, run a task every few seconds or
+  once later, run the tasks that are due, add states, start, go to another
+  state now or after a delay, send an event, and show debug messages on the
+  console or in the flight log. It loads the first time it is needed, and
+  switches on with **Add a library**, a mission, or Python that imports
+  `state_machine`. A state or task typed in Python opens as its hat.
 - CodeAIR's later missions as blocks: a new **🧭 Flight** library starts
   moving or turning at a speed and keeps going while the program carries on,
   stops and hovers, switches flying on and off, reads the flight

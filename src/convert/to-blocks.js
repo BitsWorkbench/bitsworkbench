@@ -624,8 +624,12 @@ class Context {
     // A docstring is the function's comment, where it has no other, when a loaded part reads docstrings.
     const doc = this.notes.has(s) || (end && this.notes.has(end)) || !body.length ? null : this.docstring(body[0])
     if (doc !== null) body = body.slice(1)
-    const block = { type: info.returns ? 'procedures_defreturn' : 'procedures_defnoreturn', fields: { NAME: info.name } }
-    if (info.params.length) block.extraState = { params: info.params.map((p) => ({ name: p, id: this.variable(p) })) }
+    // A loaded part may hold this function as a hat of its own (a state machine's state or task:
+    // `convert.defs`), its body in the same STACK slot; else it is "to do something".
+    const hat = this.byPart('defs', s)
+    const block = hat || { type: info.returns ? 'procedures_defreturn' : 'procedures_defnoreturn', fields: { NAME: info.name } }
+    if (hat) for (const p of info.params) this.variable(p)
+    else if (info.params.length) block.extraState = { params: info.params.map((p) => ({ name: p, id: this.variable(p) })) }
     this.fn = info
     const inputs = {}
     const chain = this.chain(body)

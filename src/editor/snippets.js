@@ -100,7 +100,9 @@ function snippetOf(item, scratch) {
   const block = Blockly.serialization.blocks.append({ type: item.type, inputs: item.inputs, fields: item.fields, extraState: item.extraState }, scratch)
   resetNeeds()
   pythonGenerator.init(scratch)
-  const out = pythonGenerator.blockToCode(block)
+  // A hat that writes a function (a state machine's state or task) puts it among the
+  // definitions, as Blockly's own function blocks do.
+  const out = pythonGenerator.blockToCode(block) ?? Object.values(pythonGenerator.definitions_).find((d) => d.startsWith('def ')) ?? ''
   const needs = allNeeds()
   // Blockly's own blocks keep their imports (math, random) as definitions.
   const builtIn = Object.values(pythonGenerator.definitions_).filter((d) => /^(import|from) /.test(d))

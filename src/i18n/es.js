@@ -516,6 +516,8 @@ export default {
   'cat.flight.about': 'CodeAIR volando a una velocidad, sus datos de sensores y el registro de la caja negra.',
   'cat.blue_leds': '💡 LED azules',
   'cat.blue_leds.about': 'Alterna los LED azules de CodeAIR, o enciende varios a la vez con una máscara binaria.',
+  'cat.state_machine': '🔀 Máquina de estados',
+  'cat.state_machine.about': 'Tareas que se ejecutan a tiempo y estados que reaccionan a eventos, del módulo state_machine de CodeAIR.',
   'library.unavailableTitle': '{name} no se cargó',
   'library.unavailableDetail': 'Revisa tu conexión y vuelve a intentarlo.',
   'library.add': 'Agregar {name}',
