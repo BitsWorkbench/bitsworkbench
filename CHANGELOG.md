@@ -7,6 +7,14 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- CodeAIR's camera missions as blocks: a new **📷 Camera** library takes a
+  picture and says when a fresh one is ready; a new **📈 Data pipe** library
+  sends a picture or a value to chart to the data panel, and chooses where
+  the pipe sends them (the data panel, the flight recorder or its log file);
+  a new **💾 SD card** library mounts the card and says whether it is ready.
+  Each loads the first time it is needed, and switches on with **Add a
+  library**, a mission, or Python that uses it. Working with a picture's
+  pixels, and vision models, stay Python.
 - CodeAIR's multitasking missions as blocks: a new **🔀 State machine**
   library has a **task** hat for what runs every so often and a **state**
   hat for what the drone does in each state, as it enters, leaves or is sent
