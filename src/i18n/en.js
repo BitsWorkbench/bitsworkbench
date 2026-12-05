@@ -552,6 +552,8 @@ export default {
   'cat.ticks.about': 'A clock in milliseconds, the time between two readings of it, and waits in milliseconds.',
   'cat.codex_extras': '🔧 CodeX extras',
   'cat.codex_extras.about': 'The screen’s size, all four pixels at once, the whole accelerometer and the raw light reading.',
+  'cat.codebot_extras': '🔧 CodeBot extras',
+  'cat.codebot_extras.about': 'Both proximity sensors and all five line sensors at once, their lights from a value, and the whole accelerometer.',
   'library.unavailableTitle': '{name} did not load',
   'library.unavailableDetail': 'Check your connection, then try again.',
   'library.add': 'Add {name}',

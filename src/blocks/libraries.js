@@ -159,6 +159,19 @@ export const LIBRARIES = [
     uses: /\bdisplay\.(?:width|height|get_pixel\s*\(|fill\s*\()|\bpixels\.set\(\s*(?:[[(]|\w+\s*\))|\bpixels\.fill\([^\n]*,\s*(?:brightness\s*=\s*)?[A-Za-z_(]|\baccel\.read\(\)(?!\s*\[)|\blight\.read\(\)/,
     load: () => import('./libraries/codex_extras.js'),
   },
+  {
+    id: 'codebot_extras',
+    name: 'cat.codebot_extras',
+    colour: '#7d8b2e',
+    modules: [],
+    boards: ['codebot'],
+    blocks: ['codebot_prox_detect', 'codebot_prox_leds_show', 'codebot_prox_range_both', 'codebot_ls_check', 'codebot_leds_user_show', 'codebot_accel_all'],
+    // Both proximity sensors, their range or all the line sensors read whole (not one of them by index),
+    // the proximity lights set whole, the user lights from anything but the eight bits a Lights block writes,
+    // the whole accelerometer.
+    uses: /\bprox\.(?:detect|range)\((?![^()\n]*\)\s*\[)|\bls\.check\((?![^()\n]*\)\s*\[)|\bleds\.prox\(|\bleds\.user\((?!0b[01]{8}\))|\baccel\.read\(\)(?!\s*\[)/,
+    load: () => import('./libraries/codebot_extras.js'),
+  },
 ]
 
 export const DRAWERS = [

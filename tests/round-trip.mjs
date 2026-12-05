@@ -600,6 +600,10 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
     ['codex', 'a random number counting by a step, down', 'import random\nangle = random.randrange(-60, -120, -1)\n', ['random_range_step']],
     ['codex', "the screen's size and a colour on it, the screen filled, the pixels from a list and at a worked-out brightness", 'from codex import *\nlevel = 40\nx_center = display.width / 2\ny_center = display.height / 2\nprint(display.get_pixel(212, 58))\ndisplay.fill(WHITE)\npixels.set([GREEN, GREEN, GREEN, GREEN])\npixels.fill(WHITE, brightness=level)\n', ['codex_screen_size', 'codex_get_pixel', 'codex_display_fill', 'codex_pixels_set_all', 'codex_pixels_fill_bright']],
     ['codex', 'the whole accelerometer and the raw light reading', 'from codex import *\nval = accel.read()\nvalue = light.read()\n', ['codex_accel_all', 'codex_light_raw']],
+    // CodeBot's extras library, and a side's name as an index.
+    ['codebot', 'both proximity sensors and their lights, at a power and sensitivity, and their range by side', 'from botcore import *\npower = 3\np = prox.detect()\nleds.prox(p)\np = prox.detect(power, 80)\nsensed = prox.range(10, power)\nprint(sensed[LEFT] > sensed[RIGHT])\nleds.prox(3)\n', ['codebot_prox_detect', 'codebot_prox_leds_show', 'codebot_prox_range_both', 'codebot_side_pick']],
+    ['codebot', 'all five line sensors against a threshold, raw and as they come, and their lights from them', 'from botcore import *\nthresh = 2000\nis_reflective = True\nvals = ls.check(thresh, is_reflective)\nleds.ls(vals)\nraw = ls.check(0)\nvals = ls.check()\n', ['codebot_ls_check', 'codebot_ls_leds_show']],
+    ['codebot', 'the user lights from a count, and the whole accelerometer', 'from botcore import *\ncount = 5\nleds.user(count)\nx, y, z = accel.read()\n', ['codebot_leds_user_show', 'codebot_accel_all', 'ocb_unpack']],
     // The Camera, Data pipe and SD card libraries.
     ['codeair', 'a picture taken when a fresh one is ready, and sent to the data panel', 'from codeair import *\nif camera.frame_available:\n    frame = camera.take()\n    pipe.image(frame)\nif not camera.frame_available:\n    pipe.image(camera.take())\n', ['codeair_camera_ready', 'codeair_camera_take', 'codeair_pipe_image']],
     ['codeair', 'a value charted, on a line of its own and not', "from codeair import *\nroll_rate = 3\npipe.chart('Roll Rate', roll_rate)\npipe.chart('State Estimator', roll_rate, series='x')\n", ['codeair_pipe_chart', 'codeair_pipe_chart_series']],
@@ -642,6 +646,11 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   const ls = r.shape[0].inputs.DO.next?.inputs?.TEXT
   check(ls?.inputs?.NUM?.type === 'codebot_ls_pick' && ls.inputs.NUM.fields?.PICK === '3', `ls.read(3) keeps the line sensor's dropdown (${JSON.stringify(ls)})`)
   check(r.shape[0].inputs.DO.next?.next?.inputs?.SIDE?.fields?.PICK === 'LEFT', 'motors.run(LEFT, 30) keeps the wheel dropdown')
+  // What the library takes when it is left out is left out again; a program's own LEFT is its variable.
+  r = await from('from botcore import *\np = prox.detect(1, 100)\nq = prox.range(4)\nvals = ls.check(1000, False)\nw = ls.check(500, False)\n')
+  check(!greyIn(r) && lineOf(r, 'p = prox') === 'p = prox.detect()' && lineOf(r, 'q = prox') === 'q = prox.range()' && lineOf(r, 'vals = ls') === 'vals = ls.check()' && lineOf(r, 'w = ls') === 'w = ls.check(500)', `the library's own power, samples, threshold and dark line are left out (${JSON.stringify(r.back.split('\n').slice(-5))})`)
+  r = await from('from botcore import *\nLEFT = 1\nsensed = [3, 4]\nprint(sensed[LEFT])\n')
+  check(!JSON.stringify(r.shape).includes('codebot_side_pick'), 'a program that sets LEFT itself indexes by its variable')
   await board('codeair')
   r = await from('from codeair import *\npixels.set(2, RED)\n')
   check(r.shape[0].inputs.DO.inputs?.NUM?.type === 'codeair_pixel_pick' && r.shape[0].inputs.DO.inputs.NUM.fields?.PICK === '2', 'pixels.set(2, RED) keeps the NeoPixel dropdown, on front left top')
