@@ -209,7 +209,8 @@ check((await readFile('songs/tune.py')) === null, 'and then deletes the file')
 await page.click(`${row('folder', 'jig.py')} [data-act="delete"]`)
 await until(() => document.getElementById('modal')?.open)
 await page.click('#modal button[value="ok"]')
-await until(() => document.getElementById('file-name').textContent !== 'jig.py')
+// The bar is empty for a moment between the delete and the next file opening: wait for that file.
+await until(() => /^(?!jig\.py$).+\.py$/.test(document.getElementById('file-name').textContent))
 check((await readFile('jig.py')) === null && /\.py$/.test(await fileName()), `deleting the open file opens another (${await fileName()})`)
 
 // ------------------------------------------------------------ after a reload: allow the folder again

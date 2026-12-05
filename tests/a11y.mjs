@@ -159,15 +159,25 @@ await page.reload({ waitUntil: 'networkidle' })
 await page.waitForFunction(() => document.getElementById('modal')?.open)
 await audit('welcome dialog')
 
-await page.evaluate(() => {
-  localStorage.clear()
-  localStorage.setItem('opencodebot.welcome.v1', 'off')
-  localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
-  localStorage.setItem('opencodebot.device.v1', 'codebot')
-})
-await page.reload({ waitUntil: 'networkidle' })
-await page.waitForFunction(() => !!window.openCodeBot)
+/**
+ * The app afresh on a board, past the welcome. The storage is set from a page
+ * of the site that runs no app (the licenses), so the app page being left
+ * cannot write over it afterwards: its save as the page hides, or a save it
+ * had waiting, would put back its own board.
+ */
+async function startOn(board) {
+  await page.goto(`${BASE}licenses/`, { waitUntil: 'load' })
+  await page.evaluate((b) => {
+    localStorage.clear()
+    localStorage.setItem('opencodebot.welcome.v1', 'off')
+    localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
+    localStorage.setItem('opencodebot.device.v1', b)
+  }, board)
+  await page.goto(`${BASE}?device=loopback&board=${board}`, { waitUntil: 'networkidle' })
+  await page.waitForFunction(() => !!window.openCodeBot)
+}
 
+await startOn('codebot')
 await audit('main screen')
 await blockText('CodeBot')
 
@@ -359,25 +369,11 @@ await audit('empty file')
 
 // The other boards' palettes have their own blocks.
 for (const [id, name] of [['codex', 'CodeX'], ['codeair', 'CodeAIR']]) {
-  await page.evaluate((b) => {
-    localStorage.clear()
-    localStorage.setItem('opencodebot.welcome.v1', 'off')
-    localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
-    localStorage.setItem('opencodebot.device.v1', b)
-  }, id)
-  await page.goto(`${BASE}?device=loopback&board=${id}`, { waitUntil: 'networkidle' })
-  await page.waitForFunction(() => !!window.openCodeBot)
+  await startOn(id)
   check(await page.evaluate((b) => window.openCodeBot.workspace.targetId === b, id), `the palette is ${name}'s`)
   await blockText(name)
 }
-await page.evaluate(() => {
-  localStorage.clear()
-  localStorage.setItem('opencodebot.welcome.v1', 'off')
-  localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
-  localStorage.setItem('opencodebot.device.v1', 'codebot')
-})
-await page.goto(`${BASE}?device=loopback&board=codebot`, { waitUntil: 'networkidle' })
-await page.waitForFunction(() => !!window.openCodeBot)
+await startOn('codebot')
 
 // Simulating: the simulator's view, its controls and its status in the side pane.
 await page.click('#btn-conn')
