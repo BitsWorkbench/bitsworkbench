@@ -51,7 +51,7 @@ export const LIBRARIES = [
     colour: '#c2504a',
     modules: ['random'],
     boards: [...FIRIA_BOARDS, 'generic'],
-    blocks: ['random_below', 'random_range'],
+    blocks: ['random_below', 'random_range', 'random_range_step'],
     load: () => import('./libraries/random.js'),
   },
   {
@@ -126,6 +126,38 @@ export const LIBRARIES = [
     // The SD card mounted, asked after, or let go.
     uses: /\bsdcard\.(?:mount|is_ready|umount)\s*\(/,
     load: () => import('./libraries/sd_card.js'),
+  },
+  {
+    id: 'soundmaker',
+    name: 'cat.soundmaker',
+    colour: '#c0619b',
+    modules: ['soundlib'],
+    boards: ['codex'],
+    blocks: ['codex_sound_tone', 'codex_sound_mp3', 'codex_sound_play', 'codex_sound_play_loop', 'codex_sound_stop', 'codex_sound_pitch', 'codex_sound_glide'],
+    load: () => import('./libraries/soundmaker.js'),
+  },
+  {
+    id: 'ticks',
+    name: 'cat.ticks',
+    colour: '#4d8f6a',
+    modules: [],
+    boards: [...FIRIA_BOARDS],
+    blocks: ['time_ticks_ms', 'time_ticks_diff', 'time_sleep_ms'],
+    // The millisecond clock read, two readings compared, or a wait in milliseconds.
+    uses: /\btime\.(?:ticks_ms|ticks_diff|sleep_ms)\s*\(/,
+    load: () => import('./libraries/ticks.js'),
+  },
+  {
+    id: 'codex_extras',
+    name: 'cat.codex_extras',
+    colour: '#6b7fb0',
+    modules: [],
+    boards: ['codex'],
+    blocks: ['codex_screen_size', 'codex_display_fill', 'codex_pixels_set_all', 'codex_pixels_fill_bright', 'codex_accel_all', 'codex_light_raw', 'codex_get_pixel'],
+    // The screen's size or a colour on it, the screen filled, the pixels from a list or at a brightness worked out,
+    // the whole accelerometer, the raw light reading.
+    uses: /\bdisplay\.(?:width|height|get_pixel\s*\(|fill\s*\()|\bpixels\.set\(\s*(?:[[(]|\w+\s*\))|\bpixels\.fill\([^\n]*,\s*(?:brightness\s*=\s*)?[A-Za-z_(]|\baccel\.read\(\)(?!\s*\[)|\blight\.read\(\)/,
+    load: () => import('./libraries/codex_extras.js'),
   },
 ]
 

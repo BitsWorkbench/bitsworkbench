@@ -45,6 +45,7 @@ const NEED_FOR_LINE = {
   'from flight import *': 'flight',
   'from state_machine import StateMachine': 'state_machine',
   'from songplayer import song_player': 'songplayer',
+  'from soundlib import *': 'soundlib',
   'import board': 'board',
   'import digitalio': 'digitalio',
   'import analogio': 'analogio',
@@ -133,6 +134,7 @@ export function importLines(needs) {
   if (needs.has('flight')) lines.push('from flight import *')
   if (needs.has('state_machine')) lines.push('from state_machine import StateMachine')
   if (needs.has('songplayer')) lines.push('from songplayer import song_player')
+  if (needs.has('soundlib')) lines.push('from soundlib import *')
   // A MicroPython / CircuitPython board's pins (pins.js).
   if (needs.has('machine_pin') || needs.has('machine_adc')) {
     lines.push(`from machine import ${needs.has('machine_adc') ? 'ADC, Pin' : 'Pin'}`)
