@@ -579,6 +579,12 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
     ['codeair', 'the buttons by their names', 'from codeair import *\nif buttons.was_pressed(BTN_0):\n    print(1)\nif buttons.is_pressed(BTN_1):\n    print(2)\n', ['codeair_button_was', 'codeair_button']],
     ['codeair', 'a hold for no time (a flight loop\'s tick) and a hold for a while', 'from codeair import *\nfrom flight import *\nfly.steady()\nfly.steady(0.1)\n', ['codeair_hover']],
     ['codeair', 'the flight plan, with the recorder named', 'from codeair import *\nfrom flight import *\nwith recorder as rec:\n    fly.take_off(0.5)\n    fly.land()\n', ['codeair_safe_flight']],
+    // The Flight and Blue LEDs libraries (their parts loaded above, every library on).
+    ['codeair', 'velocity flight, by a variable and by a number', 'from codeair import *\nfrom flight import *\nvelocity = 0.3\nfly.enable_flying(True)\nfly.start_up(velocity)\nfly.start_right(0.5)\nfly.start_turn_left(90)\nfly.start_linear_motion(velocity, 0, 0)\nfly.start_linear_motion(0, velocity, 0, rate_yaw=30)\nfly.stop()\nfly.enable_flying(False)\n', ['codeair_flying', 'codeair_start_move', 'codeair_start_turn', 'codeair_start_linear', 'codeair_stop']],
+    ['codeair', 'flight data from a sensor group or a tuple of its own, waiting or not, and on its own line', "from codeair import *\nfrom flight import *\nSENSORS = ('range.front', 'range.up')\nfwd, up, down = get_data(RANGERS)\nsensor_data = get_data(SENSORS, wait=False)\nget_data(STATE_EST_POS)\n", ['codeair_flight_data', 'codeair_sensor_group', 'ocb_unpack', 'ocb_value_statement']],
+    ['codeair', "the recorder's log in the flight plan, and the report", "from codeair import *\nfrom flight import *\nwith recorder as rec:\n    rec.log('Took off')\n    fly.land()\nrecorder.print_report()\n", ['codeair_rec_log', 'codeair_print_report']],
+    ['codeair', "the recorder's log in a function the flight plan calls, by the plan's name for it", "from codeair import *\nfrom flight import *\ndef land():\n    rec.log('Landed')\n    fly.land()\n\nwith recorder as log_book:\n    log_book.log('Up')\nwith recorder as rec:\n    land()\n", ['codeair_rec_log', 'procedures_defnoreturn']],
+    ['codeair', 'the blue LEDs toggled and set from a mask', 'from codeair import *\nchoice = 3\nleds.toggle(0)\nleds.set_mask(choice, 50)\n', ['codeair_led_toggle', 'codeair_led_mask']],
     ['codebot', 'a line sensor, a wheel encoder and a motor by a variable', 'from botcore import *\nn = 2\nside = 1\nprint(ls.read(n))\nprint(enc.read(side))\nmotors.run(side, 50)\n', ['codebot_line_value', 'codebot_encoder', 'codebot_motor']],
     ['codebot', 'print with several values', "from botcore import *\nleft_dist = 3\nprint('Left Distance: ', left_dist, 'mm')\n", ['ocb_print']],
     ['codebot', 'a value block on its own line (clearing a press)', 'from botcore import *\nbuttons.was_pressed(0)\n', ['ocb_value_statement', 'codebot_button_was']],
@@ -666,6 +672,20 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   check(lineOf(r, 'print(') === 'print(buttons.was_pressed(0))', `after BTN_0 = 1, buttons.was_pressed(0) stays button 0 (${lineOf(r, 'print(')})`)
   r = await from('from codeair import *\ndef BTN_1():\n    pass\nprint(buttons.was_pressed(1))\n')
   check(lineOf(r, 'print(') === 'print(buttons.was_pressed(1))', `after def BTN_1, buttons.was_pressed(1) stays button 1 (${lineOf(r, 'print(')})`)
+  // Velocity flight with what the library takes when it is left out: its speed and rate, and no turn.
+  r = await from('from codeair import *\nfrom flight import *\nfly.start_forward()\nfly.start_turn_right()\nfly.start_linear_motion(0.1, 0, 0, rate_yaw=0)\n')
+  check(!greyIn(r) && lineOf(r, 'fly.start_forward') === 'fly.start_forward(0.2)' && lineOf(r, 'fly.start_turn') === 'fly.start_turn_right(72)' && lineOf(r, 'fly.start_linear') === 'fly.start_linear_motion(0.1, 0, 0)', `start moving and turning left out are the library's speed and rate, and no turn is left out (${JSON.stringify(body(r))})`)
+  // A log by a name no flight plan gives the recorder is not the recorder's.
+  r = await from("from codeair import *\nfrom flight import *\nbook = None\nbook.log('x')\nwith recorder as rec:\n    fly.land()\n")
+  check(!JSON.stringify(r.shape).includes('codeair_rec_log') && lineOf(r, 'book.log') === "book.log('x')", `book.log('x') with no flight plan naming it book stays Python (${lineOf(r, 'book.log')})`)
+  // A log block from the palette in a flight plan writes the plan's name for the recorder; outside one, recorder.
+  const logged = await page.evaluate(() => {
+    const app = window.openCodeBot
+    const log = (next) => ({ type: 'codeair_rec_log', inputs: { MSG: { block: { type: 'text', fields: { TEXT: 'hi' } } } }, ...(next ? { next: { block: next } } : {}) })
+    app.workspace.loadProject({ blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 0, y: 0, inputs: { DO: { block: { type: 'codeair_safe_flight', inputs: { DO: { block: log() } }, next: { block: log() } } } } }] } } })
+    return app._blocksPython()
+  })
+  check(/^with recorder as rec:\n {4}rec\.log\('hi'\)\nrecorder\.log\('hi'\)$/m.test(logged), `a palette log block writes rec.log in the flight plan and recorder.log outside it (${JSON.stringify(logged.slice(logged.indexOf('with')))})`)
   await board('codebot')
   r = await from('from botcore import *\nLEFT = 1\nmotors.enable(True)\nmotors.run(LEFT, 30)\n')
   const run = JSON.stringify(r.shape).match(/"type":"codebot_motor[^]*?"SIDE":\{[^}]*\}/)?.[0] || ''

@@ -65,6 +65,26 @@ export const LIBRARIES = [
     uses: /^\s*(?:try|with)\b|^\s*\w+\s*,[\w\s,]*=(?!=)|(?<![\w)\]])\([^()\n]*,|"""|'''|^docstring$/m,
     load: () => import('./libraries/extras.js'),
   },
+  {
+    id: 'flight',
+    name: 'cat.flight',
+    colour: '#22808a',
+    modules: ['flight'],
+    boards: ['codeair'],
+    blocks: ['codeair_flying', 'codeair_start_move', 'codeair_start_turn', 'codeair_stop', 'codeair_start_linear', 'codeair_flight_data', 'codeair_sensor_group', 'codeair_rec_log', 'codeair_print_report'],
+    load: () => import('./libraries/flight.js'),
+  },
+  {
+    id: 'blue_leds',
+    name: 'cat.blue_leds',
+    colour: '#3f6fd8',
+    modules: [],
+    boards: ['codeair'],
+    blocks: ['codeair_led_toggle', 'codeair_led_mask'],
+    // The blue LEDs toggled, or set from a mask.
+    uses: /\bleds\.(?:toggle|set_mask)\s*\(/,
+    load: () => import('./libraries/blue_leds.js'),
+  },
 ]
 
 export const DRAWERS = [
