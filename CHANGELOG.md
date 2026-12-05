@@ -7,6 +7,17 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- CodeAIR's later missions as blocks: a new **🧭 Flight** library starts
+  moving or turning at a speed and keeps going while the program carries on,
+  stops and hovers, switches flying on and off, reads the flight
+  controller's sensors (rangers, position, velocity, attitude, gyro and the
+  rest) as a tuple to set several names from, and writes to the flight
+  recorder's log and prints its report. A new **💡 Blue LEDs** library
+  toggles a blue LED and lights several at once from a binary mask. Each
+  loads the first time it is needed, and switches on with **Add a library**,
+  a mission, or Python that uses it. A log keeps the recorder's name the
+  program gives it (`rec.log(...)`), in the flight plan or in a function it
+  calls.
 - The first visit downloads less: turning Python into blocks loads the first
   time it is needed (showing Python, opening a Python file, opening a pack).
   Offline before it has loaded, Python stays Python, just as it was typed or

@@ -45,6 +45,10 @@ Blockly.Extensions.registerMutator('codeair_recorder_name', {
     const name = state?.recorder
     this.recorderName_ = typeof name === 'string' && /^([A-Za-z_]\w*)?$/.test(name) ? name : undefined
   },
+  /** The recorder's name inside this flight plan, '' for none: what its Python writes, and its log blocks (libraries/flight.js). */
+  recorderName() {
+    return this.recorderName_ ?? freeRecorderName(this)
+  },
 })
 
 /**
@@ -84,7 +88,7 @@ defineBlocks([
       flight()
       // The recorder's name inside, `rec` as the missions write it: the program's own
       // when it came from Python (none for `with recorder:`), else a name nothing else uses.
-      const name = block.recorderName_ ?? freeRecorderName(block)
+      const name = block.recorderName()
       return `with recorder${name ? ` as ${name}` : ''}:\n${body(gen, block)}`
     },
   },

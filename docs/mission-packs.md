@@ -129,7 +129,11 @@ library's category. Logic, Math and Lists have a drawer too, with Python's own: 
 expression (`a if test else b`); min and max, `abs`, `int`, `round(x, 2)`, `//`, `math.pi` and the
 trigonometry of radians; and a list's item at an index counted from 0 (`items[i]`), its copy and
 clear. The **Python extras** library holds what fits no category: tuples, `x, y = ...`,
-`try`/`except`, `try`/`finally` and `with`; a docstring is a block's comment. A student switches a library on with **Add a library**, at the foot of
+`try`/`except`, `try`/`finally` and `with`; a docstring is a block's comment. CodeAIR has two
+of its own: **Flight** (`flight`: start moving and turning at a speed, stop and hover,
+`fly.enable_flying`, `get_data` with its sensor groups, and the flight recorder's `rec.log` and
+`recorder.print_report`, with `fly.start_linear_motion` in its drawer) and **Blue LEDs**
+(`blue_leds`: `leds.toggle` and `leds.set_mask`). A student switches a library on with **Add a library**, at the foot of
 both palettes, or by importing it in their Python; a pack, a mission or an objective can switch
 libraries on with its `palette` field, which needs `"format": 2`:
 
@@ -157,7 +161,7 @@ they are deleted. An import the app writes itself (Math's random integer block w
 `import random`) is not the student's and switches nothing on.
 
 The ids are BitsWorkbench's, one registry per board (`src/blocks/libraries.js`): today `random`
-and `extras`, on every board. `more` also takes `logic`, `math` and `lists`, to open those
+and `extras`, on every board, and `flight` and `blue_leds` on CodeAIR. `more` also takes `logic`, `math` and `lists`, to open those
 drawers (`"more": ["math"]` for a mission about circles). A pack naming a library its board does not have, a `more` drawer its board does
 not have, or an `only` category its board does not have still opens: that name is left out, and
 the console says which one and where, so a pack and the app can move separately. A
