@@ -15,6 +15,7 @@ import { Lockstep, LockstepAir } from './runtime/lockstep.js'
 import { layCourse } from './world/courses.js'
 import { fetchedFlight } from '../../sim/tools/flight-library.mjs'
 import { recordedSounds } from '../../sim/tools/codex-sounds.mjs'
+import { ConsoleFilter } from '../device/console-filter.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(HERE, '../..')
@@ -148,12 +149,19 @@ async function prepare(opts, seconds = 10, lockstep = null) {
     return {
       ...result,
       timedOut: result.stopped && world.timeUs >= deadlineUs,
-      output: Buffer.concat(chunks).toString('utf8'),
+      // what the terminal would show, and the embedded data pipe's records (data-pipe.js)
+      ...splitPipe(Buffer.concat(chunks)),
       simSeconds: world.timeUs / 1e6,
       trace, world, device,
     }
   }
   return { go, world, device }
+}
+
+function splitPipe(bytes) {
+  const records = []
+  const filter = new ConsoleFilter(null, { ack: false, debugger: false, onRecord: (r) => records.push(r) })
+  return { output: Buffer.from(filter.push(bytes)).toString('utf8'), records }
 }
 
 function pick(s) {

@@ -5,6 +5,7 @@
  */
 import { spawn } from 'node:child_process'
 import { chromium } from 'playwright'
+import sharp from 'sharp'
 
 // Its own port, so it never meets another test's (or someone's) server.
 const PORT = '4183'
@@ -81,6 +82,220 @@ function lensesSeated() {
   })
   return out
 }
+
+// Every light's glow on the board in view (`device`, its figure's `lights`)
+// is fixed to the light and faces out of it: each light is lit alone and
+// looked at from the front (along the way it shines), at an angle, from the
+// side (along the board's face) and from behind (through the board), the
+// figure held still and off the floor, the room hidden. From the front or at
+// an angle it glows; from no side has it a hard line across it (other than
+// where a part in front hides it, as a real part would, or where it ends at
+// the board's face); from the side none of it lies behind the board's face,
+// and from behind none shows. What is measured is the glow drawn alone, over
+// black, the board and its parts hiding it but not drawn. Its lit views are
+// saved under `${SHOT_DIR}/glow/`. Returns each light's result, by name.
+const GLOW_VIEWS = { front: [0.05, 1, 0.15], oblique: [0.8, 0.55, 0.25], side: [1, 0.04, 0], back: [0.15, -1, 0.1] }
+async function glowCheck(device) {
+  // drawing is the same on either VM: checked once, on the JSPI run
+  if (FALLBACK) return null
+  const fs = await import('node:fs')
+  fs.mkdirSync(`${SHOT_DIR}/glow`, { recursive: true })
+  const names = await page.evaluate((device) => {
+    const v = window.openCodeBot.device.sim.view
+    const f = [...v.figures.values()][0]
+    const C = v.camera.position.constructor
+    const c = v.controls
+    // the figure held as the test sets it, the camera free to go anywhere
+    window.__glow = {
+      was: { pos: v.camera.position.toArray(), target: c.target.toArray(), min: c.minDistance, maxPolar: c.maxPolarAngle, mode: v.rig.mode, ratio: v.renderer.getPixelRatio() },
+      lights: f.lights,
+      names: device === 'codebot'
+        ? Object.entries(f.leds).flatMap(([g, ls]) => ls.map((_, n) => ({ user: `user LED ${n}`, ls: `line sensor LED ${n}`, prox: `proximity LED ${n}`, pwr: 'power LED' })[g]))
+        : device === 'codex'
+          ? [...f.leds.map((_, n) => (n < 4 ? `LED ${n}` : `LED ${n} (${n === 4 ? 'A' : 'B'})`)), ...f.pixels.map((_, n) => `NeoPixel ${n}`)]
+          : [...f.leds.map((_, n) => (n < 8 ? `BYTE LED ${n}` : 'STA LED')), ...['2 top', '2 under', '1 top', '1 under', '3 under', '3 top', '4 top', '4 under'].map((p) => `NeoPixel ${p}`)],
+    }
+    f.update = () => {}
+    v.renderer.setPixelRatio(1)              // one pixel read back for each pixel of the page
+    f.root.position.y += 0.3                 // off the floor, so a light under the board is seen from below
+    // the room hidden: only the board is drawn, so no wall comes between the camera and a light
+    window.__glow.room = v.scene.children.filter((o) => o.visible && !o.isLight && !o.isCamera && o !== f.root && !o.getObjectById(f.root.id))
+    for (const o of window.__glow.room) o.visible = false
+    window.__glow.clear = v.renderer.getClearColor(new (f.lights[0].color.constructor)())
+    window.__glow.clearAlpha = v.renderer.getClearAlpha()
+    v.rig.setMode('rotate')                  // a camera that follows the board (CodeAIR's) stays where it is put
+    c.minDistance = 0
+    c.maxPolarAngle = Math.PI
+    // light n alone, or none
+    window.__glow.light = (n) => window.__glow.lights.forEach((l, i) => {
+      if (i !== n) l.show(l.color, 0)
+      else if (l.part) l.rgb(255, 0, 128)
+      else if (l.set) l.set(1)
+      else l.show(new l.color.constructor(1, 0, 0), 1)
+    })
+    // the camera looking at light n's glow from `dir` (in the glow's frame:
+    // y the way it shines), its size about a sixth of the view's height;
+    // where the glow's centre and a point just behind it fall on the view,
+    // in pixels
+    window.__glow.aim = (n, dir) => {
+      const h = window.__glow.lights[n].halo
+      h.updateMatrixWorld(true)
+      const ctr = new C().setFromMatrixPosition(h.matrixWorld)
+      const axes = [0, 1, 2].map((i) => new C().setFromMatrixColumn(h.matrixWorld, i).normalize())
+      const size = new C().setFromMatrixScale(h.matrixWorld).x
+      const d = axes[0].clone().multiplyScalar(dir[0]).addScaledVector(axes[1], dir[1]).addScaledVector(axes[2], dir[2]).normalize()
+      const dist = Math.max(0.02, (size * 6) / (2 * Math.tan((v.camera.fov * Math.PI) / 360)))
+      c.target.copy(ctr)
+      v.camera.position.copy(ctr).addScaledVector(d, dist)
+      c.update()
+      v.camera.updateMatrixWorld()
+      v._touch()
+      const r = v.renderer.domElement.getBoundingClientRect()
+      const px = (p) => { const s = p.clone().project(v.camera); return [((s.x + 1) / 2) * r.width, ((1 - s.y) / 2) * r.height] }
+      const back = ctr.clone().addScaledVector(axes[1], -size * 0.2)
+      return { centre: px(ctr), back: px(back), rect: [r.left, r.top, r.width, r.height] }
+    }
+    // light n alone (-1 none), drawn at once, and the view S pixels
+    // square from (x, y) read back as it was drawn (RGBA, top row first,
+    // base64): what the scene draws, without the page over it. Only that
+    // square is drawn. `mode`: 'scene' as it looks; 'glow' its glow alone
+    // over black, the board and its parts hiding it where they stand in
+    // front of it but not drawn (the glow's own strength, whatever is
+    // behind it); 'through' its glow alone with nothing hiding it.
+    window.__glow.grab = (n, x, y, S, mode = 'scene') => {
+      window.__glow.light(n)
+      const halo = n >= 0 && window.__glow.lights[n].halo
+      const r = v.renderer
+      const alone = mode !== 'scene'
+      const was = []
+      const background = v.scene.background
+      if (alone) {
+        v.scene.background = null
+        r.setClearColor(0x000000, 1)
+        v.scene.traverse((o) => {
+          if (o === halo || !o.material) return
+          for (const m of [o.material].flat()) { was.push([m, m.colorWrite]); m.colorWrite = false }
+        })
+        if (mode === 'through') halo.material.depthTest = false
+      }
+      r.setScissor(x, v.host.clientHeight - y - S, S, S)
+      r.setScissorTest(true)
+      r.render(v.scene, v.camera)
+      r.setScissorTest(false)
+      if (alone) {
+        for (const [m, w] of was) m.colorWrite = w
+        v.scene.background = background
+        r.setClearColor(window.__glow.clear, window.__glow.clearAlpha)
+        halo.material.depthTest = true
+      }
+      const gl = v.renderer.getContext()
+      const k = v.renderer.getPixelRatio()
+      const w = Math.round(S * k)
+      const px = new Uint8Array(w * w * 4)
+      gl.readPixels(Math.round(x * k), gl.drawingBufferHeight - Math.round(y * k) - w, w, w, gl.RGBA, gl.UNSIGNED_BYTE, px)
+      const rows = new Uint8Array(px.length)
+      for (let r = 0; r < w; r++) rows.set(px.subarray((w - 1 - r) * w * 4, (w - r) * w * 4), r * w * 4)
+      let bin = ""
+      for (let i = 0; i < rows.length; i += 0x8000) bin += String.fromCharCode(...rows.subarray(i, i + 0x8000))
+      return btoa(bin)
+    }
+    return window.__glow.names
+  }, device)
+  // the view round the light, S pixels square
+  const S = 360
+  const shot = async (n, x, y, mode = 'scene') => {
+    const data = Buffer.from(await page.evaluate(([n, x, y, S, mode]) => window.__glow.grab(n, x, y, S, mode), [n, x, y, S, mode]), 'base64')
+    const w = Math.round(Math.sqrt(data.length / 4))
+    return { data, w, h: w, ch: 4 }
+  }
+  // one view drawn before the first is measured (the glow's shader is built on first use)
+  await page.evaluate(() => window.__glow.aim(0, [0, 1, 0.1]))
+  await shot(0, 0, 0)
+  await shot(0, 0, 0, 'glow')
+  const results = {}
+  for (let n = 0; n < names.length; n++) {
+    const fails = []
+    let scale = 1
+    for (const [name, dir] of Object.entries(GLOW_VIEWS)) {
+      const where = await page.evaluate(([n, dir]) => window.__glow.aim(n, dir), [n, dir])
+      const [, , rw, rh] = where.rect
+      const cx = Math.round(Math.min(Math.max(0, where.centre[0] - S / 2), rw - S)), cy = Math.round(Math.min(Math.max(0, where.centre[1] - S / 2), rh - S))
+      // the view lit (saved), its glow alone, and its glow with nothing in front of it
+      const a = await shot(n, cx, cy)
+      const g = await shot(n, cx, cy, 'glow')
+      const t = await shot(n, cx, cy, 'through')
+      await sharp(a.data, { raw: { width: a.w, height: a.h, channels: a.ch } })
+        .png().toFile(`${SHOT_DIR}/glow/${device}-${names[n].replace(/[^A-Za-z0-9]+/g, '-').toLowerCase()}-${name}.png`)
+      // where the glow's centre and the point behind it are in the shot
+      // (its pixels may be fewer than the page's: k of them to one)
+      const k = (scale = g.w / S)
+      const at = ([x, y]) => [(x - cx) * k, (y - cy) * k]
+      const centre = at(where.centre), back = at(where.back)
+      // the glow's strength at each pixel (0 to 255), and whether a part in front of it hides it there
+      const strength = (img, x, y) => { const o = (y * img.w + x) * img.ch; return Math.max(img.data[o], img.data[o + 1], img.data[o + 2]) }
+      const d0 = (x, y) => strength(g, x, y)
+      const hidden = (x, y) => Math.abs(d0(x, y) - strength(t, x, y)) > 6
+      // the side of the board's face a pixel is on: + in front, - behind (along the line from the glow's centre to the point behind it)
+      const bx = back[0] - centre[0], by = back[1] - centre[1], bl = Math.hypot(bx, by)
+      const along = (x, y) => ((x - centre[0]) * bx + (y - centre[1]) * by) / bl
+      const behind = (x, y) => bl > 1 && along(x, y) > 3
+      // on the board's face, seen edge on: where the glow ends, by design
+      const onFace = (x, y) => bl > 1 && Math.abs(along(x, y)) <= 3
+      let glow = 0, seam = 0, behindLit = 0
+      for (let y = 1; y < g.h - 1; y++) {
+        for (let x = 1; x < g.w - 1; x++) {
+          const d = d0(x, y)
+          if (d < 12) continue
+          glow++
+          if (name === 'back' || (name === 'side' && behind(x, y))) behindLit++
+          // a hard line in the glow itself: stepping from strong to nothing
+          // between neighbours, not where a part in front of it hides it
+          // (as a real part would) nor along the board's face, where it ends
+          const near = [[x + 1, y], [x, y + 1], [x - 1, y], [x, y - 1]]
+          if (d > 45 && !hidden(x, y) && !onFace(x, y) && near.every(([u, w]) => !hidden(u, w)) &&
+            Math.min(...near.map(([u, w]) => d0(u, w))) < 6) seam++
+        }
+      }
+      if (seam > 6) fails.push(`from the ${name}, a hard edge in the glow (${seam} pixels)`)
+      if (behindLit > 6) fails.push(`from the ${name}, glow behind the board (${behindLit} pixels)`)
+      results[names[n]] = { ...results[names[n]], [name]: { glow, seam, behind: behindLit } }
+    }
+    // seen from the front or at an angle (one of them may be behind the board's own parts)
+    const seen = Math.max(results[names[n]].front.glow, results[names[n]].oblique.glow)
+    if (seen < 200 * scale * scale) fails.push(`hardly any glow from the front or at an angle (${seen} pixels)`)
+    results[names[n]].fails = fails
+    if (fails.length) problems.push(`glow: ${device} ${names[n]}: ${fails.join('; ')}`)
+  }
+  await page.evaluate(() => {
+    const v = window.openCodeBot.device.sim.view
+    const f = [...v.figures.values()][0]
+    const { was } = window.__glow
+    delete f.update
+    f.root.position.y -= 0.3
+    for (const o of window.__glow.room) o.visible = true
+    v.rig.setMode(was.mode)
+    v.renderer.setPixelRatio(was.ratio)
+    v.controls.minDistance = was.min
+    v.controls.maxPolarAngle = was.maxPolar
+    v.camera.position.fromArray(was.pos)
+    v.controls.target.fromArray(was.target)
+    v.controls.update()
+    v._touch()
+    delete window.__glow
+  })
+  fs.writeFileSync(`${SHOT_DIR}/glow/${device}.json`, JSON.stringify(results, null, 1))
+  const bad = Object.values(results).filter((r) => r.fails.length).length
+  if (!bad) console.log(`sim-ui: ${device}: each of its ${names.length} lights glows soft and fixed to it, from the front, at an angle, from the side and from behind, and none shows behind the board`)
+  return results
+}
+
+// No simulation speed control in the board's bar (left out for now; the
+// panel keeps its code, sim-panel.js SPEED_IN_BAR).
+async function noSpeedControl(device) {
+  if (await page.$('.sim-bar .sim-speed')) problems.push(`speed: ${device}'s bar has the speed control`)
+  else console.log(`sim-ui: ${device}'s bar has no speed control`)
+}
+
 // OCB_CHROMIUM: use an installed Chromium when Playwright's own is missing.
 const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePath: process.env.OCB_CHROMIUM } : {})
 // One context, so a second page is another tab of the same browser.
@@ -94,6 +309,7 @@ page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
 page.on('console', (m) => { if (m.type() === 'error') problems.push(`console error: ${m.text()}`) })
 await page.addInitScript((realism) => {
   localStorage.setItem('opencodebot.welcome.v1', 'off')
+  localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
   localStorage.setItem('opencodebot.device.v1', 'codebot')
   if (realism) localStorage.setItem('opencodebot.simSettings.v1', JSON.stringify({ realism }))
   // Medium, as Auto started everywhere before it guessed from the graphics chip (it would start this software renderer at Low). OCB_REALISM picks another.
@@ -513,6 +729,8 @@ const redOf = ([r, g, b]) => r > 0.5 && g < r / 3 && b < r / 3
 const greenOf = ([r, g, b]) => g > 0.5 && r < g / 3 && b < g / 3
 if (!cbLeds || !redOf(cbLeds.user0) || !greenOf(cbLeds.ls0) || Math.min(...cbLeds.user1) < 0.5 || Math.max(...cbLeds.user1Glow) > 0) problems.push(`CodeBot LEDs: drawn ${JSON.stringify(cbLeds)}`)
 else console.log('sim-ui: CodeBot\'s LEDs lit red and green, unlit ones pale')
+await glowCheck('codebot')
+await noSpeedControl('codebot')
 
 // A click on the model's BTN-1 presses it, as the bar's button does (and the
 // camera stays put); while held it is drawn down.
@@ -889,14 +1107,34 @@ if ((await page.evaluate(() => window.openCodeBot.device.sim.view.camera.positio
   await page.evaluate(() => window.openCodeBot.device.stop())
 }
 
-// Rotation: the widget over the view turns the CodeX about its own X, Y and
-// Z axes (the model turns, the accelerometer reads it, the camera stays);
-// Shift and the arrow keys turn it too, and Home lays it flat again.
+// Rotation: CodeX starts upright, face to the camera; the rotation overlay,
+// shown from the bar, turns it from there about its own X, Y and Z axes, by
+// slider or typed degrees (the model turns, the accelerometer reads it, the
+// camera stays), and draws its axes only while it shows; Shift and the arrow
+// keys turn it too, the overlay following, and Upright and Home stand it up.
 {
   const before = problems.length
-  if (await page.$('.sim-tilt-x, .sim-tilt-y')) problems.push('rotate: the bar still has tilt sliders')
-  const labels = await page.$$eval('.sim-rotate .sim-rotate-axis', (els) => els.map((e) => e.textContent))
-  if (labels.join() !== 'X,Y,Z') problems.push(`rotate: the widget's axes are ${labels}, not X, Y, Z`)
+  const overlay = () => page.evaluate(() => ({
+    shown: !document.querySelector('.sim-ov-rotate').hidden,
+    pressed: document.querySelector('.sim-tog[data-ov="rotate"]').getAttribute('aria-pressed'),
+    axes: [...window.openCodeBot.device.sim.view.figures.values()][0].axes.visible,
+    nums: [...document.querySelectorAll('.sim-rot-num')].map((n) => n.value).join(),
+  }))
+  let o = await overlay()
+  if (o.shown || o.axes) problems.push(`rotate: the overlay or the board's axes show before it is asked for (${JSON.stringify(o)})`)
+  await page.click('.sim-tog[data-ov="rotate"]')
+  o = await overlay()
+  if (!o.shown || !o.axes || o.pressed !== 'true') problems.push(`rotate: its button did not show the overlay and the board's axes (${JSON.stringify(o)})`)
+  const labels = await page.$$eval('.sim-ov-rotate .sim-rot-axis', (els) => els.map((e) => e.textContent))
+  if (labels.join() !== 'X,Y,Z') problems.push(`rotate: the overlay's axes are ${labels}, not X, Y, Z`)
+  // the axes start at the accelerometer chip's centre (the model's Accelerometer part), not the board's
+  const fromChip = await page.evaluate(() => {
+    const f = [...window.openCodeBot.device.sim.view.figures.values()][0]
+    const chip = f.parts.boxes.find((b) => b.name === 'Accelerometer')
+    const c = f.parts.model.localToWorld(chip.box.getCenter(f.axes.position.clone()))
+    return { off: c.distanceTo(f.axes.getWorldPosition(f.axes.position.clone())), fromCentre: f.axes.position.length() }
+  })
+  if (!(fromChip.off < 0.001 && fromChip.fromCentre > 0.005)) problems.push(`rotate: the board's axes are not at the accelerometer's centre (${JSON.stringify(fromChip)})`)
   await page.evaluate(() => { window.__sim.out = ''; window.openCodeBot.device.run(`from codex import *
 import time
 while True:
@@ -916,37 +1154,136 @@ while True:
     const q = f.turn.quaternion
     return { world: window.openCodeBot.device.sim.lastFrame.devices[0].orient, model: [q.w, q.x, q.y, q.z], cam: v.camera.position.toArray().join() }
   })
-  const turn = async (axis, dir, times) => {
-    for (let i = 0; i < times; i++) await page.click(`.sim-rotate-btn[data-axis="${axis}"][data-dir="${dir}"]`)
+  // degrees typed in for an axis (Enter), or its slider moved there
+  const type = async (axis, deg) => {
+    await page.fill(`.sim-rot-num[data-axis="${axis}"]`, String(deg))
+    await page.press(`.sim-rot-num[data-axis="${axis}"]`, 'Enter')
   }
-  await reads('Math.abs(x) < 1500 && Math.abs(y) < 1500 && z < -14000', 'flat did not read flat, face up')
-  const cam0 = (await now()).cam
+  const slide = (axis, deg) => page.locator(`.sim-rot-range[data-axis="${axis}"]`).fill(String(deg))
   // (readings are gravity along the silkscreen's axes, x right, y down the
   // board, z out of the face, as a CodeX reads: an axis pointing down reads
   // above zero on it)
-  await turn('Y', -1, 6)               // 90 degrees about Y the other way: right edge down
-  await reads('x > 15000 && Math.abs(z) < 2000', 'six turns back about Y did not stand it on its right edge')
-  await turn('Z', 1, 6)                // 90 degrees about Z, in the face's plane: now its bottom edge down
-  await reads('y > 15000 && Math.abs(x) < 2000', 'six turns about Z did not stand it on its bottom edge')
+  await reads('Math.abs(x) < 1500 && y > 14000 && Math.abs(z) < 1500', 'it did not start upright (y down)')
+  const cam0 = (await now()).cam
+  await type('X', -90)                 // its bottom edge brought forward and up: flat, face up
+  await reads('Math.abs(x) < 1500 && Math.abs(y) < 1500 && z < -14000', '-90 about X did not lay it flat, face up')
+  await type('X', 0)
+  await slide('Z', 90)                 // in the face's plane: its x arrow up
+  await reads('x < -14000 && Math.abs(y) < 1500', 'the Z slider at 90 did not stand it with its x arrow up')
+  o = await overlay()
+  if (o.nums !== '0.0,0.0,90.0') problems.push(`rotate: the degrees read ${o.nums}, not 0.0, 0.0, 90.0`)
   const t = await now()
   if (t.model.some((v, i) => Math.abs(v - t.world[i]) > 0.01)) problems.push(`rotate: the model turned to ${t.model}, the board is at ${t.world}`)
   if (t.cam !== cam0) problems.push('rotate: turning the board turned the camera')
   await page.screenshot({ path: `${SHOT_DIR}/ocb-sim-codex-rotate.png` })
   await page.click('.sim-rotate-reset')
-  await reads('Math.abs(x) < 1500 && Math.abs(y) < 1500 && z < -14000', 'Reset did not lay it flat, face up')
+  await reads('Math.abs(x) < 1500 && y > 14000', 'Upright did not stand it up')
+  o = await overlay()
+  if (o.nums !== '0.0,0.0,0.0') problems.push(`rotate: Upright left the degrees at ${o.nums}`)
   await page.focus('.sim-canvas')
-  await page.keyboard.press('Shift+ArrowLeft')
-  await page.keyboard.press('Shift+ArrowLeft')
-  await reads('x < -6000 && Math.abs(y) < 1500', 'Shift+Left did not tilt the left edge down')
   await page.keyboard.press('Shift+ArrowDown')
-  await reads('x < -6000 && y > 2000', 'Shift+Down did not tilt the bottom edge down')
+  await page.keyboard.press('Shift+ArrowDown')
+  await reads('y > 12000 && y < 15500 && Math.abs(x) < 1500', 'Shift+Down did not lean it back')
+  o = await overlay()
+  if (o.nums !== '30.0,0.0,0.0') problems.push(`rotate: two Shift+Down left the degrees at ${o.nums}, not 30.0, 0.0, 0.0`)
   await page.keyboard.press('Home')
-  await reads('Math.abs(x) < 1500 && Math.abs(y) < 1500 && z < -14000', 'Home did not lay it flat')
+  await reads('Math.abs(x) < 1500 && y > 14000 && Math.abs(z) < 1500', 'Home did not stand it upright')
+  await page.click('.sim-tog[data-ov="rotate"]')
+  o = await overlay()
+  if (o.shown || o.axes) problems.push('rotate: its button again did not hide the overlay and the board\'s axes')
   await page.evaluate(() => window.openCodeBot.device.stop())
-  if (problems.length === before) console.log('sim-ui: the rotation widget turns CodeX about its own X, Y and Z, the keys too, Reset and Home lay it flat')
+  if (problems.length === before) console.log('sim-ui: CodeX starts upright; the rotation overlay turns it about its own X, Y and Z by slider and degrees, its axes from the accelerometer showing with it; the keys too, Upright and Home stand it up')
 }
 
-// The full-screen button in CodeX's bar shows its screen alone, filling the
+// Ambient light: its overlay sets the light the sensor reads and lights the scene to match.
+{
+  const before = problems.length
+  await page.click('.sim-tog[data-ov="light"]')
+  if (await page.evaluate(() => document.querySelector('.sim-ov-light').hidden)) problems.push('light: its button did not show the overlay')
+  const lit = () => page.evaluate(() => window.openCodeBot.device.sim.view.lights[0].intensity)
+  const room = await lit()
+  await page.evaluate(() => { window.__sim.out = ''; window.openCodeBot.device.run(`from codex import *
+import time
+while True:
+    print('L', light.read())
+    time.sleep(0.1)
+`) })
+  const lightReads = (ok, what) => page.waitForFunction((src) => {
+    const m = [...window.__sim.out.matchAll(/L (\d+)/g)].pop()
+    return m && new Function('v', `return ${src}`)(Number(m[1])) && Number(m[1])
+  }, ok, { timeout: 5000 }).then((h) => h.jsonValue(), () => { problems.push(`light: ${what}`); return null })
+  const at250 = await lightReads('v > 0', 'the sensor read nothing in the room\'s light')
+  await page.locator('.sim-light').fill('1000')
+  if (at250 != null) await lightReads(`v > ${at250} * 2`, 'the sensor did not read more at 1000 lux')
+  if (!((await lit()) > room)) problems.push('light: 1000 lux did not light the scene more')
+  if ((await page.textContent('.sim-light-out')).trim() !== '1,000 lux' && (await page.textContent('.sim-light-out')).trim() !== '1000 lux') problems.push(`light: the overlay reads ${await page.textContent('.sim-light-out')}`)
+  await page.locator('.sim-light').fill('0')
+  if (!((await lit()) < room)) problems.push('light: 0 lux did not darken the scene')
+  await page.locator('.sim-light').fill('250')
+  await page.click('.sim-tog[data-ov="light"]')
+  await page.evaluate(() => window.openCodeBot.device.stop())
+  if (problems.length === before) console.log('sim-ui: the ambient light overlay sets what the sensor reads and lights the scene to match')
+}
+
+// The buttons overlay is hidden at the start, the board in clear view; its
+// button in the bar shows it, its keys press CodeX's buttons, and the button
+// hides it again.
+{
+  const before = problems.length
+  const shown = () => page.evaluate(() => !document.querySelector('.sim-ov-buttons').hidden)
+  if (await shown()) problems.push('buttons: the overlay shows from the start')
+  if (await page.$eval('.sim-tog[data-ov="buttons"]', (b) => b.getAttribute('aria-pressed')) !== 'false') problems.push('buttons: its button reads as pressed at the start')
+  if (await page.$('.sim-bar .cx-btn, .sim-bar .sim-light')) problems.push('buttons: the bar still has the board\'s keys or the light slider')
+  await page.click('.sim-tog[data-ov="buttons"]')
+  if (!(await shown())) problems.push('buttons: its button did not show the overlay')
+  await page.evaluate(() => window.openCodeBot.device.run(`from codex import *
+while not buttons.was_pressed(BTN_B):
+    pass
+`))
+  await page.waitForTimeout(1000)
+  await page.click('.sim-ov-buttons .cx-B', { delay: 150 })
+  await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 15000 }).catch(() => problems.push('buttons: the overlay\'s B did not press button B'))
+  await page.click('.sim-tog[data-ov="buttons"]')
+  if (await shown()) problems.push('buttons: its button did not hide the overlay')
+  if (problems.length === before) console.log('sim-ui: the buttons overlay starts hidden; the bar shows it, its keys press CodeX\'s buttons, and the bar hides it')
+}
+
+// The settings panel is over everything on the view: with each of CodeX's
+// overlays shown, and over its screen alone, every point of the panel is
+// the panel's.
+{
+  const before = problems.length
+  const ontop = () => page.evaluate(() => {
+    const box = document.querySelector('.sim-settings')
+    const r = box.getBoundingClientRect()
+    const out = []
+    for (const fx of [0.1, 0.5, 0.9]) for (const fy of [0.1, 0.5, 0.9]) {
+      const el = document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy)
+      if (!box.contains(el)) out.push(`${fx},${fy}: ${el?.className || el?.tagName}`)
+    }
+    return out
+  })
+  for (const ov of ['rotate', 'light', 'buttons']) await page.click(`.sim-tog[data-ov="${ov}"]`)
+  await page.click('.sim-gear')
+  let under = await ontop()
+  if (under.length) problems.push(`settings: under an overlay (${under.join('; ')})`)
+  await page.screenshot({ path: `${SHOT_DIR}/ocb-sim-settings-over-overlays.png` })
+  await page.click('.sim-gear')
+  await page.click('.sim-full')
+  await page.click('.sim-gear')
+  under = await ontop()
+  if (under.length) problems.push(`settings: under the screen alone (${under.join('; ')})`)
+  await page.click('.sim-gear')
+  await page.click('.sim-full')
+  for (const ov of ['rotate', 'light', 'buttons']) await page.click(`.sim-tog[data-ov="${ov}"]`)
+  if (problems.length === before) console.log('sim-ui: the settings panel is over CodeX\'s overlays and its screen alone')
+}
+
+// Every light's glow on CodeX (glowCheck), the view clear of overlays.
+await glowCheck('codex')
+await noSpeedControl('codex')
+
+// The display button in CodeX's bar shows its screen alone, filling the
 // view, crisp, and the program's picture on it; again, or Esc, the board.
 {
   const before = problems.length
@@ -971,7 +1308,7 @@ while True:
   await page.click('.sim-full')
   if (await page.evaluate(() => !document.querySelector('.sim-lcd').hidden || document.querySelector('.sim-full').getAttribute('aria-pressed') !== 'false')) problems.push('lcd: the button again did not go back to the board')
   await page.evaluate(() => window.openCodeBot.device.stop())
-  if (problems.length === before) console.log('sim-ui: the full-screen button shows the CodeX screen alone, filling the view; again or Esc, the board')
+  if (problems.length === before) console.log('sim-ui: the display button shows the CodeX screen alone, filling the view; again or Esc, the board')
 }
 
 // CodeAIR flies only in a build with its flight library (SIM_FLIGHT=1,
@@ -1058,6 +1395,62 @@ with recorder:
   if (!air.lit.every((c, n) => (n % 2 ? blueOf(c) : Math.max(...c) === 0)) || !greenOfAir(air.sta) || Math.min(...air.lens) < 0.5 || !blueOf(air.pixel) || !seated) {
     problems.push(`CodeAIR LEDs: drawn ${JSON.stringify(air)}`)
   } else console.log('sim-ui: CodeAIR\'s LEDs lit blue on the board and STA green, unlit ones pale')
+
+  // What its camera sees (view/codeair-camera.js): under the board, looking
+  // straight down with its picture's top toward the nose; shown in the view's
+  // corner by the bar's camera button, and never drawn while hidden.
+  const eye = await page.evaluate(async () => {
+    const view = window.openCodeBot.device.sim.view
+    const f = [...view.figures.values()][0]
+    const e = f.eye
+    let drawn = 0
+    const draw = e.drawPip.bind(e)
+    e.drawPip = (...a) => { drawn++; return draw(...a) }
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+    const btn = document.querySelector('.sim-camview')
+    const shown = () => { const p = document.querySelector('.sim-pip'); return !!p && !p.hidden }
+    const out = { button: !!btn && btn.offsetParent !== null, pressedBefore: btn?.getAttribute('aria-pressed') }
+    view._touch(); await wait(400)
+    out.hiddenDraws = drawn; out.shownBefore = shown()
+    btn.click(); await wait(400)
+    out.pressed = btn.getAttribute('aria-pressed'); out.shown = shown(); out.draws = drawn
+    const box = document.querySelector('.sim-pip').getBoundingClientRect()
+    out.box = [box.x, box.y, box.width, box.height].map(Math.round)
+    // a picture of the floor, not a blank box: read back as drawn (in the
+    // same task as the drawing, before the page shows it)
+    view._render()
+    const gl = view.renderer.domElement, k = gl.width / gl.getBoundingClientRect().width
+    const cr = gl.getBoundingClientRect()
+    const c = document.createElement('canvas')
+    c.width = Math.round((box.width - 8) * k); c.height = Math.round((box.height - 8) * k)
+    const g = c.getContext('2d')
+    g.drawImage(gl, (box.x - cr.x + 4) * k, (box.y - cr.y + 4) * k, c.width, c.height, 0, 0, c.width, c.height)
+    const d = g.getImageData(0, 0, c.width, c.height).data
+    const shades = new Set()
+    for (let i = 0; i < d.length; i += 4) shades.add((d[i] >> 4) << 8 | (d[i + 1] >> 4) << 4 | d[i + 2] >> 4)
+    out.shades = shades.size
+    // which way it looks, in the room: down; its picture's top toward the nose, its right to the drone's right
+    e.camera.updateMatrixWorld(true)
+    f.root.updateMatrixWorld(true)
+    const V = e.camera.position.constructor
+    const look = e.camera.getWorldDirection(new V())
+    const up = new V(0, 1, 0).transformDirection(e.camera.matrixWorld)
+    const nose = new V(1, 0, 0).transformDirection(f.root.matrixWorld)
+    out.down = +look.y.toFixed(2)
+    out.upNose = +up.dot(nose).toFixed(2)
+    return out
+  })
+  await page.screenshot({ path: `${SHOT_DIR}/ocb-sim-codeair-camera.png` })
+  const off = await page.evaluate(async () => {
+    document.querySelector('.sim-camview').click()
+    await new Promise((r) => setTimeout(r, 300))
+    const p = document.querySelector('.sim-pip')
+    return { pressed: document.querySelector('.sim-camview').getAttribute('aria-pressed'), hidden: !p || p.hidden }
+  })
+  if (!eye.button || eye.pressedBefore !== 'false' || eye.shownBefore || eye.hiddenDraws !== 0 || eye.pressed !== 'true' || !eye.shown
+    || eye.draws < 1 || eye.down > -0.9 || eye.upNose < 0.9 || eye.shades < 8 || off.pressed !== 'false' || !off.hidden) {
+    problems.push(`CodeAIR camera view: ${JSON.stringify({ ...eye, off })}`)
+  } else console.log(`sim-ui: CodeAIR's camera view shown and hidden by its button, looking down, nose up the picture, not drawn while hidden`)
   const airLens = await page.evaluate(lensesSeated)
   if (airLens.length) problems.push(`CodeAIR NeoPixels: ${airLens.join(' | ')}`)
   else console.log('sim-ui: CodeAIR\'s NeoPixels lit in the cup in each one\'s top, above and below the arms')
@@ -1066,6 +1459,71 @@ with recorder:
   const landed = await page.evaluate(() => window.openCodeBot.device.sim.lastFrame.devices[0].z)
   if (landed > 0.08) problems.push(`CodeAIR: stopped inside with recorder:, it did not land (at ${landed} m)`)
   else console.log('sim-ui: CodeAIR flew, and a stop landed it')
+  await glowCheck('codeair')
+  await noSpeedControl('codeair')
+
+  // camera.take() in the page: each frame drawn by the view at the drone's
+  // pose (view.js capture), colour then grey, costing take()'s 25 ms of
+  // simulated time however long the drawing took, and the frame the
+  // picture's (the court lines and the floor's grain), not the floor map.
+  // Held 0.5 m over the drone's start (as on a stand, and as the headless
+  // camera tests hold it): a camera resting on the floor sees a few
+  // centimetres of it, plain or crossed by a line depending on where the
+  // flight before set it down, which depends on how fast the machine ran it.
+  await page.evaluate(() => { const s = window.openCodeBot.device.sim; s.reset(); s.hold({ x: 0, y: 0, z: 0.5, heading: Math.PI / 2, roll: 0, pitch: 0 }) })
+  await page.waitForFunction(() => window.openCodeBot.device.state === 'ready' && window.openCodeBot.device.sim.lastFrame?.devices[0].z > 0.45, null, { timeout: 20000 })
+  const caps = await page.evaluate(async () => {
+    const d = window.openCodeBot.device
+    const view = d.sim.view
+    const drawn = []
+    let colourPx = null
+    const capture = view.capture.bind(view)
+    view.capture = (m) => {
+      const px = capture(m)
+      drawn.push({ w: m.w, h: m.h, gray: m.gray, n: px?.length ?? 0, at: ['x', 'y', 'z', 'heading'].map((k) => Number(m.snapshot?.[k]?.toFixed?.(3) ?? NaN)) })
+      if (px && !m.gray) colourPx = Array.from(px)
+      return px
+    }
+    let out = ''
+    const onData = (e) => { out += new TextDecoder('latin1').decode(e.detail) }
+    d.addEventListener('data', onData)
+    d.run(`from codeair import *
+import espcamera, time
+def shades(f, step):
+    return len(set(f[x, y] for x in range(0, f.width, step) for y in range(0, f.height, step)))
+t0 = time.monotonic_ns()
+f = camera.take()
+print('colour', f.width, f.height, f.bits_per_value, (time.monotonic_ns() - t0) // 1000000, shades(f, 4))
+camera.reconfigure(pixel_format=espcamera.PixelFormat.GRAYSCALE)
+g = camera.take()
+print('grey', g.width, g.height, g.bits_per_value, shades(g, 4))
+`)
+    const t0 = performance.now()
+    while (!/grey \d/.test(out) && performance.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 100))
+    d.removeEventListener('data', onData)
+    view.capture = capture
+    return { out: out.replace(/\r/g, ''), drawn, colourPx }
+  })
+  const { colourPx } = caps
+  delete caps.colourPx
+  const colour = /colour (\d+) (\d+) (\d+) (\d+) (\d+)/.exec(caps.out), grey = /grey (\d+) (\d+) (\d+) (\d+)/.exec(caps.out)
+  if (!colour || !grey || colour.slice(1, 5).join() !== '160,120,16,25' || Number(colour[5]) < 8 || grey.slice(1, 4).join() !== '160,120,8'
+    || Number(grey[4]) < 3 || caps.drawn.length !== 2 || caps.drawn[0].n !== 38400 || caps.drawn[1].n !== 19200) {
+    problems.push(`CodeAIR camera.take(): ${JSON.stringify(caps)}`)
+    // the colour frame as the page drew it (RGB565, high byte first), kept with the screenshots
+    if (colourPx) {
+      const sharp = (await import('sharp')).default
+      const rgb = Buffer.alloc(160 * 120 * 3)
+      for (let i = 0; i < 160 * 120; i++) {
+        const v = (colourPx[2 * i] << 8) | colourPx[2 * i + 1]
+        rgb[3 * i] = ((v >> 11) & 31) << 3; rgb[3 * i + 1] = ((v >> 5) & 63) << 2; rgb[3 * i + 2] = (v & 31) << 3
+      }
+      ;(await import('node:fs')).mkdirSync(SHOT_DIR, { recursive: true })
+      await sharp(rgb, { raw: { width: 160, height: 120, channels: 3 } }).png().toFile(`${SHOT_DIR}/codeair-camera-take.png`)
+    }
+  } else console.log(`sim-ui: CodeAIR's camera.take() drawn by the page, colour and grey, ${colour[5]} and ${grey[4]} shades, 25 ms each`)
+  await page.evaluate(() => { const s = window.openCodeBot.device.sim; s.release(); s.reset() })
+  await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 20000 })
 
   // A close look: the wheel brings the camera within 3 cm of the board, and
   // the near plane comes in with it (nothing cut away).
@@ -1248,6 +1706,155 @@ with recorder:
     await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 20000 }).catch(() => {})
     await page.evaluate(() => window.openCodeBot.device.sim.setCamera('rotate'))
     if (problems.length === before) console.log('sim-ui: a click on CodeAIR\'s BTN-0 pressed it; its reset restarted the program, with a propeller over it or not, and in flight dropped it')
+  }
+
+  // CodeAIR in the student's hand (view/handles.js): the bar's move button
+  // shows arrows and rings over it. A drag on an arrow slides it or lifts it,
+  // on a ring turns it, a press beside an arrow (within a finger's width)
+  // still takes it, and a touch drags as a mouse does. The card button puts
+  // the ranger card ahead of it, which the front ranger reads; the move
+  // button again lets go, and it falls to the floor and settles flat.
+  {
+    const before = problems.length
+    await page.evaluate(() => window.openCodeBot.device.stop())
+    await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 20000 }).catch(() => {})
+    const air = () => page.evaluate(() => {
+      const s = window.openCodeBot.device.sim.lastFrame.devices[0]
+      return { x: s.x, y: s.y, z: s.z, heading: s.heading, roll: s.roll, pitch: s.pitch, held: s.held, card: s.card }
+    })
+    const points = () => page.evaluate(() => window.openCodeBot.device.sim.view.handlePoints())
+    const drag = async (from, dx, dy) => {
+      await page.mouse.move(from.x, from.y)
+      await page.mouse.down()
+      for (let i = 1; i <= 10; i++) await page.mouse.move(from.x + (dx * i) / 10, from.y + (dy * i) / 10)
+      await page.mouse.up()
+    }
+    // wait for what the hand asked for to be where the world has the drone
+    const settled = (test, what) => page.waitForFunction(test, null, { timeout: 10000 }).catch(async () => problems.push(`CodeAIR in hand: ${what} (${JSON.stringify(await air())})`))
+    // The rangers as a program reads them, 0.3 s after the room last changed:
+    // the front ranger measures every 100 ms and the flight controller keeps
+    // its newest log packet, so a read straight after the card goes in can
+    // still be the room's distance, on a CodeAIR as here.
+    const rangers = async () => {
+      await page.evaluate(() => { window.__sim.out = ''; window.openCodeBot.device.run('from codeair import *\nfrom flight import *\nimport time\ntime.sleep(0.3)\nr = get_data(RANGERS)\nfor i in range(100):\n    if None not in r:\n        break\n    time.sleep(0.05)\n    r = get_data(RANGERS)\nprint("R", r)\n') })
+      // (each ranger reports at its own rate: a first read may come before one has)
+      await page.waitForFunction(() => /R \(/.test(window.__sim.out) && window.openCodeBot.device.state === 'ready', null, { timeout: 20000 }).catch(() => {})
+      const m = await page.evaluate(() => /R \(([^)]*)\)/.exec(window.__sim.out)?.[1])
+      return m ? m.split(',').map(Number) : null
+    }
+
+    await page.click('.sim-hands')
+    const shown = await page.waitForFunction(() => window.openCodeBot.device.sim.view.handlePoints(), null, { timeout: 5000 }).then(() => true, () => false)
+    if (!shown || (await page.getAttribute('.sim-hands', 'aria-pressed')) !== 'true') problems.push('CodeAIR in hand: the move button did not show the handles')
+    const s0 = await air()
+    let p = await points()
+    if (shown && p) {
+      // the forward arrow, pressed 18 px to the side of its line, dragged 80 px out along it
+      const a = p.arrows.X, c = p.centre
+      const len = Math.hypot(a.x - c.x, a.y - c.y), ux = (a.x - c.x) / len, uy = (a.y - c.y) / len
+      await drag({ x: a.x - uy * 18, y: a.y + ux * 18 }, ux * 80, uy * 80)
+      await settled(`(() => { const s = window.openCodeBot.device.sim.lastFrame.devices[0]
+        return s.held && (s.x - ${s0.x}) * Math.cos(${s0.heading}) + (s.y - ${s0.y}) * Math.sin(${s0.heading}) > 0.02 })()`, 'the forward arrow did not slide it forward')
+      // up: the up arrow dragged 60 px up the page
+      p = await points()
+      await drag(p.arrows.Z, 0, -60)
+      await settled('window.openCodeBot.device.sim.lastFrame.devices[0].z > 0.02', 'the up arrow did not lift it')
+      // turned: the heading ring dragged round its middle, a touch this time
+      p = await points()
+      const h0 = (await air()).heading
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+      const r = p.rings.Z, cx = p.centre.x, cy = p.centre.y
+      const at = (t) => {
+        const a0 = Math.atan2(r.y - cy, r.x - cx) + t, d = Math.hypot(r.x - cx, r.y - cy)
+        return [{ x: cx + d * Math.cos(a0), y: cy + d * Math.sin(a0), id: 1, radiusX: 8, radiusY: 8 }]
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) })
+      for (let i = 1; i <= 10; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at((0.6 * i) / 10) })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+      await settled(`Math.abs(Math.atan2(Math.sin(window.openCodeBot.device.sim.lastFrame.devices[0].heading - ${h0}), Math.cos(window.openCodeBot.device.sim.lastFrame.devices[0].heading - ${h0}))) > 0.1`, 'a touch on the heading ring did not turn it')
+      // tipped: the roll ring dragged 50 px
+      p = await points()
+      await drag(p.rings.X, 0, 50)
+      await settled('Math.abs(window.openCodeBot.device.sim.lastFrame.devices[0].roll) > 0.08', 'the roll ring did not tip it')
+      // the keyboard, the view focused: Home levels it, up three times slides it 6 cm forward,
+      // Shift and left turns it 15 degrees left
+      await page.focus('.sim-canvas')
+      await page.keyboard.press('Home')
+      await settled('Math.abs(window.openCodeBot.device.sim.lastFrame.devices[0].roll) < 0.02', 'Home did not level it')
+      const k0 = await air()
+      for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp')
+      await settled(`(() => { const s = window.openCodeBot.device.sim.lastFrame.devices[0]
+        const d = (s.x - ${k0.x}) * Math.cos(${k0.heading}) + (s.y - ${k0.y}) * Math.sin(${k0.heading})
+        return Math.abs(d - 0.06) < 0.01 })()`, 'the up arrow key did not slide it 2 cm a press')
+      await page.keyboard.press('Shift+ArrowLeft')
+      await settled(`(() => { const s = window.openCodeBot.device.sim.lastFrame.devices[0]
+        const d = Math.atan2(Math.sin(s.heading - ${k0.heading}), Math.cos(s.heading - ${k0.heading}))
+        return Math.abs(d - Math.PI / 12) < 0.03 })()`, 'Shift and the left key did not turn it 15 degrees left')
+      await page.screenshot({ path: `${SHOT_DIR}/ocb-sim-codeair-handles.png` })
+
+      // the card: ahead of the drone, and the front ranger reads it; taken away, it reads the room
+      const far = await rangers()
+      await page.click('.sim-cardtog')
+      await settled('!!window.openCodeBot.device.sim.lastFrame.devices[0].card', 'the card button put no card in the room')
+      const near = await rangers()
+      if (!far || !near || !(near[0] < 260 && near[0] < far[0] - 100)) problems.push(`CodeAIR in hand: the front ranger did not see the card (${JSON.stringify({ far, near })})`)
+      // the handles are on the card now: an arrow of its moves it (the one
+      // longest on the page, of those on it: the card may stand near the view's edge)
+      const c0 = (await air()).card
+      // the camera turned to look at the card, as a student would, from 40 cm off
+      await page.evaluate(() => {
+        const v = window.openCodeBot.device.sim.view
+        const c = v.handles.card
+        const at = v.camera.position.clone().set(c.x, c.z, -c.y)
+        v.controls.target.copy(at)
+        v.camera.position.copy(at).add(at.clone().set(0.25, 0.22, 0.25))
+        v.controls.update()
+        v._touch()
+      })
+      await page.waitForTimeout(300)
+      p = await points()
+      const box = await page.evaluate(() => {
+        const r = window.openCodeBot.device.sim.view.renderer.domElement.getBoundingClientRect()
+        return { left: r.left + 10, top: r.top + 10, right: r.right - 10, bottom: r.bottom - 10 }
+      })
+      const cc = p.centre
+      const ca = Object.values(p.arrows)
+        .filter((a) => a.x > box.left && a.x < box.right && a.y > box.top && a.y < box.bottom)
+        .sort((a, b) => Math.hypot(b.x - cc.x, b.y - cc.y) - Math.hypot(a.x - cc.x, a.y - cc.y))[0]
+      if (!ca) problems.push(`CodeAIR in hand: none of the card's arrows is on the page (${JSON.stringify(p)})`)
+      else {
+        const cl = Math.hypot(ca.x - cc.x, ca.y - cc.y)
+        const dx = ((ca.x - cc.x) / cl) * 60, dy = ((ca.y - cc.y) / cl) * 60
+        // outward, unless that leaves the view: then back toward the middle
+        const out = ca.x + dx > box.left && ca.x + dx < box.right && ca.y + dy > box.top && ca.y + dy < box.bottom
+        await drag(ca, out ? dx : -dx, out ? dy : -dy)
+        await settled(`(() => { const c = window.openCodeBot.device.sim.lastFrame.devices[0].card; return c && Math.hypot(c.x - ${c0.x}, c.y - ${c0.y}, c.z - ${c0.z}) > 0.02 })()`, `the card's arrow did not move it (${JSON.stringify({ ca, cc, box })})`)
+      }
+      await page.screenshot({ path: `${SHOT_DIR}/ocb-sim-codeair-card.png` })
+      // a tap on the drone puts the handles back on it, even where the card's rings cover it
+      const dronePt = await page.evaluate(() => {
+        const v = window.openCodeBot.device.sim.view
+        const f = v.figures.values().next().value
+        const p = f.root.getWorldPosition(f.root.position.clone())
+        p.y += 0.012
+        p.project(v.camera)
+        const r = v.renderer.domElement.getBoundingClientRect()
+        return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height }
+      })
+      await page.mouse.click(dronePt.x, dronePt.y)
+      await settled("window.openCodeBot.device.sim.view.handles.target === 'drone'", `a tap on the drone did not put the handles on it (at ${JSON.stringify(dronePt)})`)
+      await page.click('.sim-cardtog')
+      await settled('!window.openCodeBot.device.sim.lastFrame.devices[0].card', 'the card button again did not take the card away')
+    }
+    // let go: it falls, and settles flat on the floor
+    await page.click('.sim-hands')
+    await settled(`(() => { const s = window.openCodeBot.device.sim.lastFrame.devices[0]
+      return !s.held && s.z < 0.002 && Math.abs(s.roll) < 0.01 && Math.abs(s.pitch) < 0.01 })()`, 'the move button again did not let it fall and settle flat')
+    if (await page.evaluate(() => window.openCodeBot.device.sim.view.handlePoints())) problems.push('CodeAIR in hand: the handles still show')
+    await page.evaluate(() => window.openCodeBot.device.sim.reset())
+    if (problems.length === before) console.log('sim-ui: CodeAIR in hand: arrows slid and lifted it, rings turned and tipped it (by touch too), the front ranger read the card, and let go it settled flat')
   }
 
   // The boards page: a CodeX remote and a CodeAIR listener, each in its own

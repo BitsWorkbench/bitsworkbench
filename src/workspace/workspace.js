@@ -5,8 +5,51 @@
 import * as Blockly from 'blockly/core'
 import { toolboxFor, cuteTheme, generatePython } from '../blocks/index.js'
 import { t } from '../i18n/index.js'
+import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
+import { docstringUnwritten } from '../blocks/comments.js'
 
 const STORAGE_KEY = 'opencodebot.project.v1'
+/**
+ * Saved projects this version could not open, each kept under its own key by
+ * the time it was found (`opencodebot.project.unopened.<ms>`), never over an
+ * earlier one: one saved by a newer version (a block or a slot this one does
+ * not have), or one no version opens (cut off, say). See restore.
+ */
+const COPY_PREFIX = 'opencodebot.project.unopened.'
+/** At most this many copies: past them a new one is not kept (the saved project is still not written over). */
+const MAX_COPIES = 8
+
+function readStorage(key) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The blocks' format, stamped on every saved project (`formatVersion`). A
+ * version that finds a newer one than it knows does not open the project
+ * (restore keeps it, untouched): its blocks may hold a field, a slot or a
+ * dropdown choice this version would drop without a word.
+ *
+ * BUMP IT whenever a block gains or loses a field, an input or a dropdown
+ * choice, or a saved value comes to mean something else (CONTRIBUTING.md,
+ * "Adding a block"). Projects saved before it existed are format 0.
+ */
+export const PROJECT_FORMAT_VERSION = 5
+
+/** A project from a version newer than this one (loadProject). */
+class NewerProjectError extends Error {}
+
+/** A load error from a newer version's save: a newer format, a block type or a slot this version does not have. */
+function fromNewerVersion(err) {
+  return (
+    err instanceof NewerProjectError ||
+    err instanceof Blockly.serialization.exceptions.MissingConnection ||
+    /^Invalid block definition for type/.test(err?.message || '')
+  )
+}
 export const DEFAULT_PROJECT_NAME = t('project.default')
 
 /** Space between stacks lined up below the others (workspace units). */
@@ -34,16 +77,23 @@ export function fileNameFor(name, extension) {
 }
 
 export class BlockWorkspace extends EventTarget {
-  constructor(container, targetId = null) {
+  /**
+   * `palette(board)` says what the toolbox shows beyond the default
+   * (workspace/libraries.js PaletteChoice.paletteFor); left out, the default.
+   */
+  constructor(container, targetId = null, { palette = () => undefined } = {}) {
     super()
     this.targetId = targetId
+    this.paletteOf = palette
     this.name = DEFAULT_PROJECT_NAME
     /** 'blocks', or 'text' once the student starts typing Python. */
     this.mode = 'blocks'
     /** The typed program, used only in text mode. */
     this.pythonText = ''
+    const toolbox = this._toolbox()
+    this._toolboxDrawn = JSON.stringify(toolbox)
     this.workspace = Blockly.inject(container, {
-      toolbox: toolboxFor(targetId),
+      toolbox,
       theme: cuteTheme,
       renderer: 'zelos',
       trashcan: true,
@@ -95,14 +145,40 @@ export class BlockWorkspace extends EventTarget {
   setTarget(targetId) {
     if (targetId === this.targetId) return
     this.targetId = targetId
-    this.workspace.updateToolbox(toolboxFor(targetId))
+    this._updateToolbox()
     this.dispatchEvent(new CustomEvent('change'))
   }
 
   /** Build the toolbox again for the same board (its flavor changed: device/flavor.js). */
   refreshToolbox() {
-    this.workspace.updateToolbox(toolboxFor(this.targetId))
+    this._updateToolbox()
     this.dispatchEvent(new CustomEvent('change'))
+  }
+
+  /**
+   * Draw the toolbox again if what it shows changed (a library switched on or
+   * off, a drawer opened), with the category that was open still open.
+   */
+  refreshPalette() {
+    const next = this._toolbox()
+    if (JSON.stringify(next) === this._toolboxDrawn) return
+    const toolbox = this.workspace.getToolbox()
+    const open = toolbox?.getSelectedItem()?.getId?.()
+    this._updateToolbox(next)
+    const item = open && toolbox.getToolboxItemById(open)
+    if (item?.isVisible?.()) toolbox.setSelectedItem(item)
+  }
+
+  /** The toolbox for the board, with what the palette shows beyond the default. */
+  _toolbox() {
+    return toolboxFor(this.targetId, this.paletteOf(this.targetId))
+  }
+
+  _updateToolbox(next = this._toolbox()) {
+    this._toolboxDrawn = JSON.stringify(next)
+    this.workspace.updateToolbox(next)
+    // Hidden categories (the CodeTrek) come back hidden: their owners show them again.
+    this.dispatchEvent(new CustomEvent('toolbox'))
   }
 
   clear() {
@@ -228,6 +304,7 @@ export class BlockWorkspace extends EventTarget {
     return {
       format: 'opencodebot',
       version: 1,
+      formatVersion: PROJECT_FORMAT_VERSION,
       name: this.name,
       device: this.targetId,
       blocks: Blockly.serialization.workspaces.save(this.workspace),
@@ -237,6 +314,7 @@ export class BlockWorkspace extends EventTarget {
 
   loadProject(project) {
     if (!project?.blocks) throw new Error(t('openFailed.notProject'))
+    if (Number(project.formatVersion) > PROJECT_FORMAT_VERSION) throw new NewerProjectError(t('openFailed.newer'))
     if (project.device) this.setTarget(project.device)
     // Starter programs carry no name; keep whatever the student called it.
     if (project.name) this.name = cleanProjectName(project.name)
@@ -251,6 +329,8 @@ export class BlockWorkspace extends EventTarget {
   save() {
     // Another tab is the one editing: this one must not write over its work.
     if (this.readOnly) return
+    // Nor may a version that could not open the saved project (restore).
+    if (this.unopened) return
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.toProject()))
     } catch {
@@ -258,15 +338,135 @@ export class BlockWorkspace extends EventTarget {
     }
   }
 
-  restore() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY)
-      if (!raw) return false
-      this.loadProject(JSON.parse(raw))
-      return true
-    } catch {
+  /**
+   * Bring back the saved project. The saved project, when it opens, is always
+   * the one used. One this version cannot open is never written over: it is
+   * kept as a copy, and `unopened` says why ('newer': saved by a newer version,
+   * so nothing may be written from this page until it reloads; 'missing': its
+   * blocks need a library whose part did not load (offline, or a page left on
+   * an old build), so the same until it reloads; 'broken': no
+   * version opens it, so nothing is written until the student starts over).
+   * With nothing saved, the newest copy this version opens is brought back
+   * (`restoredCopy`, its key: the app lets it go once it is saved again).
+   * Copies are otherwise the app's to settle (copies, pythonOfCopy, dropCopy).
+   */
+  restore({ fileOpen = false } = {}) {
+    const raw = readStorage(STORAGE_KEY)
+    if (raw) {
+      const why = this.tryLoad(raw)
+      // (Its text as it was: a copy of it, kept by an older visit, can go.)
+      if (!why) this.openedRaw = raw
+      if (!why) return true
+      // `unopenedRaw`: the text kept; `copyKept`: whether a copy of it is stored for sure.
+      this.unopenedRaw = raw
+      this.copyKept = this.keepCopy(raw)
+      this.unopened = why
+      this.workspace.clear()
+      this.dispatchEvent(new CustomEvent('unopened', { detail: why }))
       return false
     }
+    // A copy is brought back in place only where no file is open: its program would go over the file's.
+    // (With one open, the app makes the copy a file of its own: _settleCopies.)
+    if (fileOpen) return false
+    for (const copy of this.copies().reverse()) {
+      if (!this.tryLoad(copy.raw)) {
+        this.restoredCopy = copy.key
+        return true
+      }
+    }
+    return false
+  }
+
+  /** Load a saved project's text: null when it opened, else why not ('newer', 'missing' or 'broken'). Nothing is saved meanwhile. */
+  tryLoad(raw) {
+    const was = this.unopened
+    // A load that stops halfway must not be saved as it stands.
+    this.unopened = 'loading'
+    try {
+      this.loadProject(JSON.parse(raw))
+      // A docstring kept on a block is written back by a library's part: without it the program would change, as without its blocks.
+      if (this.workspace.getAllBlocks(false).some(docstringUnwritten)) return 'missing'
+      return null
+    } catch (err) {
+      if (!fromNewerVersion(err)) return 'broken'
+      // Blocks this version has, in a library whose part did not load: not a newer version's (blocks/libraries.js).
+      return librariesIn(raw).some((id) => !loadedLibrary(id)) ? 'missing' : 'newer'
+    } finally {
+      this.unopened = was
+    }
+  }
+
+  /** The copies kept, oldest first: [{ key, raw }]. */
+  copies() {
+    const out = []
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i)
+        if (key?.startsWith(COPY_PREFIX)) out.push({ key, raw: localStorage.getItem(key) })
+      }
+    } catch {
+      // storage blocked: no copies to see
+    }
+    return out.sort((a, b) => Number(a.key.slice(COPY_PREFIX.length)) - Number(b.key.slice(COPY_PREFIX.length)))
+  }
+
+  /** Keep a save this version could not open, under a key of its own: true once a copy with this text is stored for sure. */
+  keepCopy(raw) {
+    const copies = this.copies()
+    if (copies.some((c) => c.raw === raw)) return true
+    if (copies.length >= MAX_COPIES) return false
+    let at = Date.now()
+    while (readStorage(COPY_PREFIX + at) !== null) at++
+    try {
+      localStorage.setItem(COPY_PREFIX + at, raw)
+    } catch {
+      // storage full or blocked: the saved project is still there, not written over
+    }
+    // Kept only if it reads back the same.
+    return readStorage(COPY_PREFIX + at) === raw
+  }
+
+  /** Whether a project is saved in this browser. */
+  isSaved() {
+    return readStorage(STORAGE_KEY) !== null
+  }
+
+  /** Let a copy go: only once its program is safe elsewhere. */
+  dropCopy(key) {
+    if (!key.startsWith(COPY_PREFIX)) return
+    try {
+      localStorage.removeItem(key)
+    } catch {
+      // storage blocked: it stays, and is settled again next time
+    }
+  }
+
+  /**
+   * A copy's program as Python, read without touching the canvas: { python,
+   * name, device }, or null where this version cannot open it either.
+   */
+  pythonOfCopy(raw) {
+    const ws = new Blockly.Workspace()
+    try {
+      const project = JSON.parse(raw)
+      // A newer format may hold what this version would drop: the copy waits for a version that knows it.
+      if (Number(project.formatVersion) > PROJECT_FORMAT_VERSION) return null
+      Blockly.serialization.workspaces.load(project.blocks, ws)
+      const device = project.device || this.targetId
+      const python = project.mode === 'text' && typeof project.python === 'string' ? project.python : generatePython(ws, device)
+      return { python, name: cleanProjectName(project.name), device }
+    } catch {
+      return null
+    } finally {
+      ws.dispose()
+    }
+  }
+
+  /** Start over from a saved project no version opens (its copy is kept): saving works again. */
+  startOver() {
+    if (this.unopened !== 'broken' || !this.copyKept) return
+    this.unopened = null
+    this.dispatchEvent(new CustomEvent('startover'))
   }
 
   /** Flash a block red, e.g. when a program throws. */
@@ -352,7 +552,7 @@ export const STARTER_PROJECTS = {
                     DO: {
                       block: {
                         type: 'codeair_take_off',
-                        fields: { HEIGHT: 0.4 },
+                        inputs: { HEIGHT: { shadow: { type: 'math_number', fields: { NUM: 0.4 } } } },
                         next: {
                           block: {
                             type: 'codeair_hover',

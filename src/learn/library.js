@@ -3,13 +3,31 @@
  * this browser (IndexedDB), so a pack opened from a file stays until it is
  * replaced. A pack in two files (docs/mission-packs.md) is kept as its two
  * texts and joined when read.
+ *
+ * A pack a class works in keeps its places and goals apart, under the
+ * student's own prefix (`scopeOf`), so a student in a class never sees
+ * progress made outside it, or by a classmate on the same computer; and its
+ * changes are told to `onChange`, for the class (classroom/classroom.js).
  */
 import { readPack, readRest, joinRest, PackError } from './pack.js'
+import { loadLibraries } from '../blocks/libraries.js'
+import { categoriesOf } from '../blocks/toolbox.js'
 
 const DB = 'opencodebot-learn'
 const PACKS = 'packs' // { id, text, rest? }
 const PLACES = 'places' // { id, mission, step }
 const DONE = 'done' // { key: 'pack/objective', goals: [met?] }
+
+/** A pack, after saying in the console what its palette names that this app leaves out (palette-warnings.js, loaded then). */
+function warned(pack) {
+  if (pack.palette || pack.missions.some((m) => m.palette || m.flow.some((s) => s.palette))) {
+    const named = [pack, ...pack.missions, ...pack.missions.flatMap((m) => m.flow)].flatMap((p) => [...(p.palette?.libraries || []), ...(p.palette?.more || []), ...(p.palette?.only || [])])
+    Promise.all([import('./palette-warnings.js'), loadLibraries(named)])
+      .then(([{ paletteWarnings }]) => paletteWarnings(pack, categoriesOf).forEach((w) => console.warn(`${pack.id}: ${w}`)))
+      .catch(() => {})
+  }
+  return pack
+}
 
 export class Library {
   /**
@@ -18,6 +36,14 @@ export class Library {
    */
   constructor({ words = (text) => text } = {}) {
     this.words = words
+    /** A pack's progress prefix: '' for the student's own, else the class student's. */
+    this.scopeOf = () => ''
+    /** Told { kind: 'goals', pack, item, goals } or { kind: 'place', pack, place } for a pack with a prefix. */
+    this.onChange = null
+  }
+
+  _changed(pack, change) {
+    if (this.scopeOf(pack)) this.onChange?.({ pack, ...change })
   }
 
   /** Every pack kept, joined with its rest where it has one, by title. */
@@ -50,13 +76,19 @@ export class Library {
       if (!entry) throw new PackError([`this is the rest of pack ${rest.id}: open the pack itself first`])
       const pack = joinRest(readPack(this.words(entry.text)), rest)
       await tx(PACKS, 'readwrite', (s) => s.put({ ...entry, rest: text }))
-      return pack
+      return warned(pack)
     }
     const pack = readPack(this.words(text))
     const old = await tx(PACKS, 'readonly', (s) => s.get(pack.id))
     const entry = { id: pack.id, text, ...(old?.rest ? { rest: old.rest } : {}) }
     await tx(PACKS, 'readwrite', (s) => s.put(entry))
-    return this._joined(entry)
+    return warned(await this._joined(entry))
+  }
+
+  /** Whether a pack is kept, and with its rest: { pack, rest } (each true or false). */
+  async kept(id) {
+    const entry = await tx(PACKS, 'readonly', (s) => s.get(id))
+    return { pack: !!entry, rest: !!entry?.rest }
   }
 
   /** A kept pack, with its rest if the rest still follows it. */
@@ -72,40 +104,59 @@ export class Library {
 
   /** Where the student is in a pack: { mission, step }, or null at the pack's start. */
   async place(id) {
-    const p = await tx(PLACES, 'readonly', (s) => s.get(id))
+    const p = await tx(PLACES, 'readonly', (s) => s.get(this.scopeOf(id) + id))
     return p ? { mission: p.mission, step: p.step } : null
   }
 
-  async setPlace(id, place) {
-    await tx(PLACES, 'readwrite', (s) => (place ? s.put({ id, ...place }) : s.delete(id)))
+  /** `quiet`: not told to onChange (progress that came from the class). */
+  async setPlace(id, place, { quiet = false } = {}) {
+    const key = this.scopeOf(id) + id
+    await tx(PLACES, 'readwrite', (s) => (place ? s.put({ ...place, id: key }) : s.delete(key)))
+    if (!quiet && place) this._changed(id, { kind: 'place', place })
   }
 
   /** Which of an objective's goals the student has met: [true, false, ...], or [] if none yet. */
   async goals(packId, objectiveId) {
-    return (await tx(DONE, 'readonly', (s) => s.get(`${packId}/${objectiveId}`)))?.goals ?? []
+    return (await tx(DONE, 'readonly', (s) => s.get(`${this.scopeOf(packId)}${packId}/${objectiveId}`)))?.goals ?? []
   }
 
-  async setGoals(packId, objectiveId, goals) {
-    await tx(DONE, 'readwrite', (s) => s.put({ key: `${packId}/${objectiveId}`, goals }))
+  async setGoals(packId, objectiveId, goals, { quiet = false } = {}) {
+    await tx(DONE, 'readwrite', (s) => s.put({ key: `${this.scopeOf(packId)}${packId}/${objectiveId}`, goals }))
+    if (!quiet && goals?.length) this._changed(packId, { kind: 'goals', item: objectiveId, goals })
   }
 
   /** Whether the student has been in a pack: a place in it, or any goal met. */
   async begun(id) {
     if (await this.place(id)) return true
-    const all = await tx(DONE, 'readonly', (s) => s.getAll(IDBKeyRange.bound(`${id}/`, `${id}/￿`)))
+    const all = await tx(DONE, 'readonly', (s) => s.getAll(this._range(id)))
     return all.some((d) => d.goals?.some?.(Boolean))
   }
 
   /** Start a pack over: its place and every goal met are forgotten (the pack itself, and the student's files, stay). */
   async forget(id) {
-    await tx(PLACES, 'readwrite', (s) => s.delete(id))
-    await tx(DONE, 'readwrite', (s) => s.delete(IDBKeyRange.bound(`${id}/`, `${id}/￿`)))
+    await tx(PLACES, 'readwrite', (s) => s.delete(this.scopeOf(id) + id))
+    await tx(DONE, 'readwrite', (s) => s.delete(this._range(id)))
+  }
+
+  /** Forget every place and goal kept under a prefix (a class student's, as they leave a shared computer). */
+  async forgetScope(prefix) {
+    if (!prefix) return
+    const range = IDBKeyRange.bound(prefix, `${prefix}￿`)
+    await tx(PLACES, 'readwrite', (s) => s.delete(range))
+    await tx(DONE, 'readwrite', (s) => s.delete(range))
+  }
+
+  /** The keys of a pack's goals. */
+  _range(id) {
+    const p = `${this.scopeOf(id)}${id}/`
+    return IDBKeyRange.bound(p, `${p}￿`)
   }
 
   /** Every objective of a pack with all its goals met, by id. */
   async finished(pack) {
-    const all = await tx(DONE, 'readonly', (s) => s.getAll(IDBKeyRange.bound(`${pack.id}/`, `${pack.id}/￿`)))
-    const goalsOf = new Map(all.map((d) => [d.key.slice(pack.id.length + 1), d.goals]))
+    const all = await tx(DONE, 'readonly', (s) => s.getAll(this._range(pack.id)))
+    const skip = this.scopeOf(pack.id).length + pack.id.length + 1
+    const goalsOf = new Map(all.map((d) => [d.key.slice(skip), d.goals]))
     const out = new Set()
     for (const m of pack.missions) {
       for (const s of m.flow) {

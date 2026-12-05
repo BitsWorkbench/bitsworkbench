@@ -44,6 +44,7 @@ await page.evaluate(() => {
 })
 await page.reload({ waitUntil: 'networkidle' })
 await page.waitForFunction(() => !!window.openCodeBot)
+await page.evaluate(() => window.openCodeBot.loadConverter()) // Python to blocks, below (convert/load.js)
 
 /** Open the My blocks category; the flyout's texts and grey blocks. */
 async function openMine() {
@@ -126,6 +127,7 @@ await page.evaluate(() => {
 })
 await page.reload({ waitUntil: 'networkidle' })
 await page.waitForFunction(() => !!window.openCodeBot)
+await page.evaluate(() => window.openCodeBot.loadConverter()) // Python to blocks, below (convert/load.js)
 mine = await openMine()
 check(mine.blocks.length === 1, 'still there after a reload, with a different project open')
 

@@ -43,6 +43,7 @@ const NEED_FOR_LINE = {
   'import radio': 'radio',
   'from colors import *': 'colors',
   'from flight import *': 'flight',
+  'from state_machine import StateMachine': 'state_machine',
   'from songplayer import song_player': 'songplayer',
   'import board': 'board',
   'import digitalio': 'digitalio',
@@ -60,6 +61,21 @@ export function boardOfPython(text) {
 }
 
 export const BANNER = `# Made with ${BRAND.name} 💚 Blocks in, Python out.`
+
+/**
+ * The banner the blocks write, under the product's name today or any past one
+ * (a file saved then still starts with it): "Made with LabBlocks 💚 — blocks
+ * in, Python out." Matched by its words, not the name, so a renamed product
+ * still reads every file it ever wrote.
+ */
+const PAST_BANNER = /^Made with \S+ 💚 (— )?[Bb]locks in, Python out\.$/
+
+/** Comments the blocks write themselves, at the top of every program. */
+export const HEADER_COMMENT = (text) =>
+  text === BANNER.replace(/^# /, '') ||
+  PAST_BANNER.test(text) ||
+  /^Device: /.test(text) ||
+  text === 'Add some blocks and press Run!'
 
 export function generatePython(workspace, targetId) {
   resetNeeds()
@@ -86,6 +102,8 @@ export function generatePython(workspace, targetId) {
   const target = getTarget(targetId)
   if (target) header.push(`# Device: ${target.fullName}`)
   header.push('')
+  // The program's docstring, before any import: a `docstring:` need (blocks/comments.js provideDocstrings).
+  header.push(...[...needs].filter((key) => key.startsWith('docstring:')).map((key) => key.slice('docstring:'.length)))
   header.push(...imports, ...extra.filter((line) => !imports.includes(line)))
   const setup = setupLines(needs)
 
@@ -113,6 +131,7 @@ export function importLines(needs) {
   // inside), as CodeSpace's programs assume: the line is written only when neither is.
   if (needs.has('colors') && !needs.has('codex') && !needs.has('codeair')) lines.push('from colors import *')
   if (needs.has('flight')) lines.push('from flight import *')
+  if (needs.has('state_machine')) lines.push('from state_machine import StateMachine')
   if (needs.has('songplayer')) lines.push('from songplayer import song_player')
   // A MicroPython / CircuitPython board's pins (pins.js).
   if (needs.has('machine_pin') || needs.has('machine_adc')) {
@@ -125,7 +144,9 @@ export function importLines(needs) {
 
 /** The one-time setup lines a set of needs calls for, after the imports. */
 export function setupLines(needs) {
-  return [...(needs.has('motors_enable') ? ['motors.enable(True)'] : []), ...pinSetupLines(needs)]
+  // (Not for a program typed without it, made into blocks: its motors stay as it left them.)
+  const enable = needs.has('motors_enable') && !needs.has('motors_as_typed')
+  return [...(enable ? ['motors.enable(True)'] : []), ...pinSetupLines(needs)]
 }
 
 /**

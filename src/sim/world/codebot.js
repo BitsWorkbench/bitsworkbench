@@ -144,15 +144,18 @@ export const CB3 = {
   humLevel: 0.25,
 }
 
-// The motors' hum: { freq, level } for each motor turning.
+// The motors' hum: { freq, level, speed } for each motor turning, `speed`
+// its share of the motor's free-running speed (src/sim/sound.js plays it).
 export function humVoices(wheel, p = CB3) {
   const voices = []
   for (const w of wheel) {
     const a = Math.abs(w)
     if (a < 0.5) continue
+    const speed = Math.min(1, a / p.motorNoLoad)
     voices.push({
       freq: Math.round((a * p.gearRatio * p.humHarmonic) / (2 * Math.PI) * 10) / 10,
-      level: Math.round(Math.min(1, a / p.motorNoLoad) * p.humLevel * 1000) / 1000,
+      level: Math.round(speed * p.humLevel * 1000) / 1000,
+      speed: Math.round(speed * 1000) / 1000,
     })
   }
   return voices

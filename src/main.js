@@ -9,9 +9,13 @@ import { App } from './ui/app.js'
 import { missingMembers } from './device/device-target.js'
 import { translatePage } from './i18n/index.js'
 import { followNewBuilds } from './ui/new-build.js'
+import { loadLibraries } from './blocks/libraries.js'
+import { librariesKept } from './workspace/libraries.js'
 
-function start() {
+async function start() {
   translatePage()
+  // The libraries the kept program and files use, before the app opens them (blocks/libraries.js).
+  await loadLibraries(librariesKept())
   window.openCodeBot = new App()
   // After the app restored the student's work, so a reload saves that work, not an empty one.
   followNewBuilds({

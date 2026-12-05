@@ -9,8 +9,13 @@
  * typing, and the editor starts from what that box holds, with the same
  * selection, and takes the focus if the box had it. If CodeMirror cannot
  * load (offline, before the app was kept for offline use), the box stays
- * and is the editor.
+ * and is the editor; the next switch to Python tries again.
  */
+import { latePart } from '../ui/late-part.js'
+
+// Retried at a fresh address after a failure (ui/late-part.js).
+const importEditor = latePart(() => import('./python-editor.js'), 'python-editor')
+
 export class LazyPythonEditor {
   /** The same options as PythonEditor's. */
   constructor(parent, options) {
@@ -62,6 +67,11 @@ export class LazyPythonEditor {
     return this.editor ? this.editor.markedLines() : []
   }
 
+  /** Mark the lines with no block again; the editor marks them as it comes in anyway. */
+  markAgain() {
+    this.editor?.markAgain()
+  }
+
   /**
    * Bring CodeMirror in (once; later calls get the same promise). Until it
    * is in, the text box stands in. Resolves to the editor, or null when it
@@ -71,7 +81,7 @@ export class LazyPythonEditor {
     if (this.editor) return Promise.resolve(this.editor)
     if (this._loading) return this._loading
     this._showBox()
-    this._loading = import('./python-editor.js')
+    this._loading = importEditor()
       // No module: the part was gone after a deploy and the page is reloading
       // onto the new build (src/ui/new-build.js), the box's text saved.
       .then((m) => (m ? this._swap(m.PythonEditor) : null))

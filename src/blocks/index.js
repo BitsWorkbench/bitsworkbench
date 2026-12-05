@@ -5,7 +5,7 @@ import 'blockly/blocks'
 // inputs) for plain + and - buttons on the block. Dragging tiny blocks around
 // inside a bubble is where young students and teachers got stuck.
 import '@blockly/block-plus-minus'
-import { pythonGenerator } from 'blockly/python'
+import { pythonGenerator, Order } from 'blockly/python'
 
 // Four spaces, so the code in the Python tab looks like the Python students
 // will go on to write by hand.
@@ -22,6 +22,18 @@ import './codebot.js'
 import './codeair.js'
 import './radio.js'
 import './pins.js'
+// A library's part, when it loads, defines its blocks with these (libraries.js).
+import * as Blockly from 'blockly/core'
+import { defineBlocks, value, body } from './define.js'
+import { need } from './context.js'
+import { provideDocstrings } from './comments.js'
+import { createPlusField } from '@blockly/block-plus-minus/src/field_plus.js'
+import { createMinusField } from '@blockly/block-plus-minus/src/field_minus.js'
+import { addStrings, t } from '../i18n/index.js'
+import { provideLibraryKit } from './libraries.js'
+provideLibraryKit({ defineBlocks, value, body, Order, addStrings, t, Blockly, need, createPlusField, createMinusField, provideDocstrings })
+// Blocks saved by an earlier version load as today's.
+import './upgrade.js'
 
 export { toolboxFor } from './toolbox.js'
 export { cuteTheme } from './theme.js'

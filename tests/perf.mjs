@@ -18,7 +18,7 @@ import path from 'node:path'
 import { chromium } from 'playwright'
 
 const BUDGET = {
-  firstKB: 600,         // first visit, gzip: the app, Blockly, the terminal, fonts
+  firstKB: 1024,        // first visit, gzip: the app, Blockly, the terminal, fonts. A guide, not a dogma (David, Dec 4): under about 1 MB is good, and a longer first load behind the splash is fine; no added complexity to save tens or a few hundred KB
   firstLoadMs: 3000,    // to the page's load event
   simKB: 1400,          // the simulator's start, gzip: MicroPython, the room, the model
   simStartMs: 5000,     // Simulate pressed to ready

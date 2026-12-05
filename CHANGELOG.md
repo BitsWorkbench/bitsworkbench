@@ -7,6 +7,160 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- CodeAIR's camera missions as blocks: a new **📷 Camera** library takes a
+  picture and says when a fresh one is ready; a new **📈 Data pipe** library
+  sends a picture or a value to chart to the data panel, and chooses where
+  the pipe sends them (the data panel, the flight recorder or its log file);
+  a new **💾 SD card** library mounts the card and says whether it is ready.
+  Each loads the first time it is needed, and switches on with **Add a
+  library**, a mission, or Python that uses it. Working with a picture's
+  pixels, and vision models, stay Python.
+- CodeAIR's multitasking missions as blocks: a new **🔀 State machine**
+  library has a **task** hat for what runs every so often and a **state**
+  hat for what the drone does in each state, as it enters, leaves or is sent
+  an event, with blocks to make the machine, run a task every few seconds or
+  once later, run the tasks that are due, add states, start, go to another
+  state now or after a delay, send an event, and show debug messages on the
+  console or in the flight log. It loads the first time it is needed, and
+  switches on with **Add a library**, a mission, or Python that imports
+  `state_machine`. A state or task typed in Python opens as its hat.
+- CodeAIR's later missions as blocks: a new **🧭 Flight** library starts
+  moving or turning at a speed and keeps going while the program carries on,
+  stops and hovers, switches flying on and off, reads the flight
+  controller's sensors (rangers, position, velocity, attitude, gyro and the
+  rest) as a tuple to set several names from, and writes to the flight
+  recorder's log and prints its report. A new **💡 Blue LEDs** library
+  toggles a blue LED and lights several at once from a binary mask. Each
+  loads the first time it is needed, and switches on with **Add a library**,
+  a mission, or Python that uses it. A log keeps the recorder's name the
+  program gives it (`rec.log(...)`), in the flight plan or in a function it
+  calls.
+- The first visit downloads less: turning Python into blocks loads the first
+  time it is needed (showing Python, opening a Python file, opening a pack).
+  Offline before it has loaded, Python stays Python, just as it was typed or
+  saved, and the page says blocks did not load; back online, the same switch
+  makes it blocks.
+- While the blocks are getting ready, the canvas waits read-only and the
+  switch to Python is off, so nothing dragged in or typed then is lost when
+  the program arrives. If that part, or a library, never answers, after 20
+  seconds the program opens as its Python (or, for a library, as a program
+  that did not load) and saving goes on; should it come after all, the next
+  try has it. A library or the Python editor that failed to load offline
+  loads again once back online, with no reload.
+- More of Python as blocks, out of a beginner's way. Logic, Math and Lists
+  each have a **More** drawer: a conditional expression (`a if test else b`);
+  the smaller or larger of two numbers, absolute value, the whole number part,
+  rounding to decimal places, whole-number division (`//`), pi, and sine,
+  cosine and tangent in radians; and a list's item at an index counted from 0
+  as Python counts (`items[0]`), setting one, a copy and emptying a list. A
+  new **🐍 Python extras** library has tuples, setting several names at once
+  (`x, y = 3, 4`), `try`/`except`, `try`/`finally` and `with`. A docstring
+  becomes the comment of its function or of "on start", and is written back
+  as a docstring. Python with any of these now turns into these blocks
+  instead of grey Python blocks. The palette a beginner sees is unchanged,
+  and a program saved before opens as it was.
+- A saved program is never lost when a version cannot open it: one saved by
+  a newer version, still cached in the browser, or one that was cut off. The
+  page keeps a copy, writes nothing (no saving, no files, no Run) and says
+  what to do: reload for the newest version, or start over with the copy
+  kept. A copy a later version opens never goes over newer work: it becomes
+  a file of its own. Every save now carries the blocks' format version, so
+  a later version whose blocks changed is recognised the same way (for
+  contributors: bump it with any block change, see CONTRIBUTING.md). A
+  program file left open with nothing else saved now opens, instead of
+  the starter program going over it.
+- Libraries: blocks that wait out of a beginner's way until something asks
+  for them. The palette a student sees is the same as before, with **Add a
+  library** at its foot; a library added there is a category of its own in
+  blocks and in Python, and stays after a reload. A program switches it on
+  for as long as it uses it: its blocks on the canvas, or its import typed in
+  Python (`import random`), until they are deleted. An import the app writes
+  itself switches nothing on. A mission can switch it on while it is open
+  (a pack's `palette` field, format 2). A library's rarer blocks sit
+  in a **More** drawer at the end of its category. The first library is
+  **Random**: a random number below a number (`random.randrange(10)`), and
+  in its drawer one from a number below another (`random.randrange(1, 7)`).
+  A library's blocks load the first time something needs them, so a first
+  visit carries only its name.
+- More of the Mission Packs' Python opens as blocks. Take off, fly, turn,
+  circle, a NeoPixel, a CodeAIR blue LED, a line sensor reading, a wheel
+  encoder and one motor take a number or a variable in their slot, and still
+  show the same number or dropdown until a student puts something there.
+  Print takes several values with its +; CodeX's print and draw text take a
+  size and read every way the missions write them (`x=20, color=WHITE,
+  scale=3`); `fly.steady()` is the hover block; CodeAIR's buttons write
+  `BTN_0` and `BTN_1`; the flight plan keeps the recorder's name as the
+  program wrote it, and from the palette never takes a name the program
+  uses (`rec2` beside a student's `rec`); light
+  gray and transparent are in the color block; and a value block on a line of
+  its own (`buttons.was_pressed(0)` to clear a press) is a block. Imports a
+  program states before using them stay, even with nothing else in it. A name
+  the program gives its own meaning (`WHITE = RED`, `BTN_0 = 1`) stays its
+  own, a typed program that never turns its motors on still doesn't, and
+  `round()` no longer brings `import math`. Projects saved before open with
+  their numbers and choices as they were.
+- The simulated CodeAIR no longer sinks into the floor: dropped or held
+  tipped, it lands on the edge of a prop guard and tips down flat, and level
+  it stands on its battery cage's feet instead of a few millimetres into the
+  floor.
+- The simulated CodeAIR's motors, prop-guard cups and propeller hubs are
+  round again, not six-sided, and the model shades smooth.
+- A new version that changes a simulator room (CodeX's garden, say) shows
+  it after Update, as it does everything else: no more hard reload to see it.
+- In the simulator, CodeAIR's `pipe.ping()` is answered, so
+  `recorder.print_report()` prints the last flight's log, as it does on a
+  CodeAIR plugged into the page.
+- The simulator's bar is simpler: CodeX opens with its on-screen buttons
+  hidden (the bar's button shows them), the simulation speed menu is gone
+  from every board's bar for now, and the settings panel opens over
+  everything else on the view.
+- The simulated CodeX now stands upright, its screen facing you, and its
+  accelerometer reads that way (+1 g on y), in front of a softly blurred
+  garden so the board stands out. Three buttons under the view show or hide
+  its controls over it: rotation (a slider and an editable angle, to tenths
+  of a degree, for each of its own axes, with its axes drawn from the
+  accelerometer chip while it shows), ambient light (which the light sensor
+  reads, and which visibly lights the scene), and its buttons (the arrow keys
+  and A and B on the keyboard work too). The screen-only view has a display
+  icon.
+- A lit LED's or NeoPixel's glow in the simulator stays on the light,
+  facing out of the board: no line cuts across it as the camera turns, and
+  none of it shows behind the board.
+- The simulated CodeAIR can be moved by hand from the keyboard too: with the
+  move button on, the arrow keys and Page Up and Page Down slide and lift it
+  (or the reflector card), Shift with them turns and tips it, and Home sets
+  it level.
+- A Data tab beside the terminal shows what a program sends through CodeAIR's
+  data pipe, from a real CodeAIR on USB or a simulated board: live charts
+  (a line per series, the last five seconds or the whole run, saved as a
+  spreadsheet), pictures such as camera frames (the newest large, the ones
+  before in a strip, saved as PNG) and messages. It appears, open, the first
+  time data comes; after that a dot says new data came. With the side made
+  wide enough, the terminal and the data can sit side by side.
+- The simulated CodeAIR has its camera: the camera button in the simulator's
+  bar shows what it sees in a corner of the view, live, looking straight
+  down from under the drone's nose as the real one does.
+- In the simulator, CodeAIR's `camera.take()` returns a real picture of
+  what is under the drone, 160 x 120 in colour or grey, as the device's does,
+  so `pipe.image(camera.take())` and CodeSpace's line-following and
+  colour-tracking lessons work: `frame[x, y]`, `displayio.Bitmap`, and
+  `img_utils.detect_color_blob` and `save_bitmap_file`.
+- The simulated CodeAIR can be picked up: a move button in the simulator's
+  bar shows arrows to slide and lift it and rings to turn and tip it, big
+  enough for a finger on a phone or Chromebook. A card button puts a
+  reflector card in front of it for its rangefinders to see, which the same
+  handles move. Turned off, the drone is let go and settles on the floor.
+- A simulated CodeAIR's `pipe.chart()`, `pipe.text()` and `pipe.image()` no
+  longer print scrambled characters in the terminal: they send the same data
+  a real CodeAIR does, ready for a data panel. The simulated CodeX and CodeBot
+  can send it too, with CodeAIR's `embedded_data` module.
+- A simulated CodeAIR's sensors read as the drone's own flight firmware
+  reports them: the gyroscope's raw counts and the flow sensor's axes have the
+  drone's signs, each ranger reads at its own rate, the magnetometer reads 0
+  (CodeAIR has none working), and the barometer works out its height as the
+  firmware does. Its battery sags while the motors run and runs down as it
+  flies. The motor test (`set_param('motorPowerSet.enable', 1)`) spins each
+  motor at the power set, and it is heard.
 - A simulated CodeBot that drives into a wall at 50% power or more no longer
   stops dead: its wheels slip and keep spinning, a little slower, as a real
   one's do on a school's floors (below that they stall). Its encoders count

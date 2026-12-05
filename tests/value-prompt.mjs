@@ -117,6 +117,42 @@ const value = (page) => page.evaluate(() => window.openCodeBot.workspace.workspa
   await context.close()
 }
 
+// A phone's tap as Android Chrome sends it: touch start, touch end, then a
+// click at the same spot, by which time the prompt is up. With the value under
+// where Cancel appears, that click must not close the prompt.
+{
+  console.log('Pixel 7, the tap\'s own click')
+  const { context, page } = await open(devices['Pixel 7'])
+  const cdp = await context.newCDPSession(page)
+  const tap = async (x, y) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+  const field = page.locator('.blocklyEditableField', { hasText: /^50$/ }).first()
+  await field.tap()
+  await page.waitForSelector('dialog.value-prompt[open]', { timeout: 5000 })
+  const cancel = await page.locator('dialog.value-prompt button[value=cancel]').boundingBox()
+  await page.click('dialog.value-prompt button[value=cancel]')
+  await page.waitForFunction(() => !document.querySelector('dialog.value-prompt'), null, { timeout: 3000 })
+  // move the block so the value sits where Cancel was
+  const at = await field.boundingBox()
+  await page.evaluate(({ dx, dy }) => {
+    const ws = window.openCodeBot.workspace.workspace
+    const block = ws.getAllBlocks(false).find((b) => b.inputList.some((i) => i.fieldRow.some((f) => f.getText() === '50')))
+    block.getRootBlock().moveBy(dx / ws.scale, dy / ws.scale)
+  }, { dx: cancel.x + cancel.width / 2 - (at.x + at.width / 2), dy: cancel.y + cancel.height / 2 - (at.y + at.height / 2) })
+  const now = await field.boundingBox()
+  await tap(now.x + now.width / 2, now.y + now.height / 2)
+  await page.waitForTimeout(600)
+  check(!!(await page.$('dialog.value-prompt[open]')), 'the tap that opens the prompt does not also press Cancel')
+  await page.fill('dialog.value-prompt input', '75')
+  const ok = await page.locator('dialog.value-prompt button[value=ok]').boundingBox()
+  await tap(ok.x + ok.width / 2, ok.y + ok.height / 2)
+  await page.waitForFunction(() => !document.querySelector('dialog.value-prompt'), null, { timeout: 3000 }).catch(() => {})
+  check((await value(page)) === '75', `a tap on OK still sets the value (${await value(page)})`)
+  await context.close()
+}
+
 // A Chromebook: Blockly edits the value in place, as before.
 {
   console.log('Chromebook 1366x768')

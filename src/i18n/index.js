@@ -24,10 +24,16 @@ import en from './en.js'
 /**
  * The languages a person can pick, each with its name for itself. Here rather
  * than in the tables, so the menu can offer a language without loading it.
+ * `soon`: on the way, shown in the welcome's menu but not yet to be picked;
+ * one is ready once its table is written and in LOAD, and `soon` comes off.
  */
 const OFFERED = {
   en: { name: 'English' },
   es: { name: 'Español' },
+  fr: { name: 'Français', soon: true },
+  pt: { name: 'Português', soon: true },
+  zh: { name: '中文', soon: true },
+  vi: { name: 'Tiếng Việt', soon: true },
 }
 // A table other than English loads only when it is the language in use: the
 // first visit has a download budget (tests/lazy-parts.mjs).
@@ -36,7 +42,9 @@ const SAVED = 'opencodebot.lang.v1'
 export const PSEUDO = 'en-XA'
 
 /** The languages a person can pick, each named in its own language. */
-export const LANGUAGES = Object.keys(OFFERED)
+export const LANGUAGES = Object.keys(OFFERED).filter((lang) => !OFFERED[lang].soon)
+/** The languages on the way, shown but not yet to be picked. */
+export const SOON_LANGUAGES = Object.keys(OFFERED).filter((lang) => OFFERED[lang].soon)
 export const language = pick()
 const table = await load(language)
 
@@ -53,6 +61,15 @@ async function load(lang) {
 const plural = new Intl.PluralRules(language)
 const number = new Intl.NumberFormat(language)
 const list = new Intl.ListFormat(language, { type: 'conjunction' })
+
+/**
+ * A library's words, added when its part loads (blocks/libraries.js):
+ * { en: { key: text }, es: { ... } }, one table per language, as en.js and es.js.
+ */
+export function addStrings(tables) {
+  Object.assign(en, tables.en)
+  if (table !== en) Object.assign(table, tables[language] || {})
+}
 
 /** A language's own name for itself: "Español". */
 export function languageName(lang) {
@@ -81,9 +98,9 @@ function pick() {
   for (const tag of wanted) {
     if (!tag) continue
     if (tag === PSEUDO) return tag
-    if (OFFERED[tag]) return tag
+    if (LANGUAGES.includes(tag)) return tag
     const base = tag.split('-')[0]
-    if (OFFERED[base]) return base
+    if (LANGUAGES.includes(base)) return base
   }
   return 'en'
 }

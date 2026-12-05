@@ -1,0 +1,84 @@
+name: Preview cleanup
+
+# A pull request's preview channel (ci.yml, preview: pr<number>-<branch>)
+# goes when the pull request closes, merged or not. Firebase Hosting allows a
+# site 50 channels, and a channel otherwise stays its week whether or not its
+# pull request is still open; with many pull requests a week, new previews
+# were refused. Run by hand, it sweeps the channels of every pull request
+# that is closed (one a failed run left behind).
+on:
+  pull_request:
+    types: [closed]
+  workflow_dispatch:
+
+concurrency:
+  group: preview-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    # As the preview: Firia's own repository, Firebase set up, and a branch of
+    # it (a fork's pull request has no preview, and gets no secrets).
+    if: github.repository == 'BitsWorkbench/bitsworkbench' && vars.FIREBASE_PROJECT_ID != '' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      PROJECT: ${{ vars.FIREBASE_PROJECT_ID }}
+      PR: ${{ github.event.pull_request.number }}
+      GH_TOKEN: ${{ github.token }}
+      FIREBASE_TOOLS: firebase-tools@15.36.0
+    steps:
+      # firebase-tools' channel commands refuse to run outside a Firebase app
+      # directory ("could not locate firebase.json"), so the job needs that
+      # file, and only that file.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: firebase.json
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Sign in as the deploy's service account
+        env:
+          SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          key="$RUNNER_TEMP/service-account.json"
+          printf '%s' "$SERVICE_ACCOUNT" > "$key"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$key" >> "$GITHUB_ENV"
+
+      - name: Delete the closed pull requests' channels
+        run: |
+          # With --json, firebase-tools writes its error to stdout too: show it.
+          if ! npx --yes "$FIREBASE_TOOLS" hosting:channel:list --project "$PROJECT" --json > channels.json; then
+            cat channels.json; exit 1
+          fi
+          # Each channel's id, the last part of its name (projects/../channels/<id>).
+          node -e '
+            const r = JSON.parse(require("fs").readFileSync("channels.json", "utf8"))
+            for (const c of r.result?.channels ?? []) console.log(c.name.split("/").pop())
+          ' > ids.txt
+          if [ -n "$PR" ]; then
+            closed="$PR"
+          else
+            closed=$(gh pr list -R "$GITHUB_REPOSITORY" --state closed --limit 1000 --json number --jq '.[].number')
+          fi
+          deleted=0
+          while read -r id; do
+            n=$(printf '%s' "$id" | sed -n 's/^pr\([0-9][0-9]*\)-.*/\1/p')
+            [ -n "$n" ] || continue
+            if printf '%s\n' $closed | grep -qx "$n"; then
+              echo "Deleting $id (pull request $n is closed)"
+              npx --yes "$FIREBASE_TOOLS" hosting:channel:delete "$id" --project "$PROJECT" --force
+              deleted=$((deleted + 1))
+            fi
+          done < ids.txt
+          echo "Deleted $deleted of $(wc -l < ids.txt) channels."
+
+      - name: Forget the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/service-account.json"

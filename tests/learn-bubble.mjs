@@ -71,11 +71,13 @@ for (const [size, device, touch] of SIZES) {
       sessionStorage.setItem('bubble', '1')
       localStorage.clear()
       localStorage.setItem('opencodebot.welcome.v1', 'off')
+      localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
       localStorage.setItem('opencodebot.device.v1', board)
       localStorage.setItem('opencodebot.learn.runOn.v1', JSON.stringify({ [id]: 'sim' }))
     }, [pack.board, pack.id])
     await page.goto(BASE, { waitUntil: 'networkidle' })
     await page.waitForFunction(() => !!window.openCodeBot)
+    await page.evaluate(() => window.openCodeBot.loadConverter()) // Python to blocks, below (convert/load.js)
     const cdp = touch ? await context.newCDPSession(page) : null
 
     /** A press, a slow drag and a release: a finger on the phone, the mouse on the Chromebook; `halfway` runs with the hand at the end, still down. */

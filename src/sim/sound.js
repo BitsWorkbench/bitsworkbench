@@ -2,14 +2,15 @@
 // snapshots the world sends. Four buses, each with its own gain from the
 // settings panel (settings.js), into one output:
 //
-//   motors   CodeAIR's rotor whine, CodeBot's gearmotor hum (`whine` voices)
+//   motors   CodeAIR's rotor whine, CodeBot's gearmotors (`whine` voices)
 //   speaker  the board's speaker and audio (`sound`, or `tone`)
 //   effects  knocks: a CodeAIR's frame clattering on the floor, a body
 //            thumping into a wall or a box (`hits`, world/hits.js)
 //   music    a room's music track, looped, where the room has one
 //
 // Every sound here is synthesized (oscillators and filtered noise); the only
-// recorded audio is a room's music and a CodeX's own sound files. Created on the click that starts the
+// recorded audio is a room's music, a CodeX's own sound files and CodeBot's
+// gearmotors (`gearmotor`). Created on the click that starts the
 // simulator, which browsers require before they make sound. Headless runs
 // never make one: they are silent.
 import { settings, BUSES } from './settings.js'
@@ -20,6 +21,11 @@ const WAVES = ['sine', 'square', 'sawtooth', 'triangle', 'square', 'sine', 'sawt
 // had before it had sliders; 100 is a little louder.
 const TRIM = { motors: 1.8 / 0.49, speaker: 1 / 0.64, effects: 1 / 0.49, music: 0.5 / 0.25 }
 const OUT = 0.08
+
+// CodeBot's gearmotors, recorded (Firia Labs' own, from BotSim; sim/assets/LICENSE), and
+// the recording's gain: as loud as the synthesized whine it replaced, at full speed.
+const GEARMOTOR_URL = new URL('../../sim/assets/codebot/gearmotor.wav', import.meta.url).href
+const GEARMOTOR_GAIN = 8
 
 export class Speaker {
   constructor() {
@@ -65,7 +71,11 @@ export class Speaker {
     if (!this.ctx || !d) return
     this.play(d.sound ?? (d.tone ? [{ freq: d.tone, wave: 1, level: 1 }] : []))
     this.clips(d.clips ?? [])
-    this.whine(d.whine ?? [])
+    if (d.kind === 'codebot') this.gearmotor(d.whine ?? [])
+    else {
+      this.motor?.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02)
+      this.whine(d.whine ?? [])
+    }
     this.knocks(d.hits ?? [])
   }
 
@@ -123,6 +133,46 @@ export class Speaker {
         }))
     }
     return this.recordings.get(name)
+  }
+
+  // CodeBot's gearmotors: { speed } for each one turning (world/codebot.js).
+  // They play the recording BotSim, Firia Labs' earlier simulator, plays for
+  // a CodeBot (sim/assets/codebot/gearmotor.wav), looped, faster and louder
+  // as the faster wheel turns, as BotSim has it: from 0.4 to 0.8 of the
+  // recording's own speed, 0.7 to 1.3 of its level. Until the recording is
+  // decoded, or if it cannot be, the synthesized whine stands in.
+  gearmotor(voices) {
+    const buffer = this._gearmotorSound()
+    if (!buffer) return this.whine(voices)
+    if (this.rotors.some((r) => r.on)) this.whine([])
+    const t = this.ctx.currentTime
+    if (!this.motor) {
+      if (!voices.length) return
+      const source = this.ctx.createBufferSource()
+      source.buffer = buffer
+      source.loop = true
+      const gain = this.ctx.createGain()
+      gain.gain.value = 0
+      source.connect(gain).connect(this.bus.motors)
+      source.start()
+      this.motor = { source, gain }
+    }
+    const speed = voices.reduce((most, v) => Math.max(most, v.speed ?? 0), 0)
+    if (speed > 0) this.motor.source.playbackRate.setTargetAtTime(0.4 + 0.4 * speed, t, 0.02)
+    this.motor.gain.gain.setTargetAtTime(speed > 0 ? GEARMOTOR_GAIN * (0.7 + 0.6 * speed) : 0, t, 0.02)
+  }
+
+  // The gearmotors' recording, decoded: null until it is (fetched once).
+  _gearmotorSound() {
+    if (this.gearmotorSound === undefined) {
+      this.gearmotorSound = null
+      fetch(GEARMOTOR_URL)
+        .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(`${res.status}`))))
+        .then((data) => this.ctx.decodeAudioData(data))
+        .then((buffer) => (this.gearmotorSound = buffer))
+        .catch((err) => console.warn('sound gearmotor', err))
+    }
+    return this.gearmotorSound
   }
 
   // The motors: { freq, level } for each one turning, as the frames bring

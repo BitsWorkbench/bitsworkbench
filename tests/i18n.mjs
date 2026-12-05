@@ -34,8 +34,18 @@ test('an Html key escapes its placeholders', () => {
 test('a missing key shows as itself', () => assert.equal(t('no.such.key'), 'no.such.key'))
 test('a list joins as the language does', () => assert.equal(listOf(['CodeX', 'CodeAIR']), 'CodeX and CodeAIR'))
 
-// Every literal key passed to t() in src/ is in en.js (keys built at run time,
-// such as `status.${state}`, are listed by hand below).
+// A part that loads on demand (src/blocks/libraries.js) brings its own words.
+const { LIBRARIES, DRAWERS } = await import('../src/blocks/libraries.js')
+const PARTS = [...LIBRARIES, ...DRAWERS]
+const partWords = {}
+for (const part of PARTS) {
+  const file = /import\('\.\/(libraries\/[\w-]+\.js)'\)/.exec(String(part.load))?.[1]
+  if (file) partWords[path.join('src', 'blocks', file)] = (await part.load()).strings?.en || {}
+}
+
+// Every literal key passed to t() in src/ is in en.js, or in the words of the
+// part it is in (keys built at run time, such as `status.${state}`, are listed
+// by hand below).
 test('every key the code uses is in English', () => {
   const missing = []
   const walk = (dir) => {
@@ -46,7 +56,7 @@ test('every key the code uses is in English', () => {
       }
       else if (/\.(js|html)$/.test(f.name)) {
         const src = fs.readFileSync(p, 'utf8')
-        for (const m of src.matchAll(/\b(?:t|tHtml|msg)\('([\w.]+)'/g)) if (!(m[1] in en)) missing.push(`${p}: ${m[1]}`)
+        for (const m of src.matchAll(/\b(?:t|tHtml|msg)\('([\w.]+)'/g)) if (!(m[1] in en) && !(m[1] in (partWords[p] || {}))) missing.push(`${p}: ${m[1]}`)
         for (const m of src.matchAll(/data-i18n(?:-html)?="([\w.]+)"/g)) if (!(m[1] in en)) missing.push(`${p}: ${m[1]}`)
         for (const m of src.matchAll(/data-i18n-attr="([^"]+)"/g)) {
           for (const pair of m[1].split(';')) {
@@ -79,6 +89,8 @@ test('every key the code uses is in English', () => {
     ...['low', 'medium', 'high', 'ultra'].map((l) => `settings.level.${l}`),
     'music.creditKidFears',
     'example.remote', 'example.listener', 'example.codeairRemote', 'example.xfly', 'example.lights',
+    // The class service's refusals (classroom/ui.js, ERROR_CODES).
+    ...['door_closed', 'not_found', 'rate_limited', 'not_on_roster', 'pin_required', 'pin_wrong', 'session_expired', 'offline', 'unavailable', 'statement_timeout', 'invalid_request', 'invalid_params', 'not_allowed', 'no_such_endpoint', 'no_such_pack', 'not_open', 'endpoint_failed', 'too_large', 'path_too_long', 'bad_pack', 'other'].map((c) => `classroom.error.${c}`),
   ]
   for (const k of built) if (!(k in en)) missing.push(k)
   assert.deepEqual(missing, [])
@@ -88,7 +100,8 @@ test('every key the code uses is in English', () => {
 // (src/blocks/define.js fills them in by type).
 test('every block has its words, and every block string has a block', () => {
   const types = new Set()
-  for (const f of fs.readdirSync('src/blocks')) {
+  // A library's blocks are in libraries/, with their words in their part (checked below).
+  for (const f of fs.readdirSync('src/blocks').filter((f) => f.endsWith('.js'))) {
     for (const m of fs.readFileSync(path.join('src/blocks', f), 'utf8').matchAll(/^ {6}type: '(\w+)',$/gm)) types.add(m[1])
   }
   assert.ok(types.size > 50, `found ${types.size} block types`)
@@ -107,6 +120,28 @@ const marks = (v) =>
     .map((m) => m[0])
     .sort()
     .join(' ')
+
+// A library's blocks carry their own words, in its part (src/blocks/libraries.js), as do
+// the default categories' drawers': each block its words in English and in each
+// language, and no word for a block it has not.
+for (const lib of PARTS) {
+  test(`part ${lib.id}: its name, and its blocks' words in its part`, async () => {
+    if (lib.name) assert.ok(lib.name in en && `${lib.name}.about` in en, `${lib.name} and ${lib.name}.about in en.js`)
+    // (Blockly's own blocks in a drawer, logic_ternary, have Blockly's words.)
+    const own = lib.blocks.filter((type) => /^ocb_|^random_/.test(type))
+    const { strings } = await lib.load()
+    const keys = (table) => Object.keys(table || {})
+    const wanted = own.flatMap((type) => [`block.${type}.message0`, `block.${type}.tooltip`])
+    assert.deepEqual(wanted.filter((k) => !(k in strings.en)), [], 'its blocks with no words in English')
+    assert.deepEqual(keys(strings.en).filter((k) => !lib.blocks.includes(k.split('.')[1])), [], 'words for blocks it has not')
+    for (const lang of LANGUAGES.filter((l) => l !== 'en')) {
+      assert.deepEqual(keys(strings[lang]).filter((k) => !(k in strings.en)), [], `${lang}: keys English has not`)
+      assert.deepEqual(wanted.filter((k) => !(k in (strings[lang] || {}))), [], `${lang}: its blocks with no words`)
+      assert.deepEqual(keys(strings[lang]).filter((k) => marks(strings[lang][k]) !== marks(strings.en[k])), [], `${lang}: the same placeholders as English`)
+    }
+    assert.ok(!JSON.stringify(strings).includes('\u2014'), 'no em dashes')
+  })
+}
 for (const lang of LANGUAGES.filter((l) => l !== 'en')) {
   const table = (await import(`../src/i18n/${lang}.js`)).default
   test(`${lang}: every key is one English has`, () => {

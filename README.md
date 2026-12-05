@@ -148,7 +148,15 @@ npm run preview  # serve dist/ locally
   every room, the boards page) recording every request, from the page, its
   workers and its service worker, and fails on any that goes anywhere but the
   site the app came from. About promises nothing leaves the browser; this
-  keeps that true.
+  keeps that true. It also checks a build with a Classroom address: nothing
+  goes to the class service until a student joins, and then only there.
+- **`tests/classroom.mjs`**: joining a class against a small class service
+  of the tests' own (`tests/fixtures/classroom-server.mjs`, never shipped):
+  a wrong code, a name, a PIN wrong then right, assignments and feedback,
+  class files saved on a pause and on Run under the write limit, progress
+  joined from the class, packs by ETag, the outbox offline and after a
+  lapsed session, and a shared computer keeping nothing of one student for
+  the next.
 - **`tests/examples.mjs`**: opens every starter project from Learn, in
   English and Spanish, checks it is a tidy block program for its board with a
   goal, turns its Python back into blocks without losing a line, and runs its
@@ -208,9 +216,16 @@ Firia's copy is at **https://bitsworkbench.org/**, on Firebase Hosting (a
 custom domain on the site that also answers at
 https://firialabs-open-editor.web.app/). `.github/workflows/deploy.yml` builds, tests and publishes the tested
 bundle there on every merge to `main` (always `main`'s newest commit: a run
-that finds `main` has moved on leaves publishing to the run behind it), and CI gives each pull request from a
+that finds `main` has moved on leaves publishing to the run behind it). With
+the repository variable `FAST_DEPLOY` set to `true` it publishes first, after
+a seconds-long check that the bundle is whole (`tests/built-site.mjs`), and runs
+the whole suite on the live commit afterwards: a fix is live in about a
+minute, and a failure turns the run red and says so in its summary. Unset, or
+anything else, and it tests before publishing. CI gives each pull request from a
 branch of this repository a preview address, posted on the pull request and
-kept a week. Both run only in `BitsWorkbench/bitsworkbench`, so a fork never tries to
+kept a week, or until the pull request closes (`preview-cleanup.yml`, which
+also sweeps every closed pull request's channel when run by hand: Firebase
+allows a site 50). Both run only in `BitsWorkbench/bitsworkbench`, so a fork never tries to
 deploy as Firia, and only once the repository has:
 
 1. **The project's id** in the repository variable `FIREBASE_PROJECT_ID`
@@ -218,6 +233,31 @@ deploy as Firia, and only once the repository has:
 2. **A service account** with the *Firebase Hosting Admin* role, its JSON key
    in the repository secret `FIREBASE_SERVICE_ACCOUNT`. The key lives only
    there, never in a file in the repository.
+
+### A build for a class service
+
+A class service (BitsWorkbench Classroom, or any service with the same
+student API) lets students join a class: they type the class code, tap their
+name (and enter a PIN if the class has them), see their assignments and their
+teacher's feedback, raise a hand, and their class work and progress save to
+the class. The open build has none of this: it shows no Join and talks to no
+one. A build for a class service names its student API when it is built:
+
+```bash
+VITE_CLASSROOM_URL=https://classroom.example.org/client/v1 npm run build
+```
+
+The address is fixed at build time, never set at run time, so no link or
+setting can send a student's work anywhere else; and the app makes no request
+there until a student joins. The service must allow the site's origin (CORS).
+A class file's save names the version it goes over (`base`, the file's
+`updated_at` as the service sent it), and the service keeps it only over that
+version, answering `row_count` 1 or 0; so work saved since on another
+computer is never overwritten, and this computer's copy is kept beside it as
+"name (from this computer)".
+The code is in `src/classroom/` (the student API, the outbox of unsent writes,
+joining and My class) and `src/files/class-store.js` (My class in the files
+panel).
 
 ## How it works
 

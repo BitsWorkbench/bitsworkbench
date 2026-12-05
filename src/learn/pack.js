@@ -7,8 +7,16 @@ import { tree } from '../convert/tree.js'
 import { riskyRegex } from './regex.js'
 import { BRAND } from '../brand.js'
 import { CAMERA_MODES } from '../sim/kinds.js'
+import { libraryOf } from '../blocks/libraries.js'
 
-export const FORMAT = 1
+/**
+ * The newest format this build reads. A pack says the format it is written
+ * in, and a pack in a newer one is refused with "needs a newer" by builds
+ * before it, rather than with a field they do not know. 2 added `palette`.
+ */
+export const FORMAT = 2
+/** The format each later field needs, for a pack that says an older one. */
+const SINCE = { palette: 2 }
 export const BOARDS = ['codebot', 'codex', 'codeair']
 export const SECTIONS = ['Blocks', 'Python', 'Concept', 'Caution', 'Peek', 'Remix', 'Run', 'Debug', 'Touch', 'ConsoleData', 'CheckTheTrek']
 export const EVENTS = ['edited', 'file-created', 'trek-used', 'stepped', 'switched', 'orbit', 'palette']
@@ -32,7 +40,7 @@ export class PackError extends Error {
 /** A pack file's text, as a pack. Objectives get their board and xp filled in. */
 export function readPack(text) {
   const raw = parse(text)
-  const c = new Checker()
+  const c = new Checker(raw?.format)
   c.fields(raw, '', {
     format: c.format,
     id: c.text,
@@ -45,6 +53,7 @@ export function readPack(text) {
     runs: [(v, at) => c.oneOf(v, at, ['sim', 'usb']), false],
     avatar: [c.asset, false],
     assets: [c.assets, false],
+    palette: [c.palette, false],
     missions: (v, at) => c.list(v, at, c.mission),
   })
   // Images are checked once every asset name is known.
@@ -56,7 +65,7 @@ export function readPack(text) {
 /** The second file of a split pack: its id, the mission it continues after, its missions. */
 export function readRest(text) {
   const raw = parse(text)
-  const c = new Checker()
+  const c = new Checker(raw?.format)
   c.fields(raw, '', {
     format: c.format,
     id: c.text,
@@ -84,7 +93,7 @@ export function joinRest(pack, rest) {
   allIds(joined).forEach(([id, at]) => (seen.has(id) ? problems.push(`${at}: id ${id} is also at ${seen.get(id)}`) : seen.set(id, at)))
   if (problems.length) throw new PackError(problems)
   // The rest's Markdown may use the pack's images and its own; it was checked without them.
-  const c = new Checker()
+  const c = new Checker(rest.format)
   c.assetNames = new Set(Object.keys(assets))
   rest.missions.forEach((m, i) => c.mission(m, `missions[${pack.missions.length + i}]`))
   c.finish()
@@ -105,7 +114,9 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const IMAGE = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/
 
 class Checker {
-  constructor() {
+  /** `version`: the format the pack says it is written in. */
+  constructor(version) {
+    this.version = version
     this.problems = []
     this.ids = new Map()
     this.images = [] // [name, at]: checked in finish(), once the assets are known
@@ -258,7 +269,24 @@ class Checker {
       overview: [this.md, false],
       complete: [this.md, false],
       avatar: [this.asset, false],
+      palette: [this.palette, false],
       flow: (f, where) => this.list(f, where, this.step),
+    })
+  }
+
+  /**
+   * What the palette shows: libraries switched on, "more" drawers open, and
+   * perhaps only some categories. Ids are text here; whether the app knows a
+   * library is a warning, not an error (palette-warnings.js), so a pack and the app
+   * can move separately.
+   */
+  palette(v, at) {
+    if (Number.isInteger(this.version) && this.version < SINCE.palette) this.problem(at, `needs format ${SINCE.palette} or later (the pack says ${this.version})`)
+    const ids = (min) => (l, where) => this.list(l, where, this.text, { min })
+    this.fields(v, at, {
+      libraries: [ids(0), false],
+      more: [ids(0), false],
+      only: [(o, where) => o === null || ids(1)(o, where), false],
     })
   }
 
@@ -286,6 +314,7 @@ class Checker {
       complete: [this.md, false],
       blocks: [this.yes, false],
       sim: [this.sim, false],
+      palette: [this.palette, false],
     })
     if (Array.isArray(v.hints) && v.hints.length > 3) this.problem(`${at}.hints`, 'three at most')
   }
@@ -323,6 +352,7 @@ class Checker {
       solution: [this.python, false],
       complete: [this.md, false],
       sim: [this.sim, false],
+      palette: [this.palette, false],
     })
   }
 
@@ -331,6 +361,7 @@ class Checker {
       id: this.id,
       title: this.text,
       code: [this.python, false],
+      pyCode: [this.python, false],
       fresh: [this.yes, false],
       file: [this.pyFile, false],
       steps: (s, where) => this.list(s, where, this.journeyStep),
@@ -349,7 +380,7 @@ class Checker {
             ask: this.md,
             answers: (a, where) => this.list(a, where, (answer, w) => this.fields(answer, w, { a: this.md, correct: [this.yes, false] }), { min: 2 }),
           }
-        : { say: this.md, point: [this.place, false], palette: [this.text, false], to: [this.place, false], pyTo: [this.place, false], do: [this.check, false] }),
+        : { say: this.md, point: [this.place, false], also: [(a, where) => this.list(a, where, (p, w) => this.place(p, w)), false], palette: [this.text, false], to: [this.place, false], pyTo: [this.place, false], do: [this.check, false] }),
       goal: [this.md, false],
       cheer: [this.md, false],
       hints: [(h, where) => this.list(h, where, this.md, { min: 0 }), false],
@@ -453,7 +484,7 @@ function allIds(pack) {
 }
 
 /** Fields that hold code, checks or names of things, where `{app}` is left as written. */
-const NOT_WORDS = new Set(['id', 'board', 'code', 'solution', 'python', 'check', 'assets', 'avatar', 'sim', 'format', 'continues', 'do', 'point', 'palette', 'to', 'pyTo', 'fx', 'mode', 'card', 'part'])
+const NOT_WORDS = new Set(['id', 'board', 'code', 'pyCode', 'solution', 'python', 'check', 'assets', 'avatar', 'sim', 'format', 'continues', 'do', 'point', 'also', 'palette', 'to', 'pyTo', 'fx', 'mode', 'card', 'part'])
 
 /**
  * The pack's words with `{app}` as the product's name (src/brand.js): titles,
@@ -466,6 +497,19 @@ export function named(value, key = '') {
   if (Array.isArray(value)) return value.map((v) => named(v))
   if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, named(v, k)]))
   return value
+}
+
+/**
+ * The palette while a mission's step is open: the pack's, the mission's and
+ * the step's libraries and open drawers together; `only` the nearest one
+ * given (the step's, else the mission's, else the pack's). Null when none says.
+ */
+export function missionPalette(pack, mission, step) {
+  const layers = [pack?.palette, mission?.palette, step?.palette].filter(Boolean)
+  if (!layers.length) return null
+  const union = (key) => [...new Set(layers.flatMap((p) => p[key] || []))]
+  const only = layers.reduce((o, p) => (p.only !== undefined ? p.only : o), null)
+  return { libraries: union('libraries'), more: union('more'), only }
 }
 
 function withDefaults(raw) {

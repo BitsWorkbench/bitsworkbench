@@ -7,8 +7,10 @@
 //      run { source, seed, stepFirst } | stop | pause | resume | step | stepLine
 //      speed { value } | input { what: 'button', n, down } | reset
 //      stdin { text }   (keys typed at the terminal: the REPL between programs)
+//      camera { id, px }   (a frame CodeAIR's camera asked for, drawn; px null if not)
 // out: ready { snapshot, course, vm } | course { course } (its shape, to draw)
 //      frame { snapshot } | output { bytes }
+//      camera { id, w, h, gray, snapshot }   (draw this frame for CodeAIR's camera)
 //      state { state, line } (line: main.py's, when paused) | done { result } | error { message }
 import { loadMicroPython } from './mp/micropython.mjs'
 import { Engine } from './engine.js'
@@ -20,6 +22,7 @@ import { sounds as CODEX_SOUNDS } from 'virtual:codex-sounds'
 import { files as FLIGHT_FILES } from 'virtual:sim-flight'
 import { BroadcastAir } from './broadcast-air.js'
 import { layCourse, courseShape } from '../world/courses.js'
+import { simAssetUrl } from '../asset-url.js'
 
 // MicroPython: the JSPI build, bundled with this worker; or, where the page
 // found no JSPI (src/sim/support.js), the Asyncify build, fetched only then.
@@ -57,9 +60,9 @@ const post = (msg, transfer) => self.postMessage(msg, transfer ?? [])
 
 async function loadEnv(id, base) {
   if (!id || id === 'empty') return Environment.empty()
-  const dir = `${base}env/${id}/`
-  const desc = await (await fetch(dir + 'world.json')).json()
-  const bmp = await createImageBitmap(await (await fetch(dir + desc.floor.image)).blob())
+  const dir = `env/${id}/`
+  const desc = await (await fetch(simAssetUrl(base, dir + 'world.json'))).json()
+  const bmp = await createImageBitmap(await (await fetch(simAssetUrl(base, dir + desc.floor.image))).blob())
   const c = new OffscreenCanvas(bmp.width, bmp.height)
   const g = c.getContext('2d', { willReadFrequently: true })
   g.drawImage(bmp, 0, 0)
@@ -69,40 +72,20 @@ async function loadEnv(id, base) {
   return new Environment(desc, { ...desc.floor, width: bmp.width, height: bmp.height, data })
 }
 
-// A board's console sends each newline as CR LF, so a terminal starts the next
-// line at the left; the web port's print sends a bare LF. Add the CR where it
-// is missing (remembering the last byte across chunks, so a CR LF split over
-// two chunks is left alone).
-let lastByte = 0
-function cooked(bytes) {
-  let lone = 0
-  for (let i = 0; i < bytes.length; i++) {
-    if (bytes[i] === 10 && (i ? bytes[i - 1] : lastByte) !== 13) lone++
-  }
-  if (!bytes.length) return bytes
-  const prev = lastByte
-  lastByte = bytes[bytes.length - 1]
-  if (!lone) return bytes
-  const out = new Uint8Array(bytes.length + lone)
-  let o = 0
-  for (let i = 0; i < bytes.length; i++) {
-    if (bytes[i] === 10 && (i ? bytes[i - 1] : prev) !== 13) out[o++] = 13
-    out[o++] = bytes[i]
-  }
-  return out
-}
-
 function build(kind, seed) {
   world = new World(env, { seed })
   device = world.add(createDevice(kind, env, world.rng.fork(), spawn))
   for (const part of [device.radio, device.infrared]) if (part) air.add(part)
+  // CodeAIR's camera: the page draws each frame asked for (world/camera.js)
+  if (device.camera) device.camera.onRequest = ({ id, w, h, gray, snapshot }) => post({ t: 'camera', id, w, h, gray, snapshot })
   engine = new Engine({
     loadMicroPython: vm.loadMicroPython, wasmUrl: vm.wasmUrl, world, files: pythonFiles(kind), drive: driveFiles(kind, CODEX_SOUNDS),
     bridge: device.bridge,
     stopGraceUs: device.stopGraceUs,
     speed: engine?.speed ?? 1,
     trace: true,                  // main.py's lines, for stepping by line
-    onOutput: (bytes) => { const b = cooked(bytes); post({ t: 'output', bytes: b }, [b.buffer]) },
+    // as the program wrote it: the page takes out the data pipe's records, then mends line endings (sim-device.js)
+    onOutput: (bytes) => post({ t: 'output', bytes }, [bytes.buffer]),
     onFrame: () => frame(true),
     onState: (state, line) => post({ t: 'state', state, line: line ?? null }),
   })
@@ -182,6 +165,9 @@ self.onmessage = async (e) => {
           await engine.replInput(m.text)
         }
         break
+      case 'camera':
+        device.camera?.deliver(m.id, m.px ?? null)
+        break
       case 'file':
         engine.userFiles[m.name] = m.contents
         post({ t: 'saved', name: m.name })
@@ -199,6 +185,10 @@ self.onmessage = async (e) => {
         if (m.what === 'button') device.press(m.n, m.down)
         if (m.what === 'orient') device.setOrient?.(m.q)
         if (m.what === 'light') device.lux = m.lux
+        // CodeAIR in the student's hand, and the ranger card (view/handles.js)
+        if (m.what === 'hold') device.hold?.(m.pose)       // it follows as the world turns
+        if (m.what === 'release') { device.release?.(); frame(true) }
+        if (m.what === 'card') { device.setCard?.(m.card); frame(true) }
         if (m.what === 'reset') { device.holdReset?.(m.down); frame(true) }
         break
       case 'reset':

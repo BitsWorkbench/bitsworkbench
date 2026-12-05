@@ -11,7 +11,9 @@ import { getTarget } from '../device/targets.js'
 import { isGuided, speaksPython, journeyOf, chapterStates, missionStates, firstToDo, runOn, setRunOn, runChoice, missionsHtml, unlockWarning, chapterUnlocked, MISSION_UNLOCKED } from './guide.js'
 import { Library } from './library.js'
 import { packWords } from './words.js'
-import { PackError, named } from './pack.js'
+import { PackError, named, missionPalette } from './pack.js'
+import { librariesIn, loadLibraries } from '../blocks/libraries.js'
+import { loadConverter, converterLoaded, converterLoads } from '../convert/load.js'
 import { Tutorial, loadMarkdown } from './tutorial.js'
 import { GoalWatcher } from './goals.js'
 import { RegexTester } from './regex.js'
@@ -23,6 +25,7 @@ import { Effects } from './journey/effects.js'
 import { Places } from './journey/places.js'
 import { GoalsHud } from './hud.js'
 import { esc } from './esc.js'
+import { packOpens } from './open-packs.js'
 
 /** The demo's pack id (public/learn/demo/DEMO.json). */
 export const DEMO_PACK = 'DEMO'
@@ -38,7 +41,8 @@ export class Learn {
    * `device`, the app's device, and `program()`, the student's program as
    * Python, for the goals, and `connectedProgram()`, the same with only the
    * blocks snapped into it, for a guide's steps; `onTrek(trek)` with the CodeTrek of the objective
-   * on show (null when none is), for the palettes; `blocksFromPython(python,
+   * on show (null when none is), for the palettes; `onPalette(palette)` with the
+   * open mission's palette (pack.js missionPalette; null when none is open); `blocksFromPython(python,
    * board)`, the app's Python to blocks, to judge whether an objective is
    * taught in blocks; `toPython()` when the student asks to switch to Python.
    * For journeys: `blocks`, the BlockWorkspace; `simView()`, the simulator's
@@ -54,7 +58,7 @@ export class Learn {
    * `onOpen(open)` when a pack opens or closes (the Learn button follows).
    * `simStage()`: the simulator's stage, for the goals HUD (hud.js).
    */
-  constructor({ pane, rail, workarea, onResize, device, program, connectedProgram = program, onTrek, blocksFromPython, toPython, blocks, simView, pythonView = () => null, useFile, switchMode, prepare = async () => true, stage = () => {}, startSim = () => {}, onOpen = () => {}, simStage = () => null }) {
+  constructor({ pane, rail, workarea, onResize, device, program, connectedProgram = program, onTrek, onPalette = () => {}, blocksFromPython, toPython, blocks, simView, pythonView = () => null, useFile, switchMode, prepare = async () => true, stage = () => {}, startSim = () => {}, onOpen = () => {}, simStage = () => null }) {
     this.prepare = prepare
     this.startSim = startSim
     this.onOpen = onOpen
@@ -66,14 +70,19 @@ export class Learn {
     this.workarea = workarea
     this.onResize = onResize
     this.onTrek = onTrek
+    this.onPalette = onPalette
     this.library = new Library({ words: packWords })
     const offered = new WeakMap() // objective: taught in blocks? Packs do not change once read.
     this.tutorial = new Tutorial(pane, {
       offersBlocks: (objective, board) => {
+        // With no way to blocks (offline), blocks are offered, and judged once it is in.
+        if (!offered.has(objective) && !converterLoaded()) return true
         if (!offered.has(objective)) offered.set(objective, offersBlocks(objective, board, blocksFromPython))
         return offered.get(objective)
       },
     })
+    // Judged without the converter (offline), an objective is judged again once it is in.
+    converterLoads.addEventListener('load', () => this.tutorial.refresh())
     this.tutorial.addEventListener('python', () => toPython())
     this.tutorial.addEventListener('place', (e) => {
       this.library.setPlace(this.tutorial.pack.id, e.detail)
@@ -417,6 +426,10 @@ export class Learn {
     this.watcher.stop()
     this.watching = null
     this.onTrek(objective?.trek ?? null)
+    // The mission's palette while any of its steps is open (its introduction and finish too).
+    const place = this.isOpen && pack ? this.tutorial.place : null
+    const mission = place ? pack.missions[place.mission] : null
+    this.onPalette(mission ? missionPalette(pack, mission, objective || null) : null)
     if (this.journey.running && this.journey.item !== objective) this.journey.stop()
     if (objective?.type === 'journey') {
       this.tutorial.journeyProgress = await this.library.goals(pack.id, objective.id)
@@ -468,6 +481,7 @@ export class Learn {
    * kept before opens.
    */
   async openBuiltin(entry) {
+    if (!packOpens(entry.id)) return comingSoon()
     try {
       const res = await fetch(new URL(`learn/packs/${entry.file}`, document.baseURI))
       if (!res.ok) throw new Error(`${res.status}`)
@@ -492,6 +506,12 @@ export class Learn {
 
   /** Open a kept pack where the student left it, with the drawer out unless `drawer` is false. */
   async open(id, { quiet = false, drawer = true, now = false } = {}) {
+    // A pack not open in this build opens nothing, however it was reached; one kept as open is forgotten.
+    if (!packOpens(id)) {
+      if (!quiet) comingSoon()
+      if (this._saved().id === id) this._save({ id: null })
+      return
+    }
     const pack = await this.library.get(id).catch(() => null)
     if (!pack) {
       if (!quiet) toast({ kind: 'error', title: t('learn.gone') })
@@ -499,6 +519,9 @@ export class Learn {
       return
     }
     await loadMarkdown()
+    // The libraries its code and blocks use (blocks/libraries.js), and the way
+    // from Python to blocks (convert/load.js), before any of it becomes blocks.
+    await Promise.all([loadLibraries(librariesIn(JSON.stringify(pack))), loadConverter()])
     this.tutorial.finished = await this.library.finished(pack)
     const place = await this.library.place(id)
     this.journey.stop()
@@ -632,4 +655,9 @@ export class Learn {
       // Private browsing without storage: the pane just does not come back after a reload.
     }
   }
+}
+
+/** Said when a pack not open in this build is picked (open-packs.js). */
+export function comingSoon() {
+  toast({ kind: 'info', title: t('learn.comingSoon'), detail: t('learn.comingSoonDetail') })
 }

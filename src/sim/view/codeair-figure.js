@@ -3,15 +3,17 @@
 // green status LED lit from the snapshot, and a soft shadow on the floor below.
 //
 // The model (codeair.glb) is in metres, its front toward +z and its left
-// toward +x (the board's silkscreen arrow), its underside about 4 mm above
-// its origin. The figure's root sits at the world pose: under the drone's
-// centre at the height of its underside, facing +x.
+// toward +x (the board's silkscreen arrow), its underside (the battery cage's
+// four feet) a quarter of a millimetre above its origin. The figure's root
+// sits at the world pose: under the drone's centre at the height of its
+// underside, facing +x.
 import * as THREE from 'three'
 import { Led, boxIn, neoPixel, reflect, wear, yawIn } from './led.js'
 import { Keys } from './keys.js'
 import { Parts, loadParts } from './parts.js'
+import { CameraEye } from './codeair-camera.js'
 
-const UNDERSIDE = 0.004          // the model's lowest point above its origin
+const UNDERSIDE = 0.00027        // the model's lowest point above its origin
 
 // codeair.py's pixel numbers (TOP_FRONT_RIGHT 0, BOTTOM_FRONT_RIGHT 1, ...)
 // to the model's NeoPixels: Pixel1 front left, 2 front right, 3 rear left,
@@ -23,11 +25,16 @@ export class CodeAIRFigure {
   constructor() {
     this.root = new THREE.Group()
     this.tilt = new THREE.Group()
+    // roll first, then pitch, as the world turns it (world/codeair.js toWorld),
+    // so a drone a hand holds both rolled and pitched is drawn as it reads
+    this.tilt.rotation.order = 'ZXY'
     this.root.add(this.tilt)
     this.body = new THREE.Group()          // model frame
     this.body.rotation.y = Math.PI / 2     // model forward (+z) to the figure's forward (+x)
     this.body.position.y = -UNDERSIDE
     this.tilt.add(this.body)
+    // its camera, under the board, leaning with it (codeair-camera.js)
+    this.eye = new CameraEye(this.tilt)
     // the camera turns round the board's middle and may come within 3 cm of
     // it, near enough to look at its LEDs and buttons (view.js)
     this.aim = 0.012
@@ -49,11 +56,6 @@ export class CodeAIRFigure {
     this.parts = new Parts(gltf.scene, parts)
     gltf.scene.traverse((o) => {
       if (/^Prop\d$/.test(o.name)) this.props.push(o)
-      // The model comes without normals (sim/tools/build-models.mjs): shade it flat.
-      if (o.isMesh && !o.geometry.attributes.normal) {
-        for (const m of [o.material].flat()) m.flatShading = true
-        o.geometry.computeVertexNormals()
-      }
     })
     this.props.sort((a, b) => a.name.localeCompare(b.name))
 

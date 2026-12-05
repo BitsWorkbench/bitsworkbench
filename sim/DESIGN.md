@@ -198,9 +198,47 @@ level and hold height; after 2 s: motors off, and it falls), and streams log val
 computed from the room. The device's own `flight`, `flightdb`, `cflib` and `recorder` run
 unchanged over it. Under that, the airframe (`world/codeair.js`): setpoint velocities,
 height and yaw rate reached through first-order lags; seeded Ornstein-Uhlenbeck drift,
-doubled near the floor; a flat puck against the floor and the room's boxes, bouncing with
-restitution and a random sideways kick; free fall with the motors off. Blocking calls
+doubled near the floor; against the floor and the tops and undersides of the room's boxes,
+the drone's shape as it leans (`AIR.shape`: boxes for the battery cage, battery, frame and
+guard struts, upright cylinders for the motors, their clips and the four round prop guards,
+fitted to the model so that none of it is ever drawn below the floor; `tests/codeair-floor.mjs`
+checks every vertex), and against the boxes' sides a puck, bouncing with restitution and a
+random sideways kick; free fall with the motors off, and on landing tipped it pivots down on
+the edge it met until it lies flat. Blocking calls
 (`fly.forward(0.5)`) poll setpoints on simulated time, as on the drone.
+
+**CodeAIR in a hand, and the ranger card.** FLY's early lessons have a student hold the
+drone: cover a ranger, slide it across the desk, tip it, turn it, feel the motor test push.
+`hold(pose)` takes it in a hand (any of x, y, z, heading, roll, pitch), and from then on it
+follows that pose through a short lag, no faster than a hand, with a small shake once off
+the floor; nothing flies it, whatever its motors do, and it never goes through the floor.
+`release()` lets go: with its motors off it falls. The accelerometer reads gravity turned
+into the tipped body, the gyroscope the hand's turn, the flow sensor the slide.
+The ranger card (`setCard`, 15 by 10 cm, a position and a quaternion) stands for a hand or
+a sheet of paper in front of a ranger: each ranger casts a ray from where it sits on the
+frame along where the tipped frame points it (`ranger()`), and reads the nearest of the
+floor, an underside above, a wall or box, and the card, so a tipped drone reads the slant.
+The card is not an obstacle to flight. Let go tipped, it keeps its lean as it falls and
+settles flat on the floor.
+
+On the page (`view/handles.js`), a button in the bar shows move arrows and rotation rings
+over the drone, as a slicer draws them: arrows forward and back, left and right, and up,
+rings for roll, pitch and heading, all lined up with the drone's heading. A drag on an arrow
+slides along it, on a ring turns about it, on the drone itself slides it across the floor's
+plane; each drag asks `hold` for the pose, and the button again `release`s it. A second
+button puts the card upright 12 cm ahead of the drone, facing it; the handles then move the
+card (a tap on the drone or the card picks which), in the same frame, so the card slides
+toward the front ranger along one arrow. Every part a finger takes is 44 CSS pixels across
+whatever the camera's distance (an unseen thick picker round each drawn part), the rings
+grow to go round what they hold when the camera is near, and pointer events make a touch
+the same as a mouse. A drag's travel is read on the page: along an arrow as the page shows
+it, round a ring's middle when the ring faces the camera, along the ring where it was taken
+when it is seen edge on. The handles are drawn over everything; the card is a real part of
+the scene. With the handles shown and the view focused, the keyboard moves what they hold
+in the same frame: the arrow keys forward, back, left and right and Page Up and Page Down
+up and down, 2 cm a press; with Shift, 15 degrees a press about up (left and right), left
+(up and down, nose down for up) and forward (Page Up and Page Down); Home sets it level.
+The camera's arrow keys wait until the handles are hidden.
 
 **CodeX.** No physics. Its orientation comes from the user, a quaternion turning the board's
 own frame into the room's (`world/codex.js`): unturned it lies flat, face up. The rotation
@@ -750,11 +788,26 @@ reference, and the lists below wait for the bench.
 - **CodeAIR** (`AIR` in `src/sim/world/codeair.js`, constants in `crazyflie.js`): how
   closely it tracks a velocity, height and yaw rate (the lags and gains); how far it drifts
   in a hover, high and near the floor; how it bounces off a wall; how far above the floor
-  `land()` cuts the motors; what a ranger reports with nothing in range (32767 here); the
-  flow sensor's sign and scale; which way roll and pitch are signed in the log; how many log
-  packets the `crtp` module queues (two here, so `get_data` is at most one period stale);
-  the battery's voltage in flight. The LEDs and NeoPixels on the figure sit on the model's
-  own parts, which match the board's silkscreen.
+  `land()` cuts the motors; what a ranger reports with nothing in range (32767 here: the
+  firmware logs the chip's distance unchecked, so it may be some other large number); the battery (`batteryMah`, `hoverAmps`, `batteryOhms`: its voltage at rest, in a
+  hover, and after minutes of flight); the motor test's power that holds it up
+  (`hoverPwm`). The LEDs and NeoPixels on the figure sit on the model's own parts, which
+  match the board's silkscreen.
+- **CodeAIR's sensors, from its flight firmware** (`codeair-stm32-ref`, read 2026-12-03),
+  not yet checked against a drone: the rangers read front and up every 100 ms and down
+  every 25 ms, the flow sensor every 10 ms and the barometer at 50 Hz, each held between
+  reads (`PERIOD_MS`); the gyroscope's raw counts are 16.384 a degree a second, before its
+  bias is taken off and before the turn to the airframe, so x and y change sign (its IMU
+  sits turned half round); flow's `deltaX` follows forward motion and `deltaY` leftward
+  motion with its sign turned, 4.88 counts a frame per (m/s per m of height) and per rad/s
+  of pitch or roll; the magnetometer reads 0 (none works); the flight controller's
+  `pm.*` keep their starting values (3.7 V, level 10), as only the main board measures the
+  battery; `baro.asl` comes from the pressure by the firmware's formula (1015.7 hPa at the
+  sea); `stabilizer.pitch` and `stateEstimate.pitch` are one variable; the accelerometer
+  reads gravity's pull turned into the body with the frame's own acceleration;
+  `motorPowerSet.m1` to `m4` drive CodeAIR's motors 1 to 4 (front left, front right, rear
+  left, rear right). The main board's `crtp` module keeps one log packet, the newest
+  (`mod_crtp.c`), so `get_data` is at most one period stale.
 
 ## Where it stands
 

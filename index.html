@@ -133,6 +133,18 @@
                 <img src="./icons/firia-bot-head.svg" alt="" width="44" height="44" />
                 <p data-i18n="blocks.hint"></p>
               </div>
+              <!-- While the way from Python to blocks loads (src/convert/load.js). -->
+              <p class="blocks-loading" id="blocks-loading" role="status" data-i18n="blocks.loading" hidden></p>
+            </div>
+            <!-- The saved program could not be opened here (a newer version saved it): kept, nothing written from this page. -->
+            <div class="tab-elsewhere" id="save-unopened" role="alert" hidden>
+              <div class="tab-elsewhere-card">
+                <h2></h2>
+                <p></p>
+                <textarea class="unopened-text" readonly rows="6" hidden data-i18n-attr="aria-label=unopened.textLabel"></textarea>
+                <button class="btn" type="button"></button>
+                <button class="btn btn-ghost" type="button" hidden></button>
+              </div>
             </div>
             <!-- Another tab of this browser is the one editing: this one only shows. -->
             <div class="tab-elsewhere" id="tab-elsewhere" role="alert" hidden>
@@ -162,13 +174,22 @@
           <section class="term-panel" id="panel-terminal" aria-labelledby="term-title">
             <div class="term-head">
               <h2 class="term-title" id="term-title"><button id="btn-term-title" class="term-title-btn" type="button" aria-controls="term-body" aria-expanded="false"><svg class="term-icon" viewBox="0 0 20 16" width="18" height="15" aria-hidden="true"><rect x="0.75" y="0.75" width="18.5" height="14.5" rx="2.5" fill="#1f2329" stroke="#1f2329" stroke-width="1.5"/><path d="M4.5 5l3 3-3 3" fill="none" stroke="#7ee07a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5 11h5" stroke="#e8e8e8" stroke-width="1.7" stroke-linecap="round"/></svg> <span data-i18n="term.title"></span></button></h2>
+              <!-- Once a program sends data (data-panel.js), Terminal and Data become two tabs. -->
+              <div class="term-tabs" id="term-tabs" role="tablist" data-i18n-attr="aria-label=data.tabsLabel" hidden>
+                <button id="tab-terminal" class="term-tab" type="button" role="tab" aria-selected="true" aria-controls="terminal-host"><svg class="term-icon" viewBox="0 0 20 16" width="18" height="15" aria-hidden="true"><rect x="0.75" y="0.75" width="18.5" height="14.5" rx="2.5" fill="#1f2329" stroke="#1f2329" stroke-width="1.5"/><path d="M4.5 5l3 3-3 3" fill="none" stroke="#7ee07a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5 11h5" stroke="#e8e8e8" stroke-width="1.7" stroke-linecap="round"/></svg> <span data-i18n="term.title"></span></button>
+                <button id="tab-data" class="term-tab" type="button" role="tab" aria-selected="false" aria-controls="data-host"><svg class="term-icon" viewBox="0 0 20 16" width="18" height="15" aria-hidden="true"><rect x="0.75" y="0.75" width="18.5" height="14.5" rx="2.5" fill="#fff" stroke="#4c4d4f" stroke-width="1.5"/><path d="M3.5 12l4-4.5 3 2.5 5.5-6" fill="none" stroke="#0a78b4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg> <span data-i18n="data.tab"></span><span class="term-tab-dot" id="data-dot" hidden></span><span class="sr-only" id="data-dot-label" hidden data-i18n="data.newData"></span></button>
+              </div>
               <span class="term-head-spacer"></span>
+              <button id="btn-split-data" class="icon-btn term-split" type="button" aria-pressed="false" hidden>◫</button>
               <button id="btn-copy-term" class="icon-btn" type="button" data-i18n-attr="title=term.copy;aria-label=term.copy">📋</button>
               <button id="btn-clear-term" class="icon-btn" type="button" data-i18n-attr="title=term.clear;aria-label=term.clear">🗑️</button>
               <button id="btn-term-toggle" class="icon-btn term-toggle" type="button" aria-controls="term-body" aria-expanded="true" hidden></button>
             </div>
             <div class="term-body" id="term-body">
-              <div id="terminal-host" class="terminal-host"></div>
+              <div class="term-views" id="term-views">
+                <div id="terminal-host" class="terminal-host" role="tabpanel" aria-labelledby="tab-terminal"></div>
+                <div id="data-host" role="tabpanel" aria-labelledby="tab-data" hidden></div>
+              </div>
               <div class="terminal-foot" id="terminal-foot">
                 <span class="term-hint" data-i18n-html="term.hintHtml"></span>
               </div>

@@ -64,6 +64,8 @@ All are `CustomEvent`s with the payload in `detail`.
 | `progress` | number from 0 to 1 | While a program or file is being sent. |
 | `notice` | `{ kind: 'info'\|'warn'\|'error', title, detail }` | Something to tell the student in a toast. |
 | `program-error` | `{ name, message, line }` | The program raised an exception. `line` is the Python line number or null. |
+| `pipe` | a decoded record (`src/device/data-pipe.js`) | The program sent data for the data panel (`pipe.chart`, `pipe.image`, `pipe.text` on CodeAIR). Optional. |
+| `pipe-progress` | `{ type, received, total, failed? }` | A large record (a camera frame) on its way, or abandoned when it stalls. Optional. |
 
 ## Notes for the simulator
 

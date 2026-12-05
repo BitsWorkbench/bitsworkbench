@@ -103,10 +103,12 @@ for (const [name, width, height, touch, motion = 'no-preference'] of SIZES) {
   await page.goto(BASE, { waitUntil: 'networkidle' })
   await page.evaluate(() => {
     localStorage.setItem('opencodebot.welcome.v1', 'off')
+    localStorage.setItem('opencodebot.packs.v1', 'all') // every pack opens (src/learn/open-packs.js)
     localStorage.setItem('opencodebot.device.v1', 'codex')
   })
   await page.reload({ waitUntil: 'networkidle' })
   await page.waitForFunction(() => !!window.openCodeBot)
+  await page.evaluate(() => window.openCodeBot.loadConverter()) // Python to blocks, below (convert/load.js)
   // The program the journey starts from, and the simulator up.
   await page.evaluate((py) => {
     const app = window.openCodeBot
@@ -198,8 +200,10 @@ for (const [name, width, height, touch, motion = 'no-preference'] of SIZES) {
     const app = window.openCodeBot
     app.workspace.replaceBlocks(app.blocksFromPython('from codex import *\n\ndisplay.show("Hi, I\'m Sam!")\n').state)
   })
-  await page.waitForTimeout(900)
-  check(await bubble().evaluate((b) => b.classList.contains('good')), 'changing the words meets it')
+  // Met as soon as the goal watcher next looks; under the tests' software renderer the
+  // simulator can hold the main thread for seconds, so wait for it rather than a fixed time.
+  const met = await page.waitForFunction(() => document.querySelector('.journey-bubble')?.classList.contains('good'), null, { timeout: 15000 }).then(() => true, () => false)
+  check(met, 'changing the words meets it')
 
   // A reload in the middle comes back to the next step.
   await page.reload({ waitUntil: 'networkidle' })

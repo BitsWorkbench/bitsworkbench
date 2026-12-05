@@ -1,0 +1,684 @@
+/**
+ * A student in a class: joining with the class code and their name (and PIN,
+ * when the class asks for one), the class's assignments and returned
+ * feedback, a raised hand, and their class work and progress saved to the
+ * class service. Nothing here makes a request until a student asks to join.
+ *
+ * Every write goes into the outbox first (outbox.js) and is sent from there:
+ * a pause after a change, on Run, on leaving the page, when the network comes
+ * back and after joining again, at most WRITES_A_MINUTE a minute. A session
+ * that runs out keeps the student's writes for when they join again.
+ *
+ * What this computer remembers (localStorage): the class code and its name,
+ * whether it is a shared computer, and (only when it is not) the student's
+ * name, so next time they just tap it. The session itself lives in this tab
+ * only (sessionStorage).
+ *
+ * Events: 'change' when the session starts, lapses or ends; 'pending' when
+ * the count of unsent writes may have changed; 'refused' { endpoint } when
+ * the class would not take a write (kept, not sent again until it changes);
+ * 'left' { who, shared, packs } once a student has left.
+ */
+import { ClassroomClient, ClassroomError } from './client.js'
+import { Outbox } from './outbox.js'
+import { mergeGoals, sameGoals } from './goals.js'
+import { PackError } from '../learn/pack.js'
+import { t } from '../i18n/index.js'
+
+const DEVICE = 'opencodebot.classroom.v1' // { code, className, shared, subject: { key, label } | null }
+const SESSION = 'opencodebot.classroom.session.v1' // { token, code, key, label, className, packs, hand, lapsed }
+const TAGS = 'opencodebot.classroom.packTags.v1' // { 'PACK/part': ETag of the copy kept }
+const SEEN = 'opencodebot.classroom.seen.v1' // { who: { path: the class's version (updated_at) last read or saved here } }
+/** The service allows 20 writes a minute a session; this leaves room. */
+export const WRITES_A_MINUTE = 18
+/** How long after a change its write waits for more: a pause in typing, and progress a little sooner. */
+export const SAVE_PAUSE_MS = 4000
+export const PROGRESS_PAUSE_MS = 1500
+const RETRY_MS = 30_000
+/** The service's limits on a saved file. */
+export const MAX_PATH = 256
+export const MAX_TEXT = 65536
+/** The service's limits on progress: ids' lengths, and the goals as JSON. */
+const LIMITS = { pack: 32, item: 128, mission: 128, goals: 8192 }
+/** A pack a teacher wrote: its id is T, a digit, then capitals and digits, so it never meets a Firia pack's. */
+export const OWN_PACK = /^T[0-9][A-Z0-9]{1,14}$/
+
+export class Classroom extends EventTarget {
+  /**
+   * `base`: the student API's address. `library`: Learn's Library, whose
+   * class packs' progress this keeps in step. `client`, `outbox`, `local`,
+   * `session` and `win` are for tests.
+   */
+  constructor({ base, library, client = new ClassroomClient(base), outbox = new Outbox(), local = safeStorage('localStorage'), session = safeStorage('sessionStorage'), win = globalThis }) {
+    super()
+    this.client = client
+    this.outbox = outbox
+    this.library = library
+    this.local = local
+    this.store = session
+    this.win = win
+    this.device = read(local, DEVICE) ?? { code: null, className: null, shared: null, subject: null }
+    this.session = read(session, SESSION)
+    // A tab brought back (a restored or duplicated tab) holds a session only while the service would.
+    const s = this.session
+    if (s?.token && !s.lapsed && (Date.parse(s.expiresAt) < Date.now() || Date.now() - (s.used ?? 0) > (s.idleMinutes ?? 60) * 60_000)) {
+      s.lapsed = true
+      this._saveSession()
+    }
+    this._sends = []
+    this._packList = null
+    this._moved = new Map() // path: the copy its work went to, beside newer work
+    library.scopeOf = (id) => this.scopeOf(id)
+    library.onChange = (change) => this._progressChanged(change).catch((err) => console.warn('classroom: progress', err))
+    // Back online: a wait for the network ends now (a wait the write limit asked for does not).
+    win.addEventListener?.('online', () => {
+      if (!this._limited) this._hold = 0
+      this.flush()
+    })
+    // The app saves the open file and flushes as the page is hidden; this is the last chance.
+    win.addEventListener?.('pagehide', () => this.flush({ keepalive: true }))
+    if (this.joined) this._later(1000)
+  }
+
+  // ------------------------------------------------------------ who
+
+  /** The signed-in (or lapsed) student's key on the class list, or null. */
+  get who() {
+    return this.session?.key ?? null
+  }
+
+  /** Signed in, with a session that has not run out. */
+  get joined() {
+    return !!this.session?.token && !this.session.lapsed
+  }
+
+  get lapsed() {
+    return !!this.session?.lapsed
+  }
+
+  /** Where a class pack's progress is kept on this computer: under the student's own prefix. */
+  scopeOf(packId) {
+    return this.session?.packs?.includes(packId) ? `@class/${this.session.key}/` : ''
+  }
+
+  /** Whether this looks like a Chromebook, where a computer is usually shared. */
+  static sharedByDefault(ua = globalThis.navigator?.userAgent ?? '') {
+    return /\bCrOS\b/.test(ua)
+  }
+
+  /** Whether to treat this computer as shared: as last chosen here, else a Chromebook is. */
+  get shared() {
+    return this.device.shared ?? Classroom.sharedByDefault()
+  }
+
+  // ------------------------------------------------------------ joining
+
+  /** The class a code opens: { subjects: [{ key, label, pin }] }. */
+  roster(code) {
+    return this.client.door(code)
+  }
+
+  /**
+   * Sign in as `subject` ({ key, label }) with the class `code`, and the PIN
+   * if the class asks for one. Remembers the class (and, on a computer that is
+   * not shared, the name); then sends what was waiting for this student.
+   */
+  async join(code, subject, { pin = null, shared = this.shared } = {}) {
+    const s = await this.client.session(code, subject.key, pin)
+    const label = s.label ?? subject.label
+    // Another student's session in this tab ends here (their writes stay theirs).
+    if (this.session?.token && this.session.key !== subject.key) this.client.end(this.session.token).catch(() => {})
+    this.session = {
+      token: s.token, code, key: subject.key, label, className: null, packs: this.session?.key === subject.key ? this.session.packs : [], hand: false, lapsed: false,
+      expiresAt: s.expiresAt, idleMinutes: s.idleMinutes, used: Date.now(),
+    }
+    this._packList = null
+    // A new session: the last one's write count and waits do not carry over.
+    this._sends = []
+    this._hold = 0
+    try {
+      this.session.className = (await this.client.call(s.token, 'me'))[0]?.class_name ?? null
+    } catch {
+      // the class's name is only for show
+    }
+    this._saveSession()
+    this.device = { code, className: this.session.className, shared, subject: shared ? null : { key: subject.key, label } }
+    write(this.local, DEVICE, this.device)
+    this.dispatchEvent(new Event('change'))
+    await this.assignments().catch(() => [])
+    this.flush()
+    return this.session
+  }
+
+  /**
+   * Leave the class: the session ends, and on a shared computer this
+   * student's class progress kept here goes. Unless `force`, does not leave
+   * while writes are waiting and cannot be sent: resolves { unsent } instead.
+   */
+  async leave({ force = false } = {}) {
+    if (!this.session) return { left: true }
+    // Every flush asked for, the ones queued behind a running one included.
+    do await this.flush()
+    while (this._flushing || this._again)
+    const unsent = (await this.outbox.pending(this.who)).filter((e) => !e.stuck).length
+    if (unsent && !force) return { unsent }
+    const { token, key, packs = [] } = this.session
+    const shared = this.shared
+    this.session = null
+    this._packList = null
+    this.store?.removeItem(SESSION)
+    if (token) this.client.end(token).catch(() => {})
+    if (shared) {
+      await this.library.forgetScope(`@class/${key}/`)
+      // Writes still waiting keep their own versions, so the rule above holds when they go.
+      this._unsee(key)
+    }
+    this.dispatchEvent(new Event('change'))
+    this.dispatchEvent(new CustomEvent('left', { detail: { who: key, shared, packs } }))
+    return { left: true }
+  }
+
+  /** Forget the remembered class (Join a different class). */
+  forgetClass() {
+    this.device = { code: null, className: null, shared: this.device.shared, subject: null }
+    write(this.local, DEVICE, this.device)
+  }
+
+  /** The session `token` ran out: lapsed, if it is still this tab's (not a classmate's who joined since). */
+  _lapse(token) {
+    if (!this.session || this.session.lapsed || this.session.token !== token) return
+    this.session.lapsed = true
+    this._saveSession()
+    this.dispatchEvent(new Event('change'))
+  }
+
+  _saveSession() {
+    write(this.store, SESSION, this.session)
+  }
+
+  // ------------------------------------------------------------ reading
+
+  /** One read endpoint's rows. A session that has run out lapses (and throws). */
+  async call(endpoint, params = {}) {
+    if (!this.joined) throw new ClassroomError('session_expired', 401)
+    const token = this.session.token
+    try {
+      const rows = await this.client.call(token, endpoint, params)
+      this._used(token)
+      return rows
+    } catch (err) {
+      if (ended(err)) this._lapse(token)
+      throw err
+    }
+  }
+
+  /** The session was used just now: its idle time starts again. */
+  _used(token) {
+    if (this.session?.token !== token) return
+    this.session.used = Date.now()
+    this._saveSession()
+  }
+
+  /** The open assignments; their packs become the class's packs. */
+  async assignments() {
+    const rows = await this.call('list_assignments')
+    const packs = [...new Set(rows.map((r) => r.pack_id).filter((p) => typeof p === 'string'))]
+    if (this.session) {
+      // Packs assigned before stay the class's: their progress stays apart.
+      this.session.packs = [...new Set([...(this.session.packs ?? []), ...packs])]
+      this._saveSession()
+    }
+    return rows
+  }
+
+  feedback() {
+    return this.call('get_feedback')
+  }
+
+  // ------------------------------------------------------------ writing
+
+  /** Keep a write for this student and send it after `wait` ms (sooner if something else sends). */
+  async write(endpoint, params, key = null, wait = 0, base = null) {
+    if (!this.who) throw new ClassroomError('session_expired', 401)
+    await this.outbox.put(this.who, endpoint, params, key, base)
+    this.dispatchEvent(new Event('pending'))
+    this._later(wait)
+  }
+
+  /** The writes waiting for this student. */
+  pending() {
+    return this.who ? this.outbox.pending(this.who) : Promise.resolve([])
+  }
+
+  /**
+   * Send in `ms`, or sooner if a send is already due sooner: changes that
+   * keep coming never put a send off, and never before `_hold` (the service
+   * asked to wait).
+   */
+  _later(ms) {
+    const due = Math.max(Date.now() + ms, this._hold ?? 0)
+    if (this._timer && this._due <= due) return
+    clearTimeout(this._timer)
+    this._due = due
+    this._timer = setTimeout(() => {
+      this._timer = null
+      this.flush()
+    }, due - Date.now())
+  }
+
+  /** Wait at least `ms` before sending again; `limited`: for the write limit, not the network. */
+  _backOff(ms, limited = false) {
+    this._hold = Date.now() + ms
+    this._limited = limited
+    clearTimeout(this._timer)
+    this._timer = null
+    this._later(ms)
+  }
+
+  /**
+   * Send this student's waiting writes, oldest first, as many as the minute
+   * allows. One flush at a time; one asked for meanwhile runs after it (with
+   * keepalive, if any asker wanted it).
+   */
+  flush({ keepalive = false } = {}) {
+    if (this._flushing) {
+      this._again = { keepalive: keepalive || !!this._again?.keepalive }
+      return this._flushing
+    }
+    this._flushing = this._send(keepalive).finally(() => {
+      this._flushing = null
+      const again = this._again
+      if (again) {
+        this._again = null
+        this.flush(again)
+      }
+    })
+    return this._flushing
+  }
+
+  async _send(keepalive) {
+    if (!this.joined || Date.now() < (this._hold ?? 0)) return
+    clearTimeout(this._timer)
+    this._timer = null
+    const { token, key } = this.session
+    let entries
+    try {
+      entries = (await this.outbox.pending(key)).filter((e) => !e.stuck)
+    } catch {
+      return
+    }
+    for (const e of entries) {
+      if (this.session?.token !== token) return // left, or someone else joined
+      const wait = this._slot()
+      if (wait) return this._backOff(wait, true)
+      try {
+        if (e.endpoint === 'save_work') {
+          await this._sendFile(token, e, keepalive)
+          this._used(token)
+          continue
+        }
+        const small = JSON.stringify(e.params).length < 60_000
+        await this.client.call(token, e.endpoint, e.params, { keepalive: keepalive && small })
+        this._used(token)
+      } catch (err) {
+        if (ended(err)) return this._lapse(token)
+        if (err.passing) return err.code === 'rate_limited' ? this._backOff(60_000, true) : this._backOff(RETRY_MS)
+        // Refused for good: kept, set aside, and the rest still go.
+        await this.outbox.setAside(e)
+        this.dispatchEvent(new CustomEvent('refused', { detail: { endpoint: e.endpoint, params: e.params } }))
+        continue
+      }
+      await this.outbox.sent(e)
+    }
+    this.dispatchEvent(new Event('pending'))
+    // A change made while the last went out: it goes after the usual pause.
+    if ((await this.outbox.pending(key)).some((e) => !e.stuck)) this._later(SAVE_PAUSE_MS)
+  }
+
+  /**
+   * Send a file's save, never over newer work. The save names its `base`,
+   * the class's version of the file this computer last read or saved (null:
+   * none), and the class keeps it only if its copy is still that version (or
+   * it has none). When it is not (the student saved from another computer
+   * since, even a moment before this save arrived), this one is saved beside
+   * it, as "name (from this computer).py", and the class's copy is left as
+   * it is.
+   *
+   * A version is the service's `updated_at` exactly as it came, never parsed
+   * into a Date: a Date drops the microseconds, and the class would refuse
+   * every save.
+   */
+  async _sendFile(token, e, keepalive) {
+    const { path, text } = e.params
+    const opts = { keepalive: keepalive && text.length < 60_000 }
+    let base = e.base ?? null
+    // What this computer itself last sent to the file, before this one.
+    const before = this._sentSum(path)
+    // At most twice: again only over this computer's own last save, once its version is known.
+    for (let tries = 0; tries < 2; tries++) {
+      // Recorded before it goes, so a lost answer never makes this computer's own save look like another's.
+      this._sent(path, text)
+      if ((await this.client.write(token, 'save_work', { path, text, base }, opts)) === 1) {
+        const saved = await this._version(token, path, text)
+        if (saved) this.see(path, saved)
+        // A change made while this went out started from what was just saved (or, if another save came between, from before).
+        await this.outbox.settle(e, { base: saved ?? base })
+        return
+      }
+      // Not kept: the class holds another version.
+      const there = (await this.client.call(token, 'get_work', { path }))[0] ?? null
+      if (there && there.text === text) {
+        // Already there (a save whose answer was lost): nothing to send.
+        this.see(path, there.updated_at)
+        if (!(await this.outbox.settle(e, { base: there.updated_at }))) this._later(SAVE_PAUSE_MS)
+        return
+      }
+      // This computer's own last save, its version not read back: saving over it is an ordinary save.
+      if (!there || before !== sum(there.text)) break
+      base = there.updated_at
+    }
+    const copy = await this._freeCopy(token, path, text)
+    // Saves to the file still on their way from the editor follow it to the copy.
+    this._moved.set(path, copy)
+    this._sent(copy, text)
+    // A free name, or a copy already holding this text (then the class keeps it as it is).
+    await this.client.write(token, 'save_work', { path: copy, text, base: null }, opts)
+    const saved = await this._version(token, copy, text)
+    this.see(copy, saved)
+    // Edits made here since go to the copy too, never over the newer work.
+    await this.outbox.settle(e, { key: `work:${copy}`, path: copy, base: saved })
+    this.dispatchEvent(new CustomEvent('kept-both', { detail: { path, copy } }))
+  }
+
+  /** The class's version of a file just saved, if it still holds `text` (else null: another save came between). */
+  async _version(token, path, text) {
+    try {
+      const row = (await this.client.call(token, 'get_work', { path }))[0]
+      return row?.text === text ? row.updated_at : null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * A name beside `path` for `text`: "name (from this computer).py", then
+   * with 2, 3, ...; a copy already holding `text` (a retry whose answer was
+   * lost) is used again rather than making another.
+   */
+  async _freeCopy(token, path, text) {
+    const taken = new Set((await this.client.call(token, 'list_work')).map((r) => r.path))
+    const slash = path.lastIndexOf('/') + 1
+    const [, stem, ext = ''] = path.slice(slash).match(/^(.*?)(\.[^.]*)?$/)
+    const words = t('classroom.copyName')
+    for (let n = 1; ; n++) {
+      const tag = n === 1 ? ` (${words})` : ` (${words} ${n})`
+      const name = `${path.slice(0, slash)}${stem.slice(0, MAX_PATH - slash - tag.length - ext.length)}${tag}${ext}`
+      if (!taken.has(name)) return name
+      if ((await this.client.call(token, 'get_work', { path: name }))[0]?.text === text) return name
+    }
+  }
+
+  /** Where saves to `path` go now: the copy its work went to, if it was kept beside newer work. */
+  movedTo(path) {
+    return this._moved.get(path) ?? path
+  }
+
+  /** The student opened `path` itself again: saves go to it once more. */
+  reading(path) {
+    this._moved.delete(path)
+  }
+
+  /** The class's version of a file this computer last read or saved, or null. */
+  seenOf(path) {
+    return read(this.local, SEEN)?.[this.who]?.[path] ?? null
+  }
+
+  see(path, version) {
+    if (!this.who || !version) return
+    const all = read(this.local, SEEN) ?? {}
+    all[this.who] = { ...all[this.who], [path]: version }
+    write(this.local, SEEN, all)
+  }
+
+  /** A short sum of the text this computer last saved to `path` (not the text: the sums only tell its own save apart). */
+  _sentSum(path) {
+    return read(this.local, SEEN)?.[`${this.who}#sent`]?.[path] ?? null
+  }
+
+  _sent(path, text) {
+    if (!this.who) return
+    const all = read(this.local, SEEN) ?? {}
+    const k = `${this.who}#sent`
+    all[k] = { ...all[k], [path]: sum(text) }
+    write(this.local, SEEN, all)
+  }
+
+  /** Forget the versions seen for a student (they left a shared computer). */
+  _unsee(who) {
+    const all = read(this.local, SEEN) ?? {}
+    delete all[who]
+    delete all[`${who}#sent`]
+    write(this.local, SEEN, all)
+  }
+
+  /** 0 if a write may go now (and counts it), else how long until one may. */
+  _slot(now = Date.now()) {
+    this._sends = this._sends.filter((t) => now - t < 60_000)
+    if (this._sends.length >= WRITES_A_MINUTE) return 60_000 - (now - this._sends[0]) + 50
+    this._sends.push(now)
+    return 0
+  }
+
+  // ------------------------------------------------------------ hands
+
+  async raiseHand({ assignmentId = null, itemId = null, note = null } = {}) {
+    await this.write('raise_hand', { assignment_id: assignmentId, item_id: itemId, note: note ? String(note).slice(0, 280) : null }, 'hand', 0)
+    this._setHand(true)
+  }
+
+  async lowerHand() {
+    await this.write('lower_hand', {}, 'hand', 0)
+    this._setHand(false)
+  }
+
+  get handUp() {
+    return !!this.session?.hand
+  }
+
+  _setHand(up) {
+    if (!this.session) return
+    this.session.hand = up
+    this._saveSession()
+  }
+
+  // ------------------------------------------------------------ files
+
+  /** Save a class file; throws (in the student's words, by `code`) when the class could not hold it. */
+  async saveWork(path, text) {
+    if (path.length > MAX_PATH) throw new ClassroomError('path_too_long')
+    if (text.length > MAX_TEXT) throw new ClassroomError('too_large')
+    path = this.movedTo(path)
+    await this.write('save_work', { path, text }, `work:${path}`, SAVE_PAUSE_MS, this.seenOf(path))
+  }
+
+  // ------------------------------------------------------------ packs and progress
+
+  /**
+   * Make an assignment's pack ready in the Library, this student's progress
+   * in it brought in from the class, and its place at the assignment's
+   * mission. Resolves with the pack's id.
+   */
+  async openAssignment(a) {
+    const id = a.pack_id
+    if (this.session && !this.session.packs.includes(id)) {
+      this.session.packs.push(id)
+      this._saveSession()
+    }
+    const pack = a.source === 'own' ? await this._ownPack(id) : await this._firiaPack(id)
+    await this.bringProgress(pack).catch((err) => console.warn('classroom: progress', err))
+    if (a.mission_id) {
+      const mi = pack.missions.findIndex((m) => m.id === a.mission_id)
+      const place = await this.library.place(id)
+      if (mi >= 0 && place?.mission !== mi) await this.library.setPlace(id, { mission: mi, step: 0 })
+    }
+    return id
+  }
+
+  /** A Firia pack from the class: its sampler, and its rest where the class has it, each fetched only when changed. */
+  async _firiaPack(id) {
+    const tags = read(this.local, TAGS) ?? {}
+    const kept = await this.library.kept(id)
+    const token = this.session?.token
+    try {
+      if (!this.joined) throw new ClassroomError('session_expired', 401)
+      const sampler = await this.client.part(token, id, 'sampler', kept.pack ? tags[`${id}/sampler`] : null)
+      if (sampler) {
+        sameId(sampler.text, id)
+        await this.library.add(sampler.text)
+        tags[`${id}/sampler`] = sampler.etag
+      }
+      if (await this._hasRest(id)) {
+        const rest = await this.client.part(token, id, 'rest', kept.rest ? tags[`${id}/rest`] : null)
+        if (rest) {
+          sameId(rest.text, id)
+          await this.library.add(rest.text)
+          tags[`${id}/rest`] = rest.etag
+        }
+      }
+      write(this.local, TAGS, tags)
+    } catch (err) {
+      if (ended(err)) this._lapse(token)
+      // Offline, the service busy, or the session lapsed: the copy kept before opens.
+      if (!(err instanceof ClassroomError && (err.passing || ended(err))) || !kept.pack) throw err
+    }
+    const pack = await this.library.get(id)
+    if (!pack) throw new ClassroomError('no_such_pack', 404)
+    return pack
+  }
+
+  async _hasRest(id) {
+    try {
+      this._packList ??= await this.client.packs(this.session.token)
+    } catch (err) {
+      if (ended(err)) throw err
+      return false
+    }
+    const parts = this._packList.find((p) => p?.pack === id)?.parts
+    return Array.isArray(parts) ? parts.includes('rest') : !!parts?.rest
+  }
+
+  /** A pack the teacher wrote, checked whole by the pack reader before it is kept. */
+  async _ownPack(id) {
+    if (!OWN_PACK.test(id)) throw new ClassroomError('bad_pack')
+    let pack
+    try {
+      // No row: not assigned to this class, or not open yet.
+      const row = (await this.call('get_own_pack', { pack_id: id }))[0]
+      if (!row) throw new ClassroomError('not_open', 404)
+      const text = typeof row.pack === 'string' ? row.pack : JSON.stringify(row.pack)
+      // Its own id must be the one assigned, so it can never take a Firia pack's place in the Library.
+      let claimed
+      try {
+        claimed = JSON.parse(text)?.id
+      } catch {
+        claimed = null
+      }
+      if (claimed !== id) throw new ClassroomError('bad_pack')
+      pack = await this.library.add(text)
+    } catch (err) {
+      if (err instanceof ClassroomError && err.passing) {
+        const kept = await this.library.get(id).catch(() => null)
+        if (kept) return kept
+      }
+      if (err instanceof PackError) throw Object.assign(new ClassroomError('bad_pack'), { problems: err.problems })
+      throw err
+    }
+    if (pack.id !== id) throw new ClassroomError('bad_pack')
+    return pack
+  }
+
+  /**
+   * This student's progress in a class pack, from the class, joined into what
+   * this computer keeps: a goal met in either stays met; the class's place
+   * unless a newer one is waiting to send.
+   */
+  async bringProgress(pack) {
+    if (!this.joined || !this.scopeOf(pack.id)) return
+    const rows = await this.call('get_progress', { pack_id: pack.id })
+    for (const r of rows) {
+      if (typeof r.item_id !== 'string') continue
+      const here = await this.library.goals(pack.id, r.item_id)
+      const goals = mergeGoals(here, typeof r.goals === 'string' ? JSON.parse(r.goals) : r.goals)
+      if (!sameGoals(here, goals)) await this.library.setGoals(pack.id, r.item_id, goals, { quiet: true })
+    }
+    const place = (await this.call('get_place', { pack_id: pack.id }))[0]
+    if (!place || (await this.outbox.find(this.who, `place:${pack.id}`))) return
+    const mi = pack.missions.findIndex((m) => m.id === place.mission)
+    if (mi >= 0) await this.library.setPlace(pack.id, { mission: mi, step: Math.max(0, Number(place.step) | 0) }, { quiet: true })
+  }
+
+  /** A goal met or a place changed in a class pack: to the class. */
+  async _progressChanged({ pack, kind, item, goals, place }) {
+    if (!this.who) return
+    const p = await this.library.get(pack).catch(() => null)
+    if (!p) return
+    // Past the class's limits, the class could never take it: it stays on this computer only.
+    const fits = (v, max) => typeof v === 'string' && v.length <= max
+    if (!fits(pack, LIMITS.pack)) return
+    if (kind === 'goals') {
+      if (!fits(item, LIMITS.item) || JSON.stringify(goals).length > LIMITS.goals) return
+      const it = p.missions.flatMap((m) => m.flow).find((x) => x.id === item)
+      const done = goals.includes('$done') || (it?.type === 'objective' ? it.goals.length > 0 && it.goals.every((_, i) => goals[i] === true) : goals.length > 0 && goals.every((g) => g === true))
+      return this.write('record_progress', { pack_id: pack, item_id: item, goals, done }, `progress:${pack}/${item}`, PROGRESS_PAUSE_MS)
+    }
+    const mission = p.missions[place.mission]?.id
+    if (fits(mission, LIMITS.mission)) return this.write('set_place', { pack_id: pack, mission, step: place.step | 0 }, `place:${pack}`, PROGRESS_PAUSE_MS)
+  }
+}
+
+/** A short sum of a text (FNV-1a, 32 bits, with its length). */
+function sum(text) {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)
+  return `${text.length}:${(h >>> 0).toString(36)}`
+}
+
+/** A refusal that means the session is over (run out, or ended by the teacher): any 401. */
+function ended(err) {
+  return err?.code === 'session_expired' || err?.status === 401
+}
+
+/** A pack's text names the pack asked for, or it is refused before the Library keeps it. */
+function sameId(text, id) {
+  let claimed = null
+  try {
+    claimed = JSON.parse(text)?.id
+  } catch {
+    // not JSON: refused below
+  }
+  if (claimed !== id) throw new ClassroomError('bad_pack')
+}
+
+function safeStorage(name) {
+  try {
+    return globalThis[name] ?? null
+  } catch {
+    return null
+  }
+}
+
+function read(storage, key) {
+  try {
+    return JSON.parse(storage?.getItem(key)) ?? null
+  } catch {
+    return null
+  }
+}
+
+function write(storage, key, value) {
+  try {
+    storage?.setItem(key, JSON.stringify(value))
+  } catch {
+    // storage blocked: remembered for this page only
+  }
+}

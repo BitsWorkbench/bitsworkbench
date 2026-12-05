@@ -133,7 +133,11 @@ await notice.getByRole('button', { name: 'Update anyway' }).click().catch(() => 
 check(await anyway, 'Update anyway reloads')
 
 console.log('After a hard reload')
-await open('?board=codebot')
+// Without the simulator. A page from the server boots it afresh, its 3D room
+// drawn in software on a runner, and for those seconds the page can hear
+// nothing: the new worker's takeover reached it ten to twenty seconds late
+// (far later on a busy runner), where on a page without it it takes one.
+await open('?device=loopback&board=codebot')
 const cdp = await context.newCDPSession(page)
 await cdp.send('Network.enable')
 await cdp.send('Network.setBypassServiceWorker', { bypass: true })

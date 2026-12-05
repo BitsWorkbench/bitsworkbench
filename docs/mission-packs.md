@@ -34,7 +34,7 @@ once a pack is in use.
 
 | Field | Required | What it is |
 |---|---|---|
-| `format` | yes | `1`. A pack with a higher number needs a newer BitsWorkbench. |
+| `format` | yes | `1`, or `2` for a pack that uses `palette` (below). A pack with a higher number than the app reads is refused with "needs a newer BitsWorkbench", so a pack written for this version says so plainly in an older one instead of failing on a field it does not know. |
 | `id`, `title`, `brief` | yes | Text. |
 | `overview`, `complete` | no | Markdown. |
 | `board` | yes | `codebot`, `codex` or `codeair`: the board an objective runs on unless it names its own. The student runs it in the simulator or on a board over USB. |
@@ -120,6 +120,62 @@ program, wherever it is dropped; in blocks they are the blocks' own business. A 
 `pass  # TODO: ...` lines are "to do" blocks, and stay "to do" blocks through the round trip.
 Dragging a chunk in (or clicking its card) is the `trek-used` event.
 
+## The palette
+
+A beginner sees the same short palette in every mission: the board's categories and Python's
+basics. Blocks for later wait in **libraries**, each a category of its own with the Python
+module it imports (Random, with `random.randrange`), and in **"more" drawers** at the end of a
+library's category. Logic, Math and Lists have a drawer too, with Python's own: a conditional
+expression (`a if test else b`); min and max, `abs`, `int`, `round(x, 2)`, `//`, `math.pi` and the
+trigonometry of radians; and a list's item at an index counted from 0 (`items[i]`), its copy and
+clear. The **Python extras** library holds what fits no category: tuples, `x, y = ...`,
+`try`/`except`, `try`/`finally` and `with`; a docstring is a block's comment. CodeAIR has six
+of its own: **Flight** (`flight`: start moving and turning at a speed, stop and hover,
+`fly.enable_flying`, `get_data` with its sensor groups, and the flight recorder's `rec.log` and
+`recorder.print_report`, with `fly.start_linear_motion` in its drawer), **Blue LEDs**
+(`blue_leds`: `leds.toggle` and `leds.set_mask`), **State machine** (`state_machine`: a task and a
+state are hats that write their `def`, a state with the library's four parameters; `StateMachine()`,
+`add_task`, `run_tasks`, `schedule`, `add_state`, `start`, `next_state` now or after a delay, `event`
+and `enable_debug` to the console or the flight log, with `add_task` handing the task a value in
+its drawer), **Camera** (`camera`: `camera.take()` and `camera.frame_available`), **Data pipe**
+(`data_pipe`: `pipe.image`, `pipe.chart`, and `pipe.connect` to the data panel, the flight
+recorder by its flight plan's name or `recorder.log_file`, with a chart's `series` in its drawer)
+and **SD card** (`sd_card`: `sdcard.mount()` and `sdcard.is_ready()`, with `sdcard.umount()` in its
+drawer). What a program does with a picture's pixels (bitmaps, shifts and masks, a vision model)
+stays Python. A student switches a library on with **Add a library**, at the foot of
+both palettes, or by importing it in their Python; a pack, a mission or an objective can switch
+libraries on with its `palette` field, which needs `"format": 2`:
+
+```json
+{
+  "id": "LCX_Spinner",
+  "title": "Game Spinner",
+  "palette": { "libraries": ["random"], "more": ["random"], "only": null },
+  "flow": []
+}
+```
+
+| Field | What it is |
+|---|---|
+| `libraries` | Library ids, switched on in both palettes while any step of the mission is open. |
+| `more` | Category ids whose "more" drawer opens already open. The student can still close it. |
+| `only` | A list of category ids to show and no others (the CodeTrek always shows), for a quiz or a first lesson that wants a palette of a few blocks. A category named here that is a library is switched on. `null` undoes an `only` given above it. |
+
+Every field is optional, and `palette` may sit on the pack (for all its missions), on a mission,
+and on an objective or a journey: a step's libraries and drawers add to its mission's, and its
+mission's to the pack's; `only` is the nearest one given. When the mission closes, its libraries
+go away again, unless the student added them or the program uses them: a library stays while
+its blocks are in the program, or while the student's Python imports its module, and goes when
+they are deleted. An import the app writes itself (Math's random integer block writes
+`import random`) is not the student's and switches nothing on.
+
+The ids are BitsWorkbench's, one registry per board (`src/blocks/libraries.js`): today `random`
+and `extras`, on every board, and `flight`, `blue_leds`, `state_machine`, `camera`, `data_pipe` and `sd_card` on CodeAIR. `more` also takes `logic`, `math` and `lists`, to open those
+drawers (`"more": ["math"]` for a mission about circles). A pack naming a library its board does not have, a `more` drawer its board does
+not have, or an `only` category its board does not have still opens: that name is left out, and
+the console says which one and where, so a pack and the app can move separately. A
+misspelt field, or a value of the wrong shape, is an error like any other.
+
 ## Journeys
 
 A journey is a mission's work as small guided steps instead of objectives to read. A coach
@@ -170,7 +226,7 @@ about the student's blocks also says, once, how to slide the blocks area.
 | `id`, `title` | yes | Text. |
 | `promise` | yes | Markdown: shown on the opening card and in the drawer. |
 | `file` | no | The Python file the journey is worked in, like `light_show.py`; left out, it is named for the title. It sits in a folder of its own named the same (`light_show/`), in the student's files (this browser, or their folder on the computer), so Run never takes another program's files to the board. A name Python can import, never `main.py`, `boot.py` or `code.py`. |
-| `chapters` | yes | The steps in chapters, each `{ id, title, code, file, steps }`. `code` (optional) is the program at the chapter's start, the same in blocks and Python: the journey begins in its file from the first chapter's, and a chapter can be started over from its own. `file` (optional): this chapter and those after it are worked in a file of that name, in the journey's folder, made from the chapter's `code` (or the program so far). `"fresh": true` on a chapter with `code`: reaching it from the chapter before also starts from its `code`; for a chapter that brings in code the steps before did not build (a variable, a new program). Give a fresh chapter its own `file` and nothing is asked. Otherwise the student carries on with their own program. A student's work is never lost: a file is only ever replaced with `code` when it holds the same program, or after the student chooses to save theirs under another name or to replace it. |
+| `chapters` | yes | The steps in chapters, each `{ id, title, code, file, steps }`. `code` (optional) is the program at the chapter's start, the same in blocks and Python unless `pyCode` gives Python its own (a program written as a student of Python would, where the blocks write it their way): the journey begins in its file from the first chapter's, and a chapter can be started over from its own. `file` (optional): this chapter and those after it are worked in a file of that name, in the journey's folder, made from the chapter's `code` (or the program so far). `"fresh": true` on a chapter with `code`: reaching it from the chapter before also starts from its `code`; for a chapter that brings in code the steps before did not build (a variable, a new program). Give a fresh chapter its own `file` and nothing is asked. Otherwise the student carries on with their own program. A student's work is never lost: a file is only ever replaced with `code` when it holds the same program, or after the student chooses to save theirs under another name or to replace it. |
 | `solution` | no | The capstone: the program at the end. The answer key, never shown. |
 | `complete` | no | Markdown on the finish card. |
 | `xp`, `board`, `sim` | no | As for an objective. |
@@ -182,6 +238,7 @@ Each step is either something to do or a question:
 | `id` | Unique, like every id in a pack. Progress is kept by it. |
 | `say` | Markdown, a sentence or two, with `--Blocks--`/`--Python--` where the modes differ. |
 | `point` | Where the coach points: a place (below). Left out, the bubble sits over the simulator. |
+| `also` | More places to ring with `point`, as a list, when the student must change each (both wheels' speeds). The bubble stays beside `point`. |
 | `palette` | For a `palette-item`: its category's id, opened for the student when the step starts. |
 | `to` | For a block to drag: where it goes, as a place (`after:display.show(...)`). |
 | `pyTo` | In Python, where the card goes, if not the line `to` names: a place, such as `end` (under the program's last line). A `ghost` step marks it with a drop line and an arrow. |
@@ -326,8 +383,9 @@ make Python. A **pattern** is one Python statement or expression:
 - An expression matches wherever it is in the program; a statement matches any statement.
 - The spellings blocks write match the ones a person types: `sleep(1)` matches
   `time.sleep(1)` in a program that has `import time` (a wait block writes that),
-  `from time import sleep` matches `import time`, and `x = x + 1` matches `x += 1` (a
-  "change by" block). Not the other way round: a pattern `time.sleep(1)` or `x += 1` asks
+  `from time import sleep` matches `import time`, `global speed` matches a `global` line that
+  names `speed` among others (a function's blocks declare every variable it uses on one line),
+  and `x = x + 1` matches `x += 1` (a "change by" block). Not the other way round: a pattern `time.sleep(1)` or `x += 1` asks
   for that spelling.
 
 | Check | Met when |

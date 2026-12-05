@@ -6,7 +6,8 @@
  * This is the 'serial' DeviceTarget (see device-target.js and
  * docs/device-targets.md).
  *
- * Events: 'state', 'device', 'data', 'notice', 'progress', 'program-error'
+ * Events: 'state', 'device', 'data', 'notice', 'progress', 'program-error',
+ * 'pipe', 'pipe-progress'
  */
 import { SerialLink } from './serial-link.js'
 import { ConsoleFilter } from './console-filter.js'
@@ -41,7 +42,10 @@ export class DeviceManager extends EventTarget {
     this.kind = 'serial'
     this.link = new SerialLink()
     this.repl = new Repl(this.link)
-    this.filter = new ConsoleFilter((bytes) => this.link.send(bytes))
+    this.filter = new ConsoleFilter((bytes) => this.link.send(bytes), {
+      onRecord: (record) => this.dispatchEvent(new CustomEvent('pipe', { detail: record })),
+      onProgress: (p) => this.dispatchEvent(new CustomEvent('pipe-progress', { detail: p })),
+    })
 
     this.state = State.OFFLINE
     this.targetId = null // detected board, once connected

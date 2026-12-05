@@ -290,6 +290,8 @@ kbd {
 }
 .tab-elsewhere-card h2 { margin: 0 0 8px; font-size: 18px; }
 .tab-elsewhere-card p { margin: 0 0 14px; line-height: 1.45; }
+.tab-elsewhere-card .unopened-text { display: block; width: 100%; box-sizing: border-box; margin: 0 0 14px; font: 12px/1.4 var(--font-mono, monospace); }
+.tab-elsewhere-card .unopened-text[hidden] { display: none; }
 .editor-main { position: relative; flex: 1 1 auto; min-width: 0; }
 .blockly-root { position: absolute; inset: 0; }
 
@@ -399,6 +401,22 @@ kbd {
 .blocks-hint img { flex: 0 0 auto; }
 .blocks-hint p { margin: 0; }
 .blocks-hint[hidden] { display: none; }
+.blocks-loading {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 4px 12px;
+  background: var(--surface);
+  border-radius: var(--r-pill);
+  color: var(--green-deep);
+  font-size: 0.9rem;
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
+  z-index: 75;
+}
+.blocks-loading[hidden] { display: none; }
 
 .splitter {
   background: var(--line);
@@ -598,6 +616,58 @@ kbd {
 .term-body { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
 .term-body[hidden] { display: none; }
 
+/* Terminal and Data: two tabs in the panel's head, or side by side when it is wide. */
+.term-tabs { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.term-tabs[hidden], .term-title[hidden] { display: none; }
+.term-tab {
+  font: inherit; font-size: 13.5px; font-weight: 800; color: var(--ink-soft);
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px;
+  background: none; border: 0; border-radius: var(--r-sm) var(--r-sm) 0 0; cursor: pointer; position: relative;
+}
+.term-tab:hover { background: var(--paper-3, rgba(0, 0, 0, 0.05)); }
+.term-tab[aria-selected='true'] { color: var(--ink); box-shadow: inset 0 -3px 0 var(--green); }
+.term-tab[hidden] { display: none; }
+.term-tab-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--coral); }
+.term-tab-dot[hidden] { display: none; }
+.term-views { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
+.term-views > [hidden] { display: none; }
+.term-panel[data-split='true'] .term-views { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.term-panel[data-split='true'] .data-panel { border-left: 1px solid var(--line); }
+.term-split[hidden] { display: none; }
+
+.data-panel {
+  min-height: 0; overflow: auto; padding: 8px; background: var(--paper);
+  display: flex; flex-direction: column; gap: 8px; overscroll-behavior: contain;
+}
+.data-panel [hidden] { display: none !important; }
+.data-empty { margin: auto; max-width: 34em; padding: 12px; text-align: center; color: var(--ink-soft); font-size: 13.5px; }
+.data-empty code { font-family: var(--font-mono); font-size: 12.5px; background: var(--paper-2); padding: 1px 4px; border-radius: 4px; }
+.data-charts, .data-pictures { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+.data-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xs); padding: 6px 8px 8px; min-width: 0; }
+.data-card-head { display: flex; align-items: center; gap: 4px; }
+.data-card-title { margin: 0; font-size: 13.5px; font-weight: 800; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.data-card-spacer { flex: 1; }
+.data-card .icon-btn { min-width: 32px; min-height: 32px; }
+.data-legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12.5px; color: var(--ink-soft); margin: 2px 0 4px; }
+.data-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.data-legend-value { color: var(--ink); font-variant-numeric: tabular-nums; font-size: 14px; }
+.data-swatch { width: 12px; height: 4px; border-radius: 2px; }
+.data-chart-canvas { display: block; width: 100%; height: 160px; touch-action: pan-y; }
+.data-frame { display: block; width: 100%; height: auto; max-height: 240px; object-fit: contain; image-rendering: pixelated; cursor: zoom-in; background: var(--term-bg); border-radius: 4px; }
+.data-picture.enlarged { position: fixed; inset: 12px; z-index: 50; display: flex; flex-direction: column; box-shadow: var(--shadow-lg); }
+.data-picture.enlarged .data-frame { flex: 1; max-height: none; min-height: 0; cursor: zoom-out; }
+.data-strip { display: flex; gap: 4px; overflow-x: auto; padding-top: 6px; }
+.data-thumb { flex: 0 0 auto; padding: 0; border: 2px solid transparent; border-radius: 4px; background: none; cursor: pointer; }
+.data-thumb.current { border-color: var(--green); }
+.data-thumb canvas { display: block; width: 48px; height: auto; image-rendering: pixelated; }
+.data-frame-pending {
+  display: grid; place-items: center; min-height: 90px; border: 2px dashed var(--line-strong); border-radius: var(--r-xs);
+  color: var(--ink-soft); font-size: 13px; font-weight: 700;
+}
+.data-frame-pending.failed { border-color: var(--coral); color: var(--coral-strong); }
+.data-messages { margin: 0; padding: 0; list-style: none; font-family: var(--font-mono); font-size: 12.5px; color: var(--ink); }
+.data-message { padding: 3px 6px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+
 .terminal-host { min-height: 0; background: var(--term-bg); padding: 6px 2px 6px 8px; }
 .terminal-foot {
   padding: 5px 10px;
@@ -753,6 +823,25 @@ kbd {
 /* My blocks: each saved block's name above it, or a hint when there are none. */
 .py-snippets .snippet-name { display: block; margin: 0 0 4px 2px; font-size: 12px; font-weight: 700; color: var(--ink-soft); }
 .py-snippets .py-hint { max-width: 26ch; color: var(--ink-soft); font-size: 13px; line-height: 1.45; }
+/* A library's "more" drawer, and the list of libraries to add (workspace/libraries.js). */
+.py-more,
+.py-lib {
+  min-height: 32px;
+  padding: 4px 14px;
+  border: 2px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  font: 700 13px/1.2 var(--font-body, inherit);
+  color: var(--ink);
+  cursor: pointer;
+}
+.py-more:hover,
+.py-lib:hover { border-color: var(--green); color: var(--green-deep); }
+.py-lib.is-add { background: var(--green); border-color: var(--green); color: #fff; }
+.py-snippets .py-library { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 30ch; }
+.py-lib-name { font-family: var(--font-display); font-weight: 700; font-size: 14.5px; color: var(--ink); }
+.py-lib-about,
+.py-lib-why { font-size: 13px; line-height: 1.45; color: var(--ink-soft); }
 /* A snippet: its Python on a shade of its category's colour. */
 .snippet {
   display: block;
@@ -905,7 +994,8 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  z-index: 200;
+  /* Over Learn's drawer too, which says Coming soon with one (learn/open-packs.js). */
+  z-index: 950;
   pointer-events: none;
 }
 .toast {
@@ -971,15 +1061,35 @@ kbd {
 .value-prompt-label input { padding: 10px 12px; border: 2px solid var(--line-strong); border-radius: var(--r-xs); font: 600 18px/1.2 var(--font-body); color: var(--ink); background: var(--surface); }
 .value-prompt-label input:focus { outline: 3px solid var(--green-soft); border-color: var(--green-deep); }
 .value-prompt .modal-actions { margin-top: 12px; }
-/* The welcome's languages: small pills above its words, the one in use filled. */
-.welcome-lang { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; font-size: 15px; }
-.welcome-lang-btn {
-  min-height: 32px; padding: 4px 14px; font: 700 15px/1.2 var(--font-body, inherit); color: var(--ink);
-  border: 2px solid var(--line-strong); border-radius: 999px; background: var(--paper); cursor: pointer;
+/* A dialog's lower left, across from its buttons (the welcome's language menu). */
+.modal-corner { margin-right: auto; align-self: center; }
+/* The welcome's language menu: a globe and the language in use, quiet; its list opens upward. */
+.welcome-lang { position: relative; }
+.welcome-lang-toggle {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 8px;
+  font: 600 14px/1.2 var(--font-body, inherit); color: var(--ink-soft, var(--ink)); background: none;
+  border: 1px solid transparent; border-radius: var(--r-xs, 8px); cursor: pointer;
 }
-.welcome-lang-btn:hover { border-color: var(--green-strong); }
-.welcome-lang-btn[aria-pressed='true'] { background: var(--green-soft); border-color: var(--green-deep); font-weight: 800; cursor: default; }
-.welcome-lang-btn:focus-visible { outline: 3px solid var(--green-deep); outline-offset: 2px; }
+.welcome-lang-toggle:hover, .welcome-lang-toggle[aria-expanded='true'] { border-color: var(--line-strong); color: var(--ink); }
+.welcome-lang-toggle:focus-visible, .welcome-lang-item:focus-visible { outline: 3px solid var(--green-deep); outline-offset: 2px; }
+.welcome-lang-caret { font-size: 11px; opacity: 0.7; }
+/* Fixed, placed over its button when it opens (app.js), so the dialog's edge never clips it. */
+.welcome-lang-list {
+  position: fixed; z-index: 1; min-width: 200px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 6px;
+  display: flex; flex-direction: column; background: var(--surface); border: 2px solid var(--line); border-radius: var(--r-xs, 8px);
+  box-shadow: var(--shadow-lg);
+}
+.welcome-lang-list[hidden] { display: none; }
+.welcome-lang-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; padding: 4px 10px;
+  font: 600 15px/1.2 var(--font-body, inherit); color: var(--ink); text-align: left;
+  background: none; border: 0; border-radius: 6px; cursor: pointer;
+}
+.welcome-lang-item:hover:not([disabled]) { background: var(--green-soft); }
+.welcome-lang-item[aria-checked='true'] { font-weight: 800; }
+.welcome-lang-check { color: var(--green-deep); }
+.welcome-lang-item[disabled] { color: var(--ink); opacity: 0.45; cursor: default; }
+.welcome-lang-soon { font-size: 12px; font-weight: 600; }
 .save-as { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 12px; font-weight: 700; }
 .save-as input { flex: 1 1 180px; min-width: 0; padding: 8px 10px; border: 2px solid var(--line-strong); border-radius: var(--r-xs); font: 600 15px/1.2 var(--font-mono, monospace); color: var(--ink); background: var(--surface); }
 .save-as input:focus { outline: 3px solid var(--green-soft); border-color: var(--green-deep); }
@@ -1055,6 +1165,30 @@ kbd {
   .help-tab[aria-selected='true'] { box-shadow: inset 0 -4px 0 var(--green); }
   .help-pages { padding: 16px 18px 24px; }
 }
+/* My class (classroom/ui.js), first in Learn, set apart below by a rule. */
+.class-section { margin: 0 0 22px; padding-bottom: 18px; border-bottom: 2px solid var(--line); }
+.class-you { margin: 4px 0; color: var(--ink-soft); }
+.class-sub { margin: 14px 0 6px; font-size: 15px; color: var(--ink); }
+.class-note { list-style: none; color: var(--ink-soft); }
+.class-feedback { padding-left: 0; margin: 0; }
+.class-feedback li { list-style: none; padding: 8px 10px; margin-bottom: 6px; border-radius: 10px; background: var(--paper-2); }
+.class-comment { margin: 4px 0 0; white-space: pre-wrap; }
+.class-score { color: var(--green-deep); font-weight: 700; }
+.class-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.class-lapsed, .class-waiting { padding: 8px 10px; border-radius: 10px; background: var(--gold-soft); }
+.class-assignment { padding: 10px 12px; }
+/* Joining: one step at a time in its own dialog. */
+.class-label { display: block; font-weight: 700; margin: 10px 0 4px; }
+.class-input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 12px; font-size: 20px; letter-spacing: 0.06em; border: 2px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--ink); }
+.class-input:focus { outline: 3px solid var(--green-soft); border-color: var(--green-deep); }
+.class-hint { margin: 4px 0 0; color: var(--ink-soft); font-size: 14px; }
+.class-check { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-weight: 600; }
+.class-check input { width: 20px; height: 20px; }
+.class-problem { min-height: 1.6em; margin: 10px 0 0; color: #a33a1a; font-weight: 600; }
+.class-problem:empty { min-height: 0; }
+.modal .class-names { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; max-height: 50vh; overflow-y: auto; }
+.class-name { min-height: 44px; }
+
 /* The mission packs, set apart: space above, a rule, a title with its cap. */
 .learn-packs { margin-top: 30px; padding-top: 18px; border-top: 2px solid var(--line); }
 .learn-packs-title { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-size: 19px; color: var(--green-deep); }
@@ -1073,6 +1207,10 @@ kbd {
   display: inline-block; margin-left: 4px; padding: 1px 8px; border-radius: 999px; vertical-align: 1px;
   font-size: 11.5px; font-weight: 800; color: var(--sky-strong-dark, #1d4f7a); background: var(--sky-soft);
 }
+/* A pack not open in this build (learn/open-packs.js): still listed, greyed, marked Coming soon. */
+.pack-card.is-soon { opacity: 0.6; cursor: default; }
+.pack-card.is-soon .pack-avatar { filter: grayscale(1); }
+.pack-badge.is-soon { color: var(--ink-soft); background: var(--line); }
 .pack-card.is-fresh { border-color: var(--gold-dark); box-shadow: 0 0 0 3px var(--gold-soft); }
 /* The guided demo, first under the board switch. */
 .ex-item.demo-card { padding: 10px 12px; margin-bottom: 6px; border-color: var(--gold-dark); background: var(--gold-soft); }
@@ -1250,6 +1388,13 @@ kbd {
 /* A moment's dimming around the place, so the eye finds it. */
 .journey-ring.dim { box-shadow: 0 0 0 3px var(--gold-dark), 0 0 0 9px rgba(244, 208, 56, 0.35), 0 0 0 4000px rgba(20, 22, 30, 0.3); }
 @keyframes journey-ring { 50% { transform: scale(1.03); } }
+/* The step's other places (both wheels' speeds): the same ring, no dimming of its own, gone with the first. */
+.journey-ring-also {
+  position: absolute; border-radius: 12px;
+  box-shadow: 0 0 0 3px var(--gold-dark), 0 0 0 9px rgba(244, 208, 56, 0.35);
+  animation: journey-ring 1.6s ease-in-out infinite;
+}
+.journey-ring[hidden] + .journey-also { display: none; }
 .journey-strip {
   position: absolute; display: flex; align-items: center; gap: 10px; padding: 5px 10px;
   background: rgba(20, 22, 30, 0.8); color: #fff; font-size: 12px; font-weight: 700; border-radius: 0 0 12px 12px;

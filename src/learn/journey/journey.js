@@ -37,16 +37,27 @@ export function fileOf(item, chapter) {
   return { folder: base.replace(/\.py$/i, ''), file }
 }
 
+/** A chapter's program in a mode: its `pyCode` in Python when it has one, else its `code` (null for none). */
+export function codeOf(chapter, mode) {
+  return (mode === 'python' && chapter?.pyCode) || chapter?.code || null
+}
+
+/** A chapter's programs in both modes: a file holding one is the pack's, replaced without asking. */
+function startsOf(chapter) {
+  return [chapter?.code, chapter?.pyCode].filter(Boolean)
+}
+
 export class Journey extends EventTarget {
   /**
    * `places`: a Places; `md(text, mode)`: Markdown to HTML; `watcher`: a
    * GoalWatcher of its own; `library`: where progress is kept; `side()`:
    * { sim, terminal } boxes on the page (either may be null);
-   * `useFile({ folder, file, code, carry })`: work in a journey's file
+   * `useFile({ folder, file, code, ours, carry })`: work in a journey's file
    * (fileOf), opened; made from `code` when it is new, or, with no code, from
    * the program on show when `carry`. Given `code` and a file of that name
    * holding something else, the student chooses: save theirs under another
-   * name, or replace it. True once the file is open, false if they did neither.
+   * name, or replace it; unless it holds one of `ours`, the chapter's own
+   * programs, which is replaced without asking. True once the file is open, false if they did neither.
    * `stage(step)`: put what a step points at on screen (the simulator for
    * null: an opening, a question, the finish); the mission controller is in
    * charge of the screen while a step is up.
@@ -76,7 +87,7 @@ export class Journey extends EventTarget {
    * name, chose neither: nothing changed.
    */
   async start(pack, item, mode, { chapter = null, now = false } = {}) {
-    if (chapter !== null && !(await this.useFile({ ...fileOf(item, chapter), code: item.chapters[chapter]?.code ?? null, carry: true }))) return false
+    if (chapter !== null && !(await this.useFile({ ...fileOf(item, chapter), code: codeOf(item.chapters[chapter], mode), ours: startsOf(item.chapters[chapter]), carry: true }))) return false
     this.stop()
     this.pack = pack
     this.item = item
@@ -107,7 +118,7 @@ export class Journey extends EventTarget {
 
   /** The journey starts in its file, from its first chapter's program. */
   async _begin() {
-    if (!(await this.useFile({ ...fileOf(this.item, 0), code: this.item.chapters[0]?.code ?? null, carry: true }))) return false
+    if (!(await this.useFile({ ...fileOf(this.item, 0), code: codeOf(this.item.chapters[0], this.mode), ours: startsOf(this.item.chapters[0]), carry: true }))) return false
     this._go(0)
     return true
   }
@@ -153,8 +164,8 @@ export class Journey extends EventTarget {
     const first = this.steps.findIndex((s) => s.chapter === i)
     if (first === -1) return
     const reached = this.steps.some((s) => s.chapter === i && this.done.has(s.id))
-    const code = reached ? null : (this.item.chapters[i].code ?? null)
-    if (!(await this.useFile({ ...fileOf(this.item, i), code, carry: true }))) return
+    const code = reached ? null : codeOf(this.item.chapters[i], this.mode)
+    if (!(await this.useFile({ ...fileOf(this.item, i), code, ours: startsOf(this.item.chapters[i]), carry: true }))) return
     if (this.paused) return
     this._go(first)
   }
@@ -212,6 +223,7 @@ export class Journey extends EventTarget {
       count: this.steps.length,
       html: this.md(s.say, this.mode),
       locate: () => this._locate(s),
+      also: () => (s.also ?? []).map((p) => this.places.resolve(p)?.box).filter(Boolean),
       avoid: () => this._keepClear(s),
       hints: s.hints?.length ?? 0,
       skippable: !!s.skippable,
@@ -368,8 +380,8 @@ export class Journey extends EventTarget {
           const there = fileOf(this.item, s.chapter)
           // Reached before (a student going over it again): their file as they left it.
           const reached = this.steps.some((x) => x.chapter === s.chapter && this.done.has(x.id))
-          const code = c.fresh && !reached ? (c.code ?? null) : null
-          if (!(await this.useFile({ ...there, code, carry: true }))) return
+          const code = c.fresh && !reached ? codeOf(c, this.mode) : null
+          if (!(await this.useFile({ ...there, code, ours: startsOf(c), carry: true }))) return
         }
         return this._go(this.index + 1)
       }
