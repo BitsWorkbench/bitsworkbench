@@ -94,6 +94,39 @@ export const LIBRARIES = [
     blocks: ['codeair_sm_new', 'codeair_sm_task', 'codeair_sm_state', 'codeair_sm_add_task', 'codeair_sm_add_task_with', 'codeair_sm_run_tasks', 'codeair_sm_schedule', 'codeair_sm_add_state', 'codeair_sm_start', 'codeair_sm_next_state', 'codeair_sm_next_state_after', 'codeair_sm_event', 'codeair_sm_debug'],
     load: () => import('./libraries/state_machine.js'),
   },
+  {
+    id: 'camera',
+    name: 'cat.camera',
+    colour: '#b03a7a',
+    modules: [],
+    boards: ['codeair'],
+    blocks: ['codeair_camera_take', 'codeair_camera_ready'],
+    // A picture taken, or asked whether one is ready.
+    uses: /\bcamera\.(?:take\s*\(|frame_available\b)/,
+    load: () => import('./libraries/camera.js'),
+  },
+  {
+    id: 'data_pipe',
+    name: 'cat.data_pipe',
+    colour: '#2e86c1',
+    modules: [],
+    boards: ['codeair'],
+    blocks: ['codeair_pipe_image', 'codeair_pipe_chart', 'codeair_pipe_chart_series', 'codeair_pipe_connect'],
+    // A picture or a chart sent, or the pipe pointed somewhere.
+    uses: /\bpipe\.(?:image|chart|connect)\s*\(/,
+    load: () => import('./libraries/data_pipe.js'),
+  },
+  {
+    id: 'sd_card',
+    name: 'cat.sd_card',
+    colour: '#8a6d1f',
+    modules: [],
+    boards: ['codeair'],
+    blocks: ['codeair_sd_mount', 'codeair_sd_ready', 'codeair_sd_unmount'],
+    // The SD card mounted, asked after, or let go.
+    uses: /\bsdcard\.(?:mount|is_ready|umount)\s*\(/,
+    load: () => import('./libraries/sd_card.js'),
+  },
 ]
 
 export const DRAWERS = [
