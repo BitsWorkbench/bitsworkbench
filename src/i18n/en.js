@@ -538,6 +538,8 @@ export default {
   'cat.flight.about': 'CodeAIR flying at a speed, its sensor data and the flight recorder’s log.',
   'cat.blue_leds': '💡 Blue LEDs',
   'cat.blue_leds.about': 'Toggle CodeAIR’s blue LEDs, or light several at once from a binary mask.',
+  'cat.state_machine': '🔀 State machine',
+  'cat.state_machine.about': 'Tasks that run on time and states that react to events, from CodeAIR’s state_machine module.',
   'library.unavailableTitle': '{name} did not load',
   'library.unavailableDetail': 'Check your connection, then try again.',
   'library.add': 'Add {name}',

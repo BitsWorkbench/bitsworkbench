@@ -167,6 +167,15 @@ saved state or null; `convert/to-blocks.js` tries them after its own. A
 docstring, written as the block's comment, is `convert.docstring` and the
 kit's `provideDocstrings`.
 
+**A hat that writes a function.** A library's hat may stand for a `def` the
+program hands a module by name rather than calls: CodeAIR's state machine
+takes a state or a task that way (`state_machine.js`). Its generator puts the
+`def` among the definitions, as Blockly's function blocks do, so it comes
+before the program that names it, and returns null; its body is its `STACK`
+slot. Its part exports `convert.defs.FunctionDefinition`, `(node)` returning
+the hat's `{ type, fields }`, or null to leave the function a "to do
+something" block; `convert/to-blocks.js` fills in the body.
+
 **A block's format.** Any new block, or a change to one, bumps
 `PROJECT_FORMAT_VERSION` in `src/workspace/workspace.js`, so an older version
 keeps a save it cannot read instead of opening it wrong.

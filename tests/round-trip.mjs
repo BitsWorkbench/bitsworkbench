@@ -177,6 +177,12 @@ for (const [id, speaks] of [['codebot'], ['codex'], ['codeair'], ['generic', 'mi
       // (As the palette makes it: a tuple's values are slots only once it has its extra state.)
       const probe = window.openCodeBotInternals.Blockly.serialization.blocks.append({ type: item.type, ...(item.extraState ? { extraState: item.extraState } : {}) }, ws)
       const output = !!probe.outputConnection
+      // A hat (a state machine's state or task) is read back by the program that names it, not
+      // on its own: its cases are below.
+      if (!output && !probe.previousConnection) {
+        probe.dispose()
+        continue
+      }
       const drops = []
       // An empty slot has no Python of its own (an empty "if" makes `if False:`),
       // so each slot with no default holds a piece of Python.
@@ -585,6 +591,9 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
     ['codeair', "the recorder's log in the flight plan, and the report", "from codeair import *\nfrom flight import *\nwith recorder as rec:\n    rec.log('Took off')\n    fly.land()\nrecorder.print_report()\n", ['codeair_rec_log', 'codeair_print_report']],
     ['codeair', "the recorder's log in a function the flight plan calls, by the plan's name for it", "from codeair import *\nfrom flight import *\ndef land():\n    rec.log('Landed')\n    fly.land()\n\nwith recorder as log_book:\n    log_book.log('Up')\nwith recorder as rec:\n    land()\n", ['codeair_rec_log', 'procedures_defnoreturn']],
     ['codeair', 'the blue LEDs toggled and set from a mask', 'from codeair import *\nchoice = 3\nleds.toggle(0)\nleds.set_mask(choice, 50)\n', ['codeair_led_toggle', 'codeair_led_mask']],
+    // The State machine library: a task and a state are hats, the machine's calls its blocks.
+    ['codeair', 'a task run every so often and once, by the scheduler', 'from codeair import *\nfrom state_machine import StateMachine\ndef toggle_task():\n    leds.toggle(0)\n\nsm = StateMachine()\nsm.enable_debug(True)\nsm.add_task(toggle_task, 0.5)\nsm.schedule(toggle_task, 2)\nwhile True:\n    sm.run_tasks()\n', ['codeair_sm_task', 'codeair_sm_new', 'codeair_sm_debug', 'codeair_sm_add_task', 'codeair_sm_schedule', 'codeair_sm_run_tasks']],
+    ['codeair', 'states, their events and a task handed the machine', "from codeair import *\nfrom flight import *\nfrom state_machine import StateMachine\ndef begin(sm, event_type, event_data, st_time):\n    \"\"\"Ready for takeoff.\"\"\"\n    if event_type == 'enter':\n        sm.next_state(land, 2)\n\ndef land(sm, event_type, event_data, st_time):\n    if event_type == 'tick' and st_time > 1:\n        print(event_data)\n        sm.next_state(begin)\n\ndef check_task(sm):\n    sm.event('tick', 3)\n\nmachine = StateMachine()\nmachine.enable_debug(True, recorder.log)\nmachine.add_task(check_task, 0.1, machine)\nmachine.add_state(begin)\nmachine.add_state(land)\nmachine.start()\n", ['codeair_sm_state', 'codeair_sm_next_state_after', 'codeair_sm_next_state', 'codeair_sm_event', 'codeair_sm_add_task_with', 'codeair_sm_add_state', 'codeair_sm_start', 'procedures_defnoreturn']],
     ['codebot', 'a line sensor, a wheel encoder and a motor by a variable', 'from botcore import *\nn = 2\nside = 1\nprint(ls.read(n))\nprint(enc.read(side))\nmotors.run(side, 50)\n', ['codebot_line_value', 'codebot_encoder', 'codebot_motor']],
     ['codebot', 'print with several values', "from botcore import *\nleft_dist = 3\nprint('Left Distance: ', left_dist, 'mm')\n", ['ocb_print']],
     ['codebot', 'a value block on its own line (clearing a press)', 'from botcore import *\nbuttons.was_pressed(0)\n', ['ocb_value_statement', 'codebot_button_was']],
@@ -686,6 +695,22 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
     return app._blocksPython()
   })
   check(/^with recorder as rec:\n {4}rec\.log\('hi'\)\nrecorder\.log\('hi'\)$/m.test(logged), `a palette log block writes rec.log in the flight plan and recorder.log outside it (${JSON.stringify(logged.slice(logged.indexOf('with')))})`)
+  // A function the program also calls itself is a function, not a task; one with other parameters is not a state.
+  r = await from('from codeair import *\nfrom state_machine import StateMachine\ndef blink():\n    leds.toggle(0)\n\ndef idle(sm, event_type):\n    pass\n\nsm = StateMachine()\nsm.add_task(blink, 1)\nsm.add_state(idle)\nblink()\n')
+  check(!greyIn(r) && !/codeair_sm_task|codeair_sm_state"/.test(JSON.stringify(r.shape)) && JSON.stringify(r.shape).match(/procedures_defnoreturn/g)?.length === 2, `a task the program calls, and a state with other parameters, stay functions (${JSON.stringify(types(r.shape))})`)
+  // A state from the palette, below the program, is written before it, with its parameters and the program's variables as globals.
+  const stated = await page.evaluate(() => {
+    const app = window.openCodeBot
+    const set = { type: 'variables_set', fields: { VAR: { name: 'sm' } }, inputs: { VALUE: { block: { type: 'codeair_sm_new' } } } }
+    const add = { type: 'codeair_sm_add_state', fields: { SM: { name: 'sm' }, STATE: 'begin' } }
+    const next = { type: 'codeair_sm_next_state', fields: { SM: { name: 'sm' }, STATE: 'begin' } }
+    app.workspace.loadProject({ blocks: { blocks: { languageVersion: 0, blocks: [
+      { type: 'ocb_on_start', x: 0, y: 0, inputs: { DO: { block: { ...set, next: { block: { ...add, next: { block: { type: 'codeair_sm_start', fields: { SM: { name: 'sm' } } } } } } } } } },
+      { type: 'codeair_sm_state', x: 0, y: 400, fields: { NAME: 'begin' }, inputs: { STACK: { block: next } } },
+    ] } } })
+    return app._blocksPython()
+  })
+  check(/^from state_machine import StateMachine$/m.test(stated) && /^def begin\(sm, event_type, event_data, st_time\):\n {4}sm\.next_state\(begin\)\n+sm = StateMachine\(\)\nsm\.add_state\(begin\)\nsm\.start\(\)$/m.test(stated), `a state hat writes its def first, with the library's parameters (${JSON.stringify(stated.slice(stated.indexOf('from state')))})`)
   await board('codebot')
   r = await from('from botcore import *\nLEFT = 1\nmotors.enable(True)\nmotors.run(LEFT, 30)\n')
   const run = JSON.stringify(r.shape).match(/"type":"codebot_motor[^]*?"SIDE":\{[^}]*\}/)?.[0] || ''

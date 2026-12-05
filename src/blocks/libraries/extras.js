@@ -327,7 +327,8 @@ export function install({ defineBlocks, value, body, Order, t, Blockly, need, cr
       need(`docstring:${text}`)
       return code
     }
-    if (!/^procedures_def/.test(block.type) || !code.startsWith('def ')) return null
+    // A function's block: "to do something", or a hat that writes a `def` (a state machine's state or task).
+    if (!code.startsWith('def ')) return null
     const at = code.indexOf('\n') + 1
     return `${code.slice(0, at)}${gen.INDENT}${text}\n${code.slice(at)}`
   })
