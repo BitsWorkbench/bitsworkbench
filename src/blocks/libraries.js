@@ -156,7 +156,7 @@ export const LIBRARIES = [
     blocks: ['codex_screen_size', 'codex_display_fill', 'codex_pixels_set_all', 'codex_pixels_fill_bright', 'codex_accel_all', 'codex_light_raw', 'codex_get_pixel'],
     // The screen's size or a colour on it, the screen filled, the pixels from a list or at a brightness worked out,
     // the whole accelerometer, the raw light reading.
-    uses: /\bdisplay\.(?:width|height|get_pixel\s*\(|fill\s*\()|\bpixels\.set\(\s*(?:\[|\w+\s*\))|\bpixels\.fill\([^)\n]*brightness\s*=\s*[^\d\s]|\baccel\.read\(\)(?!\s*\[)|\blight\.read\(\)/,
+    uses: /\bdisplay\.(?:width|height|get_pixel\s*\(|fill\s*\()|\bpixels\.set\(\s*(?:[[(]|\w+\s*\))|\bpixels\.fill\([^\n]*,\s*(?:brightness\s*=\s*)?[A-Za-z_(]|\baccel\.read\(\)(?!\s*\[)|\blight\.read\(\)/,
     load: () => import('./libraries/codex_extras.js'),
   },
 ]

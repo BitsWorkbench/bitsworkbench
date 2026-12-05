@@ -47,8 +47,8 @@ export const strings = {
     'block.codex_sound_tone.noise': 'noise',
     'block.codex_sound_play.message0': '▶️ play %1',
     'block.codex_sound_play.tooltip': 'Start an instrument or an MP3 track playing. It keeps playing while your program carries on, until you stop it. (In Python, tone.play().)',
-    'block.codex_sound_play_loop.message0': '🔁 play %1 over and over',
-    'block.codex_sound_play_loop.tooltip': 'Play an MP3 track, starting again each time it ends, until you stop it. (In Python, track.play(loop=True).)',
+    'block.codex_sound_play_loop.message0': '🔁 play track %1 over and over',
+    'block.codex_sound_play_loop.tooltip': 'Play an MP3 track, starting again each time it ends, until you stop it. Only a track loops: an instrument plays on by itself until you stop it. (In Python, track.play(loop=True).)',
     'block.codex_sound_stop.message0': '⏹️ stop %1',
     'block.codex_sound_stop.tooltip': 'Stop an instrument or an MP3 track. (In Python, tone.stop().)',
     'block.codex_sound_pitch.message0': '🎵 set %1 pitch to %2 Hz',
@@ -71,8 +71,8 @@ export const strings = {
     'block.codex_sound_tone.noise': 'ruido',
     'block.codex_sound_play.message0': '▶️ tocar %1',
     'block.codex_sound_play.tooltip': 'Empieza a sonar un instrumento o una pista MP3. Sigue sonando mientras tu programa continúa, hasta que lo detengas. (En Python, tone.play().)',
-    'block.codex_sound_play_loop.message0': '🔁 tocar %1 una y otra vez',
-    'block.codex_sound_play_loop.tooltip': 'Toca una pista MP3, volviendo a empezar cada vez que termina, hasta que la detengas. (En Python, track.play(loop=True).)',
+    'block.codex_sound_play_loop.message0': '🔁 tocar la pista %1 una y otra vez',
+    'block.codex_sound_play_loop.tooltip': 'Toca una pista MP3, volviendo a empezar cada vez que termina, hasta que la detengas. Solo una pista se repite: un instrumento sigue sonando solo hasta que lo detengas. (En Python, track.play(loop=True).)',
     'block.codex_sound_stop.message0': '⏹️ detener %1',
     'block.codex_sound_stop.tooltip': 'Detiene un instrumento o una pista MP3. (En Python, tone.stop().)',
     'block.codex_sound_pitch.message0': '🎵 poner el tono de %1 a %2 Hz',
@@ -121,8 +121,8 @@ export function install({ defineBlocks, value, Order, t, need }) {
             type: 'field_dropdown',
             name: 'PLAY',
             options: [
-              [t('block.codex_sound_mp3.ready'), 'READY'],
-              [t('block.codex_sound_mp3.playing'), 'PLAYING'],
+              [t('block.codex_sound_mp3.ready'), 'False'],
+              [t('block.codex_sound_mp3.playing'), 'True'],
             ],
           },
         ],
@@ -133,9 +133,10 @@ export function install({ defineBlocks, value, Order, t, need }) {
       python: (block, gen) => {
         sound()
         // Left out, soundlib starts the track playing (get_mp3's play=True).
-        const ready = block.getFieldValue('PLAY') === 'READY' ? ', play=False' : ''
+        const ready = block.getFieldValue('PLAY') === 'False' ? ', play=False' : ''
         return [`soundmaker.get_mp3(${value(gen, block, 'FILE', "'sounds/funk'")}${ready})`, Order.FUNCTION_CALL]
       },
+      signature: ['filename', 'play'],
     },
     call('codex_sound_play', [], () => 'play()'),
     call('codex_sound_play_loop', [], () => 'play(loop=True)'),

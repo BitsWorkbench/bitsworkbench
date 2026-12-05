@@ -1255,7 +1255,7 @@ function match(p, u, binds, pat, ctx) {
     return true
   }
   const field = fieldAt(p, pat)
-  if (field) return matchField(field, p, u, binds)
+  if (field) return matchField(field, p, u, binds, ctx)
   // `from time import sleep`: the program's `sleep` is the pattern's `time.sleep`.
   if (p.name === 'MemberExpression' && u.name === 'VariableName' && ctx?.imported?.get(u.text) === dotted(p)) return true
   // Another spelling of a name the block writes (define.js alias): `0` for `BTN_0`.
@@ -1370,7 +1370,7 @@ function fieldAt(p, pat) {
   return null
 }
 
-function matchField(field, p, u, binds) {
+function matchField(field, p, u, binds, ctx) {
   let got
   if (field.kind === 'number') {
     u = unwrap(u)
@@ -1383,7 +1383,9 @@ function matchField(field, p, u, binds) {
     got = sign * Number(u.text.replace(/_/g, ''))
     if (!Number.isFinite(got)) return false
   } else if (field.kind === 'variable') {
-    if (u.name !== 'VariableName') return false
+    // A variable is a name the program gives a value (or defines): never a module's own
+    // object a star import brings (`soundmaker.stop()` is soundlib's, not a variable's).
+    if (u.name !== 'VariableName' || (ctx?.own && !ctx.own.has(u.text))) return false
     got = u.text
   } else {
     if (u.name !== p.name) return false

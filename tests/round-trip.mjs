@@ -695,6 +695,11 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   // Velocity flight with what the library takes when it is left out: its speed and rate, and no turn.
   r = await from('from codeair import *\nfrom flight import *\nfly.start_forward()\nfly.start_turn_right()\nfly.start_linear_motion(0.1, 0, 0, rate_yaw=0)\n')
   check(!greyIn(r) && lineOf(r, 'fly.start_forward') === 'fly.start_forward(0.2)' && lineOf(r, 'fly.start_turn') === 'fly.start_turn_right(72)' && lineOf(r, 'fly.start_linear') === 'fly.start_linear_motion(0.1, 0, 0)', `start moving and turning left out are the library's speed and rate, and no turn is left out (${JSON.stringify(body(r))})`)
+  // soundlib's own object is not a variable: soundmaker.stop() stays Python, and no `soundmaker = None` is written over it.
+  await board('codex')
+  r = await from("from codex import *\nfrom soundlib import *\ntone = soundmaker.get_tone('flute')\ntone.play()\nsoundmaker.stop()\n")
+  check(!/"name":"soundmaker"/.test(JSON.stringify(r.shape)) && !/^soundmaker = /m.test(r.back) && lineOf(r, 'soundmaker.stop') === 'soundmaker.stop()' && lineOf(r, 'tone.play') === 'tone.play()', `soundmaker.stop() is not a variable's stop (${JSON.stringify(body(r))})`)
+  await board('codeair')
   // The pipe sent to a name no flight plan gives the recorder is a variable's, not the recorder's.
   r = await from('from codeair import *\nfrom flight import *\nbook = None\npipe.connect(book)\nwith recorder as rec:\n    fly.land()\n')
   check(!JSON.stringify(r.shape).includes('codeair_pipe_connect') && lineOf(r, 'pipe.connect') === 'pipe.connect(book)', `pipe.connect(book) with no flight plan naming it book is not the recorder (${lineOf(r, 'pipe.connect')})`)
