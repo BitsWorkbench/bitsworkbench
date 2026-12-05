@@ -9,10 +9,10 @@
  * against the tests' class service: it makes no request there (or anywhere
  * else) until a student joins, and then only there. Run after `npm run build`.
  */
-import { spawn } from 'node:child_process'
 import { chromium } from 'playwright'
 import { startClassroom, CODE } from './fixtures/classroom-server.mjs'
 import { configuredApp, CLASS_PORT } from './fixtures/classroom-build.mjs'
+import { preview } from './fixtures/preview.mjs'
 
 const BASE = process.env.OCB_URL || 'http://localhost:4173/'
 const ORIGIN = new URL(BASE).origin
@@ -25,11 +25,8 @@ async function reachable(url) {
   }
 }
 
-let server = null
-if (!(await reachable(BASE))) {
-  server = spawn('npx', ['vite', 'preview', '--port', '4173', '--strictPort'], { stdio: 'ignore' })
-  for (let i = 0; i < 40 && !(await reachable(BASE)); i++) await new Promise((r) => setTimeout(r, 250))
-}
+// The open build: the server OCB_URL names when one runs (CI starts it), else one of its own.
+const server = (await reachable(BASE)) ? null : await preview({ port: Number(new URL(BASE).port) || 4173 })
 
 const problems = []
 const check = (ok, label) => {
@@ -176,7 +173,7 @@ check(after.some((r) => r.origin === CLASS) && away.length === 0, `once joined, 
 await browser.close()
 app.close()
 await fake.close()
-server?.kill()
+server?.close()
 
 if (problems.length) {
   console.error('\nFAILURES:')

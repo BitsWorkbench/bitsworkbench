@@ -1,11 +1,12 @@
 /**
  * The app built with a Classroom address (src/classroom/config.js) pointing
  * at the tests' class service (classroom-server.mjs), in dist-classroom/,
- * and served. Built again whenever src/ is newer than it.
+ * and served until the test ends. Built again whenever src/ is newer than it.
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
+import { preview } from './preview.mjs'
 
 export const CLASS_PORT = Number(process.env.OCB_CLASS_PORT || 4191)
 export const APP_PORT = Number(process.env.OCB_CLASS_APP_PORT || 4192)
@@ -21,14 +22,6 @@ function newest(dir) {
   return t
 }
 
-async function reachable(url) {
-  try {
-    return (await fetch(url, { signal: AbortSignal.timeout(1500) })).ok
-  } catch {
-    return false
-  }
-}
-
 /** Build (when stale) and serve the configured app: { url, close }. */
 export async function configuredApp() {
   const built = fs.existsSync(`${OUT}/index.html`) ? fs.statSync(`${OUT}/index.html`).mtimeMs : 0
@@ -39,11 +32,5 @@ export async function configuredApp() {
     if (r.status !== 0) throw new Error('the configured build failed')
     fs.writeFileSync(`${OUT}/.classroom-url`, CLASS_BASE)
   }
-  const url = `http://localhost:${APP_PORT}/`
-  let server = null
-  if (!(await reachable(url))) {
-    server = spawn('npx', ['vite', 'preview', '--outDir', OUT, '--port', String(APP_PORT), '--strictPort'], { stdio: 'ignore' })
-    for (let i = 0; i < 60 && !(await reachable(url)); i++) await new Promise((r) => setTimeout(r, 250))
-  }
-  return { url, close: () => server?.kill() }
+  return preview({ port: APP_PORT, outDir: OUT })
 }
