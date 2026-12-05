@@ -7,6 +7,17 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- CodeX's game and music missions as blocks: a new **🎺 Sound maker**
+  library plays an instrument (trumpet, flute, violin and others) or an MP3
+  track in the background while the program carries on, changes an
+  instrument's pitch as it plays, glides it to a new note, loops a track and
+  stops either. A new **⏱️ Time** library reads a clock in milliseconds,
+  takes the time between two readings and waits in milliseconds, on every
+  Firia board. A new **🔧 CodeX extras** library has the screen's width and
+  height, fills the screen, sets all four pixels from a list, lights them at
+  a brightness from a variable, and reads the whole accelerometer and the raw
+  light level. Random's drawer picks a number counting by a step. Each loads
+  the first time it is needed.
 - CodeAIR's camera missions as blocks: a new **📷 Camera** library takes a
   picture and says when a fresh one is ready; a new **📈 Data pipe** library
   sends a picture or a value to chart to the data panel, and chooses where

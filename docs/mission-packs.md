@@ -142,7 +142,13 @@ its drawer), **Camera** (`camera`: `camera.take()` and `camera.frame_available`)
 recorder by its flight plan's name or `recorder.log_file`, with a chart's `series` in its drawer)
 and **SD card** (`sd_card`: `sdcard.mount()` and `sdcard.is_ready()`, with `sdcard.umount()` in its
 drawer). What a program does with a picture's pixels (bitmaps, shifts and masks, a vision model)
-stays Python. A student switches a library on with **Add a library**, at the foot of
+stays Python. CodeX has two: **Sound maker** (`soundmaker`, on with `soundlib`: an instrument from
+`soundmaker.get_tone`, an MP3 track from `soundmaker.get_mp3`, ready or playing, and a variable's
+`play`, `play(loop=True)`, `stop` and `set_pitch`, with `glide` in its drawer) and **CodeX extras**
+(`codex_extras`: `display.width` and `display.height`, `display.fill`, `pixels.set` from a list,
+`pixels.fill` at a brightness worked out, `accel.read()` whole and `light.read()`, with
+`display.get_pixel` in its drawer). **Time** (`ticks`: `time.ticks_ms`, `time.ticks_diff` and
+`time.sleep_ms`) is on every Firia board, and Random's drawer has `random.randrange` with a step. A student switches a library on with **Add a library**, at the foot of
 both palettes, or by importing it in their Python; a pack, a mission or an objective can switch
 libraries on with its `palette` field, which needs `"format": 2`:
 
@@ -170,7 +176,7 @@ they are deleted. An import the app writes itself (Math's random integer block w
 `import random`) is not the student's and switches nothing on.
 
 The ids are BitsWorkbench's, one registry per board (`src/blocks/libraries.js`): today `random`
-and `extras`, on every board, and `flight`, `blue_leds`, `state_machine`, `camera`, `data_pipe` and `sd_card` on CodeAIR. `more` also takes `logic`, `math` and `lists`, to open those
+and `extras`, on every board, `ticks` on CodeX, CodeBot and CodeAIR, `soundmaker` and `codex_extras` on CodeX, and `flight`, `blue_leds`, `state_machine`, `camera`, `data_pipe` and `sd_card` on CodeAIR. `more` also takes `logic`, `math` and `lists`, to open those
 drawers (`"more": ["math"]` for a mission about circles). A pack naming a library its board does not have, a `more` drawer its board does
 not have, or an `only` category its board does not have still opens: that name is left out, and
 the console says which one and where, so a pack and the app can move separately. A
