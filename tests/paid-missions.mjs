@@ -17,6 +17,7 @@ import path from 'node:path'
 import { chromium } from 'playwright'
 import { readPack, readIndex, readMission, joinPaid, PackError } from '../src/learn/pack.js'
 import { checkBody } from '../src/learn/goals.js'
+import { isGuided, journeyOf } from '../src/learn/guide.js'
 import { startClassroom, CODE, paidPack } from './fixtures/classroom-server.mjs'
 import { configuredApp, CLASS_PORT } from './fixtures/classroom-build.mjs'
 
@@ -28,6 +29,7 @@ const check = (ok, label) => {
 /** What the student types and prints in this test: their own work, which this browser keeps as theirs. */
 const TYPED = 'leds.user(0b10010110)'
 const PRINTED = 'paid-sentinel-42'
+const STEP = 'leds.user(0b01011010)'
 const refuses = (fn, what) => {
   try {
     fn()
@@ -61,6 +63,10 @@ sampled.missions[0].flow[0].goals[0].check = { server: 0 }
 check(refuses(() => readPack(JSON.stringify(sampled)), 'should be one check of'), 'a free pack cannot send its checks to the class')
 check(refuses(() => joinPaid(sampler, { ...index, continues: 'TESTP_X' }, new Map()), 'continues'), 'an index that does not follow the sampler is not joined')
 check(refuses(() => readIndex(JSON.stringify({ ...index, missions: [{ ...index.missions[0], sha256: 'nope' }] })), 'SHA-256'), "an index entry's SHA-256 is checked")
+
+const guidedSampler = { ...sampler, missions: sampler.missions.map((m) => ({ ...m, flow: [files.get('TESTP_C').mission.flow[1]] })) }
+const guidedJoined = joinPaid(guidedSampler, index, new Map())
+check(isGuided(guidedJoined) && journeyOf(guidedJoined.missions[1]).chapters.length === 0, 'a guided pack stays guided with paid missions locked, each an empty journey until it comes')
 
 const big = checkBody('X', { program: 'x = 1\n'.repeat(10), runs: [], events: [], lines: Array.from({ length: 300 }, (_, i) => `${i}`.padEnd(1000, '.')), parts: [] })
 check(big.printed.length <= 200 && JSON.stringify(big).length <= 240_000 && big.printed.at(-1).startsWith('299'), 'a check carries the latest lines printed, cut to what the class takes')
@@ -174,13 +180,38 @@ const answer = (text) => page.click(`#learn-pane .learn-answer:has-text("${text}
 const verdict = (text) => page.getAttribute(`#learn-pane .learn-answer:has-text("${text}")`, 'data-verdict')
 await answer('Three')
 check(await until(() => document.querySelector('#learn-pane .learn-answer[data-verdict="wrong"]')), 'a wrong answer is judged wrong by the class')
-check(checks('TESTP_B_Q1').every((c) => c.body.answers.length === 1), 'one pick a check, never more than the question has correct answers')
+check(checks('TESTP_B_Q1').length === 1 && checks('TESTP_B_Q1').every((c) => c.body.answers.length === 1), 'one pick a check, never more than the question has correct answers')
 await context.setOffline(true)
 await answer('Seven')
 check((await verdict('Seven')) === 'waiting', 'offline, an answer waits to be judged')
 await context.setOffline(false)
 check(await until(() => document.querySelector('#learn-pane .learn-answer[data-verdict="right"]')?.textContent.includes('Seven')), 'back online, the class says it is right')
 check(await page.evaluate(() => [...document.querySelectorAll('#learn-pane .learn-answer')].every((b) => b.disabled || b.dataset.verdict === 'right')), 'and the question is answered')
+
+console.log('a paid journey')
+await page.evaluate(() => window.openCodeBot.learn.tutorial.go({ mission: 2, step: 1 }))
+await page.evaluate(() => window.openCodeBot.learn.expand())
+await page.click('#learn-pane [data-learn="journey"]')
+await page.click('.journey-centre [data-journey="begin"]')
+await page.waitForSelector('.journey-bubble [data-journey="next"]')
+await page.click('.journey-bubble [data-journey="next"]') // a step to read
+await page.waitForTimeout(400)
+await page.click('#python-editor .cm-content')
+await page.keyboard.press('Control+End')
+await page.keyboard.type(`\n${STEP}\n`)
+check(await until(() => window.openCodeBot.learn.journey.done.has('TESTP_C_S2')), "a step to do is met by the class's answer")
+check(checks('TESTP_C_S2').at(-1)?.body.program.includes(STEP), 'its check carries the program')
+await page.evaluate(() => window.openCodeBot.learn.missionsCame('TESTP'))
+check(await page.evaluate(() => window.openCodeBot.learn.journey.running), 'a mission coming while a journey plays does not stop it')
+await page.click('.journey-bubble [data-journey="next"]')
+await page.waitForSelector('.journey-answers button')
+await page.click('.journey-answers button:has-text("0b11111111")')
+check(await until(() => document.querySelector('.journey-answers button[data-wrong]')), 'a wrong answer to a paid question in a journey is judged wrong')
+await page.click('.journey-answers button:has-text("0b01011010")')
+check(await until(() => window.openCodeBot.learn.journey.done.has('TESTP_C_S3') && !!document.querySelector('.journey-answers button[data-right]')), 'and the right one right, which answers the step')
+check(checks('TESTP_C_S3').length === 2 && checks('TESTP_C_S3').every((c) => c.body.answers.length === 1), 'one pick a check')
+await page.click('.journey-bubble [data-journey="exit"]').catch(() => page.evaluate(() => window.openCodeBot.learn.journey.stop()))
+await page.evaluate(() => window.openCodeBot.learn.journey.running && window.openCodeBot.learn.journey.stop())
 
 console.log('progress')
 check(!fake.state.calls('record_progress').some((r) => String(r.params?.item_id).startsWith('TESTP_')), 'the app writes no paid progress itself')
@@ -207,7 +238,7 @@ const kept = await page.evaluate(async () => {
   return [await dump('opencodebot-learn'), await dump('opencodebot-classroom'), JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage })].join('\n')
 })
 // The line the student typed and printed is their own work, kept as theirs; no check, as a check, is kept.
-const keptLeaks = leaks(kept, [TYPED, PRINTED])
+const keptLeaks = leaks(kept, [TYPED, PRINTED, STEP])
 check(kept.includes('TESTP_B') && !keptLeaks.length, `nor does anything this browser keeps, but the student's own program${keptLeaks.length ? `: ${keptLeaks.join(', ')}` : ''}`)
 const site = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? site(path.join(dir, f.name)) : [path.join(dir, f.name)]))
 // The free packs on the site keep their own answers, as ever: only the paid checks are looked for there.

@@ -101,17 +101,16 @@ export class Library {
   /** A kept pack, with its rest if the rest still follows it, and its paid missions while it is a class pack. */
   async _joined(entry) {
     let pack = readPack(this.words(entry.text))
-    if (entry.rest) {
+    const kept = this.scopeOf(pack.id) ? await tx(PAID, 'readonly', (s) => s.getAll(this._paidRange(pack.id))) : []
+    const index = kept.find((k) => k.key === this._paidKey(pack.id, 'index'))
+    // A class's paid missions take the place of a second file kept from before.
+    if (entry.rest && !index) {
       try {
         pack = joinRest(pack, readRest(entry.rest))
       } catch {
         // a rest that no longer follows: the pack alone
       }
     }
-    const prefix = this.scopeOf(pack.id)
-    if (!prefix) return pack
-    const kept = await tx(PAID, 'readonly', (s) => s.getAll(this._paidRange(pack.id)))
-    const index = kept.find((k) => k.key === this._paidKey(pack.id, 'index'))
     if (!index) return pack
     try {
       const images = Object.keys(pack.assets ?? {})
@@ -160,6 +159,17 @@ export class Library {
       if (file.id !== id || file.mission.id !== mission) throw new PackError([`mission: this file is ${file.id}/${file.mission.id}, not ${id}/${mission}`])
     }
     await tx(PAID, 'readwrite', (s) => s.put({ key: this._paidKey(id, mission === null ? 'index' : `m/${mission}`), text, sha }))
+  }
+
+  /**
+   * Let go of a pack's second file: the class now gives its paid missions
+   * one at a time, and a rest kept from before holds their checks and answers.
+   */
+  async dropRest(id) {
+    const entry = await tx(PACKS, 'readonly', (s) => s.get(id))
+    if (!entry?.rest) return
+    const { rest, ...kept } = entry
+    await tx(PACKS, 'readwrite', (s) => s.put(kept))
   }
 
   _paidKey(id, part) {

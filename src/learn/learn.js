@@ -96,6 +96,8 @@ export class Learn {
       // A paid mission not here yet: the class is asked for it again (assigned since, or the one before done).
       const m = e.detail && this.tutorial.pack.missions[e.detail.mission]
       if (m?.locked) this.paid?.open(this.tutorial.pack.id, m.id)
+      // Missions that came while a journey played are taken in once it has stopped.
+      if (this._missionsWaiting && !this.journey.running) this.missionsCame(this._missionsWaiting)
     })
     this.tutorial.addEventListener('locked', (e) => this.paid?.open(this.tutorial.pack.id, e.detail.mission))
     this.tutorial.addEventListener('answer', (e) => {
@@ -173,6 +175,11 @@ export class Learn {
     return this.tutorial.objective?.board || pack?.board
   }
 
+  /** Each mission of a guided pack: 'done', 'open' or 'locked' (guide.js), a paid mission not here yet locked whatever came before. */
+  async _missionStates(pack) {
+    return missionStates(await this._progresses(pack)).map((s, i) => (pack.missions[i].locked ? 'locked' : s))
+  }
+
   /** Every mission's journey progress, in order. */
   _progresses(pack) {
     return Promise.all(pack.missions.map((m) => this.library.goals(pack.id, journeyOf(m).id)))
@@ -186,8 +193,13 @@ export class Learn {
    */
   async _beginMission(mi, { now = false } = {}) {
     const pack = this.tutorial.pack
-    if (mi === null || !pack.missions[mi]) mi = firstToDo(missionStates(await this._progresses(pack)))
+    if (mi === null || !pack.missions[mi]) mi = firstToDo(await this._missionStates(pack))
     this.journey.stop()
+    // A paid mission not here yet: the class is asked for it (the tutorial's place does), and it begins once it comes (missionsCame).
+    if (pack.missions[mi].locked) {
+      this.tutorial.go({ mission: mi, step: -1 })
+      return toast({ kind: 'info', title: pack.missions[mi].title, detail: t('learn.lockedPaid') })
+    }
     this.tutorial.go({ mission: mi, step: 0 })
     const device = getTarget(this._board())?.name || this._board()
     // A pack made for one way (`runs`: the demo is the simulator's) asks nothing.
@@ -225,7 +237,7 @@ export class Learn {
   async _missionsCard() {
     const pack = this.tutorial.pack
     if (!pack) return
-    const states = missionStates(await this._progresses(pack))
+    const states = await this._missionStates(pack)
     const current = this.tutorial.place?.mission ?? -1
     const device = getTarget(this._board())?.name || this._board()
     let picked = null
@@ -254,6 +266,8 @@ export class Learn {
       return
     }
     if (picked === null) return
+    // A paid mission not here yet opens only as the class gives it, never by the student's unlocking.
+    if (pack.missions[picked].locked) return this._beginMission(picked)
     if (states[picked] === 'locked') {
       // Only the next one unlocks, whichever locked one was picked.
       const k = states.indexOf('locked')
@@ -302,7 +316,7 @@ export class Learn {
     })
     if (how === 'again') {
       // From the first mission, in Python: progress starts over, the program is the student's to keep or replace.
-      for (const m of pack.missions) await this.library.setGoals(pack.id, journeyOf(m).id, [])
+      for (const m of pack.missions) if (!m.locked) await this.library.setGoals(pack.id, journeyOf(m).id, [])
       this.toPython()
       return this._beginMission(0)
     }
@@ -473,7 +487,11 @@ export class Learn {
    */
   async judged({ pack: packId, body, answer, refused }) {
     // An answer the class would not judge: the student may pick it again.
-    if (refused && Array.isArray(body?.answers) && this.tutorial.pack?.id === packId) return this.tutorial.unpick(body.item, body.answers)
+    if (refused && Array.isArray(body?.answers)) {
+      if (this.journey.running && this.journey.pack?.id === packId) return this.journey.unpick(body.item, body.answers)
+      if (this.tutorial.pack?.id === packId) this.tutorial.unpick(body.item, body.answers)
+      return
+    }
     if (!answer || typeof answer.item !== 'string') return
     const pack = this.tutorial.pack?.id === packId ? this.tutorial.pack : await this.library.get(packId).catch(() => null)
     if (!pack) return
@@ -494,13 +512,36 @@ export class Learn {
     await this.library.setGoals(packId, item.id, goals, { quiet: true })
   }
 
-  /** A class pack's paid missions changed (one came): the pack on show takes them in, where the student is. */
+  /**
+   * A class pack's paid missions changed (one came): the pack on show takes
+   * them in, where the student is. A journey being played is never cut off:
+   * the pack is taken in once it stops (the tutorial's next place). The
+   * objective being worked keeps what the student did since it opened.
+   */
   async missionsCame(packId) {
-    if (this.packId !== packId || this.guided) return
+    if (this.packId !== packId) return
+    if (this.journey.running) {
+      this._missionsWaiting = packId
+      return
+    }
+    this._missionsWaiting = null
     const pack = await this.library.get(packId).catch(() => null)
-    if (!pack || this.packId !== packId) return
+    if (!pack || this.packId !== packId || this.journey.running) return
+    const place = this.tutorial.place
+    const was = place && this.tutorial.pack.missions[place.mission]
     this.tutorial.finished = await this.library.finished(pack)
-    this.tutorial.show(pack, this.tutorial.place)
+    this.tutorial.show(pack, place)
+    // A guided mission the student was waiting for begins now it is here.
+    if (this.guided && was?.locked && !pack.missions[place.mission]?.locked) return this._beginMission(place.mission)
+    const w = this.watching
+    const now = this.tutorial.objective
+    if (w && now?.id === w.objective.id) {
+      // The same objective, read again: the watcher goes on, with what it has seen.
+      w.pack = pack
+      w.objective = now
+      this.tutorial.setDone(w.done)
+      return
+    }
     this._watch()
   }
 

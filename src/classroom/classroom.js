@@ -53,6 +53,8 @@ export const CHECK = '$check'
 /** The service allows 300 checks a session in ten minutes; this leaves room. */
 export const CHECKS_A_WINDOW = 280
 const CHECK_WINDOW_MS = 600_000
+/** A check the service fails on (not offline, not too many) is tried this many times, then let go. */
+const CHECK_TRIES = 3
 
 export class Classroom extends EventTarget {
   /**
@@ -77,6 +79,9 @@ export class Classroom extends EventTarget {
       this._saveSession()
     }
     this._sends = []
+    this._checks = [] // when each check of the last ten minutes went
+    this._checkTries = new Map() // outbox entry id: tries the service failed on
+    this._checksAfter = 0 // checks wait until then (too many, or the service failing)
     this._packList = null
     this._moved = new Map() // path: the copy its work went to, beside newer work
     library.scopeOf = (id) => this.scopeOf(id)
@@ -144,8 +149,10 @@ export class Classroom extends EventTarget {
       expiresAt: s.expiresAt, idleMinutes: s.idleMinutes, used: Date.now(),
     }
     this._packList = null
-    // A new session: the last one's write count and waits do not carry over.
+    // A new session: the last one's write and check counts and waits do not carry over.
     this._sends = []
+    this._checks = []
+    this._checksAfter = 0
     this._hold = 0
     try {
       this.session.className = (await this.client.call(s.token, 'me'))[0]?.class_name ?? null
@@ -182,6 +189,8 @@ export class Classroom extends EventTarget {
     if (token) this.client.end(token).catch(() => {})
     if (shared) {
       await this.library.forgetScope(`@class/${key}/`)
+      // Checks still waiting hold the student's program: they go with the student.
+      for (const e of await this.outbox.pending(key)) if (e.endpoint === CHECK) await this.outbox.sent(e)
       // Writes still waiting keep their own versions, so the rule above holds when they go.
       this._unsee(key)
     }
@@ -321,11 +330,12 @@ export class Classroom extends EventTarget {
     }
     for (const e of entries) {
       if (this.session?.token !== token) return // left, or someone else joined
-      // Checks have a budget of their own, apart from the writes': one past it waits, and the writes still go.
+      // Checks have a budget of their own, apart from the writes': one that must wait waits, and the writes still go.
       if (e.endpoint === CHECK) {
+        if (Date.now() < (this._checksAfter ?? 0)) continue
         const wait = this._checkSlot()
         if (wait) {
-          this._later(wait)
+          this._checksAfter = Date.now() + wait
           continue
         }
       } else {
@@ -348,9 +358,18 @@ export class Classroom extends EventTarget {
         this._used(token)
       } catch (err) {
         if (ended(err)) return this._lapse(token)
-        if (err.passing) return err.code === 'rate_limited' ? this._backOff(60_000, true) : this._backOff(RETRY_MS)
-        // A check refused (the mission not open, no such goal): nothing to keep; the goal stays as it was.
+        if (e.endpoint === CHECK && err.passing && err.code !== 'offline') {
+          // Too many checks, or the service failing on this one: checks wait, the writes go on.
+          const tries = (this._checkTries.get(e.id) ?? 0) + 1
+          this._checkTries.set(e.id, tries)
+          if (err.code === 'rate_limited' || tries < CHECK_TRIES) {
+            this._checksAfter = Date.now() + (err.code === 'rate_limited' ? 60_000 : RETRY_MS)
+            continue
+          }
+        } else if (err.passing) return err.code === 'rate_limited' ? this._backOff(60_000, true) : this._backOff(RETRY_MS)
+        // A check refused (the mission not open, no such goal), or failing every time: let go; the goal stays as it was.
         if (e.endpoint === CHECK) {
+          this._checkTries.delete(e.id)
           await this.outbox.sent(e)
           this.dispatchEvent(new CustomEvent('judged', { detail: { pack: e.params.pack, mission: e.params.mission, body: e.params.body, refused: err.code } }))
           continue
@@ -363,8 +382,10 @@ export class Classroom extends EventTarget {
       await this.outbox.sent(e)
     }
     this.dispatchEvent(new Event('pending'))
-    // A change made while the last went out: it goes after the usual pause.
-    if ((await this.outbox.pending(key)).some((e) => !e.stuck)) this._later(SAVE_PAUSE_MS)
+    // A change made while the last went out: it goes after the usual pause; a check held back, once it may go.
+    const left = (await this.outbox.pending(key)).filter((e) => !e.stuck)
+    if (left.some((e) => e.endpoint !== CHECK)) this._later(SAVE_PAUSE_MS)
+    else if (left.length) this._later(Math.max(SAVE_PAUSE_MS, (this._checksAfter ?? 0) - Date.now()))
   }
 
   /**
@@ -565,6 +586,8 @@ export class Classroom extends EventTarget {
     const tags = read(this.local, TAGS) ?? {}
     const kept = await this.library.kept(id)
     const token = this.session?.token
+    // Which packs' paid parts the class holds, read afresh as a pack opens (one bought since shows).
+    this._packList = null
     try {
       if (!this.joined) throw new ClassroomError('session_expired', 401)
       const sampler = await this.client.part(token, id, 'sampler', kept.pack ? tags[`${id}/sampler`] : null)
@@ -610,12 +633,14 @@ export class Classroom extends EventTarget {
     const token = this.session.token
     const paid = await this.library.paid(id)
     const fresh = await this.client.part(token, id, 'index', paid.index?.sha ?? null)
+    if (this.session?.token !== token) return false
     if (fresh) {
       sameId(fresh.text, id)
       await this.library.keepPaid(id, null, fresh.text, fresh.etag)
     }
     const indexText = fresh?.text ?? paid.index?.text
     if (!indexText) return false
+    await this.library.dropRest(id)
     let came = false
     let next = true
     for (const e of JSON.parse(indexText).missions) {
@@ -643,6 +668,8 @@ export class Classroom extends EventTarget {
       console.warn(`${id}/${entry.id}: the file is not the one the index names`)
       return false
     }
+    // Another student joined while it came: it is not theirs to keep.
+    if (this.session?.token !== token) return false
     try {
       await this.library.keepPaid(id, entry.id, file.text, entry.sha256)
     } catch (err) {
@@ -698,7 +725,7 @@ export class Classroom extends EventTarget {
 
   /** 0 if a check may go now (and counts it), else how long until one may. */
   _checkSlot(now = Date.now()) {
-    this._checks = (this._checks ?? []).filter((t) => now - t < CHECK_WINDOW_MS)
+    this._checks = this._checks.filter((t) => now - t < CHECK_WINDOW_MS)
     if (this._checks.length >= CHECKS_A_WINDOW) return CHECK_WINDOW_MS - (now - this._checks[0]) + 50
     this._checks.push(now)
     return 0

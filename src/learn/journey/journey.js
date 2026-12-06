@@ -326,6 +326,14 @@ export class Journey extends EventTarget {
     return found
   }
 
+  /** Answers to the question on show that the class would not judge: no longer picked, so they can be picked again. */
+  unpick(item, places) {
+    const s = this.steps?.[this.index]
+    if (!this.running || s?.id !== item) return
+    for (const p of places) if (!this.right.has(p)) this.picked.delete(p)
+    this._ask()
+  }
+
   _ask() {
     const s = this.steps[this.index]
     // A paid question: right or wrong only once the class has judged it (undefined while it judges).
