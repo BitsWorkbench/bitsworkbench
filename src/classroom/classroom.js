@@ -18,7 +18,8 @@
  * the count of unsent writes may have changed; 'refused' { endpoint } when
  * the class would not take a write (kept, not sent again until it changes);
  * 'left' { who, shared, packs } once a student has left; 'judged' with the
- * class's answer to a paid goal's or question's check; 'missions' { pack }
+ * class's answer to a paid goal's or question's check; 'checkDelayed' when
+ * the class could not judge one just now (it is kept and tried again); 'missions' { pack }
  * when a paid mission's file came.
  *
  * A Firia pack's paid missions come one at a time (docs/mission-packs.md,
@@ -53,8 +54,8 @@ export const CHECK = '$check'
 /** The service allows 300 checks a session in ten minutes; this leaves room. */
 export const CHECKS_A_WINDOW = 280
 const CHECK_WINDOW_MS = 600_000
-/** A check the service fails on (not offline, not too many) is tried this many times, then let go. */
-const CHECK_TRIES = 3
+/** A check the service fails on (not offline, not too many) waits this long before each try again, the last for every try after. */
+const CHECK_RETRY_MS = [5_000, 15_000, 60_000]
 
 export class Classroom extends EventTarget {
   /**
@@ -346,6 +347,7 @@ export class Classroom extends EventTarget {
         if (e.endpoint === CHECK) {
           await this._sendCheck(token, e)
           await this.outbox.sent(e)
+          this._checkTries.delete(e.id)
           continue
         }
         if (e.endpoint === 'save_work') {
@@ -359,15 +361,15 @@ export class Classroom extends EventTarget {
       } catch (err) {
         if (ended(err)) return this._lapse(token)
         if (e.endpoint === CHECK && err.passing && err.code !== 'offline') {
-          // Too many checks, or the service failing on this one: checks wait, the writes go on.
+          // Too many checks, or the service failing: the check is kept and tried again, never judged here and
+          // never dropped (the student's answer stays waiting); checks wait, longer each time, and the writes go on.
           const tries = (this._checkTries.get(e.id) ?? 0) + 1
           this._checkTries.set(e.id, tries)
-          if (err.code === 'rate_limited' || tries < CHECK_TRIES) {
-            this._checksAfter = Date.now() + (err.code === 'rate_limited' ? 60_000 : RETRY_MS)
-            continue
-          }
+          this._checksAfter = Date.now() + (err.code === 'rate_limited' ? 60_000 : CHECK_RETRY_MS[Math.min(tries, CHECK_RETRY_MS.length) - 1])
+          this.dispatchEvent(new CustomEvent('checkDelayed', { detail: { pack: e.params.pack, mission: e.params.mission, body: e.params.body, code: err.code } }))
+          continue
         } else if (err.passing) return err.code === 'rate_limited' ? this._backOff(60_000, true) : this._backOff(RETRY_MS)
-        // A check refused (the mission not open, no such goal), or failing every time: let go; the goal stays as it was.
+        // A check refused (the mission not open, no such goal): let go; the goal stays as it was.
         if (e.endpoint === CHECK) {
           this._checkTries.delete(e.id)
           await this.outbox.sent(e)

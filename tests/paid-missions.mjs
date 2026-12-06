@@ -6,7 +6,9 @@
  * one; with no class session a pack is its free missions only; joined, the
  * first paid mission comes and the others wait, locked; a paid goal turns
  * green from the class's answer; a quiz answer is judged by the class one
- * pick at a time; checks made offline wait and go once back online; a
+ * pick at a time; checks made offline wait and go once back online; one
+ * the class cannot judge just now (too many, or failing) is kept, tried
+ * again later and never judged here, and the student is told calmly; a
  * mission done brings the next; the app writes no paid progress itself;
  * and no paid check or correct answer ever reaches the browser, in any
  * answer from the class, in what it keeps, or in the built site. Run after
@@ -93,9 +95,17 @@ const untilNode = async (fn, timeout = 15000) => {
   for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) if (fn()) return true
   return false
 }
+// page.waitForFunction takes an async function's promise as already true: these poll from here instead.
+const untilAsync = async (fn, timeout = 15000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) if (await fn()) return true
+  return false
+}
 const states = () => page.evaluate(async () => (await window.openCodeBot.learn.library.get('TESTP'))?.missions.map((m) => (m.locked ? 'locked' : m.paid ? 'paid' : 'free')).join())
 const ticked = () => page.$$eval('#learn-pane .learn-goals li', (lis) => lis.map((li) => li.dataset.met === 'true').join())
 const checks = (item) => fake.state.checkBodies.filter((c) => c.body.item === item)
+const BUSY = 'Your class is busy'
+const busyNotes = () => page.$$eval('#toast-stack .toast-title', (ts, busy) => ts.filter((t) => t.textContent === busy).length, BUSY)
+const program = () => page.evaluate(() => document.querySelector('#python-editor .cm-content').innerText)
 
 await page.goto(`${app.url}?device=loopback&board=codebot`, { waitUntil: 'networkidle' })
 await page.evaluate(async () => {
@@ -159,19 +169,41 @@ check(!!sent && sent.program.includes(TYPED) && Array.isArray(sent.runs) && Arra
 const typed = checks('TESTP_B_1').length
 check(typed <= 3, `a pause in typing is one check, not one a key: ${typed}`)
 
+console.log('too many checks')
+fake.state.checkFails.push(429)
+await page.keyboard.type('# still going\n')
+check(await untilNode(() => fake.state.checkFailed.length === 1), 'a check the class says is one too many')
+check(await until((busy) => [...document.querySelectorAll('#toast-stack .toast-title')].some((t) => t.textContent === busy), BUSY), 'tells the student, calmly, that the class is busy')
+check((await ticked()) === 'true,false', 'and judges nothing here: the goal met stays met, the other is not marked wrong')
+check((await program()).includes('# still going') && (await program()).includes(TYPED), "the student's code is kept")
+check(await page.evaluate(async () => (await window.openCodeBot.classroom.pending()).some((e) => e.endpoint === '$check')), 'the check is kept to try again, not dropped')
+const held = await page.evaluate(() => window.openCodeBot.classroom._checksAfter - Date.now())
+check(held > 50_000, `and checks wait a minute before trying again (${Math.round(held / 1000)} s)`)
+// The minute, passed at once.
+const judgedBefore = checks('TESTP_B_1').length
+await page.evaluate(() => {
+  window.openCodeBot.classroom._checksAfter = 0
+  return window.openCodeBot.classroom._send()
+})
+check(await untilNode(() => checks('TESTP_B_1').length === judgedBefore + 1), 'then it goes again, and the class judges it')
+check(checks('TESTP_B_1').at(-1).body.program.includes('# still going'), 'with the code as the student left it')
+check((await ticked()) === 'true,false', 'its answer as before')
+
 console.log('offline')
+const beforeOffline = checks('TESTP_B_1').length
 await context.setOffline(true)
 await page.evaluate((line) => window.openCodeBot.device.dispatchEvent(new CustomEvent('data', { detail: `${line}\r\n` })), PRINTED)
 await page.waitForTimeout(2500)
-check((await ticked()) === 'true,false' && checks('TESTP_B_1').length === typed, 'offline, the printed line waits on this computer; nothing is judged here')
+check((await ticked()) === 'true,false' && checks('TESTP_B_1').length === beforeOffline, 'offline, the printed line waits on this computer; nothing is judged here')
 check(await page.evaluate(async () => (await window.openCodeBot.classroom.pending()).some((e) => e.endpoint === '$check')), 'the check waits in the outbox')
 await context.setOffline(false)
 check(await until(() => [...document.querySelectorAll('#learn-pane .learn-goals li')].every((li) => li.dataset.met === 'true')), 'back online, it goes, and the goal turns green')
 check(checks('TESTP_B_1').at(-1)?.body.printed.includes(PRINTED), 'with the line printed')
 
 console.log('the next mission')
-check(await until(async () => (await window.openCodeBot.learn.library.get('TESTP')).missions[2].locked === false), 'the mission done, the next one comes from the class')
-check((await states()) === 'free,paid,paid,locked', 'and only that one')
+check(await untilAsync(async () => (await states()).split(',')[2] === 'paid'), 'the mission done, the next one comes from the class')
+const afterDone = await states()
+check(afterDone === 'free,paid,paid,locked', `and only that one (${afterDone})`)
 
 console.log('a paid quiz')
 await page.evaluate(() => window.openCodeBot.learn.tutorial.go({ mission: 1, step: 1 }))
@@ -181,6 +213,20 @@ const verdict = (text) => page.getAttribute(`#learn-pane .learn-answer:has-text(
 await answer('Three')
 check(await until(() => document.querySelector('#learn-pane .learn-answer[data-verdict="wrong"]')), 'a wrong answer is judged wrong by the class')
 check(checks('TESTP_B_Q1').length === 1 && checks('TESTP_B_Q1').every((c) => c.body.answers.length === 1), 'one pick a check, never more than the question has correct answers')
+console.log('the class failing')
+const notesBefore = await busyNotes()
+const q1Before = checks('TESTP_B_Q1').length
+fake.state.checkFails.push(503, 500)
+await answer('Nine')
+check(await untilNode(() => fake.state.checkFailed.length === 2), 'the class fails on an answer')
+check((await verdict('Nine')) === 'waiting', 'which waits, never judged wrong here')
+check(await until((busy) => [...document.querySelectorAll('#toast-stack .toast-title')].some((t) => t.textContent === busy), BUSY), 'the student is told the class is busy')
+check(await page.evaluate(async () => (await window.openCodeBot.classroom.pending()).some((e) => e.endpoint === '$check' && e.params.body.answers?.length === 1)), 'the answer is kept to try again, not dropped')
+check(await untilNode(() => fake.state.checkFailed.length === 3, 30_000), 'tried again a moment later, and failing again')
+check((await verdict('Nine')) === 'waiting', 'still waiting, not wrong')
+check((await busyNotes()) - notesBefore <= 1, 'told once, not at each try')
+check(await until(() => [...document.querySelectorAll('#learn-pane .learn-answer')].find((b) => b.textContent.includes('Nine'))?.dataset.verdict === 'wrong', null, 40_000), 'once the class answers, its verdict shows: wrong')
+check(checks('TESTP_B_Q1').length === q1Before + 1, 'the answer judged once')
 await context.setOffline(true)
 await answer('Seven')
 check((await verdict('Seven')) === 'waiting', 'offline, an answer waits to be judged')
@@ -219,7 +265,7 @@ check(fake.state.progress['s-ana']?.['TESTP/TESTP_B_1']?.judged === true && fake
 check(JSON.stringify(await page.evaluate(() => window.openCodeBot.learn.library.goals('TESTP', 'TESTP_B_1'))) === '[true,true]', 'and this computer keeps the goals as the class judged them')
 
 console.log('nothing paid in the download')
-await until(async () => (await window.openCodeBot.classroom.pending()).length === 0)
+await untilAsync(() => page.evaluate(async () => (await window.openCodeBot.classroom.pending()).length === 0))
 const server = P.server.missions
 const secrets = [
   ...Object.values(server).flatMap((m) => Object.values(m.checks).flat().map((c) => JSON.stringify(c))),

@@ -461,7 +461,10 @@ app sends what they did since the objective opened (the program, each run, thing
 the lines printed and the parts picked, the latest of each), and the service answers which goals
 are met; a question goes one answer at a time, never more at once than it has correct answers, and
 the service answers whether it is right. Offline, a check waits on this computer and goes once
-back online. The service keeps the student's progress in paid missions and records it for the
+back online. One the service cannot judge just now (too many checks, or the service failing)
+waits the same way and is tried again, after a minute or a few seconds more each time; the goal
+or answer stays waiting, never judged wrong here, and the student is told once that the class is
+busy and their work is kept. The service keeps the student's progress in paid missions and records it for the
 teacher, so the app writes none of it; when a mission is done, the next one comes.
 
 The paid missions are kept in the browser for the student who opened them, and join the pack only

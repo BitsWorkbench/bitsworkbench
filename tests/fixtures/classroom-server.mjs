@@ -22,7 +22,9 @@
  * which judges a goal or question with the server part (fixtures/paid/, made
  * by learn-packs' tools/paid.mjs) and the app's own checks (src/learn/checks.js),
  * keeps what was met, and records progress for the teacher as the service's
- * `record` endpoint does. `state.checkBodies` holds every check sent.
+ * `record` endpoint does. `state.checkBodies` holds every check judged;
+ * statuses put in `state.checkFails` answer the next checks instead
+ * (`state.checkFailed` lists them).
  */
 import fs from 'node:fs'
 import { createServer } from 'node:http'
@@ -119,7 +121,7 @@ function seenOf(body, checks) {
 }
 
 export async function startClassroom({ port = 4191, data = classData() } = {}) {
-  const state = { ...data, requests: [], sessions: new Map(), writes: new Map(), refused: [], packReads: [], checkBodies: [] }
+  const state = { ...data, requests: [], sessions: new Map(), writes: new Map(), refused: [], packReads: [], checkBodies: [], checkFails: [], checkFailed: [] }
   state.expire = () => state.sessions.clear()
   // A file's version: its save time, never the same twice.
   let clock = 0
@@ -205,6 +207,12 @@ export async function startClassroom({ port = 4191, data = classData() } = {}) {
       opened.add(key)
       if (req.method === 'GET' && !checking) return serveFile(req, res, cors, p.missions[missionId], state.packReads, { pack: packId, part: missionId })
       if (req.method !== 'POST' || !checking) return fail(404, 'no_such_endpoint')
+      // A check the service cannot judge just now: the next status in `state.checkFails` (429, 500, 503), once each.
+      if (state.checkFails.length) {
+        const status = state.checkFails.shift()
+        state.checkFailed.push({ status, item: body.item })
+        return fail(status, { 429: 'rate_limited', 503: 'unavailable' }[status] ?? 'server_error')
+      }
       state.checkBodies.push({ pack: packId, mission: missionId, body })
       const server = p.server.missions[missionId]
       const shape = shapeOf(p.missions[missionId])

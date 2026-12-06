@@ -481,11 +481,24 @@ export class Learn {
   }
 
   /**
+   * The class could not judge a check just now (too many, or the service
+   * failing): it waits and is tried again, so the goal or answer stays
+   * waiting, never judged wrong. The student is told once, calmly, until a
+   * check gets through.
+   */
+  checkDelayed() {
+    if (this._checkDelayNoted) return
+    this._checkDelayNoted = true
+    toast({ kind: 'info', title: t('learn.checkBusy'), detail: t('learn.checkBusyDetail') })
+  }
+
+  /**
    * The class's answer to a paid goal's or question's check (classroom.js
    * 'judged': { pack, mission, body, answer }). A goal met stays met, kept
    * here as the class judged it; the class records it for the teacher.
    */
   async judged({ pack: packId, body, answer, refused }) {
+    if (answer) this._checkDelayNoted = false
     // An answer the class would not judge: the student may pick it again.
     if (refused && Array.isArray(body?.answers)) {
       if (this.journey.running && this.journey.pack?.id === packId) return this.journey.unpick(body.item, body.answers)
