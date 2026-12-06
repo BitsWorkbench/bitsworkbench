@@ -81,14 +81,34 @@ export class ClassroomClient {
   }
 
   /**
-   * One part of a pack ('sampler' or 'rest'): { text, etag }, or null when
+   * One part of a pack ('sampler' or 'index'): { text, etag }, or null when
    * `etag` names the copy already held (304).
    */
-  async part(token, pack, part, etag = null) {
-    const res = await this._send('GET', `/packs/${encodeURIComponent(pack)}/${encodeURIComponent(part)}`, {
-      token,
-      headers: etag ? { 'If-None-Match': etag } : {},
-    })
+  part(token, pack, part, etag = null) {
+    return this._file(token, `/packs/${encodeURIComponent(pack)}/${encodeURIComponent(part)}`, etag)
+  }
+
+  /**
+   * One paid mission's file: { text, etag }, or null when `etag` names the
+   * copy already held (304). A mission not open to the student yet is
+   * refused `not_open`.
+   */
+  mission(token, pack, mission, etag = null) {
+    return this._file(token, `/packs/${encodeURIComponent(pack)}/missions/${encodeURIComponent(mission)}`, etag)
+  }
+
+  /**
+   * Ask the class to judge one goal item or question of a paid mission.
+   * `body`: { item, program, runs, events, printed, picked } for a goal, or
+   * { item, answers: [places picked] } for a question. Resolves with the
+   * answer: { item, met, done, mission_done } or { item, right, done, mission_done }.
+   */
+  check(token, pack, mission, body) {
+    return this._json('POST', `/packs/${encodeURIComponent(pack)}/missions/${encodeURIComponent(mission)}/check`, { token, body })
+  }
+
+  async _file(token, path, etag) {
+    const res = await this._send('GET', path, { token, headers: etag ? { 'If-None-Match': etag } : {} })
     if (res.status === 304) return null
     if (!res.ok) throw await refusal(res)
     return { text: await res.text(), etag: res.headers.get('ETag') }

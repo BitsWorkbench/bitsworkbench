@@ -184,20 +184,25 @@ export class Coach extends EventTarget {
     b.querySelector('.journey-next').focus({ preventScroll: true })
   }
 
-  /** A question in the bubble, over the simulator; `picked` maps answer to right or wrong. */
-  ask({ index, count, html, answers, picked, over, cheer }) {
+  /**
+   * A question in the bubble, over the simulator; `picked`, the answers
+   * picked. Each answer's `correct` is true, false, or for a paid question
+   * not judged yet, undefined (shown waiting); `solved` says when a paid
+   * question is answered (else: once a correct one is picked).
+   */
+  ask({ index, count, html, answers, picked, over, cheer, solved = undefined }) {
     this.locate = () => over && { box: { x: over.x + over.w / 2 - 1, y: over.y + 40, w: 2, h: 2 } }
     this.also = null
     this.avoid = null
-    const right = answers.findIndex((a) => a.correct)
-    const solved = picked.has(right)
+    solved ??= answers.some((a, i) => a.correct === true && picked.has(i))
     this.good = solved
     const b = this._open(index, count)
     b.classList.toggle('good', solved)
+    const mark = (a) => (a.correct === true ? 'data-right' : a.correct === false ? 'data-wrong' : 'data-waiting')
     b.querySelector('.journey-body').innerHTML = `<p class="journey-n">${esc(t('journey.stepOf', { n: index + 1, m: count }))}</p>
       <div class="journey-say">${html}</div>
-      <div class="journey-answers">${answers.map((a, i) => `<button type="button" data-journey="answer" data-value="${i}" ${picked.has(i) ? `data-${a.correct ? 'right' : 'wrong'}` : ''} ${solved ? 'disabled' : ''}>${a.html}</button>`).join('')}</div>
-      ${!solved && [...picked].some((i) => i !== right) ? `<p class="journey-again" role="status">${esc(t('journey.wrong'))}</p>` : ''}
+      <div class="journey-answers">${answers.map((a, i) => `<button type="button" data-journey="answer" data-value="${i}" ${picked.has(i) ? mark(a) : ''} ${solved ? 'disabled' : ''}>${a.html}</button>`).join('')}</div>
+      ${!solved && [...picked].some((i) => answers[i]?.correct === false) ? `<p class="journey-again" role="status">${esc(t('journey.wrong'))}</p>` : ''}
       ${solved ? `<div class="journey-say">${cheer || ''}</div><div class="journey-row"><button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>` : ''}`
     this.$('.journey-ring').hidden = true
     this.$('.journey-centre').hidden = true

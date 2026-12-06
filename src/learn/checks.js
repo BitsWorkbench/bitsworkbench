@@ -28,6 +28,13 @@ function programOf(source) {
 }
 
 /**
+ * Whether a goal's check, or a journey step's `do`, is a paid mission's,
+ * judged by the class service: `{ "server": n }` (docs/mission-packs.md,
+ * "Paid missions"). Here it is never met: only the service's answer meets it.
+ */
+export const judgedThere = (check) => !!check && typeof check === 'object' && Object.keys(check).length === 1 && Number.isInteger(check.server)
+
+/**
  * Is `check` met? `seen` is what has happened since the objective opened:
  * { program, runs: [{ ok, seconds }], events: [{ name, detail }],
  *   printed: Set of `prints` regexes a line of output matched,

@@ -430,6 +430,45 @@ the first file does not have. It has no other fields. Opened with the first part
 follow the first part's, its images join the first part's, and progress carries across, since
 it is kept by id.
 
+## Paid missions
+
+A class service (a build with a Classroom address) can hold a pack's later missions for the
+classes that have it: the free first missions (the sampler) as one pack file, as above, and each
+paid mission in a file of its own. The student's app reads them as a class session only, one at
+a time:
+
+- **The index** lists the paid missions in order, after the sampler's last one:
+
+  ```json
+  { "format": 2, "id": "PWR", "continues": "PWR_LineFollower",
+    "missions": [{ "id": "PWR_HotPursuit", "title": "Hot Pursuit", "brief": "One line", "bytes": 812345, "sha256": "..." }] }
+  ```
+
+- **A mission's file** is the mission whole, `{ "format": 2, "id": "PWR", "mission": {...}, "assets": {...} }`,
+  except that it holds no check and no correct answer: each goal's `check` is `{ "server": n }`
+  (its place among the objective's goals), a journey step's `do` is `{ "server": 0 }`, and each
+  question (a quiz's, or a journey's `ask`) says `"correct": "server"`, its answers marking none.
+  A pack file that is not a paid mission's may not use either.
+
+The service gives a mission's file once it is open to the student: the first paid mission, one
+their class is assigned, the one after a mission it judged done, and one they opened before. Until
+then the mission shows in Learn by its title, locked, and going to it asks the service again. The
+app checks each file against the index's SHA-256 before it keeps it, and asks again only when the
+index names a new one.
+
+The service judges a paid mission's goals and questions. A moment after the student pauses, the
+app sends what they did since the objective opened (the program, each run, things done in the app,
+the lines printed and the parts picked, the latest of each), and the service answers which goals
+are met; a question goes one answer at a time, never more at once than it has correct answers, and
+the service answers whether it is right. Offline, a check waits on this computer and goes once
+back online. The service keeps the student's progress in paid missions and records it for the
+teacher, so the app writes none of it; when a mission is done, the next one comes.
+
+The paid missions are kept in the browser for the student who opened them, and join the pack only
+while that student is in a class session: with none, the pack is its free missions only. Leaving a
+shared computer takes them with the student's other progress. learn-packs builds these files
+(its `docs/paid-parts.md`); `tests/fixtures/paid/` holds a small pack built with it.
+
 ## The packs that come with BitsWorkbench
 
 `public/learn/packs/` holds the packs BitsWorkbench offers in Learn, beside `index.json`, their list:
@@ -446,5 +485,5 @@ version on the site replaces the one kept before, progress stays, and it opens o
 has been opened online. The app does not download the packs themselves until one is opened.
 
 These are the first missions of Firia Labs' curriculum packs (their samplers). They are made
-in a private repository from Firia Labs' curriculum, and the rest of each pack is a
-second file a school is given.
+in a private repository from Firia Labs' curriculum, and the rest of each pack comes to a class
+through its class service, one paid mission at a time (above).

@@ -562,6 +562,10 @@ kbd {
 .learn-answer[data-verdict='right']::before { content: '✓ '; font-weight: 800; color: var(--green-deep); }
 .learn-answer[data-verdict='wrong'] { border-color: var(--coral); background: var(--coral-soft); cursor: default; }
 .learn-answer[data-verdict='wrong']::before { content: '✗ '; font-weight: 800; color: var(--coral-strong); }
+.learn-answer[data-verdict='waiting'] { border-style: dashed; cursor: progress; }
+.learn-answer[data-verdict='waiting']::before { content: '… '; font-weight: 800; }
+.learn-locked { margin: 12px 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--sky-soft); border: 2px solid var(--sky); display: grid; gap: 8px; justify-items: start; }
+.learn-locked p { margin: 0; }
 .learn-answer .learn-md { display: inline; }
 .learn-answer .learn-md > p { display: inline; margin: 0; }
 
@@ -1450,6 +1454,7 @@ kbd {
 .journey-answers button { text-align: left; font: inherit; font-size: 14px; border: 1.5px solid var(--line); border-radius: 10px; padding: 6px 10px; background: #fff; cursor: pointer; min-height: 40px; }
 .journey-answers button[data-wrong] { border-color: #c62828; background: #fdecea; }
 .journey-answers button[data-right] { border-color: var(--green-strong); background: var(--green-soft); }
+.journey-answers button[data-waiting] { border-style: dashed; cursor: progress; }
 .journey-again { margin: 6px 0 0; color: #b3261e; font-weight: 700; }
 .journey-card {
   position: absolute; background: var(--paper); border-radius: 14px; box-shadow: var(--shadow-lg); padding: 12px 14px; font-size: 14px; line-height: 1.45;

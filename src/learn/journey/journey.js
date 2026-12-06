@@ -63,9 +63,14 @@ export class Journey extends EventTarget {
    * charge of the screen while a step is up.
    * Fires `finished` when the student leaves the finish card, `exit` when they
    * stop, and `place` whenever the step on show changes.
+   * `judge(pack, body)`: for a paid mission's step (`"do": { "server": 0 }`,
+   * or a question that says `"correct": "server"`), send the class what the
+   * student did or picked (classroom.js `judge`); its answer comes back
+   * through `judged`.
    */
-  constructor({ places, md, watcher, library, side, useFile, effects = null, stage = null }) {
+  constructor({ places, md, watcher, library, side, useFile, effects = null, stage = null, judge = () => false }) {
     super()
+    this.judge = judge
     this.stage = stage
     this.places = places
     this.md = md
@@ -192,6 +197,7 @@ export class Journey extends EventTarget {
     this.index = i
     this.hint = false
     this.picked = new Set()
+    this.right = new Map() // a paid question's answers the class has judged: place: right?
     this.effects?.clear()
     this.coach.card(null)
     const s = this.steps[i]
@@ -212,7 +218,34 @@ export class Journey extends EventTarget {
     if (!s.do) return
     this.effects?.waiting?.(s)
     this.places.sim?.()?.resetTurn?.()
-    this.watcher.start([{ md: '', check: s.do }])
+    this.watcher.start([{ md: '', check: s.do }], [], { remote: (body) => this.judge(this.pack, { ...body, item: s.id }) })
+  }
+
+  /**
+   * The class's answer to a paid step's check: { item, met } for a step to
+   * do, { item, right, done } for a question, with `places`, the answers
+   * picked. The step met once the class says so, on screen or not.
+   */
+  async judged(answer, places = []) {
+    const i = this.steps?.findIndex((s) => s.id === answer?.item) ?? -1
+    if (!this.running || i < 0) return
+    const s = this.steps[i]
+    if (Array.isArray(answer.met)) {
+      if (i === this.index) return this.watcher.judged(answer.met)
+      if (answer.met[0] === true && !this.done.has(s.id)) {
+        this.done.add(s.id)
+        await this._save()
+      }
+      return
+    }
+    if (!Array.isArray(answer.right) || i !== this.index) return
+    places.forEach((p, k) => typeof answer.right[k] === 'boolean' && this.right.set(p, answer.right[k]))
+    if (answer.done && !this.done.has(s.id)) {
+      this.done.add(s.id)
+      await this._save()
+      this._strip()
+    }
+    this._ask()
   }
 
   /** The coach's view of the step on show. */
@@ -295,11 +328,14 @@ export class Journey extends EventTarget {
 
   _ask() {
     const s = this.steps[this.index]
+    // A paid question: right or wrong only once the class has judged it (undefined while it judges).
+    const paid = s.correct === 'server'
     this.coach.ask({
       index: this.index,
       count: this.steps.length,
       html: this.md(s.ask, this.mode),
-      answers: s.answers.map((a) => ({ ...a, html: this.md(a.a, this.mode) })),
+      answers: s.answers.map((a, i) => ({ ...a, correct: paid ? this.right.get(i) : !!a.correct, html: this.md(a.a, this.mode) })),
+      solved: paid ? this.done.has(s.id) : undefined,
       picked: this.picked,
       over: this.side().sim,
       cheer: s.cheer && this.md(s.cheer, this.mode),
@@ -401,7 +437,13 @@ export class Journey extends EventTarget {
         return this.effects?.waiting?.(s, { again: true })
       case 'answer': {
         const i = Number(value)
+        if (this.picked.has(i)) return
         this.picked.add(i)
+        // One answer a check: never more picks at once than the question has correct answers.
+        if (s.correct === 'server') {
+          this.judge(this.pack, { item: s.id, answers: [i] })
+          return this._ask()
+        }
         if (s.answers[i]?.correct) {
           this.done.add(s.id)
           await this._save()

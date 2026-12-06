@@ -81,7 +81,8 @@ export class Tutorial extends EventTarget {
 
   _valid(place) {
     const m = place && this.pack.missions[place.mission]
-    return !!m && Number.isInteger(place.step) && place.step >= -1 && place.step <= m.flow.length
+    // A paid mission not here yet (pack.js joinPaid) has only its introduction.
+    return !!m && Number.isInteger(place.step) && place.step >= -1 && place.step <= (m.locked ? -1 : m.flow.length)
   }
 
   /** Go to a place, as Back and Next do. */
@@ -125,6 +126,8 @@ export class Tutorial extends EventTarget {
         return this.dispatchEvent(new Event('close'))
       case 'python':
         return this.dispatchEvent(new Event('python'))
+      case 'unlock':
+        return this.dispatchEvent(new CustomEvent('locked', { detail: { mission: this.pack.missions[p.mission].id } }))
       case 'journey':
         return this.dispatchEvent(new CustomEvent('journey', { detail: { chapter: el.dataset.chapter === undefined ? null : Number(el.dataset.chapter) } }))
       case 'up':
@@ -132,8 +135,8 @@ export class Tutorial extends EventTarget {
       case 'back':
         return this._go(p.step > -1 ? { ...p, step: p.step - 1 } : null)
       case 'next': {
-        const flow = this.pack.missions[p.mission].flow
-        if (p.step < flow.length) return this._go({ ...p, step: p.step + 1 })
+        const m = this.pack.missions[p.mission]
+        if (!m.locked && p.step < m.flow.length) return this._go({ ...p, step: p.step + 1 })
         return this._go(p.mission + 1 < this.pack.missions.length ? { mission: p.mission + 1, step: -1 } : null)
       }
     }
@@ -150,7 +153,7 @@ export class Tutorial extends EventTarget {
     this.dispatchEvent(new Event('shown'))
     if (!place) return
     const mission = pack.missions[place.mission]
-    const n = mission.flow.length
+    const n = mission.locked ? -1 : mission.flow.length
     $('[data-learn="back"]').textContent = `‹ ${t('learn.back')}`
     $('[data-learn="next"]').textContent =
       place.step < n ? `${t(place.step === -1 ? 'learn.start' : 'learn.next')} ›` : place.mission + 1 < pack.missions.length ? `${t('learn.nextMission')} ›` : t('learn.allMissions')
@@ -163,7 +166,9 @@ export class Tutorial extends EventTarget {
       .map((m, i) => {
         const objectives = m.flow.filter((s) => s.type === 'objective')
         const done = objectives.length > 0 && objectives.every((s) => this.finished.has(s.id))
-        return `<li><button type="button" class="learn-mission" data-mission="${i}" data-done="${done}"><span class="ex-num" aria-hidden="true">${done ? '✓' : i + 1}</span><span class="ex-text"><span class="ex-title">${esc(m.title)}${done ? `<span class="sr-only"> ${esc(t('learn.missionFinished'))}</span>` : ''}</span>${m.brief ? `<span class="ex-goal">${esc(m.brief)}</span>` : ''}</span></button></li>`
+        const mark = done ? '✓' : m.locked ? '🔒' : i + 1
+        const state = done ? ` ${t('learn.missionFinished')}` : m.locked ? ` ${t('learn.missionLocked')}` : ''
+        return `<li><button type="button" class="learn-mission" data-mission="${i}" data-done="${done}" data-locked="${!!m.locked}"><span class="ex-num" aria-hidden="true">${mark}</span><span class="ex-text"><span class="ex-title">${esc(m.title)}${state ? `<span class="sr-only">${esc(state)}</span>` : ''}</span>${m.brief ? `<span class="ex-goal">${esc(m.brief)}</span>` : ''}</span></button></li>`
       })
       .join('')
     return `<div class="learn-md">${this._md(pack.overview) || `<p>${esc(pack.brief)}</p>`}</div>
@@ -174,6 +179,10 @@ export class Tutorial extends EventTarget {
 
   _missionHtml({ mission: mi, step }) {
     const mission = this.pack.missions[mi]
+    if (mission.locked) {
+      return `<p class="learn-kicker">${esc(t('learn.missionN', { n: mi + 1 }))}</p><h3 class="learn-title">${esc(mission.title)}</h3>${mission.brief ? `<p>${esc(mission.brief)}</p>` : ''}
+        <div class="learn-locked" role="note"><p>🔒 ${esc(t('learn.lockedPaid'))}</p><button type="button" class="btn btn-small" data-learn="unlock">${esc(t('learn.tryAgain'))}</button></div>`
+    }
     if (step === -1) return `<p class="learn-kicker">${esc(t('learn.missionN', { n: mi + 1 }))}</p><h3 class="learn-title">${esc(mission.title)}</h3><div class="learn-md">${this._md(mission.overview || mission.brief)}</div>`
     if (step === mission.flow.length) return `<h3 class="learn-title">${esc(t('learn.missionDone', { title: mission.title }))}</h3><div class="learn-md">${this._md(mission.complete)}</div>`
     const item = mission.flow[step]
@@ -251,8 +260,10 @@ export class Tutorial extends EventTarget {
           .map((ai) => {
             const a = question.answers[ai]
             const picked = state.picked.has(ai)
-            const verdict = picked ? (a.correct ? 'right' : 'wrong') : ''
-            return `<li><button type="button" class="learn-answer" data-answer="${ai}" data-verdict="${verdict}"${picked && !a.correct ? ' disabled' : ''}${picked ? ' aria-pressed="true"' : ''}>${verdict ? `<span class="sr-only">${esc(t(`learn.${verdict}`))}</span>` : ''}<div class="learn-md">${this._md(a.a)}</div></button></li>`
+            const verdict = picked ? this._verdict(question, state, ai) : ''
+            // A wrong answer, or one the class is still judging, is not picked again; nor any once a paid question is answered.
+            const off = (picked && verdict !== 'right') || (state.done && !picked)
+            return `<li><button type="button" class="learn-answer" data-answer="${ai}" data-verdict="${verdict}"${off ? ' disabled' : ''}${picked ? ' aria-pressed="true"' : ''}>${verdict ? `<span class="sr-only">${esc(t(`learn.${verdict}`))}</span>` : ''}<div class="learn-md">${this._md(a.a)}</div></button></li>`
           })
           .join('')
         return `<li class="learn-question" data-question="${esc(question.id)}"><div class="learn-md">${this._md(question.q)}</div><ul class="learn-answers" aria-label="${esc(t('learn.answers', { n: qi + 1 }))}">${answers}</ul></li>`
@@ -268,17 +279,60 @@ export class Tutorial extends EventTarget {
         const j = Math.floor(Math.random() * (i + 1))
         ;[order[i], order[j]] = [order[j], order[i]]
       }
-      this.quiz.set(question.id, { order, picked: new Set() })
+      // `right`: a paid question's answers the class has judged, place: right?; `done`: every correct one found.
+      this.quiz.set(question.id, { order, picked: new Set(), right: new Map(), done: false })
     }
     return this.quiz.get(question.id)
   }
 
+  /** 'right', 'wrong', or for a paid question (`"correct": "server"`) 'waiting' until the class has judged it. */
+  _verdict(question, state, ai) {
+    if (question.correct !== 'server') return question.answers[ai].correct ? 'right' : 'wrong'
+    if (!state.right.has(ai)) return 'waiting'
+    return state.right.get(ai) ? 'right' : 'wrong'
+  }
+
+  /**
+   * The class's answer to a paid question's check: for each place picked,
+   * whether it is right, and `done` once every correct answer is found.
+   */
+  judged(questionId, places, right, done) {
+    const state = this.quiz.get(questionId)
+    if (!state || !Array.isArray(places) || !Array.isArray(right)) return
+    places.forEach((p, i) => typeof right[i] === 'boolean' && state.right.set(p, right[i]))
+    state.done ||= !!done
+    if (this.root.querySelector(`[data-question="${CSS.escape(questionId)}"]`)) this._redraw()
+  }
+
+  /** Answers the class would not judge: no longer picked, so they can be picked again. */
+  unpick(questionId, places) {
+    const state = this.quiz.get(questionId)
+    if (!state) return
+    for (const p of places) if (!state.right.has(p)) state.picked.delete(p)
+    if (this.root.querySelector(`[data-question="${CSS.escape(questionId)}"]`)) this._redraw()
+  }
+
   _answer(questionId, answer) {
-    this.quiz.get(questionId)?.picked.add(answer)
+    const state = this.quiz.get(questionId)
+    if (!state || state.picked.has(answer) || state.done) return
+    state.picked.add(answer)
+    const question = this.questionAt(questionId)
+    // A paid question: the class judges it, one answer at a time (never more picks than it has correct answers).
+    if (question?.correct === 'server') this.dispatchEvent(new CustomEvent('answer', { detail: { question: questionId, mission: this.pack.missions[this.place.mission].id, answers: [answer] } }))
+    this._redraw()
+    this.root.querySelector(`[data-question="${CSS.escape(questionId)}"] [data-answer="${answer}"]`)?.focus()
+  }
+
+  /** The question with this id in the mission on show, or null. */
+  questionAt(questionId) {
+    const flow = this.place ? this.pack.missions[this.place.mission].flow : []
+    return flow.flatMap((s) => s.questions ?? []).find((q) => q.id === questionId) ?? null
+  }
+
+  _redraw() {
     const body = this.root.querySelector('.learn-body')
     const top = body.scrollTop
     this._render()
     body.scrollTop = top
-    this.root.querySelector(`[data-question="${CSS.escape(questionId)}"] [data-answer="${answer}"]`)?.focus()
   }
 }

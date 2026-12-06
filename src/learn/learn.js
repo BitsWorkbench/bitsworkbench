@@ -72,6 +72,12 @@ export class Learn {
     this.onTrek = onTrek
     this.onPalette = onPalette
     this.library = new Library({ words: packWords })
+    /**
+     * The class, for a class pack's paid missions (classroom.js), or null:
+     * `judge(pack, mission, body)` sends a check (false when it cannot),
+     * `open(pack, mission)` tries again for a locked mission.
+     */
+    this.paid = null
     const offered = new WeakMap() // objective: taught in blocks? Packs do not change once read.
     this.tutorial = new Tutorial(pane, {
       offersBlocks: (objective, board) => {
@@ -87,6 +93,14 @@ export class Learn {
     this.tutorial.addEventListener('place', (e) => {
       this.library.setPlace(this.tutorial.pack.id, e.detail)
       this._watch()
+      // A paid mission not here yet: the class is asked for it again (assigned since, or the one before done).
+      const m = e.detail && this.tutorial.pack.missions[e.detail.mission]
+      if (m?.locked) this.paid?.open(this.tutorial.pack.id, m.id)
+    })
+    this.tutorial.addEventListener('locked', (e) => this.paid?.open(this.tutorial.pack.id, e.detail.mission))
+    this.tutorial.addEventListener('answer', (e) => {
+      const { question, mission, answers } = e.detail
+      this.paid?.judge(this.tutorial.pack.id, mission, { item: question, answers })
     })
     this.tutorial.addEventListener('close', () => this.close())
     this.tutorial.addEventListener('shown', () => this._drawRail())
@@ -124,6 +138,7 @@ export class Learn {
       useFile,
       // In a guided pack the controller has the screen: what each step points at comes back into view.
       stage: (step) => this.guided && stage(step, { board: this._board(), runOn: this.runOn }),
+      judge: (pack, body) => this._judge(pack, body),
     })
     this.tutorial.addEventListener('journey', (e) => this._startJourney(e.detail.chapter))
     this.hud = new GoalsHud(simStage)
@@ -441,8 +456,52 @@ export class Learn {
     if (this.tutorial.objective !== objective) return
     this.tutorial.setDone(before)
     this.watching = { pack, objective, done: before }
-    this.watcher.start(objective.goals, before)
+    this.watcher.start(objective.goals, before, { remote: (body) => this._judge(pack, { ...body, item: objective.id }) })
     this._hud()
+  }
+
+  /** Send the class a paid item's check, in the mission that holds it. */
+  _judge(pack, body) {
+    const mission = pack.missions.find((m) => m.paid && m.flow.some((s) => s.id === body.item || s.chapters?.some((c) => c.steps.some((st) => st.id === body.item))))
+    return !!mission && !!this.paid?.judge(pack.id, mission.id, body)
+  }
+
+  /**
+   * The class's answer to a paid goal's or question's check (classroom.js
+   * 'judged': { pack, mission, body, answer }). A goal met stays met, kept
+   * here as the class judged it; the class records it for the teacher.
+   */
+  async judged({ pack: packId, body, answer, refused }) {
+    // An answer the class would not judge: the student may pick it again.
+    if (refused && Array.isArray(body?.answers) && this.tutorial.pack?.id === packId) return this.tutorial.unpick(body.item, body.answers)
+    if (!answer || typeof answer.item !== 'string') return
+    const pack = this.tutorial.pack?.id === packId ? this.tutorial.pack : await this.library.get(packId).catch(() => null)
+    if (!pack) return
+    if (Array.isArray(answer.right)) {
+      if (this.journey.running && this.journey.pack?.id === packId) return this.journey.judged(answer, body?.answers)
+      if (this.tutorial.pack?.id === packId) this.tutorial.judged(answer.item, body?.answers, answer.right, answer.done)
+      return
+    }
+    if (!Array.isArray(answer.met)) return
+    const w = this.watching
+    if (w?.pack.id === packId && w.objective.id === answer.item) return this.watcher.judged(answer.met)
+    if (this.journey.running && this.journey.pack?.id === packId && this.journey.steps?.some((s) => s.id === answer.item)) return this.journey.judged(answer)
+    // Not on screen: kept, so the goal shows met when the student comes back to it.
+    const item = pack.missions.flatMap((m) => m.flow).find((s) => s.id === answer.item)
+    if (item?.type !== 'objective') return
+    const before = await this.library.goals(packId, item.id)
+    const goals = item.goals.map((_, i) => !!before[i] || answer.met[i] === true)
+    await this.library.setGoals(packId, item.id, goals, { quiet: true })
+  }
+
+  /** A class pack's paid missions changed (one came): the pack on show takes them in, where the student is. */
+  async missionsCame(packId) {
+    if (this.packId !== packId || this.guided) return
+    const pack = await this.library.get(packId).catch(() => null)
+    if (!pack || this.packId !== packId) return
+    this.tutorial.finished = await this.library.finished(pack)
+    this.tutorial.show(pack, this.tutorial.place)
+    this._watch()
   }
 
   async _goalsMet(done) {
