@@ -192,15 +192,21 @@ jobs:
         run: node tests/built-site.mjs "https://${{ vars.FIREBASE_PROJECT_ID }}.web.app/"
 
   # Fast mode: the whole suite, as the deploy job runs it, on the commit the
-  # publish job put live. It gates nothing; a newer publish cancels it and
-  # tests its own commit instead.
+  # publish job put live, in three parts side by side as CI runs it
+  # (tests/run.mjs). It gates nothing; a newer publish cancels it and tests
+  # its own commit instead.
   published-build:
+    name: published-build (${{ matrix.shard }}/3)
     needs: publish
     if: always() && needs.publish.outputs.published == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     concurrency:
-      group: deploy-tests
+      group: deploy-tests-${{ matrix.shard }}
       cancel-in-progress: true
     env:
       SIM_FLIGHT: 1
@@ -233,18 +239,18 @@ jobs:
       - run: npm run build
 
       # As in the deploy job: a check that fails once is run again with the
-      # whole suite, and the first failure stays on the run as a warning.
+      # rest of its part, and the first failure stays on the run as a warning.
       - name: Test the build that is live
         run: |
-          if npm test; then exit 0; fi
-          echo "::warning title=Flaky test::The test suite failed once and is being run again. See the log above for the check that failed."
-          npm test
+          if npm test -- --shard ${{ matrix.shard }}/3; then exit 0; fi
+          echo "::warning title=Flaky test::Part ${{ matrix.shard }} of the test suite failed once and is being run again. See the log above for the check that failed."
+          npm test -- --shard ${{ matrix.shard }}/3
 
       - name: Keep the test screenshots
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: test-screenshots
+          name: test-screenshots-${{ matrix.shard }}
           path: tests/screenshots/
           if-no-files-found: ignore
 

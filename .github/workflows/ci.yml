@@ -11,11 +11,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-test:
+  # The suite in three parts side by side (tests/run.mjs, balanced by each
+  # test's time on this runner): some 12 minutes each, where the whole took
+  # 35 to 38 and brushed its limit. A hung browser should not hold a runner
+  # for hours.
+  tests:
+    name: tests (${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
-    # The whole suite, the simulator's included, takes about 28 minutes; a
-    # hung browser should not hold a runner for hours.
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     # CodeAIR flight: the build fetches the flight library (sim/flight-library.json)
     # and the tests fly it.
     env:
@@ -50,11 +57,12 @@ jobs:
 
       - run: npm run build
 
-      - run: npm test
+      - run: npm test -- --shard ${{ matrix.shard }}/3
 
       # The budget for a school Chromebook (tests/perf.mjs). A report only: a
       # runner's speed is not a Chromebook's, and it varies from run to run.
       - name: Performance budget (report)
+        if: matrix.shard == 1
         run: npm run perf
         continue-on-error: true
 
@@ -63,14 +71,29 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: test-screenshots
+          name: test-screenshots-${{ matrix.shard }}
           path: tests/screenshots/
           if-no-files-found: ignore
 
+  # One check for the whole suite, under the name it has always had: green
+  # only when every part is.
+  build-and-test:
+    needs: tests
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Every part of the suite passed
+        env:
+          RESULT: ${{ needs.tests.result }}
+        run: |
+          echo "The suite's parts: $RESULT"
+          [ "$RESULT" = success ]
+
   # Every built-in tutorial and the Square Dance mission played with real drags,
   # on a Chromebook's screen and a Pixel 7's, to see the coach's bubble never
-  # covers the step (tests/learn-bubble.mjs). Its own job, beside build-and-test,
-  # as it takes some six minutes and build-and-test's suite needs most of its 20.
+  # covers the step (tests/learn-bubble.mjs). Its own job, beside the suite's
+  # parts, as it takes some six minutes.
   tutorial-bubble:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -104,7 +127,7 @@ jobs:
 
   # The simulator as browsers without JSPI run it (Safari, so every iPad, and
   # Firefox): the Asyncify build of MicroPython (sim/DESIGN.md, section 1). Its
-  # own job, beside build-and-test, so neither waits on the other.
+  # own job, beside the suite's parts, so neither waits on the other.
   without-jspi:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -189,7 +212,7 @@ jobs:
       contents: read
       checks: write
       pull-requests: write
-    # The same build as build-and-test's and the deploy workflow's.
+    # The same build as the suite's and the deploy workflow's.
     env:
       SIM_FLIGHT: 1
     steps:
