@@ -14,11 +14,34 @@
  * and answers `row_count` 1 when it landed, 0 when it did not.
  * `state.beforeSave = (who, path) => ...` runs as each save arrives, until it
  * returns true.
+ *
+ * A Firia pack's paid missions are served as the real service serves them
+ * (elros-mcp ADR-0056): the index, then one mission file at a time, each only
+ * once it is open to the student (the first; one assigned; the one after a
+ * mission the service judged done; one opened before), and the check route,
+ * which judges a goal or question with the server part (fixtures/paid/, made
+ * by learn-packs' tools/paid.mjs) and the app's own checks (src/learn/checks.js),
+ * keeps what was met, and records progress for the teacher as the service's
+ * `record` endpoint does. `state.checkBodies` holds every check judged;
+ * statuses put in `state.checkFails` answer the next checks instead
+ * (`state.checkFailed` lists them).
  */
+import fs from 'node:fs'
 import { createServer } from 'node:http'
 import { createHash, randomBytes } from 'node:crypto'
+import { met, regexesOf } from '../../src/learn/checks.js'
 
 export const CODE = 'K7QM-2XRP'
+
+const PAID = new URL('./paid/', import.meta.url)
+const paidFile = (name) => fs.readFileSync(new URL(name, PAID), 'utf8')
+
+/** The paid test pack as the service holds it: sampler, index, each mission's file, and the server part. */
+export function paidPack(id = 'TESTP') {
+  const index = paidFile(`${id}.index.json`)
+  const missions = Object.fromEntries(JSON.parse(index).missions.map((m) => [m.id, paidFile(`${id}.${m.id}.json`)]))
+  return { sampler: paidFile(`${id}.sampler.json`), index, missions, server: JSON.parse(paidFile(`${id}.server.json`)) }
+}
 
 export function classData() {
   return {
@@ -29,10 +52,12 @@ export function classData() {
     ],
     assignments: [
       { id: 'a-1', source: 'own', pack_id: 'T1CLS', mission_id: 'T1CLS_B', title: 'Lights, our way', due_at: '2030-01-15T15:00:00Z' },
-      { id: 'a-2', source: 'firia', pack_id: 'TESTF', mission_id: null, title: 'A Firia pack', due_at: null },
+      { id: 'a-2', source: 'firia', pack_id: 'TESTP', mission_id: null, title: 'A Firia pack', due_at: null },
     ],
     ownPacks: { T1CLS: pack('T1CLS', 'Our pack', ['T1CLS_A', 'T1CLS_B']) },
-    firiaPacks: { TESTF: { sampler: JSON.stringify(pack('TESTF', 'Firia sampler', ['TESTF_A'])), rest: JSON.stringify(rest('TESTF', 'TESTF_A', ['TESTF_B'])) } },
+    firiaPacks: { TESTP: paidPack('TESTP') },
+    judged: {}, // subject: { 'pack/mission': { met: { item: [bool] | [places] }, done } }
+    opened: {}, // subject: Set of 'pack/mission' served to them
     feedback: { 's-ana': [{ assignment_id: 'a-1', title: 'Lights, our way', score: 9, comment: 'Bright work!', returned_at: '2030-01-16T10:00:00Z' }] },
     progress: {}, // subject: { 'pack/item': { goals, done, attempts } }
     place: {}, // subject: { pack: { mission, step } }
@@ -48,10 +73,6 @@ export function pack(id, title, missions) {
   }
 }
 
-export function rest(id, continues, missions) {
-  return { format: 1, id, continues, missions: missions.map((m) => ({ id: m, title: `Mission ${m}`, brief: 'More', flow: [objective(`${m}_1`)] })) }
-}
-
 function objective(id) {
   return {
     type: 'objective', id, title: `Objective ${id}`, instructions: 'Light the **LEDs**.', code: 'from botcore import *\n',
@@ -62,8 +83,45 @@ function objective(id) {
 const json = (v) => JSON.stringify(v)
 const sha = (text) => createHash('sha256').update(text).digest('hex')
 
+/** A served part or file: 200 with its ETag (its SHA-256), or 304 when the client holds it. */
+function serveFile(req, res, cors, text, reads, what) {
+  const tag = `"${sha(text)}"`
+  const held = (req.headers['if-none-match'] || '').split(',').map((s) => s.trim())
+  reads.push({ ...what, status: held.includes(tag) ? 304 : 200 })
+  if (held.includes(tag)) {
+    res.writeHead(304, { ...cors, ETag: tag, 'X-Pack-Release': '1', 'Cache-Control': 'private, no-cache' })
+    return res.end()
+  }
+  res.writeHead(200, { ...cors, 'Content-Type': 'application/json', ETag: tag, 'X-Pack-Release': '1', 'Cache-Control': 'private, no-cache' })
+  return res.end(text)
+}
+
+/** A paid mission's structure: its objectives' goal counts, quizzes' questions, journeys' steps to judge. */
+function shapeOf(missionText) {
+  const { mission } = JSON.parse(missionText)
+  const shape = { objectives: {}, quizzes: {}, journeys: {}, questions: {} }
+  for (const item of mission.flow) {
+    if (item.type === 'objective') shape.objectives[item.id] = item.goals.length
+    if (item.type === 'quiz') {
+      shape.quizzes[item.id] = item.questions.map((q) => q.id)
+      for (const q of item.questions) shape.questions[q.id] = q.answers.length
+    }
+    if (item.type === 'journey') {
+      shape.journeys[item.id] = item.chapters.flatMap((c) => c.steps).filter((s) => ('do' in s || 'ask' in s) && !s.skippable).map((s) => s.id)
+      for (const s of item.chapters.flatMap((c) => c.steps)) if ('ask' in s) shape.questions[s.id] = s.answers.length
+    }
+  }
+  return shape
+}
+
+/** What the student did, as checks.js reads it: the regexes of `prints` and `pick` tested against the lines and parts sent. */
+function seenOf(body, checks) {
+  const regexes = (kind, texts) => new Set(checks.flatMap((c) => regexesOf(c, kind)).filter((r) => texts.some((t) => new RegExp(r).test(String(t).slice(0, 1000)))))
+  return { program: body.program ?? null, runs: body.runs ?? [], events: body.events ?? [], printed: regexes('prints', body.printed ?? []), picked: regexes('pick', body.picked ?? []) }
+}
+
 export async function startClassroom({ port = 4191, data = classData() } = {}) {
-  const state = { ...data, requests: [], sessions: new Map(), writes: new Map(), refused: [], packReads: [] }
+  const state = { ...data, requests: [], sessions: new Map(), writes: new Map(), refused: [], packReads: [], checkBodies: [], checkFails: [], checkFailed: [] }
   state.expire = () => state.sessions.clear()
   // A file's version: its save time, never the same twice.
   let clock = 0
@@ -122,18 +180,75 @@ export async function startClassroom({ port = 4191, data = classData() } = {}) {
       return reply(200, { ended: true })
     }
     if (req.method === 'GET' && path === '/packs') {
-      return reply(200, { packs: Object.keys(state.firiaPacks).map((p) => ({ pack: p, title: p, board: 'codebot', release: 1, unlocked: true, parts: ['sampler', 'rest'] })) })
+      return reply(200, { packs: Object.keys(state.firiaPacks).map((p) => ({ pack: p, title: p, board: 'codebot', release: 1, unlocked: true, parts: state.firiaPacks[p].index ? ['sampler', 'index'] : ['sampler'] })) })
     }
-    const part = path.match(/^\/packs\/([^/]+)\/(sampler|rest)$/)
+    // A door reads the sampler and the index whole; never the rest, nor the server part.
+    const part = path.match(/^\/packs\/([^/]+)\/(sampler|index)$/)
     if (req.method === 'GET' && part) {
       const text = state.firiaPacks[part[1]]?.[part[2]]
       if (!text) return fail(404, 'no_such_pack')
-      const tag = `"${sha(text)}"`
-      const held = (req.headers['if-none-match'] || '').split(',').map((s) => s.trim())
-      state.packReads.push({ pack: part[1], part: part[2], status: held.includes(tag) ? 304 : 200 })
-      if (held.includes(tag)) return reply(304, undefined, { ETag: tag, 'X-Pack-Release': '1' })
-      res.writeHead(200, { ...cors, 'Content-Type': 'application/json', ETag: tag, 'X-Pack-Release': '1', 'Cache-Control': 'private, no-cache' })
-      return res.end(text)
+      return serveFile(req, res, cors, text, state.packReads, { pack: part[1], part: part[2] })
+    }
+    const paid = path.match(/^\/packs\/([^/]+)\/missions\/([^/]+)(\/check)?$/)
+    if (paid) {
+      const [, packId, missionId, checking] = paid
+      const p = state.firiaPacks[packId]
+      const order = p?.index ? JSON.parse(p.index).missions.map((m) => m.id) : []
+      const at = order.indexOf(missionId)
+      if (at < 0) return fail(404, 'no_such_pack')
+      const mine = (state.judged[who] ??= {})
+      const opened = (state.opened[who] ??= new Set())
+      const key = `${packId}/${missionId}`
+      const open = at === 0 || opened.has(key) || mine[`${packId}/${order[at - 1]}`]?.done || state.assignments.some((a) => a.pack_id === packId && a.mission_id === missionId)
+      if (!open) {
+        if (!checking) state.packReads.push({ pack: packId, part: missionId, status: 403 })
+        return fail(403, 'not_open')
+      }
+      opened.add(key)
+      if (req.method === 'GET' && !checking) return serveFile(req, res, cors, p.missions[missionId], state.packReads, { pack: packId, part: missionId })
+      if (req.method !== 'POST' || !checking) return fail(404, 'no_such_endpoint')
+      // A check the service cannot judge just now: the next status in `state.checkFails` (429, 500, 503), once each.
+      if (state.checkFails.length) {
+        const status = state.checkFails.shift()
+        state.checkFailed.push({ status, item: body.item })
+        return fail(status, { 429: 'rate_limited', 503: 'unavailable' }[status] ?? 'server_error')
+      }
+      state.checkBodies.push({ pack: packId, mission: missionId, body })
+      const server = p.server.missions[missionId]
+      const shape = shapeOf(p.missions[missionId])
+      const judged = (mine[key] ??= { met: {}, done: false })
+      const item = body.item
+      let answer
+      if (server.checks[item]) {
+        const checks = server.checks[item]
+        const seen = seenOf(body, checks)
+        const was = judged.met[item] ?? checks.map(() => false)
+        judged.met[item] = checks.map((c, i) => was[i] || met(c, seen))
+        answer = { item, met: judged.met[item], done: judged.met[item].every(Boolean) }
+      } else if (server.answers[item]) {
+        const correct = server.answers[item]
+        const picks = body.answers
+        if (!Array.isArray(picks) || picks.some((x) => !Number.isInteger(x) || x < 0 || x >= shape.questions[item])) return fail(400, 'invalid_request')
+        // More picks than right answers at once would reveal them all in one call.
+        if (picks.length > correct.length) return fail(400, 'invalid_request')
+        const right = picks.map((x) => correct.includes(x))
+        judged.met[item] = [...new Set([...(judged.met[item] ?? []), ...picks.filter((x, i) => right[i])])]
+        answer = { item, right, done: correct.every((x) => judged.met[item].includes(x)) }
+      } else return fail(404, 'no_such_item')
+      const found = (id) => (server.answers[id] ?? []).every((x) => judged.met[id]?.includes(x))
+      const stepMet = (id) => (server.checks[id] ? judged.met[id]?.every(Boolean) : found(id))
+      judged.done ||= Object.entries(shape.objectives).every(([id, n]) => judged.met[id]?.length === n && judged.met[id].every(Boolean)) && Object.values(shape.journeys).every((steps) => steps.every(stepMet))
+      answer.mission_done = judged.done
+      // As the service's `record` endpoint: the teacher's Live page shows what was judged.
+      const progress = (state.progress[who] ??= {})
+      const journey = Object.entries(shape.journeys).find(([, steps]) => steps.includes(item))
+      const quiz = Object.entries(shape.quizzes).find(([, qs]) => qs.includes(item))
+      if (shape.objectives[item]) progress[`${packId}/${item}`] = { goals: judged.met[item], done: answer.done, judged: true }
+      else if (journey) {
+        const done = journey[1].every(stepMet)
+        progress[`${packId}/${journey[0]}`] = { goals: [...journey[1].filter(stepMet), ...(done ? ['$done'] : [])], done, judged: true }
+      } else if (quiz) progress[`${packId}/${quiz[0]}`] = { goals: quiz[1].map(found), done: quiz[1].every(found), judged: true }
+      return reply(200, answer)
     }
     if (req.method !== 'POST' || !record.endpoint) return fail(404, 'no_such_endpoint')
     const p = body.params ?? {}

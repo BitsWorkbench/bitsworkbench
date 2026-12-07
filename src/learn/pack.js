@@ -8,6 +8,7 @@ import { riskyRegex } from './regex.js'
 import { BRAND } from '../brand.js'
 import { CAMERA_MODES } from '../sim/kinds.js'
 import { libraryOf } from '../blocks/libraries.js'
+import { judgedThere } from './checks.js'
 
 /**
  * The newest format this build reads. A pack says the format it is written
@@ -100,6 +101,74 @@ export function joinRest(pack, rest) {
   return withDefaults(joined)
 }
 
+/**
+ * A paid pack's index (docs/mission-packs.md, "Paid missions"): its paid
+ * missions in order, each with its title and the SHA-256 of its file.
+ */
+export function readIndex(text) {
+  const raw = parse(text)
+  const c = new Checker(raw?.format)
+  const entry = (v, at) =>
+    c.fields(v, at, {
+      id: c.text,
+      title: c.text,
+      brief: [c.text, false],
+      bytes: c.whole,
+      sha256: (s, w) => (typeof s === 'string' && /^[0-9a-f]{64}$/.test(s)) || c.problem(w, 'should be a SHA-256, in hex'),
+    })
+  c.fields(raw, '', { format: c.format, id: c.text, continues: c.text, missions: (v, at) => c.list(v, at, entry) })
+  if (Array.isArray(raw?.missions)) {
+    const seen = new Set()
+    raw.missions.forEach((m, i) => (seen.has(m?.id) ? c.problem(`missions[${i}].id`, `${m.id} is listed twice`) : seen.add(m?.id)))
+  }
+  c.finish()
+  return raw
+}
+
+/**
+ * One paid mission's file: `{ format, id, mission, assets? }`. Its goal
+ * checks are `{ "server": n }`, a journey step's `do` is `{ "server": 0 }`
+ * and each question says `"correct": "server"`, its answers marking none:
+ * the class service judges them. `images`: the names of the pack's own
+ * pictures, which the mission's Markdown may use besides its own (null:
+ * pictures named are not checked).
+ */
+export function readMission(text, images = null) {
+  const raw = parse(text)
+  const c = new Checker(raw?.format, { paid: true })
+  c.fields(raw, '', { format: c.format, id: c.text, mission: c.mission, assets: [c.assets, false] })
+  if (images) c.assetNames = new Set([...images, ...Object.keys(isObject(raw?.assets) ? raw.assets : {})])
+  c.finish()
+  return raw
+}
+
+/**
+ * A pack with its paid missions after its own: each index entry the mission
+ * from its file where `files` (by mission id, each read by readMission) has
+ * it, else a locked mission with only the index's title and brief, which
+ * opens once its file comes. Every paid mission is marked `paid`. An index
+ * that is not this pack's, or that does not follow its last mission, adds
+ * nothing (PackError).
+ */
+export function joinPaid(pack, index, files) {
+  const problems = []
+  if (index.id !== pack.id) problems.push(`id: the index is of pack ${index.id}, not ${pack.id}`)
+  const last = pack.missions.at(-1)?.id
+  if (index.continues !== last) problems.push(`continues: the paid missions follow ${index.continues}, but this pack ends with ${last}`)
+  const assets = { ...pack.assets }
+  const paid = index.missions.map((e) => {
+    const file = files.get(e.id)
+    if (!file || file.id !== pack.id || file.mission.id !== e.id) return { id: e.id, title: e.title, ...(e.brief ? { brief: e.brief } : {}), flow: [], paid: true, locked: true }
+    Object.assign(assets, file.assets)
+    return { ...file.mission, paid: true }
+  })
+  const joined = { ...pack, missions: [...pack.missions, ...paid], ...(Object.keys(assets).length ? { assets } : {}) }
+  const seen = new Map()
+  allIds(joined).forEach(([id, at]) => (seen.has(id) ? problems.push(`${at}: id ${id} is also at ${seen.get(id)}`) : seen.set(id, at)))
+  if (problems.length) throw new PackError(problems)
+  return withDefaults(joined)
+}
+
 // --------------------------------------------------------------- the checks
 
 function parse(text) {
@@ -114,9 +183,13 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const IMAGE = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/
 
 class Checker {
-  /** `version`: the format the pack says it is written in. */
-  constructor(version) {
+  /**
+   * `version`: the format the pack says it is written in. `paid`: a paid
+   * mission's file, whose checks and correct answers are the class service's.
+   */
+  constructor(version, { paid = false } = {}) {
     this.version = version
+    this.paid = paid
     this.problems = []
     this.ids = new Map()
     this.images = [] // [name, at]: checked in finish(), once the assets are known
@@ -378,7 +451,8 @@ class Checker {
       ...(asks
         ? {
             ask: this.md,
-            answers: (a, where) => this.list(a, where, (answer, w) => this.fields(answer, w, { a: this.md, correct: [this.yes, false] }), { min: 2 }),
+            answers: this.answers,
+            ...this.judged(),
           }
         : { say: this.md, point: [this.place, false], also: [(a, where) => this.list(a, where, (p, w) => this.place(p, w)), false], palette: [this.text, false], to: [this.place, false], pyTo: [this.place, false], do: [this.check, false] }),
       goal: [this.md, false],
@@ -402,7 +476,7 @@ class Checker {
         places.forEach((p) => this.place(p.trim(), w))
       }), false],
     })
-    if (asks && Array.isArray(v.answers) && !v.answers.some((a) => a?.correct === true)) this.problem(`${at}.answers`, 'none is correct')
+    if (asks) this.someCorrect(v, at)
     if (Array.isArray(v.hints) && v.hints.length > 3) this.problem(`${at}.hints`, 'three at most')
   }
 
@@ -432,14 +506,29 @@ class Checker {
       id: this.id,
       q: this.md,
       xp: [this.whole, false],
-      answers: (a, where) =>
-        this.list(a, where, (answer, w) => this.fields(answer, w, { a: this.md, correct: [this.yes, false] }), { min: 2 }),
+      answers: this.answers,
+      ...this.judged(),
     })
-    if (Array.isArray(v?.answers) && !v.answers.some((a) => a?.correct === true)) this.problem(`${at}.answers`, 'none is correct')
+    this.someCorrect(v, at)
   }
 
-  /** A goal's check: exactly one kind, with that kind's fields. */
+  /** A question's answers: in a paid mission, none marked (the class service knows which are correct). */
+  answers(a, where) {
+    this.list(a, where, (answer, w) => this.fields(answer, w, { a: this.md, ...(this.paid ? {} : { correct: [this.yes, false] }) }), { min: 2 })
+  }
+
+  /** A paid mission's question says `"correct": "server"`. */
+  judged() {
+    return this.paid ? { correct: (c, w) => c === 'server' || this.problem(w, 'in a paid mission, a question says "correct": "server"') } : {}
+  }
+
+  someCorrect(v, at) {
+    if (!this.paid && Array.isArray(v?.answers) && !v.answers.some((a) => a?.correct === true)) this.problem(`${at}.answers`, 'none is correct')
+  }
+
+  /** A goal's check: exactly one kind, with that kind's fields; in a paid mission, only `{ "server": n }`. */
   check(v, at) {
+    if (this.paid) return judgedThere(v) && v.server >= 0 ? null : this.problem(at, 'in a paid mission, a check is { "server": n }')
     if (!isObject(v)) return this.problem(at, 'should be a check')
     const kinds = Object.keys(CHECKS).filter((k) => k in v)
     if (kinds.length !== 1) return this.problem(at, `should be one check of ${Object.keys(CHECKS).join(', ')}`)

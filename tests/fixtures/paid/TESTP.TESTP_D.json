@@ -1,0 +1,1 @@
+{"format":2,"id":"TESTP","mission":{"id":"TESTP_D","title":"Third paid mission","flow":[{"type":"objective","id":"TESTP_D_1","title":"Objective TESTP_D_1","instructions":"Light the **LEDs**.","code":"from botcore import *\n","goals":[{"md":"Last","check":{"server":0}}]}]}}

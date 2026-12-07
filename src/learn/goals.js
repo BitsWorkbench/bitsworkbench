@@ -3,11 +3,36 @@
  * its goals are met: the program as it changes, each run and how it ended,
  * the output, and things done in the app. A goal once met stays met. Fires
  * `goals` with [met?] for the objective's goals whenever that changes.
+ *
+ * A paid mission's goals (`{ "server": n }`) are judged by the class
+ * service: what the student did goes to `remote` (start's option) a moment
+ * after they pause, at most one at a time, and its answer comes back
+ * through `judged`.
  */
 import { State } from '../device/device-target.js'
-import { met, regexesOf } from './checks.js'
+import { met, regexesOf, judgedThere } from './checks.js'
 
 const SETTLE_MS = 300 // a program still being typed is checked once it pauses
+/** How long after the last thing done a paid goal's check waits for more: one check per pause. */
+export const REMOTE_PAUSE_MS = 1500
+/** The most lines printed, parts picked and things done a check carries: the latest. */
+const KEPT = 200
+/** The class service takes a check of at most 256 KB; this leaves room. */
+const MOST_BYTES = 240_000
+/** A program longer than this meets no code check on the class service. */
+const LONGEST_PROGRAM = 200_000
+
+/**
+ * What a check sends of what the student did (the class service's check
+ * route): the program, runs, things done, lines printed and parts picked,
+ * the latest of each, cut to fit.
+ */
+export function checkBody(item, seen) {
+  const program = typeof seen.program === 'string' && seen.program.length <= LONGEST_PROGRAM ? seen.program : null
+  const body = { item, program, runs: seen.runs.slice(-KEPT), events: seen.events.slice(-KEPT), printed: seen.lines.slice(-KEPT), picked: seen.parts.slice(-KEPT) }
+  while (JSON.stringify(body).length > MOST_BYTES && body.printed.length) body.printed = body.printed.slice(Math.ceil(body.printed.length / 2))
+  return body
+}
 
 export class GoalWatcher extends EventTarget {
   /**
@@ -29,17 +54,51 @@ export class GoalWatcher extends EventTarget {
     device.addEventListener('data', (e) => this._data(e.detail))
   }
 
-  /** Watch an objective's goals, `done` being those met before. */
-  start(goals, done = []) {
+  /**
+   * Watch an objective's goals, `done` being those met before. `remote(seen)`:
+   * where what the student did goes for goals the class service judges.
+   */
+  start(goals, done = [], { remote = null } = {}) {
+    this.stop()
     this.goals = goals
     this.done = goals.map((_, i) => !!done[i])
-    this.seen = { program: this.program(), runs: [], events: [], printed: new Set(), picked: new Set() }
+    this.seen = { program: this.program(), runs: [], events: [], printed: new Set(), picked: new Set(), lines: [], parts: [] }
+    this.remote = goals.some((g) => judgedThere(g.check)) ? remote : null
+    this.sent = null
     this._check()
+    this._remoteSoon()
   }
 
   stop() {
     this.goals = null
+    this.remote = null
     clearTimeout(this.timer)
+    clearTimeout(this.remoteTimer)
+  }
+
+  /** The class service's answer for the goals it judges: [met?] by goal. A goal once met stays met. */
+  judged(met) {
+    if (!this.goals || !Array.isArray(met)) return
+    const now = this.done.map((d, i) => d || (judgedThere(this.goals[i].check) && met[i] === true))
+    if (now.some((m, i) => m !== this.done[i])) {
+      this.done = now
+      this.dispatchEvent(new CustomEvent('goals', { detail: now }))
+    }
+  }
+
+  /** What the student did, to the class service a moment after they pause, while a goal it judges is not met. */
+  _remoteSoon() {
+    if (!this.remote) return
+    clearTimeout(this.remoteTimer)
+    this.remoteTimer = setTimeout(() => {
+      if (!this.remote || !this.goals || this.goals.every((g, i) => this.done[i] || !judgedThere(g.check))) return
+      const body = checkBody(null, this.seen)
+      // Nothing new since the last one: no check.
+      const sum = JSON.stringify(body)
+      if (sum === this.sent) return
+      this.sent = sum
+      this.remote(body)
+    }, REMOTE_PAUSE_MS)
   }
 
   /** The program changed: checked again once it settles. */
@@ -57,10 +116,15 @@ export class GoalWatcher extends EventTarget {
     if (!this.goals) return
     this.seen.events.push({ name, detail })
     this._check()
+    this._remoteSoon()
   }
 
   /** The student clicked a part of the simulated board. */
   async pick(part) {
+    if (this.remote && this.seen) {
+      keep(this.seen.parts, String(part))
+      this._remoteSoon()
+    }
     await this._match('pick', part, this.seen?.picked)
   }
 
@@ -72,6 +136,7 @@ export class GoalWatcher extends EventTarget {
       if (!this.goals) return
       this.seen.runs.push({ ok: !failed, seconds: (performance.now() - started) / 1000 })
       this._check()
+      this._remoteSoon()
     }
   }
 
@@ -80,7 +145,12 @@ export class GoalWatcher extends EventTarget {
     // Terminal colours and cursor moves are not part of what the program printed.
     const lines = (this.line + text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')).split(/\r?\n/)
     this.line = lines.pop().slice(-1000)
-    for (const line of lines) this._match('prints', line.replace(/\r/g, ''), this.seen?.printed)
+    for (const line of lines) {
+      const printed = line.replace(/\r/g, '')
+      if (this.remote && this.seen) keep(this.seen.lines, printed.slice(-1000))
+      this._match('prints', printed, this.seen?.printed)
+    }
+    if (lines.length) this._remoteSoon()
   }
 
   /** Test what happened against the open objective's regexes of one kind; record and check any that match. */
@@ -104,4 +174,10 @@ export class GoalWatcher extends EventTarget {
       this.dispatchEvent(new CustomEvent('goals', { detail: now }))
     }
   }
+}
+
+/** Add to a list kept to its latest KEPT. */
+function keep(list, value) {
+  list.push(value)
+  if (list.length > KEPT) list.splice(0, list.length - KEPT)
 }

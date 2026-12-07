@@ -22,12 +22,17 @@ export const MISSION_UNLOCKED = '$open'
 /** In a journey's progress: the student unlocked this chapter before the one before it was done. */
 export const chapterUnlocked = (chapter) => `$open:${chapter.id}`
 
-/** Is the pack guided: every mission one journey? */
-export const isGuided = (pack) =>
-  pack.missions.length > 0 && pack.missions.every((m) => m.flow.length === 1 && m.flow[0].type === 'journey')
+/**
+ * Is the pack guided: every mission one journey? A paid mission not here
+ * yet (locked, pack.js joinPaid) does not say otherwise.
+ */
+export const isGuided = (pack) => {
+  const here = pack.missions.filter((m) => !m.locked)
+  return here.length > 0 && here.every((m) => m.flow.length === 1 && m.flow[0].type === 'journey')
+}
 
-/** A guided mission's journey. */
-export const journeyOf = (mission) => mission.flow[0]
+/** A guided mission's journey; for a locked paid mission, an empty one in its place. */
+export const journeyOf = (mission) => mission.flow[0] ?? { id: mission.id, type: 'journey', title: mission.title, chapters: [] }
 
 /** A chapter's steps in a mode. */
 export const stepsIn = (chapter, mode) => chapter.steps.filter((s) => !s.mode || s.mode === mode)

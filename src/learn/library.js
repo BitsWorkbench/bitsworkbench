@@ -8,8 +8,14 @@
  * student's own prefix (`scopeOf`), so a student in a class never sees
  * progress made outside it, or by a classmate on the same computer; and its
  * changes are told to `onChange`, for the class (classroom/classroom.js).
+ *
+ * A class pack's paid missions (docs/mission-packs.md, "Paid missions") are
+ * kept under that prefix too, its index and each mission's file as the class
+ * gave them, and join the pack only while it has one: with no class session,
+ * the pack is its free missions only. Their files hold no check or correct
+ * answer: the class service judges those.
  */
-import { readPack, readRest, joinRest, PackError } from './pack.js'
+import { readPack, readRest, joinRest, readIndex, readMission, joinPaid, PackError } from './pack.js'
 import { loadLibraries } from '../blocks/libraries.js'
 import { categoriesOf } from '../blocks/toolbox.js'
 
@@ -17,6 +23,7 @@ const DB = 'opencodebot-learn'
 const PACKS = 'packs' // { id, text, rest? }
 const PLACES = 'places' // { id, mission, step }
 const DONE = 'done' // { key: 'pack/objective', goals: [met?] }
+const PAID = 'paid' // { key: 'prefix' + 'pack/index' or 'pack/m/mission', text, sha }: a class pack's paid part
 
 /** A pack, after saying in the console what its palette names that this app leaves out (palette-warnings.js, loaded then). */
 function warned(pack) {
@@ -49,7 +56,7 @@ export class Library {
   /** Every pack kept, joined with its rest where it has one, by title. */
   async list() {
     const all = await tx(PACKS, 'readonly', (s) => s.getAll())
-    return all.map((e) => this._joined(e)).sort((a, b) => a.title.localeCompare(b.title))
+    return (await Promise.all(all.map((e) => this._joined(e)))).sort((a, b) => a.title.localeCompare(b.title))
   }
 
   /** One pack by id, or null. */
@@ -91,15 +98,87 @@ export class Library {
     return { pack: !!entry, rest: !!entry?.rest }
   }
 
-  /** A kept pack, with its rest if the rest still follows it. */
-  _joined(entry) {
-    const pack = readPack(this.words(entry.text))
-    if (!entry.rest) return pack
+  /** A kept pack, with its rest if the rest still follows it, and its paid missions while it is a class pack. */
+  async _joined(entry) {
+    let pack = readPack(this.words(entry.text))
+    const kept = this.scopeOf(pack.id) ? await tx(PAID, 'readonly', (s) => s.getAll(this._paidRange(pack.id))) : []
+    const index = kept.find((k) => k.key === this._paidKey(pack.id, 'index'))
+    // A class's paid missions take the place of a second file kept from before.
+    if (entry.rest && !index) {
+      try {
+        pack = joinRest(pack, readRest(entry.rest))
+      } catch {
+        // a rest that no longer follows: the pack alone
+      }
+    }
+    if (!index) return pack
     try {
-      return joinRest(pack, readRest(entry.rest))
-    } catch {
+      const images = Object.keys(pack.assets ?? {})
+      const files = new Map()
+      for (const k of kept) {
+        if (k === index) continue
+        try {
+          const file = readMission(this.words(k.text), images)
+          files.set(file.mission.id, file)
+        } catch (err) {
+          console.warn(`${pack.id}: a paid mission kept here is not one`, err.problems ?? err)
+        }
+      }
+      return joinPaid(pack, readIndex(index.text), files)
+    } catch (err) {
+      console.warn(`${pack.id}: its paid missions do not follow it`, err.problems ?? err)
       return pack
     }
+  }
+
+  /**
+   * A class pack's paid part as the class gave it: { index: { text } | null,
+   * missions: Map of mission id to { sha } }. Empty with no class session.
+   */
+  async paid(id) {
+    if (!this.scopeOf(id)) return { index: null, missions: new Map() }
+    const kept = await tx(PAID, 'readonly', (s) => s.getAll(this._paidRange(id)))
+    const indexKey = this._paidKey(id, 'index')
+    const missions = new Map()
+    for (const k of kept) if (k.key !== indexKey) missions.set(k.key.slice(this._paidKey(id, 'm/').length), { sha: k.sha })
+    return { index: kept.find((k) => k.key === indexKey) ?? null, missions }
+  }
+
+  /**
+   * Keep a class pack's index (`mission` null) or one paid mission's file,
+   * checked first (a PackError when it is not one). Only while the pack is a
+   * class pack: with no class session nothing paid is kept.
+   */
+  async keepPaid(id, mission, text, sha = null) {
+    if (!this.scopeOf(id)) return
+    if (mission === null) {
+      const index = readIndex(text)
+      if (index.id !== id) throw new PackError([`id: the index is of pack ${index.id}, not ${id}`])
+    } else {
+      const file = readMission(this.words(text))
+      if (file.id !== id || file.mission.id !== mission) throw new PackError([`mission: this file is ${file.id}/${file.mission.id}, not ${id}/${mission}`])
+    }
+    await tx(PAID, 'readwrite', (s) => s.put({ key: this._paidKey(id, mission === null ? 'index' : `m/${mission}`), text, sha }))
+  }
+
+  /**
+   * Let go of a pack's second file: the class now gives its paid missions
+   * one at a time, and a rest kept from before holds their checks and answers.
+   */
+  async dropRest(id) {
+    const entry = await tx(PACKS, 'readonly', (s) => s.get(id))
+    if (!entry?.rest) return
+    const { rest, ...kept } = entry
+    await tx(PACKS, 'readwrite', (s) => s.put(kept))
+  }
+
+  _paidKey(id, part) {
+    return `${this.scopeOf(id)}${id}/${part}`
+  }
+
+  _paidRange(id) {
+    const p = this._paidKey(id, '')
+    return IDBKeyRange.bound(p, `${p}￿`)
   }
 
   /** Where the student is in a pack: { mission, step }, or null at the pack's start. */
@@ -144,6 +223,7 @@ export class Library {
     const range = IDBKeyRange.bound(prefix, `${prefix}￿`)
     await tx(PLACES, 'readwrite', (s) => s.delete(range))
     await tx(DONE, 'readwrite', (s) => s.delete(range))
+    await tx(PAID, 'readwrite', (s) => s.delete(range))
   }
 
   /** The keys of a pack's goals. */
@@ -172,13 +252,14 @@ export class Library {
 /** One transaction on one store; resolves with the request's result once it commits. */
 function tx(store, mode, request) {
   return new Promise((resolve, reject) => {
-    const open = indexedDB.open(DB, 2)
+    const open = indexedDB.open(DB, 3)
     open.onupgradeneeded = () => {
       const db = open.result
       const add = (name, keyPath) => db.objectStoreNames.contains(name) || db.createObjectStore(name, { keyPath })
       add(PACKS, 'id')
       add(PLACES, 'id')
       add(DONE, 'key')
+      add(PAID, 'key')
     }
     open.onerror = () => reject(open.error)
     open.onsuccess = () => {

@@ -2425,6 +2425,11 @@ export class App {
       this._classRefresh()
     })
     c.addEventListener('left', (e) => this._leftClass(e.detail))
+    // A class pack's paid missions: judged by the class, and each one coming as it opens to the student.
+    this.learn.paid = { judge: (pack, mission, body) => c.judge(pack, mission, body), open: (pack, mission) => c.openMission(pack, mission) }
+    c.addEventListener('judged', (e) => this.learn.judged(e.detail).catch((err) => console.warn('classroom: judged', err)))
+    c.addEventListener('checkDelayed', () => this.learn.checkDelayed())
+    c.addEventListener('missions', (e) => this.learn.missionsCame(e.detail.pack).catch((err) => console.warn('classroom: missions', err)))
     c.addEventListener('refused', () => toast({ kind: 'warn', title: t('classroom.refused') }))
     // Newer work saved on another computer: this computer's went beside it, and the student goes on in that copy.
     c.addEventListener('kept-both', (e) => {

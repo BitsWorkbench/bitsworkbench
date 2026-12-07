@@ -1,0 +1,1 @@
+{"format":2,"id":"TESTP","title":"Paid test pack","brief":"For the tests","board":"codebot","missions":[{"id":"TESTP_A","title":"Free mission","brief":"The sampler","flow":[{"type":"objective","id":"TESTP_A_1","title":"Objective TESTP_A_1","instructions":"Light the **LEDs**.","code":"from botcore import *\n","goals":[{"md":"All on","check":{"has":"leds.user(0b11111111)"}}]}]}]}

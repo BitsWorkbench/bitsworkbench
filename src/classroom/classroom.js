@@ -17,7 +17,14 @@
  * Events: 'change' when the session starts, lapses or ends; 'pending' when
  * the count of unsent writes may have changed; 'refused' { endpoint } when
  * the class would not take a write (kept, not sent again until it changes);
- * 'left' { who, shared, packs } once a student has left.
+ * 'left' { who, shared, packs } once a student has left; 'judged' with the
+ * class's answer to a paid goal's or question's check; 'checkDelayed' when
+ * the class could not judge one just now (it is kept and tried again); 'missions' { pack }
+ * when a paid mission's file came.
+ *
+ * A Firia pack's paid missions come one at a time (docs/mission-packs.md,
+ * "Paid missions"), and their goals and questions are judged by the class:
+ * this computer sends what the student did and keeps only the answer.
  */
 import { ClassroomClient, ClassroomError } from './client.js'
 import { Outbox } from './outbox.js'
@@ -42,6 +49,13 @@ export const MAX_TEXT = 65536
 const LIMITS = { pack: 32, item: 128, mission: 128, goals: 8192 }
 /** A pack a teacher wrote: its id is T, a digit, then capitals and digits, so it never meets a Firia pack's. */
 export const OWN_PACK = /^T[0-9][A-Z0-9]{1,14}$/
+/** A paid goal's or question's check, in the outbox: not an endpoint, but the pack's check route. */
+export const CHECK = '$check'
+/** The service allows 300 checks a session in ten minutes; this leaves room. */
+export const CHECKS_A_WINDOW = 280
+const CHECK_WINDOW_MS = 600_000
+/** A check the service fails on (not offline, not too many) waits this long before each try again, the last for every try after. */
+const CHECK_RETRY_MS = [5_000, 15_000, 60_000]
 
 export class Classroom extends EventTarget {
   /**
@@ -66,6 +80,9 @@ export class Classroom extends EventTarget {
       this._saveSession()
     }
     this._sends = []
+    this._checks = [] // when each check of the last ten minutes went
+    this._checkTries = new Map() // outbox entry id: tries the service failed on
+    this._checksAfter = 0 // checks wait until then (too many, or the service failing)
     this._packList = null
     this._moved = new Map() // path: the copy its work went to, beside newer work
     library.scopeOf = (id) => this.scopeOf(id)
@@ -133,8 +150,10 @@ export class Classroom extends EventTarget {
       expiresAt: s.expiresAt, idleMinutes: s.idleMinutes, used: Date.now(),
     }
     this._packList = null
-    // A new session: the last one's write count and waits do not carry over.
+    // A new session: the last one's write and check counts and waits do not carry over.
     this._sends = []
+    this._checks = []
+    this._checksAfter = 0
     this._hold = 0
     try {
       this.session.className = (await this.client.call(s.token, 'me'))[0]?.class_name ?? null
@@ -160,7 +179,8 @@ export class Classroom extends EventTarget {
     // Every flush asked for, the ones queued behind a running one included.
     do await this.flush()
     while (this._flushing || this._again)
-    const unsent = (await this.outbox.pending(this.who)).filter((e) => !e.stuck).length
+    // A check waiting is not the student's work: it stays for when they join again.
+    const unsent = (await this.outbox.pending(this.who)).filter((e) => !e.stuck && e.endpoint !== CHECK).length
     if (unsent && !force) return { unsent }
     const { token, key, packs = [] } = this.session
     const shared = this.shared
@@ -170,6 +190,8 @@ export class Classroom extends EventTarget {
     if (token) this.client.end(token).catch(() => {})
     if (shared) {
       await this.library.forgetScope(`@class/${key}/`)
+      // Checks still waiting hold the student's program: they go with the student.
+      for (const e of await this.outbox.pending(key)) if (e.endpoint === CHECK) await this.outbox.sent(e)
       // Writes still waiting keep their own versions, so the rule above holds when they go.
       this._unsee(key)
     }
@@ -309,9 +331,25 @@ export class Classroom extends EventTarget {
     }
     for (const e of entries) {
       if (this.session?.token !== token) return // left, or someone else joined
-      const wait = this._slot()
-      if (wait) return this._backOff(wait, true)
+      // Checks have a budget of their own, apart from the writes': one that must wait waits, and the writes still go.
+      if (e.endpoint === CHECK) {
+        if (Date.now() < (this._checksAfter ?? 0)) continue
+        const wait = this._checkSlot()
+        if (wait) {
+          this._checksAfter = Date.now() + wait
+          continue
+        }
+      } else {
+        const wait = this._slot()
+        if (wait) return this._backOff(wait, true)
+      }
       try {
+        if (e.endpoint === CHECK) {
+          await this._sendCheck(token, e)
+          await this.outbox.sent(e)
+          this._checkTries.delete(e.id)
+          continue
+        }
         if (e.endpoint === 'save_work') {
           await this._sendFile(token, e, keepalive)
           this._used(token)
@@ -322,7 +360,22 @@ export class Classroom extends EventTarget {
         this._used(token)
       } catch (err) {
         if (ended(err)) return this._lapse(token)
-        if (err.passing) return err.code === 'rate_limited' ? this._backOff(60_000, true) : this._backOff(RETRY_MS)
+        if (e.endpoint === CHECK && err.passing && err.code !== 'offline') {
+          // Too many checks, or the service failing: the check is kept and tried again, never judged here and
+          // never dropped (the student's answer stays waiting); checks wait, longer each time, and the writes go on.
+          const tries = (this._checkTries.get(e.id) ?? 0) + 1
+          this._checkTries.set(e.id, tries)
+          this._checksAfter = Date.now() + (err.code === 'rate_limited' ? 60_000 : CHECK_RETRY_MS[Math.min(tries, CHECK_RETRY_MS.length) - 1])
+          this.dispatchEvent(new CustomEvent('checkDelayed', { detail: { pack: e.params.pack, mission: e.params.mission, body: e.params.body, code: err.code } }))
+          continue
+        } else if (err.passing) return err.code === 'rate_limited' ? this._backOff(60_000, true) : this._backOff(RETRY_MS)
+        // A check refused (the mission not open, no such goal): let go; the goal stays as it was.
+        if (e.endpoint === CHECK) {
+          this._checkTries.delete(e.id)
+          await this.outbox.sent(e)
+          this.dispatchEvent(new CustomEvent('judged', { detail: { pack: e.params.pack, mission: e.params.mission, body: e.params.body, refused: err.code } }))
+          continue
+        }
         // Refused for good: kept, set aside, and the rest still go.
         await this.outbox.setAside(e)
         this.dispatchEvent(new CustomEvent('refused', { detail: { endpoint: e.endpoint, params: e.params } }))
@@ -331,8 +384,10 @@ export class Classroom extends EventTarget {
       await this.outbox.sent(e)
     }
     this.dispatchEvent(new Event('pending'))
-    // A change made while the last went out: it goes after the usual pause.
-    if ((await this.outbox.pending(key)).some((e) => !e.stuck)) this._later(SAVE_PAUSE_MS)
+    // A change made while the last went out: it goes after the usual pause; a check held back, once it may go.
+    const left = (await this.outbox.pending(key)).filter((e) => !e.stuck)
+    if (left.some((e) => e.endpoint !== CHECK)) this._later(SAVE_PAUSE_MS)
+    else if (left.length) this._later(Math.max(SAVE_PAUSE_MS, (this._checksAfter ?? 0) - Date.now()))
   }
 
   /**
@@ -514,7 +569,7 @@ export class Classroom extends EventTarget {
       this.session.packs.push(id)
       this._saveSession()
     }
-    const pack = a.source === 'own' ? await this._ownPack(id) : await this._firiaPack(id)
+    const pack = a.source === 'own' ? await this._ownPack(id) : await this._firiaPack(id, a.mission_id ?? null)
     await this.bringProgress(pack).catch((err) => console.warn('classroom: progress', err))
     if (a.mission_id) {
       const mi = pack.missions.findIndex((m) => m.id === a.mission_id)
@@ -524,11 +579,17 @@ export class Classroom extends EventTarget {
     return id
   }
 
-  /** A Firia pack from the class: its sampler, and its rest where the class has it, each fetched only when changed. */
-  async _firiaPack(id) {
+  /**
+   * A Firia pack from the class: its sampler, fetched only when changed, and
+   * where the class holds the pack, its paid missions (`_paidMissions`), with
+   * `mission` (an assignment's) among them.
+   */
+  async _firiaPack(id, mission = null) {
     const tags = read(this.local, TAGS) ?? {}
     const kept = await this.library.kept(id)
     const token = this.session?.token
+    // Which packs' paid parts the class holds, read afresh as a pack opens (one bought since shows).
+    this._packList = null
     try {
       if (!this.joined) throw new ClassroomError('session_expired', 401)
       const sampler = await this.client.part(token, id, 'sampler', kept.pack ? tags[`${id}/sampler`] : null)
@@ -536,19 +597,12 @@ export class Classroom extends EventTarget {
         sameId(sampler.text, id)
         await this.library.add(sampler.text)
         tags[`${id}/sampler`] = sampler.etag
+        write(this.local, TAGS, tags)
       }
-      if (await this._hasRest(id)) {
-        const rest = await this.client.part(token, id, 'rest', kept.rest ? tags[`${id}/rest`] : null)
-        if (rest) {
-          sameId(rest.text, id)
-          await this.library.add(rest.text)
-          tags[`${id}/rest`] = rest.etag
-        }
-      }
-      write(this.local, TAGS, tags)
+      if (await this._hasIndex(id)) await this._paidMissions(id, mission)
     } catch (err) {
       if (ended(err)) this._lapse(token)
-      // Offline, the service busy, or the session lapsed: the copy kept before opens.
+      // Offline, the service busy, or the session lapsed: the copies kept before open.
       if (!(err instanceof ClassroomError && (err.passing || ended(err))) || !kept.pack) throw err
     }
     const pack = await this.library.get(id)
@@ -556,7 +610,8 @@ export class Classroom extends EventTarget {
     return pack
   }
 
-  async _hasRest(id) {
+  /** Whether the class holds a pack's paid part (the service lists its `index`). */
+  async _hasIndex(id) {
     try {
       this._packList ??= await this.client.packs(this.session.token)
     } catch (err) {
@@ -564,7 +619,118 @@ export class Classroom extends EventTarget {
       return false
     }
     const parts = this._packList.find((p) => p?.pack === id)?.parts
-    return Array.isArray(parts) ? parts.includes('rest') : !!parts?.rest
+    return Array.isArray(parts) && parts.includes('index')
+  }
+
+  /**
+   * A class pack's paid missions, one file at a time: its index (fetched
+   * only when changed); a kept mission the index now names differently (a
+   * new release) fetched again; then the first mission not kept, which the
+   * service gives once the one before it is done, and `wanted` (an assigned
+   * mission) wherever it is. A mission not open yet stays locked. Each file
+   * is checked against the index's SHA-256 before it is kept. Resolves with
+   * whether any file came.
+   */
+  async _paidMissions(id, wanted = null) {
+    const token = this.session.token
+    const paid = await this.library.paid(id)
+    const fresh = await this.client.part(token, id, 'index', paid.index?.sha ?? null)
+    if (this.session?.token !== token) return false
+    if (fresh) {
+      sameId(fresh.text, id)
+      await this.library.keepPaid(id, null, fresh.text, fresh.etag)
+    }
+    const indexText = fresh?.text ?? paid.index?.text
+    if (!indexText) return false
+    await this.library.dropRest(id)
+    let came = false
+    let next = true
+    for (const e of JSON.parse(indexText).missions) {
+      const held = paid.missions.get(e.id)?.sha
+      if (held === e.sha256) continue
+      if (!held && !next && e.id !== wanted) continue
+      if (!held) next = false
+      if (await this._fetchMission(token, id, e, held)) came = true
+    }
+    return came
+  }
+
+  /** One paid mission's file, kept once its bytes are the index's: true when a file came and was kept. */
+  async _fetchMission(token, id, entry, held) {
+    let file
+    try {
+      file = await this.client.mission(token, id, entry.id, held ? `"${held}"` : null)
+    } catch (err) {
+      if (err.code === 'not_open' || err.code === 'not_found' || err.code === 'no_such_pack') return false
+      throw err
+    }
+    if (!file) return false
+    const sha = await sha256(file.text)
+    if (sha !== null && sha !== entry.sha256) {
+      console.warn(`${id}/${entry.id}: the file is not the one the index names`)
+      return false
+    }
+    // Another student joined while it came: it is not theirs to keep.
+    if (this.session?.token !== token) return false
+    try {
+      await this.library.keepPaid(id, entry.id, file.text, entry.sha256)
+    } catch (err) {
+      console.warn(`${id}/${entry.id}: not a paid mission`, err.problems ?? err)
+      return false
+    }
+    return true
+  }
+
+  /**
+   * Try again for a paid mission the student went to while it was locked
+   * (assigned since, or the one before done since): fires 'missions' when
+   * any file came. Resolves with whether it did.
+   */
+  async openMission(packId, missionId) {
+    if (!this.joined || !this.scopeOf(packId) || !(await this._hasIndex(packId).catch(() => false))) return false
+    try {
+      const came = await this._paidMissions(packId, missionId)
+      if (came) this.dispatchEvent(new CustomEvent('missions', { detail: { pack: packId } }))
+      return came
+    } catch (err) {
+      if (ended(err)) this._lapse(this.session?.token)
+      return false
+    }
+  }
+
+  // ------------------------------------------------------------ paid goals, judged by the class
+
+  /**
+   * Ask the class to judge a goal or question of a paid mission (`body`, as
+   * client.js `check` takes it). It waits in the outbox like a write, so a
+   * check made offline goes once back online; a later check of a goal takes
+   * the place of one still waiting (what the student did only grows), and
+   * each answer picked is its own. The answer comes as 'judged' { pack,
+   * mission, body, answer }; one the class refuses (not open, no such item)
+   * as 'judged' { pack, mission, body, refused }.
+   */
+  async judge(pack, mission, body) {
+    if (!this.who || !this.scopeOf(pack)) return false
+    const key = `check:${pack}/${mission}/${body.item}${Array.isArray(body.answers) ? `#${body.answers.join(',')}` : ''}`
+    await this.write(CHECK, { pack, mission, body }, key, 0)
+    return true
+  }
+
+  async _sendCheck(token, e) {
+    const { pack, mission, body } = e.params
+    const answer = await this.client.check(token, pack, mission, body)
+    this._used(token)
+    this.dispatchEvent(new CustomEvent('judged', { detail: { pack, mission, body, answer } }))
+    // The mission done: the next one opens to this student, and comes now.
+    if (answer?.mission_done) this.openMission(pack, null)
+  }
+
+  /** 0 if a check may go now (and counts it), else how long until one may. */
+  _checkSlot(now = Date.now()) {
+    this._checks = this._checks.filter((t) => now - t < CHECK_WINDOW_MS)
+    if (this._checks.length >= CHECKS_A_WINDOW) return CHECK_WINDOW_MS - (now - this._checks[0]) + 50
+    this._checks.push(now)
+    return 0
   }
 
   /** A pack the teacher wrote, checked whole by the pack reader before it is kept. */
@@ -627,6 +793,8 @@ export class Classroom extends EventTarget {
     if (!fits(pack, LIMITS.pack)) return
     if (kind === 'goals') {
       if (!fits(item, LIMITS.item) || JSON.stringify(goals).length > LIMITS.goals) return
+      // A paid mission's progress is the class's own word: the service records what it judged.
+      if (p.missions.some((m) => m.paid && m.flow.some((x) => x.id === item))) return
       const it = p.missions.flatMap((m) => m.flow).find((x) => x.id === item)
       const done = goals.includes('$done') || (it?.type === 'objective' ? it.goals.length > 0 && it.goals.every((_, i) => goals[i] === true) : goals.length > 0 && goals.every((g) => g === true))
       return this.write('record_progress', { pack_id: pack, item_id: item, goals, done }, `progress:${pack}/${item}`, PROGRESS_PAUSE_MS)
@@ -634,6 +802,14 @@ export class Classroom extends EventTarget {
     const mission = p.missions[place.mission]?.id
     if (fits(mission, LIMITS.mission)) return this.write('set_place', { pack_id: pack, mission, step: place.step | 0 }, `place:${pack}`, PROGRESS_PAUSE_MS)
   }
+}
+
+/** A text's SHA-256 as its UTF-8 bytes, in hex; null where the browser cannot (not a secure context). */
+async function sha256(text) {
+  const subtle = globalThis.crypto?.subtle
+  if (!subtle) return null
+  const hash = await subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 /** A short sum of a text (FNV-1a, 32 bits, with its length). */

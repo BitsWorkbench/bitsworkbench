@@ -1,0 +1,52 @@
+{
+ "format": 2,
+ "id": "TESTP",
+ "missions": {
+  "TESTP_B": {
+   "checks": {
+    "TESTP_B_1": [
+     {
+      "has": "leds.user(0b10010110)"
+     },
+     {
+      "prints": "paid-sentinel-42"
+     }
+    ]
+   },
+   "answers": {
+    "TESTP_B_Q1": [
+     1
+    ]
+   }
+  },
+  "TESTP_C": {
+   "checks": {
+    "TESTP_C_1": [
+     {
+      "has": "display.show(\"SECRET_C\")"
+     }
+    ],
+    "TESTP_C_S2": [
+     {
+      "has": "leds.user(0b01011010)"
+     }
+    ]
+   },
+   "answers": {
+    "TESTP_C_S3": [
+     1
+    ]
+   }
+  },
+  "TESTP_D": {
+   "checks": {
+    "TESTP_D_1": [
+     {
+      "has": "leds.user(0b00001111)"
+     }
+    ]
+   },
+   "answers": {}
+  }
+ }
+}
