@@ -178,6 +178,10 @@ npm run preview  # serve dist/ locally
   Then goals ticking as the student types, runs and switches, staying met
   after a reload, and a slow regex stopped without hanging the page.
 
+The suite's list is in `tests/run.mjs`, which runs it; a new test goes there.
+`npm test -- --shard 2/3` runs one of three parts of about the same length,
+as CI runs them side by side, and the run ends with how long each test took.
+
 ### Deploying your own copy
 
 `npm run build` writes `dist/`, a plain static site with a relative base path:
