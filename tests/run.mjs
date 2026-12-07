@@ -17,7 +17,7 @@
  */
 import { spawnSync } from 'node:child_process'
 
-// [file, seconds on CI's runner (main, Dec 6)]
+// [file, seconds on CI's runner (the parts' own timings, Dec 6)]
 const SUITE = [
   ['protocol', 2],
   ['terminal', 1],
@@ -25,49 +25,49 @@ const SUITE = [
   ['brand', 1],
   ['learn-pack', 1],
   ['learn-checks', 1],
-  ['i18n', 3],
-  ['smoke', 40],
-  ['device', 33],
-  ['project', 47],
-  ['newer-save', 287],
-  ['text-mode', 43],
-  ['lazy-parts', 83],
-  ['palette', 3],
+  ['i18n', 1],
+  ['smoke', 45],
+  ['device', 47],
+  ['project', 29],
+  ['newer-save', 441],
+  ['text-mode', 49],
+  ['lazy-parts', 87],
+  ['palette', 5],
   ['palette-size', 17],
-  ['libraries', 78],
-  ['files', 28],
-  ['panels', 31],
-  ['companions', 11],
-  ['a11y', 30],
+  ['libraries', 77],
+  ['files', 30],
+  ['panels', 36],
+  ['companions', 14],
+  ['a11y', 41],
   ['pseudo', 71],
-  ['subpath', 14],
-  ['hosting', 2],
-  ['new-build', 2],
-  ['update-notice', 25],
-  ['room-update', 25],
-  ['privacy', 25],
-  ['classroom', 30],
-  ['paid-missions', 100],
-  ['legal', 18],
-  ['examples', 23],
-  ['learn-ui', 33],
-  ['learn-drawer', 24],
-  ['help', 10],
-  ['learn-journey', 100],
-  ['learn-guided', 100],
-  ['learn-demo', 238],
-  ['round-trip', 10],
-  ['start-imports', 2],
+  ['subpath', 16],
+  ['hosting', 1],
+  ['new-build', 3],
+  ['update-notice', 44],
+  ['room-update', 28],
+  ['privacy', 20],
+  ['classroom', 36],
+  ['paid-missions', 95],
+  ['legal', 24],
+  ['examples', 24],
+  ['learn-ui', 35],
+  ['learn-drawer', 25],
+  ['help', 11],
+  ['learn-journey', 187],
+  ['learn-guided', 63],
+  ['learn-demo', 243],
+  ['round-trip', 7],
+  ['start-imports', 8],
   ['generic-ui', 4],
-  ['my-blocks', 2],
-  ['value-prompt', 20],
-  ['sim', 16],
+  ['my-blocks', 4],
+  ['value-prompt', 32],
+  ['sim', 17],
   ['codeair-floor', 4],
   ['free-missions', 1],
-  ['coming-soon', 57],
-  ['sim-ui', 395],
-  ['sim-browser', 25],
-  ['data-panel', 15],
+  ['coming-soon', 50],
+  ['sim-ui', 492],
+  ['sim-browser', 4],
+  ['data-panel', 33],
 ]
 const NEW_TEST_SECONDS = 60
 
@@ -75,9 +75,10 @@ const NEW_TEST_SECONDS = 60
 export function parts(n, suite = SUITE) {
   const load = Array(n).fill(0)
   const partOf = new Map()
-  for (const [file, seconds] of [...suite].sort((a, b) => b[1] - a[1])) {
+  const timed = suite.map(([file, seconds]) => [file, seconds ?? NEW_TEST_SECONDS])
+  for (const [file, seconds] of timed.sort((a, b) => b[1] - a[1])) {
     const i = load.indexOf(Math.min(...load))
-    load[i] += seconds ?? NEW_TEST_SECONDS
+    load[i] += seconds
     partOf.set(file, i)
   }
   return Array.from({ length: n }, (_, i) => ({ files: suite.filter(([f]) => partOf.get(f) === i).map(([f]) => f), seconds: load[i] }))
