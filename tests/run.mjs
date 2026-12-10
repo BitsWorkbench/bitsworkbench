@@ -50,6 +50,7 @@ const SUITE = [
   ['paid-missions', 95],
   ['legal', 24],
   ['examples', 24],
+  ['learn-board', 60],
   ['learn-ui', 35],
   ['learn-drawer', 25],
   ['help', 11],
