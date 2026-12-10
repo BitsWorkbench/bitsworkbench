@@ -1,0 +1,66 @@
+# Bench check: CodeBot wheels, lifted off the table.
+# Needs: batteries in and the power switch on, and a cup or small box to stand CodeBot on
+# so BOTH WHEELS SPIN IN THE AIR. CodeBot does not move; it takes about 40 seconds.
+# It counts the wheel encoder's slots to work out how fast each wheel turns.
+from botcore import *
+from time import sleep, monotonic
+
+SLOTS = 20  # slots in each encoder disc: a slot and a gap pass for each 1/20 turn
+
+def wait_for_btn0(what):
+    print("")
+    print(what + ", then press BTN-0")
+    buttons.was_pressed(0)
+    while not buttons.was_pressed(0):
+        sleep(0.02)
+
+def count_changes(seconds):
+    changes = [0, 0]
+    last = [enc.is_slot(0), enc.is_slot(1)]
+    checks = 0
+    end = monotonic() + seconds
+    while monotonic() < end:
+        for w in (0, 1):
+            s = enc.is_slot(w)
+            if s != last[w]:
+                changes[w] += 1
+                last[w] = s
+        checks += 1
+    return changes, checks
+
+def run_both(power):
+    motors.run(LEFT, power)
+    motors.run(RIGHT, power)
+
+print("CHECK cb5: wheels on a stand")
+wait_for_btn0("Stand CodeBot on a cup or box so both wheels are off the table")
+motors.enable(True)
+
+# The lowest power that turns each wheel.
+first = [None, None]
+for power in range(4, 41, 2):
+    run_both(power)
+    sleep(0.4)
+    changes, checks = count_changes(0.6)
+    for w in (0, 1):
+        if first[w] is None and changes[w] >= 4:
+            first[w] = power
+    if first[0] is not None and first[1] is not None:
+        break
+run_both(0)
+print("RESULT cb5 lowest power that turns a wheel: left %s, right %s" % (first[0], first[1]))
+sleep(1)
+
+for power in (20, 30, 50, 75, 100, -50):
+    run_both(power)
+    sleep(1)
+    changes, checks = count_changes(2)
+    run_both(0)
+    left = changes[0] / (2 * SLOTS) / 2
+    right = changes[1] / (2 * SLOTS) / 2
+    print("RESULT cb5 wheels at %d%%: left %.2f turns a second, right %.2f (slot changes %d %d, %d checks a second)" % (power, left, right, changes[0], changes[1], checks // 2))
+    sleep(1)
+
+motors.enable(False)
+print("RESULT cb5 battery after: %.2f V" % system.pwr_volts())
+print("DONE cb5")
