@@ -36,6 +36,7 @@ const SUITE = [
   ['palette-size', 17],
   ['libraries', 77],
   ['files', 30],
+  ['files-board', 60],
   ['panels', 36],
   ['companions', 14],
   ['a11y', 41],

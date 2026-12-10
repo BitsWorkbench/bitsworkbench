@@ -2115,7 +2115,7 @@ export class App {
       toast({ kind: 'error', title: t('files.openFailed', { file: baseName(f.path) }), detail: err.message })
       return false
     }
-    this._followBoard(text)
+    const followed = this._followBoard(text)
     this._typedBack = null
     this._saveFailed = false
     const ws = this.workspace
@@ -2168,17 +2168,38 @@ export class App {
     }
     ws.save()
     this._refreshFile()
+    // The simulator loads the file's board, now that its program is in.
+    if (followed) await this._simFollowsBoard()
     return true
   }
 
-  /** The board a program's imports name, if it is not the one picked: switch to it (not while another board is on USB). */
+  /**
+   * The simulator swapped to the board picked, when it is running another.
+   * Only the simulator: the program on show stays as it is (the device menu's
+   * switch would put a board's starter on an empty canvas, and an open file
+   * can have no blocks). The board is read after any wait, so a file opened
+   * meanwhile sets the board the simulator ends on.
+   */
+  async _simFollowsBoard() {
+    if (this._simStarting) await this._simStarting
+    const board = this.pickedTarget || this.workspace.targetId
+    if (!this.device.simulating || this.device.targetId === board) return
+    await this.device.disconnect()
+    await this._useSim({ show: false })
+  }
+
+  /**
+   * The board a program's imports name, if it is not the one picked: switch to
+   * it (not while another board is on USB). Returns the board switched to, for
+   * the simulator to load once the file is open; else null.
+   */
   _followBoard(text) {
     const board = boardOfPython(text)
-    if (!board || board === this.workspace.targetId) return
+    if (!board || board === this.workspace.targetId) return null
     const name = getTarget(board)?.name
     if (this.device.isConnected && !this.device.simulating) {
       toast({ kind: 'warn', title: t('files.otherBoardTitle', { device: name }), detail: t('pick.otherDetail', { device: getTarget(this.device.targetId)?.name }) })
-      return
+      return null
     }
     this.pickedTarget = board
     localStorage.setItem(PICKED_DEVICE, board)
@@ -2186,6 +2207,7 @@ export class App {
     this._renderDevicePicker()
     this._refreshDeviceChip()
     toast({ kind: 'info', title: t('switched.title', { device: name }), detail: t('files.boardFromFile', { device: name }) })
+    return board
   }
 
   /** Make a file (empty, and open it) or a folder; null, or what went wrong. */
