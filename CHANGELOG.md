@@ -13,6 +13,16 @@ adds a line under **Unreleased**.
   and over, with a "Something has no name yet" message each time until the
   cable came out. Turning the motors off now imports what it needs and cannot
   fail, and a hiccup there is never shown as the student's error or retried.
+- A mission pack can have a **🧰 toolbox**: a short guide to each idea a
+  mission introduces, opened from a word in the mission and kept by the
+  student, with the mission bar's 🧰 listing every tool found. In blocks a
+  tool's examples show as blocks, with their Python folded under them; in
+  Python, as Python. A student who switches to Python at a mission's opening
+  card now plays it in Python instead of finding the guide paused. The coach
+  keeps clear of the files list it has just opened, and puts the toolbox away
+  when it moves on, so the simulator is in sight again. Coding with CodeX
+  (until now Python with CodeX) has its first two missions as guided steps,
+  in blocks and in Python; it stays Coming soon on the site.
 - CodeBot's sensor missions as blocks: a new **🔧 CodeBot extras** library
   reads both proximity sensors at once, at a power and sensitivity, and how
   close something is on each side; checks all five line sensors at once

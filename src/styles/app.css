@@ -497,6 +497,60 @@ kbd {
 .learn-rail .rail-step[data-rail-chapter][data-locked='true'] { color: #9aa0a6; font-size: 14px; }
 /* A guided pack has no drawer: the coach and the rail lead. */
 .workarea[data-guided='true'] .learn-pane { display: none; }
+
+/* The toolbox (learn/toolbox.js): its button at the foot of the rail, its panel beside the rail. */
+.rail-toolbox {
+  position: relative; width: 44px; height: 44px; border: 2px solid var(--line-strong); border-radius: var(--r-sm);
+  background: var(--surface); font-size: 21px; line-height: 1;
+}
+.rail-toolbox[aria-expanded='true'] { background: var(--gold-soft); border-color: var(--gold-dark); }
+.rail-toolbox-count {
+  position: absolute; right: -6px; top: -6px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: var(--r-pill);
+  background: var(--green-strong); color: #fff; font-size: 11px; font-weight: 800; line-height: 18px;
+}
+.toolbox-pane {
+  position: absolute; top: 0; bottom: 0; z-index: 405; /* over Blockly, CodeMirror's gutter and the dividers */
+  right: var(--rail-w); width: min(26rem, calc(100% - var(--rail-w)));
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--surface); border-left: 1px solid var(--line-strong); box-shadow: -10px 0 28px rgba(40, 40, 40, 0.2);
+}
+.toolbox-pane[hidden] { display: none; }
+.toolbox-head {
+  display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px 16px;
+  border-bottom: 1px solid var(--line); background: var(--paper-2);
+}
+.toolbox-head h2 { margin: 0; flex: 1; font: 700 19px/1.2 var(--font-display); color: var(--ink); }
+.toolbox-back { flex: 1; text-align: left; font-weight: 800; color: var(--green-deep); }
+.toolbox-close { width: 36px; height: 36px; font-size: 18px; color: var(--ink-soft); }
+.toolbox-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px 24px; font-size: 15px; line-height: 1.5; color: var(--ink); }
+.toolbox-intro { margin: 0 0 12px; color: var(--ink-soft); }
+.toolbox-group h3 { margin: 14px 0 8px; font: 700 13px/1.2 var(--font-body); text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-soft); }
+.toolbox-items { display: grid; gap: 8px; }
+.toolbox-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 9px 12px; text-align: left;
+  border: 1px solid var(--line-strong); border-radius: var(--r-xs); background: var(--paper); cursor: pointer; font: inherit; color: inherit;
+}
+.toolbox-item:hover, .toolbox-item:focus-visible { border-color: var(--green); background: var(--green-mist); }
+.toolbox-item-name { font-weight: 800; }
+.toolbox-item-brief { font-size: 13px; color: var(--ink-soft); }
+.toolbox-tofind { margin: 6px 0 0; font-size: 13px; color: var(--ink-soft); }
+.toolbox-kind { margin: 0; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--green-deep); }
+.toolbox-title { margin: 2px 0 4px; font: 700 24px/1.2 var(--font-display); color: var(--ink); }
+.toolbox-brief { margin: 0 0 10px; font-weight: 700; color: var(--ink-soft); }
+.toolbox-md img { max-width: 100%; height: auto; border-radius: var(--r-xs); }
+.toolbox-md pre { overflow-x: auto; padding: 10px 12px; border-radius: var(--r-xs); background: var(--term-bg); color: var(--term-fg); font: 14px/1.45 var(--font-mono); }
+.toolbox-blocks { width: 100%; margin: 8px 0 2px; border: 1px solid var(--line); border-radius: var(--r-xs); background: var(--paper-2); overflow: hidden; }
+.toolbox-python { margin: 0 0 10px; font-size: 13px; }
+.toolbox-python summary { cursor: pointer; color: var(--ink-soft); font-weight: 700; }
+/* A tool's name in a pack's words: a chip that opens it (green once the student has it). */
+.tool-chip {
+  display: inline-flex; align-items: center; gap: 3px; padding: 0 7px; margin: 0 1px; vertical-align: baseline;
+  border: 1px solid var(--sky-strong); border-radius: var(--r-pill); background: var(--sky-soft);
+  font: inherit; font-weight: 800; color: var(--sky-strong-dark); cursor: pointer; line-height: 1.5;
+}
+.tool-chip[data-have='true'] { border-color: var(--green-strong); background: var(--green-soft); color: var(--green-strong-dark); }
+.tool-chip:hover, .tool-chip:focus-visible { filter: brightness(0.96); text-decoration: underline; }
+.tool-chip-icon { font-size: 0.85em; }
 .rail-spacer { flex: 1 1 auto; }
 .rail-chevron {
   width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface);
@@ -1286,6 +1340,7 @@ kbd {
   .workarea[data-learn='open'] > .side-pane { grid-column: 1; }
   .learn-rail { grid-column: 2; }
   .learn-pane { left: 0; }
+  .toolbox-pane { left: 0; width: auto; }
 }
 
 /* A phone: the top bar's buttons on one line (Exit tutorial included). */

@@ -26,6 +26,8 @@ import { Places } from './journey/places.js'
 import { GoalsHud } from './hud.js'
 import { esc } from './esc.js'
 import { packOpens } from './open-packs.js'
+import { ToolboxPanel } from './toolbox.js'
+import { Tools, missionTools } from './tools.js'
 
 /** The demo's pack id (public/learn/demo/DEMO.json). */
 export const DEMO_PACK = 'DEMO'
@@ -33,6 +35,8 @@ export const DEMO_PACK = 'DEMO'
 export const DEMO_BOARD = 'codebot'
 
 const OPEN = 'opencodebot.learn.v1' // { id, drawer: false when the student closed it }
+/** Where a pack's collected tools are kept, beside its objectives' goals: the tools' ids. */
+const TOOLBOX = '$toolbox'
 
 export class Learn {
   /**
@@ -143,12 +147,49 @@ export class Learn {
       judge: (pack, body) => this._judge(pack, body),
     })
     this.tutorial.addEventListener('journey', (e) => this._startJourney(e.detail.chapter))
-    this.hud = new GoalsHud(simStage)
+    // Folding the goals and opening them again is the `goals` event.
+    this.hud = new GoalsHud(simStage, { toggled: () => this.event('goals') })
+
+    // The toolbox (toolbox.js): the pack's tools, opened from the rail or from a tool's chip in any of its words.
+    this.tutorial.tools = new Tools()
+    this.tutorial.collected = new Set()
+    const toolboxEl = document.createElement('aside')
+    toolboxEl.className = 'toolbox-pane'
+    toolboxEl.id = 'toolbox-pane'
+    toolboxEl.setAttribute('aria-label', t('toolbox.title'))
+    toolboxEl.hidden = true
+    workarea.append(toolboxEl)
+    this.toolbox = new ToolboxPanel(toolboxEl, {
+      md: (text) => this.tutorial.mdFor(text, this.tutorial.mode),
+      mode: () => this.tutorial.mode,
+      blocksFromPython: (python) => blocksFromPython(python, this._board()),
+    })
+    this.toolbox.addEventListener('opened', () => {
+      this._drawRail()
+      this.event('toolbox')
+    })
+    this.toolbox.addEventListener('closed', () => {
+      this._drawRail()
+      // Focus back where the student opens it again.
+      if (!document.activeElement || document.activeElement === document.body) this.railEl.querySelector('.rail-toolbox')?.focus({ preventScroll: true })
+    })
+    this.toolbox.addEventListener('tool', (e) => this._collect(e.detail))
+    this.rail.addEventListener('toolbox', () => (this.toolbox.isOpen ? this.toolbox.close() : this.toolbox.open(null, { by: 'rail' })))
+    // A tool's chip, wherever the pack's words show (the drawer, the coach's bubble and cards, the goals): the tool, collected.
+    document.addEventListener('click', (e) => {
+      const chip = e.target.closest?.('.tool-chip[data-tool]')
+      if (!chip || !this.isOpen || toolboxEl.contains(chip)) return
+      e.preventDefault()
+      this.toolbox.open(chip.dataset.tool, { by: 'tool' })
+    })
     this.journey.addEventListener('progress', () => {
       this._journeyProgress()
       this._hud()
     })
     this.journey.addEventListener('place', () => {
+      // On to a step about something else: the toolbox opened for the last one makes way (it covers the simulator).
+      const s = this.journey.steps?.[this.journey.index]
+      if (!/^(toolbox|rail)$/.test(s?.point || '')) this.toolbox.close()
       if (this.guided) this._drawRail()
       this._hud()
     })
@@ -414,6 +455,7 @@ export class Learn {
 
   _drawRail() {
     if (!this.isOpen || !this.tutorial.pack) return
+    this._toolboxState()
     if (this.guided) {
       const item = this.tutorial.objective
       if (item?.type !== 'journey') return
@@ -425,9 +467,44 @@ export class Learn {
         chapters: item.chapters,
         states: chapterStates(item, progress, this.tutorial.mode),
         current: playing && this.journey.index >= 0 ? this.journey.chapter : -1,
+        toolbox: this._railToolbox(),
       })
     }
-    this.rail.render({ pack: this.tutorial.pack, place: this.tutorial.place, finished: this.tutorial.finished, open: this.drawerOpen })
+    this.rail.render({ pack: this.tutorial.pack, place: this.tutorial.place, finished: this.tutorial.finished, open: this.drawerOpen, toolbox: this._railToolbox() })
+  }
+
+  /** The rail's toolbox button: how many tools the student has, and whether the toolbox is open (null for a pack with none). */
+  _railToolbox() {
+    const tools = this.tutorial.tools
+    if (!tools?.size) return null
+    return { have: tools.list.filter((tool) => this.tutorial.collected.has(tool.id)).length, open: this.toolbox.isOpen }
+  }
+
+  /** The toolbox's panel told the pack's tools, what the student has, and the mission's own. */
+  _toolboxState() {
+    const pack = this.tutorial.pack
+    const mission = this.tutorial.place ? pack.missions[this.tutorial.place.mission] : null
+    let named = []
+    if (mission) {
+      this._toolsFor ??= new WeakMap()
+      if (!this._toolsFor.has(mission)) this._toolsFor.set(mission, missionTools(this.tutorial.tools, mission))
+      named = this._toolsFor.get(mission)
+    }
+    this.toolbox.set({ tools: this.tutorial.tools, collected: this.tutorial.collected, mission: named, board: this._board() })
+  }
+
+  /** A tool opened: the student has it from now on, kept with the pack's progress; the `tool` event. */
+  async _collect(id) {
+    const pack = this.tutorial.pack
+    if (pack && !this.tutorial.collected.has(id)) {
+      this.tutorial.collected.add(id)
+      // Quiet: a class records goals, and a tool is not one.
+      await this.library.setGoals(pack.id, TOOLBOX, [...this.tutorial.collected], { quiet: true })
+      this._drawRail()
+      // Chips on show say the tool is had now.
+      document.querySelectorAll(`.tool-chip[data-tool="${CSS.escape(id)}"]`).forEach((chip) => (chip.dataset.have = 'true'))
+    }
+    this.event('tool', id)
   }
 
   /** The student's program changed. */
@@ -636,6 +713,10 @@ export class Learn {
     // from Python to blocks (convert/load.js), before any of it becomes blocks.
     await Promise.all([loadLibraries(librariesIn(JSON.stringify(pack))), loadConverter()])
     this.tutorial.finished = await this.library.finished(pack)
+    this.tutorial.tools = new Tools(pack.toolbox || [])
+    this.tutorial.collected = new Set((await this.library.goals(pack.id, TOOLBOX)).filter((id) => typeof id === 'string'))
+    this._toolsFor = new WeakMap()
+    this.toolbox.close()
     const place = await this.library.place(id)
     this.journey.stop()
     this.guided = isGuided(pack)
@@ -681,6 +762,7 @@ export class Learn {
   }
 
   close() {
+    this.toolbox.close()
     this.journey.stop()
     this._save({ journey: false })
     this._save({ id: null })
@@ -730,6 +812,7 @@ export class Learn {
     if (this.tutorial.mode !== mode) this.event('switched')
     this.tutorial.setMode(mode)
     this.journey.setMode(mode)
+    this.toolbox.refresh()
     this._hud()
   }
 

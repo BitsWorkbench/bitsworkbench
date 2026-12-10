@@ -42,6 +42,9 @@ export function codeOf(chapter, mode) {
   return (mode === 'python' && chapter?.pyCode) || chapter?.code || null
 }
 
+/** A journey's steps in a mode, each knowing its chapter. */
+const stepsIn = (item, mode) => item.chapters.flatMap((c, ci) => c.steps.filter((s) => !s.mode || s.mode === mode).map((s) => ({ ...s, chapter: ci })))
+
 /** A chapter's programs in both modes: a file holding one is the pack's, replaced without asking. */
 function startsOf(chapter) {
   return [chapter?.code, chapter?.pyCode].filter(Boolean)
@@ -100,7 +103,7 @@ export class Journey extends EventTarget {
     this.paused = false
     this.coach = new Coach({ md: (text) => this.md(text, this.mode) })
     this.coach.addEventListener('action', (e) => this._action(e.detail))
-    this.steps = item.chapters.flatMap((c, ci) => c.steps.filter((s) => !s.mode || s.mode === mode).map((s) => ({ ...s, chapter: ci })))
+    this.steps = stepsIn(item, mode)
     this.done = new Set(await this.library.goals(pack.id, item.id))
     this.running = true
     if (chapter !== null) {
@@ -140,6 +143,12 @@ export class Journey extends EventTarget {
   /** The student switched mode: pause the journey until they switch back. */
   setMode(mode) {
     if (!this.running) return
+    // At the opening, nothing begun: the journey is the student's in the mode they pick.
+    if (this.index === -1 && mode !== this.mode && !this.paused) {
+      this.mode = mode
+      this.steps = stepsIn(this.item, mode)
+      return
+    }
     if (mode !== this.mode && !this.paused) {
       this.paused = true
       this.watcher.stop()
@@ -276,6 +285,13 @@ export class Journey extends EventTarget {
     if (this._atSlot) return []
     // Where the block goes, and the room it takes under that spot as the hand lets it go.
     if (s.to) return this.places.boxes(s.to).map((b) => ({ ...b, h: b.h + DROP_ROOM }))
+    // A button that opens a panel (the files list): once open, the panel is where the student goes next.
+    const control = s.point && this.places.resolve(s.point)?.el
+    const panel = control?.getAttribute?.('aria-expanded') === 'true' && document.getElementById(control.getAttribute('aria-controls'))
+    if (panel && !panel.hidden) {
+      const r = panel.getBoundingClientRect()
+      if (r.width && r.height) return [{ x: r.left, y: r.top, w: r.width, h: r.height }]
+    }
     if (s.point?.startsWith('palette-item:')) {
       const program = this.places.boxes('program')
       if (program.length) return program

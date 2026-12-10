@@ -161,6 +161,8 @@ export class App {
     this.device.sim.addEventListener('pick', (e) => this.learn.pick(e.detail))
     // Turning the simulator's camera, and opening a palette category: a journey's `orbit` and `palette` events.
     this.device.sim.addEventListener('orbit', () => this.learn.event('orbit'))
+    // One of the simulator's own tools shown (CodeX's rotate, light and buttons, its screen alone): the `sim-tool` event.
+    $('sim-host').addEventListener('sim-tool', (e) => this.learn.event('sim-tool', e.detail))
     this.workspace.workspace.addChangeListener((e) => {
       if (e.type !== Blockly.Events.TOOLBOX_ITEM_SELECT || !e.newItem) return
       // The event names the category by its words; a journey names it by its id (`lights`).
@@ -1386,10 +1388,11 @@ export class App {
     if (code === null || sameProgram(text, code)) return open || this._openFile(kind, path, text)
 
     // A file of that name holds something else: the student's choice, unless it is only what the demo left
-    // there, or the chapter's own program as it starts in the other mode (nothing of theirs to lose).
+    // there, the chapter's own program as it starts in the other mode, or nothing at all (a file the
+    // mission had the student make for it): nothing of theirs to lose.
     const other = await this._freeName(store, folder, file)
     const left = this.learn.journey.pack?.id === DEMO_PACK ? guideLeft()[this._guideKey(kind, path)] : null
-    const theirs = !(left != null && sameProgram(text, left)) && !ours.some((p) => sameProgram(text, p))
+    const theirs = !!text.trim() && !(left != null && sameProgram(text, left)) && !ours.some((p) => sameProgram(text, p))
     const how = !theirs ? 'replace' : await choose({
       title: t('missionFile.title', { name: file }),
       bodyHtml: `${t('missionFile.bodyHtml', { name: esc(file) })}
