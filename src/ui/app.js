@@ -2692,10 +2692,8 @@ export class App {
     const project = exampleProject(device, chosen)
     const goal = t(`example.${device}.${chosen}.goal`)
     if (!(await this._openAsNewFile(project, fileNameFor(project.name, 'py')))) return
-    this.pickedTarget = device
-    localStorage.setItem(PICKED_DEVICE, device)
-    this._renderDevicePicker()
-    this._refreshDeviceChip()
+    // The example's board is the one picked, and the simulator loads it, as the device menu does.
+    await this._pickTarget(device)
     toast({ kind: 'info', title: t('opened.title'), detail: goal })
   }
 
