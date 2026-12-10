@@ -7,6 +7,12 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A CodeBot on USB connects cleanly again. Connecting stopped the robot's own
+  program and then turned its motors off with a line its fresh prompt did not
+  understand, which raised an error, which turned the motors off again, over
+  and over, with a "Something has no name yet" message each time until the
+  cable came out. Turning the motors off now imports what it needs and cannot
+  fail, and a hiccup there is never shown as the student's error or retried.
 - CodeBot's sensor missions as blocks: a new **🔧 CodeBot extras** library
   reads both proximity sensors at once, at a power and sensitivity, and how
   close something is on each side; checks all five line sensors at once
