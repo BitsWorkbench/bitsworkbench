@@ -65,6 +65,7 @@ const SUITE = [
   ['sim', 17],
   ['codeair-floor', 4],
   ['free-missions', 1],
+  ['bench-programs', 7],
   ['coming-soon', 50],
   ['sim-ui', 492],
   ['sim-browser', 4],
