@@ -68,6 +68,7 @@ const SUITE = [
   ['free-missions', 1],
   ['bench-programs', 7],
   ['coming-soon', 50],
+  ['coding-with-codex', 300],
   ['sim-ui', 492],
   ['sim-browser', 4],
   ['data-panel', 33],

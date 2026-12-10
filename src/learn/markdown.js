@@ -31,15 +31,37 @@ md.renderer.rules.image = (tokens, i, options, env) => {
   return `<img src="${esc(src)}" alt="${esc(token.content)}">`
 }
 
+// ==a term== names a tool of the pack's toolbox (toolbox.js): a chip that opens it, or
+// marked words when the pack has no such tool.
+md.inline.ruler.before('emphasis', 'tool', (state, silent) => {
+  const { src, pos } = state
+  if (src.charCodeAt(pos) !== 0x3d || src.charCodeAt(pos + 1) !== 0x3d) return false
+  const end = src.indexOf('==', pos + 2)
+  const term = end > pos + 2 ? src.slice(pos + 2, end) : ''
+  if (!term.trim() || term.includes('\n') || term.includes('=')) return false
+  if (!silent) state.push('tool', '', 0).content = term
+  state.pos = end + 2
+  return true
+})
+md.renderer.rules.tool = (tokens, i, options, env) => {
+  const term = tokens[i].content
+  const tool = env.tools?.find?.(term)
+  if (!tool) return `<mark>${esc(term)}</mark>`
+  const have = !!env.collected?.has?.(tool.id)
+  return `<button type="button" class="tool-chip" data-tool="${esc(tool.id)}" data-have="${have}" title="${esc(tool.brief || tool.name)}"><span class="tool-chip-icon" aria-hidden="true">🔧</span>${esc(term)}</button>`
+}
+
 const MARKER = /--(\/?)([A-Za-z]+)([^\n]*?)(\/?)--/g
 
 /**
  * HTML for `text`. `mode` is 'blocks' or 'python'; `assets` the pack's images
  * by name; `label(name, title)` the words for a section's heading (a File
- * section's is the whole sentence, with the file's name as `title`).
+ * section's is the whole sentence, with the file's name as `title`); `tools`
+ * the pack's toolbox (toolbox.js Tools) and `collected` the ids of the tools
+ * the student has, for ==a term==.
  */
-export function renderMarkdown(text, { mode, assets = {}, label = (name) => name }) {
-  const env = { assets }
+export function renderMarkdown(text, { mode, assets = {}, label = (name) => name, tools = null, collected = null }) {
+  const env = { assets, tools, collected }
   // {app} is the product's name (src/brand.js), so a pack never writes it.
   const shown = forMode(text, mode).replaceAll('{app}', BRAND.name)
   let html = ''
@@ -61,7 +83,7 @@ export function renderMarkdown(text, { mode, assets = {}, label = (name) => name
     const end = findClose(rest, name)
     const inner = end ? rest.slice(0, end.index) : rest
     rest = end ? rest.slice(end.index + end.length) : ''
-    const body = renderMarkdown(inner, { mode, assets, label })
+    const body = renderMarkdown(inner, { mode, assets, label, tools, collected })
     const kind = name.toLowerCase()
     html +=
       name === 'Peek'
