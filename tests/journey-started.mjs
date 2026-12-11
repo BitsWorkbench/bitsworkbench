@@ -1,7 +1,8 @@
 /**
  * The `started` event (docs/mission-packs.md, checks): a step that waits on it
  * is met while the program runs, so a journey can say "watch it loop" and
- * then "press Stop", the second met by `runs` once it is stopped. Run after
+ * then "press Stop", the second met by `runs` once it is stopped; and a
+ * program already running when such a step opens meets it. Run after
  * `npm run build`.
  */
 import { spawn } from 'node:child_process'
@@ -52,6 +53,8 @@ const PACK = {
         steps: [
           { id: 'STARTED_watch', say: 'Press **Run** and watch it blink, over and over.', point: 'run', do: { event: 'started' } },
           { id: 'STARTED_stop', say: 'Now press **Stop**.', point: 'stop', do: { runs: true } },
+          { id: 'STARTED_read', say: 'Read this, then go on.' },
+          { id: 'STARTED_again', say: 'Watch it blink again.', point: 'run', do: { event: 'started' } },
         ],
       }],
       complete: 'Done.',
@@ -87,6 +90,15 @@ try {
   await page.click('#btn-stop')
   const stopped = await page.waitForFunction(() => document.querySelector('.journey-bubble')?.classList.contains('good') || document.querySelector('.journey-centre [data-journey="finish"]'), null, { timeout: 15000 }).then(() => true, () => false)
   check(stopped, 'pressing Stop meets the stop step')
+
+  // Run pressed early, while a step to read still shows: the next watch step opens met.
+  await page.click('.journey-bubble [data-journey="next"]')
+  await page.waitForSelector('#btn-run:not([hidden]):not([disabled])', { timeout: 30000 })
+  await page.click('#btn-run')
+  await page.waitForSelector('#btn-stop:not([hidden])', { timeout: 30000 })
+  await page.click('.journey-bubble [data-journey="next"]')
+  const early = await page.waitForFunction(() => document.querySelector('.journey-bubble')?.classList.contains('good'), null, { timeout: 10000 }).then(() => true, () => false)
+  check(early, 'a program already running when a watch step opens meets it')
   await context.close()
 } finally {
   await browser.close()

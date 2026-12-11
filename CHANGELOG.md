@@ -7,8 +7,6 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
-- A guided step can wait for the program to start (`started`), so a
-  mission can say "watch it loop" before "press Stop".
 - In the simulator, sleeping for less than no time is an error, as on the
   board: CodeX says "sleep length must be non-negative" and CodeAIR "seconds
   must be >= 0", at the student's line. It used to return quietly.

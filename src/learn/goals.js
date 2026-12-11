@@ -63,6 +63,8 @@ export class GoalWatcher extends EventTarget {
     this.goals = goals
     this.done = goals.map((_, i) => !!done[i])
     this.seen = { program: this.program(), runs: [], events: [], printed: new Set(), picked: new Set(), lines: [], parts: [] }
+    // Already running when the watch begins (Run pressed during the step before): it has started.
+    if (this.run) this.seen.events.push({ name: 'started' })
     this.remote = goals.some((g) => judgedThere(g.check)) ? remote : null
     this.sent = null
     this._check()
