@@ -42,6 +42,22 @@ export const PROJECT_FORMAT_VERSION = 7
 /** A project from a version newer than this one (loadProject). */
 class NewerProjectError extends Error {}
 
+/**
+ * Blockly lets the program scroll until its edge reaches the middle of the
+ * view. An open category's blocks lie over the program and can cover more
+ * than that (Screen's, most of a Chromebook's blocks area), so while one is
+ * open the program may scroll right by its width too: a mission can bring the
+ * block it points at out from under them (journey/places.js reveal).
+ */
+class ClearOfFlyout extends Blockly.MetricsManager {
+  getPaddedContent_(view, content) {
+    const padded = super.getPaddedContent_(view, content)
+    const flyout = this.workspace_.getFlyout?.()
+    const under = flyout?.isVisible?.() ? flyout.getWidth() / (this.workspace_.scale || 1) : 0
+    return under ? { ...padded, left: padded.left - under } : padded
+  }
+}
+
 /** A load error from a newer version's save: a newer format, a block type or a slot this version does not have. */
 function fromNewerVersion(err) {
   return (
@@ -103,6 +119,7 @@ export class BlockWorkspace extends EventTarget {
       grid: { spacing: 28, length: 3, colour: '#ece9e1', snap: true },
       zoom: { controls: true, wheel: true, startScale: 0.85, minScale: 0.4, maxScale: 2, scaleSpeed: 1.1 },
       move: { scrollbars: true, drag: true, wheel: true },
+      plugins: { metricsManager: ClearOfFlyout },
     })
 
     this.workspace.addChangeListener((event) => {

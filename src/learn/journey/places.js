@@ -282,16 +282,29 @@ export class Places {
     if (ws.scrollBoundsIntoView) {
       const r = block.getBoundingRectangle()
       const room = kind === 'after' ? 48 : 0
-      ws.scrollBoundsIntoView(new Blockly.utils.Rect(r.top, Math.min(r.bottom, r.top + block.height) + room, r.left, Math.min(r.right, r.left + 240)), 16)
+      // Blockly scrolls within the view right of the categories; an open category's blocks lie over
+      // it (the workspace lets the program scroll that much further: ClearOfFlyout, workspace.js).
+      const under = this.flyoutWidth() / (ws.scale || 1)
+      ws.scrollBoundsIntoView(new Blockly.utils.Rect(r.top, Math.min(r.bottom, r.top + block.height) + room, r.left - under, Math.min(r.right, r.left + 240)), 16)
     } else ws.centerOnBlock?.(block.id)
   }
 
-  /** The part of the blocks area the student can see and reach: right of the palette's categories. */
+  /**
+   * The part of the blocks area the student can see and reach: right of the
+   * palette's categories, and of a category's blocks while it is open (Screen's
+   * reach most of the way across a Chromebook's).
+   */
   blocksArea() {
     const area = boxOf(this.workspace.getParentSvg?.())
     const toolbox = this.workspace.getToolbox?.()
-    const left = toolbox?.isVisible?.() !== false ? (toolbox?.getWidth?.() ?? 0) : 0
+    const left = (toolbox?.isVisible?.() !== false ? (toolbox?.getWidth?.() ?? 0) : 0) + this.flyoutWidth()
     return area && left < area.w ? { ...area, x: area.x + left, w: area.w - left } : area
+  }
+
+  /** How far the open category's blocks reach over the blocks area, in pixels: 0 with none open. */
+  flyoutWidth() {
+    const flyout = this.workspace.getFlyout?.()
+    return flyout?.isVisible?.() ? (flyout.getWidth?.() ?? 0) : 0
   }
 
   /** Every box a place names: each part on its own for `part:`, else the one box (or none). */
