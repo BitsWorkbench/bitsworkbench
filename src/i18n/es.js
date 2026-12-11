@@ -681,6 +681,7 @@ export default {
   'journey.done': "Hecho",
   'journey.next': "Siguiente ›",
   'journey.wrong': "Casi. Inténtalo otra vez.",
+  'journey.more': "¡Bien! Hay más de una respuesta correcta. Encuentra las otras.",
   'journey.hide': "Plegar la guía",
   'journey.unhide': "Mostrar",
   'journey.panTip': "✋ Consejo: arrastra un espacio vacío del área de bloques para mover todos tus bloques (con un dedo en una pantalla táctil). Pulsa − para plegar esta guía.",

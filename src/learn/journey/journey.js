@@ -468,7 +468,8 @@ export class Journey extends EventTarget {
           this.judge(this.pack, { item: s.id, answers: [i] })
           return this._ask()
         }
-        if (s.answers[i]?.correct) {
+        // Met once every correct answer is picked (docs/mission-packs.md: with several, the student finds them all).
+        if (s.answers.every((a, j) => !a.correct || this.picked.has(j))) {
           this.done.add(s.id)
           await this._save()
           this._strip()
