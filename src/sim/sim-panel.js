@@ -6,6 +6,7 @@ import { COURSES } from './world/courses.js'
 import { KINDS, ROOMS, CAMERA_MODES } from './kinds.js'
 import { holdButton } from './hold-button.js'
 import { SettingsPanel } from './settings-panel.js'
+import { settings } from './settings.js'
 import { AXIS_COLORS } from './view/axis-colors.js'
 import { t, tHtml } from '../i18n/index.js'
 
@@ -67,6 +68,7 @@ export class SimPanel {
           </div>`
     host.innerHTML = `
       <div class="sim-stage" data-off="true">
+        <p class="sim-sound" aria-hidden="true" hidden></p>
         <div class="sim-view">
         <div class="sim-ovs" data-for="codex" hidden>
         <div class="sim-ov sim-ov-rotate" data-ov="rotate" role="group" aria-label="${tHtml('sim.rotate.label')}" hidden>
@@ -239,6 +241,23 @@ export class SimPanel {
     q('.sim-full').addEventListener('click', () => sim.view?.lcdView?.())
     this.stage.addEventListener('lcdview', (e) => q('.sim-full').setAttribute('aria-pressed', String(e.detail)))
 
+    // While the board's speaker sounds, a note says so: a sound the student can't hear (the
+    // speaker's slider at 0, a laptop's volume down) is still seen to play (Micro Musician's review).
+    // A sight only, not read out: it comes and goes with each beep, and the sound itself is heard.
+    this.soundNote = q('.sim-sound')
+    const playing = () => this.showSound(this.soundOn && !sim.paused ? (settings.gain('speaker') > 0 ? 'on' : 'muted') : '')
+    sim.addEventListener('frame', (e) => {
+      const d = e.detail?.devices?.[0]
+      // A recording counts while the speaker plays it (one played to its end stays listed until the program asks).
+      const clips = !!d?.clips?.length && (sim.speaker ? sim.speaker.clipSounding() : d.clips.some((c) => c.level > 0))
+      this.soundOn = sim.state === 'running' && !!d && (!!d.tone || clips || !!d.sound?.some((v) => v.level > 0))
+      playing()
+    })
+    sim.addEventListener('state', () => {
+      if (sim.state !== 'running') this.soundOn = false
+      playing()
+    })
+    settings.addEventListener('change', playing)
     sim.addEventListener('state', () => this.refresh())
     sim.addEventListener('device', () => {
       this.newBoard()
@@ -269,6 +288,15 @@ export class SimPanel {
       this.barWidth = w
       requestAnimationFrame(() => this.fold())
     }).observe(this.bar)
+  }
+
+  /** The sound note: 'on', 'muted', or '' (none playing). */
+  showSound(state) {
+    const note = this.soundNote
+    if ((note.dataset.state ?? '') === state) return
+    note.dataset.state = state
+    note.hidden = !state
+    note.textContent = state ? t(state === 'on' ? 'simPanel.soundOn' : 'simPanel.soundMuted') : ''
   }
 
   /** Show or hide one of CodeX's overlays ('rotate', 'light' or 'buttons'); CodeX's own axes show with rotation. */
