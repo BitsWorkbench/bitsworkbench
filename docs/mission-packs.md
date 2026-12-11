@@ -287,7 +287,8 @@ simulator's own tools.
 A journey plays in the mode the student starts it in: the mode on show when they press Begin,
 so a switch at the opening card is theirs to make. The program is the same in both, but
 each step's words and places belong to its mode, so switching mid-journey pauses the coach
-until the student switches back.
+until the student switches back, or chooses to carry on in the new mode: the journey then
+takes that mode's steps, from the first one in the same chapter not yet done.
 
 **In Python** the same places point into the Python view, so a step is written once:
 `palette:` is the Python palette's category and `palette-item:` its card; `block:` is the
@@ -465,7 +466,7 @@ make Python. A **pattern** is one Python statement or expression:
 | `{ "order": ["pattern", ...] }` | Code matching each pattern appears, each after the one before. |
 | `{ "all": [check, ...] }`, `{ "any": [check, ...] }` | Every check, or any one, is met. |
 | `{ "prints": "regex" }` | A run prints a line matching the regular expression. |
-| `{ "runs": true }` | The program runs to its end, or is stopped, without an error. Add `"seconds": n` for at least n seconds of running. |
+| `{ "runs": true }` | The program runs to its end, or is stopped, without an error. Add `"seconds": n` for at least n seconds of running, and `"pressed": n` for a run in which the simulated board's button n was pressed: CodeBot's BTN 0 and BTN 1 are 0 and 1, CodeX's keys 0 to 5 are up, right, down, left, A and B. On a board over USB the buttons can't be seen, so there any run meets it. |
 | `{ "event": "name" }` | The student does something in BitsWorkbench: `edited` (changes the program), `file-created` (with `"name"`, a new file of that name), `trek-used` (drags a CodeTrek chunk in), `stepped` (steps through the program), `switched` (changes between blocks and Python), `started` (a program starts running, in the simulator or on the device: met while it runs, where `runs` waits for it to end or be stopped, so a step can say "watch it loop" before one that says "press Stop"). |
 | `{ "pick": "regex" }` | The student clicks a part of the simulated board whose name matches: the name the board's CAD model gives it, as listed in the built model's `public/sim-assets/models/<model>.parts.json` (made from `sim/assets/` by `sim/tools/build-models.mjs`). These are the names Firia Labs' packs use, such as `Cylinder.015` for CodeBot's wheel encoder or `BTN_A` on CodeX. A click is a press and release in place; a drag that turns the camera is not one. |
 

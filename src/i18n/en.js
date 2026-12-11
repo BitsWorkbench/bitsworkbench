@@ -721,8 +721,9 @@ That was all you. Imagine what you'll make next!
 Mission crushed! Engineers everywhere are nodding with respect.
 You just told a machine what to do, and it listened. Keep going!`,
   'journey.pausedTitle': "Guide paused",
-  'journey.paused': "This mission is in {mode}. Your program is the same either way; switch back to carry on.",
+  'journey.paused': "This mission is in {mode}. Your program is the same either way: switch back, or carry on from here in the other.",
   'journey.switchBack': "Back to {mode}",
+  'journey.carryOnIn': "Carry on in {mode}",
   'journey.exit': "Leave the guide",
   'journey.modeBlocks': "Blocks",
   'journey.modePython': "Python",

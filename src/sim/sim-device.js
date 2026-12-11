@@ -215,6 +215,8 @@ export class SimDevice extends EventTarget {
   }
   press(n, down) {
     if (n === 'reset') return this._reset(down)
+    // Which button, for a mission's `runs` check with `pressed`.
+    if (down) this.dispatchEvent(new CustomEvent('button', { detail: n }))
     this._post({ t: 'input', what: 'button', n, down })
   }
 

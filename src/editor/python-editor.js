@@ -243,8 +243,12 @@ export class PythonEditor {
     insertSnippet(this.view, snippet)
   }
 
-  /** Mark and select the line a paused program is at; null clears it. */
-  showLine(line) {
+  /**
+   * Mark the line a paused program is at, scrolled to and selected; null
+   * clears it. `select: false` marks it without taking the selection (an
+   * error's line, which can arrive while the student types).
+   */
+  showLine(line, { select = true } = {}) {
     const doc = this.view.state.doc
     if (!line || line > doc.lines) {
       this.view.dispatch({ effects: setRunLine.of(null) })
@@ -253,7 +257,7 @@ export class PythonEditor {
     const { from, to } = doc.line(line)
     this.view.dispatch({
       effects: [setRunLine.of(line), EditorView.scrollIntoView(from, { y: 'center' })],
-      selection: { anchor: from, head: to },
+      ...(select ? { selection: { anchor: from, head: to } } : {}),
     })
   }
 }

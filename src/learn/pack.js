@@ -614,7 +614,7 @@ const CHECKS = {
   all: (c) => ({ all: (v, at) => c.list(v, at, c.check) }),
   any: (c) => ({ any: (v, at) => c.list(v, at, c.check) }),
   prints: (c) => ({ prints: c.regex }),
-  runs: (c) => ({ runs: (v, at) => (v === true ? null : c.problem(at, 'should be true')), seconds: [c.number, false] }),
+  runs: (c) => ({ runs: (v, at) => (v === true ? null : c.problem(at, 'should be true')), seconds: [c.number, false], pressed: [c.whole, false] }),
   event: (c) => ({
     event: (v, at) => c.oneOf(v, at, EVENTS),
     name: [c.text, false],
