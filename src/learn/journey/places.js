@@ -496,12 +496,17 @@ function closestFit(codes, pattern) {
   codes.forEach((code, i) => {
     const found = find(code, pattern)
     if (!found.length) return
-    const own = code.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#') && !/^(import|from)\s/.test(l)).join('').length
-    const left = own - Math.max(...found.map((n) => n.to - n.from))
+    // The match measured as the code is: no indents, line breaks or comment lines.
+    const left = squash(code).length - Math.max(...found.map((n) => squash(code.slice(n.from, n.to)).length))
     if (left < spare) {
       best = i
       spare = left
     }
   })
   return best
+}
+
+/** Code without its imports, comment lines, blank lines, indents and line breaks: how much of it there is. */
+function squash(code) {
+  return code.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#') && !/^(import|from)\s/.test(l)).join('')
 }

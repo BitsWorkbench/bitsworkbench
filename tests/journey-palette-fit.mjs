@@ -70,6 +70,22 @@ check(!!pyRun && runs(pyRun.code) === 1, `motors.run(...) is a card with one mot
 const pyEnable = await at('move', 'palette-item:motors.enable(...)')
 check(!!pyEnable && /motors\.enable/.test(pyEnable.code) && runs(pyEnable.code) === 0, `motors.enable(...) is a card that only enables (${JSON.stringify(pyEnable?.code)})`)
 
+// A pattern over several lines (Heartbeat's "drag an if block" on CodeX): the plain if, not the
+// if / else, which holds more lines and indents inside its match.
+console.log('CodeX, an if over several lines')
+await page.evaluate(() => localStorage.setItem('opencodebot.device.v1', 'codex'))
+await page.reload({ waitUntil: 'networkidle' })
+await page.waitForFunction(() => !!window.openCodeBot?.learn?.journey?.places)
+await page.waitForTimeout(500)
+const python = async () => (await page.getAttribute('#btn-view', 'aria-checked')) === 'true'
+for (const mode of ['blocks', 'python']) {
+  if ((mode === 'python') !== (await python())) await page.click('#btn-view')
+  for (const pattern of ['if ...: ...', 'if ...:\n    ...']) {
+    const got = await at('logic', `palette-item:${pattern}`)
+    check(!!got && /\bif\b/.test(got.code) && !/\belse\b/.test(got.code), `${mode}: ${JSON.stringify(pattern)} is the plain if (${JSON.stringify(got?.code?.replace(/^(#|from|import).*\n/gm, '').trim())})`)
+  }
+}
+
 await browser.close()
 server?.kill()
 if (problems.length) {
