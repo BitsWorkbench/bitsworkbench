@@ -16,6 +16,7 @@ import { UPRIGHT } from '../world/codex.js'
 import { worldAxes } from './axes.js'
 import { t } from '../../i18n/index.js'
 import { courseMesh } from './course-mesh.js'
+import { withinReach } from './parts.js'
 import { CameraRig } from './camera-rig.js'
 import { Handles } from './handles.js'
 import { PRESETS, AutoRealism, guessLevel, gpuName } from './realism.js'
@@ -53,7 +54,8 @@ export class SimView {
   // Shift with Page Up and Page Down (Z), 15 degrees a press; Home stands it
   // upright again. A turn not asked for by setAngles tells the page with a
   // `boardorient` event from the view's host (detail: its angles).
-  // `onPick(name)`: a click on a board names the part it lands on (parts.js).
+  // `onPick(names)`: a click on a board names the part it lands on, then the
+  // small parts within a fingertip of it (partsAt).
   // `onOrbit()`: the student has turned the camera 45 degrees, by drag or
   // key, in all since the last time (a mission's `orbit` event).
   // `hand`, for a board a hand can take (CodeAIR): { hold(pose), release(),
@@ -518,28 +520,64 @@ export class SimView {
   // Each matching part's own box on the page, in model order (a journey's
   // effect lights each NeoPixel): [{ name, x, y, w, h }], those on screen.
   partBoxes(re) {
-    const r = this.renderer.domElement.getBoundingClientRect()
     const out = []
     for (const f of this.figures.values()) {
-      const parts = f.parts
-      if (!parts) continue
-      parts.model.updateWorldMatrix(true, false)
-      for (const { name, box } of parts.boxes) {
-        if (!re.test(name)) continue
-        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
-        for (let i = 0; i < 8; i++) {
-          const p = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z)
-          parts.model.localToWorld(p).project(this.camera)
-          const px = r.left + ((p.x + 1) / 2) * r.width
-          const py = r.top + ((1 - p.y) / 2) * r.height
-          x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py)
-        }
-        // Clipped to the canvas: a part off screen is pointed at where it leaves it.
-        x0 = Math.max(x0, r.left); y0 = Math.max(y0, r.top); x1 = Math.min(x1, r.right); y1 = Math.min(y1, r.bottom)
-        if (x1 > x0 && y1 > y0) out.push({ name, x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
+      if (!f.parts) continue
+      for (const p of f.parts.pickables()) {
+        if (!re.test(p.name)) continue
+        const b = this._onPage(p)
+        if (b) out.push(b)
       }
     }
     return out
+  }
+
+  // A part's box ({ name, box, space }: the box in the coordinates of `space`,
+  // or the world's when null) on the page: { name, x, y, w, h }, clipped to the
+  // canvas (a part off screen is pointed at where it leaves it), or null.
+  _onPage({ name, box, space }) {
+    const r = this.renderer.domElement.getBoundingClientRect()
+    space?.updateWorldMatrix(true, false)
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    for (let i = 0; i < 8; i++) {
+      const p = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z)
+      if (space) space.localToWorld(p)
+      p.project(this.camera)
+      const px = r.left + ((p.x + 1) / 2) * r.width
+      const py = r.top + ((1 - p.y) / 2) * r.height
+      x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py)
+    }
+    x0 = Math.max(x0, r.left); y0 = Math.max(y0, r.top); x1 = Math.min(x1, r.right); y1 = Math.min(y1, r.bottom)
+    return x1 > x0 && y1 > y0 ? { name, x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null
+  }
+
+  // What a tap at page point (x, y) names: the part under it, then the parts
+  // too small to tap whose `size`-pixel target holds it (parts.js withinReach),
+  // nearest first, each only where the board shows it (a ray at its centre
+  // meets it). [] for a tap off every board.
+  partsAt(x, y, size) {
+    const canvas = this.renderer.domElement
+    const r = canvas.getBoundingClientRect()
+    const ray = new THREE.Raycaster()
+    const aim = (px, py) => ray.setFromCamera(new THREE.Vector2(((px - r.left) / r.width) * 2 - 1, -((py - r.top) / r.height) * 2 + 1), this.camera)
+    aim(x, y)
+    let under = null
+    for (const f of this.figures.values()) {
+      under = f.partAt?.(ray) ?? null
+      if (under) break
+    }
+    const names = under ? [under] : []
+    for (const f of this.figures.values()) {
+      const pickables = f.pickables?.() ?? f.parts?.pickables() ?? []
+      const boxes = pickables.map((p) => this._onPage(p)).filter(Boolean)
+      for (const name of withinReach(boxes, x, y, size)) {
+        if (names.includes(name)) continue
+        const b = boxes.find((o) => o.name === name)
+        aim(b.x + b.w / 2, b.y + b.h / 2)
+        if (f.partAt?.(ray) === name) names.push(name)
+      }
+    }
+    return names
   }
 
   // The board's screen as a picture, top row first, for a journey's magnifier:
@@ -672,19 +710,17 @@ export class SimView {
       return -1
     }
     let held = null                 // { id, n } a key held down
-    // A click (not a drag that turns the camera) names the part it lands on:
-    // `onPick(name)`, by the CAD's name for it (parts.js), for mission packs.
+    // A click (not a drag that turns the camera) names the parts it lands on:
+    // `onPick(names)`, by the CAD's names for them (parts.js), for mission packs.
     let press = null                // { id, x, y, at } where the last press began
     canvas.addEventListener('pointerup', (e) => {
       const p = press
       press = null
       if (!p || p.id !== e.pointerId || !this.onPick) return
       if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6 || performance.now() - p.at > 600) return
-      aim(e)
-      for (const f of this.figures.values()) {
-        const name = f.partAt?.(ray)
-        if (name) return this.onPick(name)
-      }
+      // A fingertip is about 44 pixels across; a mouse needs the 24 of WCAG's minimum target.
+      const names = this.partsAt(e.clientX, e.clientY, e.pointerType === 'touch' ? 44 : 24)
+      if (names.length) this.onPick(names)
     })
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button === 0) press = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now() }
