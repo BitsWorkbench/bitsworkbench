@@ -64,6 +64,7 @@ export class Coach extends EventTarget {
     this._resize = () => {
       this.follow()
       this._cardFit?.()
+      this._centreFit?.()
     }
     addEventListener('resize', this._resize)
     this._watchDrags()
@@ -197,7 +198,10 @@ export class Coach extends EventTarget {
     this.locate = () => over && { box: { x: over.x + over.w / 2 - 1, y: over.y + 40, w: 2, h: 2 } }
     this.also = null
     this.avoid = null
-    solved ??= answers.some((a, i) => a.correct === true && picked.has(i))
+    // Solved once every right answer is picked: with several, the student finds them all.
+    solved ??= answers.some((a) => a.correct === true) && answers.every((a, i) => a.correct !== true || picked.has(i))
+    // What the last pick says, while it is not solved: try again, or right and there are more.
+    const last = answers[[...picked].at(-1)]
     this.good = solved
     const b = this._open(index, count)
     b.classList.toggle('good', solved)
@@ -205,7 +209,8 @@ export class Coach extends EventTarget {
     b.querySelector('.journey-body').innerHTML = `<p class="journey-n">${esc(t('journey.stepOf', { n: index + 1, m: count }))}</p>
       <div class="journey-say">${html}</div>
       <div class="journey-answers">${answers.map((a, i) => `<button type="button" data-journey="answer" data-value="${i}" ${picked.has(i) ? mark(a) : ''} ${solved ? 'disabled' : ''}>${a.html}</button>`).join('')}</div>
-      ${!solved && [...picked].some((i) => answers[i]?.correct === false) ? `<p class="journey-again" role="status">${esc(t('journey.wrong'))}</p>` : ''}
+      ${!solved && last?.correct === false ? `<p class="journey-again" role="status">${esc(t('journey.wrong'))}</p>` : ''}
+      ${!solved && last?.correct === true ? `<p class="journey-more" role="status">${esc(t('journey.more'))}</p>` : ''}
       ${solved ? `<div class="journey-say">${cheer || ''}</div><div class="journey-row"><button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>` : ''}`
     this.$('.journey-ring').hidden = true
     this.$('.journey-centre').hidden = true
@@ -244,10 +249,28 @@ export class Coach extends EventTarget {
     const c = this.$('.journey-centre')
     c.hidden = false
     c.innerHTML = html
-    const w = Math.min(360, innerWidth - 24)
-    c.style.width = `${w}px`
-    c.style.left = `${Math.max(12, Math.min(over ? over.x + over.w / 2 - w / 2 : innerWidth / 2 - w / 2, innerWidth - w - 12))}px`
-    c.style.top = `${over ? over.y + Math.min(48, over.h / 6) : 80}px`
+    // Never taller than the window, and moved up as far as it must be, so its
+    // buttons are always on screen; what does not fit scrolls inside it, the
+    // buttons staying in sight (app.css). Fitted again when the window changes
+    // (a phone turned, a zoom) and when a picture in it loads.
+    // `over` is the area it goes over, or a function that measures it, so a resize fits it to the area as it is now.
+    const fit = () => {
+      if (this._centreFit !== fit || c.hidden) return
+      const at = typeof over === 'function' ? over() : over
+      const want = at ? at.y + Math.min(48, at.h / 6) : 80
+      // Inside the area it is over (the simulator), so it leaves the mission bar beside it clear,
+      // unless that is too narrow for it: then inside the window.
+      let [from, to] = [Math.max(0, at?.x ?? 0), Math.min(innerWidth, at ? at.x + at.w : innerWidth)]
+      if (to - from < 244) [from, to] = [0, innerWidth]
+      const w = Math.min(360, to - from - 24)
+      c.style.width = `${w}px`
+      c.style.left = `${Math.max(from + 12, Math.min((from + to) / 2 - w / 2, to - w - 12))}px`
+      c.style.maxHeight = `${Math.max(120, innerHeight - 24)}px`
+      c.style.top = `${Math.max(12, Math.min(want, innerHeight - c.offsetHeight - 12))}px`
+    }
+    this._centreFit = fit
+    fit()
+    for (const img of c.querySelectorAll('img')) if (!img.complete) img.addEventListener('load', fit, { once: true })
     clearInterval(this.timer)
     if (focus) (c.querySelector('h2') || c.querySelector('button'))?.focus({ preventScroll: true })
   }

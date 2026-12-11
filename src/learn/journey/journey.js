@@ -156,7 +156,7 @@ export class Journey extends EventTarget {
       const other = t(mode === 'python' ? 'journey.modeBlocks' : 'journey.modePython')
       this.coach.centre(`<h2 tabindex="-1">${esc(t('journey.pausedTitle'))}</h2><p>${esc(t('journey.paused', { mode: other }))}</p>
         <div class="journey-row"><button type="button" class="btn btn-small" data-journey="switch-back">${esc(t('journey.switchBack', { mode: other }))}</button>
-        <button type="button" class="btn-plain journey-link" data-journey="exit">${esc(t('journey.exit'))}</button></div>`, this.side().sim)
+        <button type="button" class="btn-plain journey-link" data-journey="exit">${esc(t('journey.exit'))}</button></div>`, () => this.side().sim)
     } else if (mode === this.mode && this.paused) {
       this.paused = false
       this._go(this.index, { fresh: false })
@@ -198,7 +198,7 @@ export class Journey extends EventTarget {
     this.dispatchEvent(new CustomEvent('place'))
     this._strip()
     this.coach.centre(`<h2 tabindex="-1">${esc(this.item.title)}</h2>${this.md(this.item.promise, this.mode)}
-      <div class="journey-row"><button type="button" class="btn" data-journey="begin">${esc(t('journey.begin'))}</button></div>`, this.side().sim)
+      <div class="journey-row"><button type="button" class="btn" data-journey="begin">${esc(t('journey.begin'))}</button></div>`, () => this.side().sim)
     this.effects?.opening?.()
   }
 
@@ -399,7 +399,7 @@ export class Journey extends EventTarget {
     const cheers = t('journey.cheers').split('\n')
     const cheer = cheers[Math.floor(Math.random() * cheers.length)]
     this.coach.centre(`<h2 tabindex="-1">🎉 ${esc(t('journey.finished'))}</h2><p class="journey-cheer"><strong>${esc(cheer)}</strong></p>${this.md(this.item.complete || '', this.mode)}
-      <div class="journey-row"><button type="button" class="btn" data-journey="finish">${esc(t('journey.next'))}</button></div>`, this.side().sim)
+      <div class="journey-row"><button type="button" class="btn" data-journey="finish">${esc(t('journey.next'))}</button></div>`, () => this.side().sim)
     this.coach.announce(t('journey.finished'))
     this.effects?.finish?.()
     this.dispatchEvent(new CustomEvent('progress'))
@@ -468,7 +468,8 @@ export class Journey extends EventTarget {
           this.judge(this.pack, { item: s.id, answers: [i] })
           return this._ask()
         }
-        if (s.answers[i]?.correct) {
+        // Met once every correct answer is picked (docs/mission-packs.md: with several, the student finds them all).
+        if (s.answers.every((a, j) => !a.correct || this.picked.has(j))) {
           this.done.add(s.id)
           await this._save()
           this._strip()
