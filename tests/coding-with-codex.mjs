@@ -201,6 +201,8 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       await page.waitForSelector('#btn-step:not([hidden])', { timeout: 20000 })
       await tap('#btn-step')
       if (kinds.includes('runs')) {
+        // From rest, that press starts the program (Step at rest): wait for it to be running.
+        await page.waitForFunction(() => window.openCodeBot.device.state === 'running', null, { timeout: 20000 }).catch(() => null)
         // A loaded machine can take seconds a line (a screen to draw): a press a second, up to a minute.
         for (let i = 0; i < 60 && (await state()) === 'running'; i++) {
           await pause(1000)
