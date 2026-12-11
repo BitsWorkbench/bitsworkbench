@@ -203,6 +203,8 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       if (kinds.includes('runs')) {
         for (let i = 0; i < 40 && (await state()) === 'running'; i++) {
           await pause(250)
+          // A step that has the student press A while paused (out of a loop with break).
+          if (i === 3 && /press \*\*A\*\*/.test(s.say || '')) await pressPart('^BTN_A$', 1)
           // Ended by now, a press would start the program over (Step at rest).
           if ((await state()) === 'running' && (await page.isVisible('#btn-step'))) await tap('#btn-step')
         }
