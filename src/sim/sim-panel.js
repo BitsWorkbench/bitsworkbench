@@ -149,6 +149,7 @@ export class SimPanel {
     const room = (this.roomSelect = q('.sim-room'))
     for (const [id, name] of Object.entries(ROOMS)) room.add(new Option(name, id))
     room.addEventListener('change', () => sim.setRoom(room.value))
+    sim.addEventListener('place', () => this.showPlace())
 
     const speed = SPEED_IN_BAR && q('.sim-speed')
     if (speed) {
@@ -356,13 +357,19 @@ export class SimPanel {
     this.more.setAttribute('aria-expanded', String(!!this.barOpen))
   }
 
+  // The room and course the board is in, as their dropdowns show them.
+  showPlace() {
+    this.roomSelect.value = this.sim.room ?? KINDS[this.sim.targetId]?.env
+    this.courseSelect.value = this.sim.course ?? ''
+  }
+
   refresh() {
     const on = this.sim.isConnected
     this.stage.dataset.off = String(!on)
     this.bar.hidden = !on
     for (const el of [...this.bar.querySelectorAll('[data-for]'), this.stage.querySelector('.sim-ovs')]) el.hidden = !el.dataset.for.split(' ').includes(this.sim.targetId)
     this.courseSelect.disabled = this.roomSelect.disabled = this.sim.state === 'running'
-    if (on) this.roomSelect.value = this.sim.room ?? KINDS[this.sim.targetId]?.env
+    if (on) this.showPlace()
     if (!on) this.settings.close({ focus: false })
     this.settings.refresh()
     this.showCameraView()
