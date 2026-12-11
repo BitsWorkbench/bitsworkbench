@@ -61,7 +61,10 @@ export class Coach extends EventTarget {
         this.dispatchEvent(new CustomEvent('action', { detail: { action: 'fold' } }))
       }
     })
-    this._resize = () => this.follow()
+    this._resize = () => {
+      this.follow()
+      this._cardFit?.()
+    }
     addEventListener('resize', this._resize)
     this._watchDrags()
   }
@@ -218,11 +221,18 @@ export class Coach extends EventTarget {
     c.innerHTML = html
     // Over the terminal where it has room, but always inside the window (a
     // short or folded terminal, a phone's narrow side), scrolling when taller.
-    const w = Math.min(Math.max(under.w - 16, 220), innerWidth - 24)
-    c.style.width = `${w}px`
-    c.style.maxHeight = `${Math.max(120, innerHeight - 24)}px`
-    c.style.left = `${Math.max(12, Math.min(under.x + 8, innerWidth - w - 12))}px`
-    c.style.top = `${Math.max(12, Math.min(under.y + 8, innerHeight - c.offsetHeight - 12))}px`
+    // Fitted again when the window changes and when a picture in it loads.
+    const fit = () => {
+      if (this._cardFit !== fit || c.hidden) return
+      const w = Math.min(Math.max(under.w - 16, 220), innerWidth - 24)
+      c.style.width = `${w}px`
+      c.style.maxHeight = `${Math.max(120, innerHeight - 24)}px`
+      c.style.left = `${Math.max(12, Math.min(under.x + 8, innerWidth - w - 12))}px`
+      c.style.top = `${Math.max(12, Math.min(under.y + 8, innerHeight - c.offsetHeight - 12))}px`
+    }
+    this._cardFit = fit
+    fit()
+    for (const img of c.querySelectorAll('img')) if (!img.complete) img.addEventListener('load', fit, { once: true })
   }
 
   /** The opening, the finish and the pause: a card over the simulator, with buttons. */
