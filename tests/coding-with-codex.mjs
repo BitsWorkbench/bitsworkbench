@@ -553,4 +553,4 @@ if (problems.length) {
   console.error(`\n${problems.length} problem(s):\n  ${problems.join('\n  ')}`)
   process.exit(1)
 }
-console.log('\nCoding with CodeX, missions 1 and 2: played end to end.')
+console.log(`\nCoding with CodeX, ${MISSIONS.length} missions played end to end.`)
