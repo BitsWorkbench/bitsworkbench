@@ -124,6 +124,18 @@ export class Journey extends EventTarget {
     return true
   }
 
+  /**
+   * Where the running journey works in a file named `name` (its folder's
+   * `name`), when one of its chapters works in it; else null. A student told
+   * to make that file makes it there, wherever they asked, so the chapter
+   * working in it takes theirs.
+   */
+  fileFor(name) {
+    if (!this.running || !this.item) return null
+    const at = this.item.chapters.map((c, i) => fileOf(this.item, i)).find((w) => w.file === name)
+    return at ? `${at.folder}/${at.file}` : null
+  }
+
   /** The journey starts in its file, from its first chapter's program. */
   async _begin() {
     if (!(await this.useFile({ ...fileOf(this.item, 0), code: codeOf(this.item.chapters[0], this.mode), ours: startsOf(this.item.chapters[0]), carry: true }))) return false
