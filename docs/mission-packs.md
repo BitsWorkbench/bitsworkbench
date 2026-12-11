@@ -253,16 +253,16 @@ Each step is either something to do or a question:
 | `palette` | For a `palette-item`: its category's id, opened for the student when the step starts. |
 | `to` | For a block to drag: where it goes, as a place (`after:display.show(...)`). |
 | `pyTo` | In Python, where the card goes, if not the line `to` names: a place, such as `end` (under the program's last line). A `ghost` step marks it with a drop line and an arrow. |
-| `do` | What meets the step: any check (above), including events for journeys: `orbit` (the student turned the simulator's camera 45 degrees, by dragging or with the arrow keys), `palette` (opened a category; `"name"` its id), `goals` (folded or unfolded the goals over the simulator), `toolbox` (opened the toolbox from the mission bar), `tool` (opened a tool from its link, in a bubble or in the toolbox; `"name"` its id) and `sim-tool` (turned on one of the simulator's tools; `"name"` as for the place). In blocks, a step's checks see only the blocks snapped into the program (hanging from its start, a function or an event): a block still being dragged, or dropped loose beside the program, does not meet it. Left out, the step is one to read: its bubble has Next at once. |
+| `do` | What meets the step: any check (above), including events for journeys: `orbit` (the student turned the simulator's camera 45 degrees, by dragging or with the arrow keys), `palette` (opened a category; `"name"` its id), `goals` (folded or unfolded the goals over the simulator), `toolbox` (opened the toolbox from the mission bar), `tool` (opened a tool from its link, in a bubble or in the toolbox; `"name"` its id) and `sim-tool` (turned on one of the simulator's tools; `"name"` as for the place). In blocks, a step's checks see only the blocks snapped into the program (hanging from its start, a function or an event): a block still being dragged, or dropped loose beside the program, does not meet it. Left out, the step is one to read: its bubble has Next at once, with its `cheer` and its effects. |
 | `ask`, `answers` | Instead of `say`, `point` and `do`: a question in the bubble, as in a quiz. |
 | `goal` | Markdown, a few words: the step as a goal in the goals HUD over the simulator ("Run your program"). Left out, the first sentence of `say`. |
-| `cheer` | Markdown: a few words when it is met. |
+| `cheer` | Markdown: a few words when it is met (a step to read: with it). |
 | `hints` | Up to three, Markdown, one at a time on request. |
 | `more` | Markdown: more to read, folded. |
 | `skippable` | `true`: the student may skip it (any step that needs sight, such as turning the camera). |
-| `onward` | `true`: once met, straight on to the next step, with no Next to press (a step that only opens the way to the next, such as opening a category of the palette). Its `cheer` is not shown. |
-| `show` | A card beside the simulator once met: `{ "card": "picture", "asset": "...", "caption": "..." }`, `compare` (the program as Python) or `callout`. |
-| `fx` | Effects: `ghost` (while the step waits, the `point` block flies to `to`, with a hand; "Show me" plays it again), and once met `beam <place> > <place>` (a line of light, to each part of a `part:`), `zoom <place>` (a magnifier on the board's screen), `pulse <place>` (each part glows), `morph` (each of the student's blocks lights in turn). Under reduced motion they stand still. |
+| `onward` | `true`: once met, straight on to the next step, with no Next to press (a step that only opens the way to the next, such as opening a category of the palette). Its `cheer` is not shown. A step to read is not met: `onward` means nothing there. |
+| `show` | A card beside the simulator, shown with the step's bubble or question (a `compare` on a step to do: once met, with the program the student made): `{ "card": "picture", "asset": "...", "caption": "..." }`, `compare` (the program as Python) or `callout`. |
+| `fx` | Effects: `ghost` (while the step waits, the `point` block flies to `to`, with a hand; "Show me" plays it again), and once met (a step to read: with it) `beam <place> > <place>` (a line of light, to each part of a `part:`), `zoom <place>` (a magnifier on the board's screen), `pulse <place>` (each part glows), `morph` (each of the student's blocks lights in turn). Under reduced motion they stand still. |
 | `mode` | `blocks` or `python`: a step only that mode plays. |
 
 **Places** name things on screen, never selectors: `run`, `stop`, `pause`, `step` (shown once a
@@ -272,7 +272,9 @@ in Python); `palette:lights`, a category by its id (`basics`, `screen`,
 `lights`, `sound`, `sensors`, `radio`, `move`, `logic`, `loops`, `math`, `text`, `lists`,
 `variables`, `functions`, `python`); `palette-item:` and a pattern, the block in the open
 category whose code matches; `block:` and a pattern, the student's block whose statement
-matches, `field:` its text field and `after:` the place just under it; `start`, the top of the
+matches, `field:` its first text or number field (`field:2:pixels.set(...)` its second, counted
+left to right from 1, so a step can point at an LED's brightness; format 3) and `after:` the
+place just under it; `start`, the top of the
 program, just under its start block, where a block goes in above the rest (blocks only; a block
 dragged off the end of a program goes alone, so a step that trashes a to do block afterwards
 puts the new block at `start`); `part:` and a regular
@@ -289,7 +291,7 @@ until the student switches back.
 
 **In Python** the same places point into the Python view, so a step is written once:
 `palette:` is the Python palette's category and `palette-item:` its card; `block:` is the
-editor's line whose statement matches, `field:` the first string or number in it, and `after:`
+editor's line whose statement matches, `field:` the first string or number in it (`field:2:` the second), and `after:`
 the line under it. The bubble sits to the right of the code it points at, and the Python
 palette is not opened for the student (its cards would cover the code a step may ask them to
 click first): the ring is on the category until they open it. Effects made of blocks
@@ -464,7 +466,7 @@ make Python. A **pattern** is one Python statement or expression:
 | `{ "all": [check, ...] }`, `{ "any": [check, ...] }` | Every check, or any one, is met. |
 | `{ "prints": "regex" }` | A run prints a line matching the regular expression. |
 | `{ "runs": true }` | The program runs to its end, or is stopped, without an error. Add `"seconds": n` for at least n seconds of running. |
-| `{ "event": "name" }` | The student does something in BitsWorkbench: `edited` (changes the program), `file-created` (with `"name"`, a new file of that name), `trek-used` (drags a CodeTrek chunk in), `stepped` (steps through the program), `switched` (changes between blocks and Python). |
+| `{ "event": "name" }` | The student does something in BitsWorkbench: `edited` (changes the program), `file-created` (with `"name"`, a new file of that name), `trek-used` (drags a CodeTrek chunk in), `stepped` (steps through the program), `switched` (changes between blocks and Python), `started` (a program starts running, in the simulator or on the device: met while it runs, where `runs` waits for it to end or be stopped, so a step can say "watch it loop" before one that says "press Stop"). |
 | `{ "pick": "regex" }` | The student clicks a part of the simulated board whose name matches: the name the board's CAD model gives it, as listed in the built model's `public/sim-assets/models/<model>.parts.json` (made from `sim/assets/` by `sim/tools/build-models.mjs`). These are the names Firia Labs' packs use, such as `Cylinder.015` for CodeBot's wheel encoder or `BTN_A` on CodeX. A click is a press and release in place; a drag that turns the camera is not one. |
 
 A goal once met stays met, and BitsWorkbench keeps which goals each objective has met. Code checks

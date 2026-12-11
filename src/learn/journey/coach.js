@@ -20,10 +20,18 @@
  *
  * Keyboard and screen readers: the bubble is a labelled region whose words are
  * announced when a step opens and when it is met; when it is met, focus moves
- * to Next. Nothing moves on its own; Escape folds the bubble, as − does.
+ * to Next, unless the student is typing (in the code, a block's comment or
+ * field): a space typed there would press Next and lose the rest. Nothing
+ * moves on its own; Escape folds the bubble, as − does.
  */
 import { t } from '../../i18n/index.js'
 import { esc } from '../esc.js'
+
+/** Whether the student is typing: focus in a text box or editable text (the code, a block's comment or field). */
+const typing = () => {
+  const el = document.activeElement
+  return !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(button|checkbox|radio|range|submit|reset|file|color)$/i.test(el.type)) || el.tagName === 'SELECT')
+}
 
 const FOLLOW_MS = 250
 const DRAG_PX = 6 // a press that moves this far is a drag: the bubble lets it through
@@ -154,7 +162,7 @@ export class Coach extends EventTarget {
     const b = this._open(index, count)
     b.classList.remove('good')
     b.classList.toggle('pop', fresh && !this.reduced)
-    b.querySelector('.journey-body').innerHTML = `<p class="journey-n">${esc(t('journey.stepOf', { n: index + 1, m: count }))}</p>
+    this._body(b, index, `<p class="journey-n">${esc(t('journey.stepOf', { n: index + 1, m: count }))}</p>
       <div class="journey-say">${html}</div>
       ${tip ? `<p class="journey-tip">${tip}</p>` : ''}
       ${hintShown ? `<div class="journey-hint">💡 ${hintShown}</div>` : ''}
@@ -164,14 +172,14 @@ export class Coach extends EventTarget {
         ${skippable && !doneBefore ? `<button type="button" class="btn-plain journey-link" data-journey="skip">${esc(t('journey.skip'))}</button>` : ''}
         ${doneBefore && !read ? `<span class="journey-before">✓ ${esc(t('journey.doneBefore'))}</span>` : ''}
         ${doneBefore || read ? `<button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button>` : ''}
-      </div>`
+      </div>`)
     this.$('.journey-centre').hidden = true
     if (fresh) this.dim()
     this.follow()
     this._following()
   }
 
-  /** The step is met: the bubble turns green with the cheer, and Next takes the focus. */
+  /** The step is met: the bubble turns green with the cheer, and Next takes the focus (not from typing). */
   met({ html }) {
     this.good = true
     const b = this.$('.journey-bubble')
@@ -179,13 +187,13 @@ export class Coach extends EventTarget {
     this.folded = false
     b.classList.remove('folded')
     b.classList.add('good')
-    b.querySelector('.journey-body').innerHTML = `<p class="journey-n">✓ ${esc(t('journey.done'))}</p>
+    this._body(b, this._bodyAt, `<p class="journey-n">✓ ${esc(t('journey.done'))}</p>
       <div class="journey-say">${html || ''}</div>
-      <div class="journey-row"><button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>`
+      <div class="journey-row"><button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>`)
     this.$('.journey-ring').hidden = true
     this.$('.journey-ring').classList.remove('dim')
     this.follow()
-    b.querySelector('.journey-next').focus({ preventScroll: true })
+    if (!typing()) b.querySelector('.journey-next').focus({ preventScroll: true })
   }
 
   /**
@@ -206,16 +214,28 @@ export class Coach extends EventTarget {
     const b = this._open(index, count)
     b.classList.toggle('good', solved)
     const mark = (a) => (a.correct === true ? 'data-right' : a.correct === false ? 'data-wrong' : 'data-waiting')
-    b.querySelector('.journey-body').innerHTML = `<p class="journey-n">${esc(t('journey.stepOf', { n: index + 1, m: count }))}</p>
+    this._body(b, index, `<p class="journey-n">${esc(t('journey.stepOf', { n: index + 1, m: count }))}</p>
       <div class="journey-say">${html}</div>
       <div class="journey-answers">${answers.map((a, i) => `<button type="button" data-journey="answer" data-value="${i}" ${picked.has(i) ? mark(a) : ''} ${solved ? 'disabled' : ''}>${a.html}</button>`).join('')}</div>
       ${!solved && last?.correct === false ? `<p class="journey-again" role="status">${esc(t('journey.wrong'))}</p>` : ''}
       ${!solved && last?.correct === true ? `<p class="journey-more" role="status">${esc(t('journey.more'))}</p>` : ''}
-      ${solved ? `<div class="journey-say">${cheer || ''}</div><div class="journey-row"><button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>` : ''}`
+      ${solved ? `<div class="journey-say">${cheer || ''}</div><div class="journey-row"><button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>` : ''}`)
     this.$('.journey-ring').hidden = true
     this.$('.journey-centre').hidden = true
     this.follow()
-    if (solved) b.querySelector('.journey-next').focus({ preventScroll: true })
+    if (solved && !typing()) b.querySelector('.journey-next').focus({ preventScroll: true })
+  }
+
+  /**
+   * The bubble's contents for step `index`. A `more` the student opened stays
+   * open when the same step is drawn again (a hint, an answer picked, met).
+   */
+  _body(b, index, html) {
+    const body = b.querySelector('.journey-body')
+    const open = this._bodyAt === index && !!body.querySelector('.journey-more-read[open]')
+    body.innerHTML = html
+    this._bodyAt = index
+    if (open) body.querySelector('.journey-more-read')?.setAttribute('open', '')
   }
 
   /** A card beside the simulator, over the terminal: `html`, or null to take it away. */

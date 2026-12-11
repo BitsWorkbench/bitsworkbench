@@ -171,7 +171,30 @@ const mistakes = [
   bad.missions[0].flow.push(journey({ pyTo: 'banana' }))
   check('a pyTo that is no place is a problem', problemsOf(bad).some((p) => /pyTo/.test(p)), JSON.stringify(problemsOf(bad)))
 }
+// field:2:pattern points at a block's second value (an LED's brightness), from format 3.
+{
+  const at = (place, format = FORMAT) => {
+    const raw = { ...good(), format }
+    raw.missions[0].flow.push(journey({ point: place }))
+    return problemsOf(raw)
+  }
+  check('field:2: reads in a format 3 pack', at('field:2:pixels.set(...)').length === 0, JSON.stringify(at('field:2:pixels.set(...)')))
+  check('field: with no count still reads in format 1', at('field:pixels.set(...)', 1).length === 0, JSON.stringify(at('field:pixels.set(...)', 1)))
+  check('field:2: in a format 2 pack is told it needs format 3', has(at('field:2:pixels.set(...)', 2), 'field:2: needs format 3 or later (the pack says 2)'), JSON.stringify(at('field:2:pixels.set(...)', 2)))
+  check('field:0: is a problem: values count from 1', has(at('field:0:pixels.set(...)'), 'field: counts its values from 1'), JSON.stringify(at('field:0:pixels.set(...)')))
+  check('field:2: still needs a pattern after it', has(at('field:2:'), 'field needs what it names'), JSON.stringify(at('field:2:')))
+  check('and its pattern is checked', has(at('field:2:pixels.set('), 'steps[0].point'), JSON.stringify(at('field:2:pixels.set(')))
+}
 
+// `started`: an event a step can wait on, met while the program runs.
+{
+  const raw = good()
+  raw.missions[0].flow.push(journey({ do: { event: 'started' } }))
+  check('a step can wait for the program to start', problemsOf(raw).length === 0, JSON.stringify(problemsOf(raw)))
+  const bad = good()
+  bad.missions[0].flow.push(journey({ do: { event: 'started', name: 'x' } }))
+  check('started takes no name', has(problemsOf(bad), 'started takes no name'), JSON.stringify(problemsOf(bad)))
+}
 for (const [label, expected, change, rawText] of mistakes) {
   let problems
   if (rawText) {
