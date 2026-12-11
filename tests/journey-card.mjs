@@ -117,6 +117,11 @@ try {
     await page.waitForFunction(() => document.querySelector('.journey-centre').getBoundingClientRect().bottom <= innerHeight)
     r = await reachableButton(finish)
     check(r.ok, `turned to ${height}x${width}, the card fits again and Next still takes the click (${r.why})`)
+    const turned = await page.evaluate(() => {
+      const rail = document.querySelector('.learn-rail:not([hidden])')?.getBoundingClientRect()
+      return { cardRight: document.querySelector('.journey-centre').getBoundingClientRect().right, railLeft: rail?.width ? rail.left : null }
+    })
+    check(turned.railLeft == null || turned.cardRight <= turned.railLeft, `and still leaves the mission bar clear (card's right ${Math.round(turned.cardRight)}, bar's left ${turned.railLeft == null ? 'none' : Math.round(turned.railLeft)})`)
     await page.click(finish)
     await page.waitForFunction(() => document.querySelector('.journey-centre')?.querySelector('[data-journey="finish"]') == null, null, { timeout: 15000 })
     check(true, 'Next on the finish card goes on')

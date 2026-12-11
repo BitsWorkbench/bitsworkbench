@@ -235,12 +235,14 @@ export class Coach extends EventTarget {
     // buttons are always on screen; what does not fit scrolls inside it, the
     // buttons staying in sight (app.css). Fitted again when the window changes
     // (a phone turned, a zoom) and when a picture in it loads.
-    const want = over ? over.y + Math.min(48, over.h / 6) : 80
+    // `over` is the area it goes over, or a function that measures it, so a resize fits it to the area as it is now.
     const fit = () => {
       if (this._centreFit !== fit || c.hidden) return
+      const at = typeof over === 'function' ? over() : over
+      const want = at ? at.y + Math.min(48, at.h / 6) : 80
       // Inside the area it is over (the simulator), so it leaves the mission bar beside it clear,
       // unless that is too narrow for it: then inside the window.
-      let [from, to] = [Math.max(0, over?.x ?? 0), Math.min(innerWidth, over ? over.x + over.w : innerWidth)]
+      let [from, to] = [Math.max(0, at?.x ?? 0), Math.min(innerWidth, at ? at.x + at.w : innerWidth)]
       if (to - from < 244) [from, to] = [0, innerWidth]
       const w = Math.min(360, to - from - 24)
       c.style.width = `${w}px`
