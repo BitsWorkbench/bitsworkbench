@@ -271,7 +271,7 @@ Python), `sim`, `terminal`; `program`, the student's whole program (every block,
 in Python); `palette:lights`, a category by its id (`basics`, `screen`,
 `lights`, `sound`, `sensors`, `radio`, `move`, `logic`, `loops`, `math`, `text`, `lists`,
 `variables`, `functions`, `python`); `palette-item:` and a pattern, the block in the open
-category whose code matches; `block:` and a pattern, the student's block whose statement
+category whose code matches (where several do, the closest fit: the one with the least code beyond the match); `block:` and a pattern, the student's block whose statement
 matches, `field:` its first text or number field (`field:2:pixels.set(...)` its second, counted
 left to right from 1, so a step can point at an LED's brightness; format 3) and `after:` the
 place just under it; `start`, the top of the
