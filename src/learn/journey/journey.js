@@ -366,6 +366,7 @@ export class Journey extends EventTarget {
       locate: () => this._locate(s),
       also: () => (s.also ?? []).map((p) => this.places.resolve(p)?.box).filter(Boolean),
       avoid: () => this._keepClear(s),
+      over: () => this.side().sim,
       hints: s.hints?.length ?? 0,
       skippable: !!s.skippable,
       showMe: !!this.effects?.hasHelp?.(s),
@@ -376,10 +377,10 @@ export class Journey extends EventTarget {
 
   /**
    * What the bubble must not cover besides the step's place: where its block
-   * goes (`to`); for a block from the palette with nowhere named, the room
-   * under the block the step points at (it goes by that one), else the
-   * program, where it will be dropped, or with no program yet, the open
-   * blocks area;
+   * goes (`to`); for a block from the palette with nowhere named or in
+   * sight, the room under the block the step points at (it goes by that
+   * one), else the program and the room under it, where it will be dropped,
+   * or with no program yet, the open blocks area;
    * and for a category of the palette, its blocks once it is open.
    */
   _keepClear(s) {
@@ -389,8 +390,10 @@ export class Journey extends EventTarget {
     const category = s.point?.startsWith('palette:')
     const flyout = category && this.places.flyoutBox?.()
     const with_ = (boxes) => (flyout ? [...boxes, flyout] : boxes)
-    // Where the block goes, and the room it takes under that spot as the hand lets it go.
-    if (s.to) return with_(this.places.boxes(s.to).map((b) => ({ ...b, h: b.h + DROP_ROOM })))
+    // Where the block goes, and the room it takes under that spot as the hand lets it go. Out of sight (under
+    // the blocks area's edge, or a program not the one the step expects), it goes in the program: as below.
+    const to = s.to ? this.places.boxes(s.to) : []
+    if (to.length) return with_(to.map((b) => ({ ...b, h: b.h + DROP_ROOM })))
     // A button that opens a panel (the files list): once open, the panel is where the student goes next.
     const control = s.point && this.places.resolve(s.point)?.el
     const panel = control?.getAttribute?.('aria-expanded') === 'true' && document.getElementById(control.getAttribute('aria-controls'))
@@ -403,7 +406,8 @@ export class Journey extends EventTarget {
       // Pointing at the block it goes by: the room under that block, so the bubble stays beside it, pointing.
       const by = !category && !s.point?.startsWith('palette-item:') && this.places.resolve(s.point)?.box
       if (by) return [{ x: by.x, y: by.y + by.h, w: by.w, h: DROP_ROOM }]
-      const program = this.places.boxes('program')
+      // The program, and the room under its last block, where a block dropped on it goes.
+      const program = this.places.boxes('program').map((b) => ({ ...b, h: b.h + DROP_ROOM }))
       if (program.length) return with_(program)
       // No program yet: the block goes into the open blocks area, about a third of the way in.
       const a = this.places.blocksArea()
