@@ -154,8 +154,8 @@ export class GoalWatcher extends EventTarget {
 
   /**
    * The student clicked the simulated board: the part under the click, or
-   * its names, that part's first, then the small parts within a fingertip
-   * (view.js partsAt). A pick check is met by any of them.
+   * its names, that part's first, then the small part within a fingertip
+   * (view.js partsAt). A pick check is met by either.
    */
   async pick(parts) {
     const names = [].concat(parts).map(String)

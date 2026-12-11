@@ -2,10 +2,11 @@
  * A part too small to tap is picked by a tap near it (view.js partsAt): on a
  * Pixel 7 CodeX's NeoPixel is about 7 pixels across, smaller than a
  * fingertip, and Light Show's first step asks the student to click one. A tap
- * within a fingertip of it names it after the part under the tap, and meets a
- * `pick` check; a tap on a large part still names that part first, a tap far
- * off names no NeoPixel, and one turned away from the camera is not named. At
- * a Chromebook's size the mouse gets a smaller reach. Run after `npm run build`.
+ * just off it names it after the part under the tap, and meets a `pick`
+ * check; a tap on a small part (another NeoPixel, a button) names it alone, a
+ * tap on a large part still names that part first, a tap far off names no
+ * NeoPixel, and one turned away from the camera is not named. At a
+ * Chromebook's size the mouse gets a smaller reach. Run after `npm run build`.
  */
 import { spawn } from 'node:child_process'
 import { chromium, devices } from 'playwright'
@@ -33,8 +34,8 @@ const check = (ok, label) => {
 
 // [name, device, touch, how far off the NeoPixel's centre a tap still names it, how far names none]
 const SIZES = [
-  ['Pixel 7', devices['Pixel 7'], true, 14, 40],
-  ['Chromebook 1366x768', { viewport: { width: 1366, height: 768 } }, false, 11, 30],
+  ['Pixel 7', devices['Pixel 7'], true, 6, 40],
+  ['Chromebook 1366x768', { viewport: { width: 1366, height: 768 } }, false, 9, 30],
 ]
 
 const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePath: process.env.OCB_CHROMIUM } : {})
@@ -90,6 +91,13 @@ for (const [name, device, touch, near, far] of SIZES) {
   await (touch ? page.touchscreen.tap(c.x + near, c.y) : page.mouse.click(c.x + near, c.y))
   check(await meets, `${name}: a tap ${near} pixels off NeoPixel 0 meets a pick check for ^Neo_0$`)
   await page.evaluate(() => window.openCodeBot.learn.watcher.stop())
+
+  // A tap on a small part names it alone: never its neighbour's check met (Display Games' Button Hunting
+  // asks for each of CodeX's buttons in one objective; Light Show asks for NeoPixel 0, beside NeoPixel 1).
+  for (const part of ['Neo_1', 'BTN_L', 'BTN_A']) {
+    const names = await tapAt(centre(await box(`^${part}$`)))
+    check(names.length === 1 && names[0] === part, `${name}: a tap on ${part} names it alone (${names.join(', ')})`)
+  }
 
   // A large part is still named first where it is tapped, not a small one
   // beside the tap: in Welcome's shield step, the screen on the shield.
