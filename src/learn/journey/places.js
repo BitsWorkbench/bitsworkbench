@@ -241,7 +241,7 @@ export class Places {
     if (kind === 'palette-item') {
       const cat = palette.categories?.[palette.open]
       if (!cat?.snippets) return null
-      const j = cat.snippets.findIndex((s) => find(s.code, arg).length)
+      const j = closestFit(cat.snippets.map((s) => s.code), arg)
       const el = j >= 0 ? palette.root?.querySelector(`.py-snippets .snippet[data-j="${j}"]`) : null
       const box = boxOf(el)
       return box && within(box, boxOf(el.closest('.py-flyout'))) ? { box, el } : null
@@ -342,7 +342,7 @@ export class Places {
     if (py) {
       const { palette } = py
       if (kind === 'palette') return scrollInto(palette.root?.querySelector(`.py-cat[data-id="${CSS.escape(arg)}"]`))
-      const j = palette.categories?.[palette.open]?.snippets?.findIndex((s) => find(s.code, arg).length) ?? -1
+      const j = closestFit(palette.categories?.[palette.open]?.snippets?.map((s) => s.code) ?? [], arg)
       return j >= 0 && scrollInto(palette.root?.querySelector(`.py-snippets .snippet[data-j="${j}"]`))
     }
     if (kind === 'palette') {
@@ -442,11 +442,9 @@ export class Places {
   flyoutBlock(pattern) {
     const flyout = this.workspace.getFlyout?.()
     if (!flyout?.isVisible?.()) return null
-    for (const block of flyout.getWorkspace().getTopBlocks(true)) {
-      if (!this.pythonOf.has(block)) this.pythonOf.set(block, this._python(block))
-      if (find(this.pythonOf.get(block), pattern).length) return block
-    }
-    return null
+    const blocks = flyout.getWorkspace().getTopBlocks(true)
+    for (const block of blocks) if (!this.pythonOf.has(block)) this.pythonOf.set(block, this._python(block))
+    return blocks[closestFit(blocks.map((b) => this.pythonOf.get(b)), pattern)] ?? null
   }
 
   /** One block's code, made on a scratch workspace, with the imports it needs. */
@@ -485,3 +483,25 @@ export class Places {
   }
 }
 
+/**
+ * Of a palette's codes, the index of the closest fit to a pattern, or -1: of
+ * those that match, the one with the least of its own code beyond the match
+ * (not its imports, comments or blanks), the first on a tie. `motors.run(...)`
+ * is the one-motor block, not the drive block that runs both; `motors.enable(...)`
+ * the enable block, not one that enables before it runs.
+ */
+function closestFit(codes, pattern) {
+  let best = -1
+  let spare = Infinity
+  codes.forEach((code, i) => {
+    const found = find(code, pattern)
+    if (!found.length) return
+    const own = code.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#') && !/^(import|from)\s/.test(l)).join('').length
+    const left = own - Math.max(...found.map((n) => n.to - n.from))
+    if (left < spare) {
+      best = i
+      spare = left
+    }
+  })
+  return best
+}
