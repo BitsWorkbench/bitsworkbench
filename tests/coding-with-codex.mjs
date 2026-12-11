@@ -347,17 +347,36 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
         // Built by hand, not loaded from Python: a block that only a drop shows wrong (break in forever) shows here.
         const into = (palette, item, input) => page.evaluate(({ palette, item, input }) => {
           const places = window.openCodeBot.learn.journey.places
-          places.openPalette(palette)
           const ws = places.workspace
-          // An item below the palette's fold (the phone's short view) scrolled up into it, as a finger would.
-          const fly = ws.getFlyout?.()
-          const seen = places.resolve(`palette-item:${item}`)
+          // The block as the app shows it (scrolled into sight on a phone), and only where a touch reaches it.
+          const gripOf = (b) => ({ x: b.x + Math.min(12, b.w / 4), y: b.y + Math.min(14, b.h / 2) })
+          const reach = (b) => !!document.elementFromPoint(gripOf(b).x, gripOf(b).y)?.closest('.blocklyFlyout')
+          // A block below the palette's fold is scrolled up first, as a finger would (the app's own reveal).
+          if (!places.resolve(`palette-item:${item}`)) places.reveal(`palette-item:${item}`)
+          let from = places.resolve(`palette-item:${item}`)
+          // Workaround until the editor gap 45a2c1a9 is fixed: on a phone a block in sight can sit under the
+          // step's bubble, so the palette is scrolled, as a finger would, to put it in a band a touch reaches.
           const fold = [...document.querySelectorAll('.blocklyFlyout')].map((f) => f.getBoundingClientRect()).find((r) => r.width > 0 && r.height > 0)
-          if (seen?.box && fold && seen.box.y + seen.box.h > fold.bottom - 10) {
-            const fw = fly.getWorkspace()
-            fw.scrollbar?.set(0, fw.getMetrics().viewTop + (seen.box.y - fold.top - 20))
+          const fw = ws.getFlyout?.()?.getWorkspace?.()
+          if (from?.box && fold && fw && !reach(from.box)) {
+            const x = fold.left + Math.min(20, fold.width / 4)
+            const bands = []
+            for (let y = fold.top + 2; y < fold.bottom; y += 4) {
+              if (!document.elementFromPoint(x, y)?.closest('.blocklyFlyout')) continue
+              const last = bands.at(-1)
+              if (last && y - last.to <= 4) last.to = y; else bands.push({ from: y, to: y })
+            }
+            for (const band of bands.filter((b) => b.to - b.from >= 16)) {
+              fw.scrollbar?.set(0, fw.getMetrics().viewTop + gripOf(from.box).y - (band.from + band.to) / 2)
+              from = places.resolve(`palette-item:${item}`)
+              if (from?.box && reach(from.box)) break
+            }
           }
-          const from = places.resolve(`palette-item:${item}`)
+          const at = from?.box && gripOf(from.box)
+          if (at && !document.elementFromPoint(at.x, at.y)?.closest('.blocklyFlyout')) {
+            window.__aimMiss = { block: from.box, grip: at, bubble: document.querySelector('.journey-bubble')?.getBoundingClientRect() }
+            return null
+          }
           const iff = ws.getAllBlocks(false).find((b) => b.type === 'controls_if')
           const target = iff?.getInput(input)?.connection
           if (!from?.block || !target) return null
@@ -378,12 +397,42 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
           if (dx) { ws.scroll(ws.scrollX + dx, ws.scrollY); drop = screen(ws, target) }
           return { grip, hand: { x: drop.x + grip.x - own.x, y: drop.y + grip.y - own.y } }
         }, { palette, item, input })
+        let folded = false
         for (const [palette, item, input] of [['sensors', 'buttons.was_pressed(...)', 'IF0'], ['loops', 'break', 'DO0']]) {
-          await pause(500)
-          const p = (await into(palette, item, input)) ?? (await pause(800), await into(palette, item, input))
-          if (!check(!!p, `${id}: ${item} is in the palette, with the if to go in`)) return false
+          // The category opened, then given time to lay out (and the program to settle) before aiming.
+          await page.evaluate((palette) => window.openCodeBot.learn.journey.places.openPalette(palette), palette)
+          await pause(1200)
+          let p = null
+          for (let i = 0; i < 3 && !p; i++) p = (await into(palette, item, input)) ?? (await pause(1000), null)
+          if (!p && touch && !folded) {
+            // Where no scroll clears it (the block near the palette's top, the bubble over all of that),
+            // the student folds the bubble with its − and tries again (45a2c1a9).
+            await tap('.journey-bubble:not([hidden]) [data-journey="fold"]')
+            folded = true
+            await page.evaluate((palette) => window.openCodeBot.learn.journey.places.openPalette(palette), palette)
+            await pause(1200)
+            for (let i = 0; i < 3 && !p; i++) p = (await into(palette, item, input)) ?? (await pause(1000), null)
+          }
+          if (!check(!!p, `${id}: ${item} is in the palette, with the if to go in`)) {
+            console.log(`    aim: ${JSON.stringify(await page.evaluate(() => window.__aimMiss ?? null))}`)
+            await snap(`${id}-${input}-unaimed`)
+            return false
+          }
           await drag(p.grip, p.hand)
+          await pause(600)
+          // Joined only if the new block is there: the if already holds false, which the drop replaces.
+          const got = await page.evaluate((input) => {
+            const ws = window.openCodeBot.workspace.workspace
+            const t = ws.getAllBlocks(false).find((b) => b.type === 'controls_if')?.getInput(input)?.connection?.targetBlock()
+            return { type: t?.type ?? null, top: ws.getTopBlocks(false).map((b) => b.type) }
+          }, input)
+          if (!check(got.type && got.type !== 'logic_boolean', `${id}: ${item} dropped into the if`)) {
+            console.log(`    in the if: ${got.type}; loose blocks: ${got.top.join(', ')}`)
+            await snap(`${id}-${input}-missed`)
+          }
         }
+        // The bubble brought back by its chip, as it was.
+        if (folded && (await page.locator('.journey-bubble.folded .journey-chip').count())) await tap('.journey-bubble.folded .journey-chip')
         return true
       }
       if (id === 'LCX_Welcome_name') {
