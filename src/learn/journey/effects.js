@@ -4,7 +4,8 @@
  * moment, drawn in a layer of its own over the app that never takes a click.
  *
  *   ghost                   while a block step waits: the block flies from
- *                           the palette to where it goes (`to`), with a hand;
+ *                           the palette to where it goes (`to`), with a hand,
+ *                           and a block dropped loose by its outline snaps in;
  *                           in Python, an arrow at the line where the card
  *                           goes (`pyTo`, else `to`), marked as a drop line
  *   beam <place> > <place>  once met: a line of light from one place to
@@ -22,8 +23,12 @@
  * nothing moves: the ghost stands still where the block goes, the beam is a
  * still line, the parts glow without rings, the confetti stays away.
  */
+import * as Blockly from 'blockly/core'
+
 const WAITING = ['ghost'] // the effects shown while a step waits; the rest answer it
 const BLOCKS_ONLY = ['ghost', 'morph'] // made of blocks: none in Python, where the coach's ring does the pointing
+// How near the outline a loose drop snaps in, in pixels on screen.
+const SNAP = 60
 const name = (fx) => fx.split(' ')[0]
 const arg = (fx) => fx.slice(fx.indexOf(' ') + 1).trim()
 const centre = (b) => [b.x + b.w / 2, b.y + b.h / 2]
@@ -48,6 +53,8 @@ export class Effects {
     for (const t of this.timers) clearTimeout(t)
     this.timers = []
     clearInterval(this.slotTimer)
+    this.unsnap?.()
+    this.unsnap = null
     this.layer.replaceChildren()
   }
 
@@ -102,6 +109,45 @@ export class Effects {
     place()
     clearInterval(this.slotTimer)
     this.slotTimer = setInterval(() => (el.isConnected ? place() : clearInterval(this.slotTimer)), 250)
+    this.snapNear(step, el)
+  }
+
+  /**
+   * A block the student drops loose near the outline (`slot`) goes in there,
+   * as if dropped on the spot: a near miss of the outline is not a wrong move.
+   * Near: its top left corner within SNAP pixels of the outline's.
+   */
+  snapNear(step, outline) {
+    const ws = this.places.workspace
+    if (!ws) return
+    this.unsnap?.()
+    const listener = (e) => {
+      if (e.type !== Blockly.Events.BLOCK_DRAG || e.isStart) return
+      const block = ws.getBlockById(e.blockId)
+      if (!block || block.getParent() || !block.previousConnection || block.isInFlyout) return
+      const target = this.slotConnection(step)
+      if (!target || outline.hidden) return
+      const at = block.getSvgRoot()?.getBoundingClientRect()
+      const spot = outline.getBoundingClientRect()
+      if (!at || Math.hypot(at.left - spot.left, at.top - spot.top) > SNAP) return
+      // After the drag's own events, so Blockly has settled the block first.
+      setTimeout(() => {
+        if (block.isDisposed() || block.getParent() || target.isConnected?.() && target.targetBlock() === block) return
+        try { target.connect(block.previousConnection) } catch { /* not a fit: it stays where it was dropped */ }
+      }, 0)
+    }
+    ws.addChangeListener(listener)
+    this.unsnap = () => ws.removeChangeListener(listener)
+  }
+
+  /** The connection a step's `to` names: under an `after:` block, or the start block's first. */
+  slotConnection(step) {
+    const kind = step.to.split(':')[0]
+    const block = this.places.resolve(step.to)?.block
+    if (!block) return null
+    if (kind === 'after') return block.nextConnection
+    if (kind === 'start') return block.getInput('DO')?.connection ?? null
+    return null
   }
 
   /**
