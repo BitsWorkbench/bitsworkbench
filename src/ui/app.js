@@ -146,6 +146,14 @@ export class App {
     this._classReady = CLASSROOM_URL ? this._bindClassroom().catch((err) => console.warn('classroom', err)) : Promise.resolve()
     // What the demo leaves in its file, so the next demo replaces it without asking when the student has not changed it since.
     this.learn.journey.addEventListener('progress', () => this._keepGuideLeft())
+    // A program held paused (stepping) belongs to the chapter it was run in: a new chapter starts with
+    // Run to hand, not Resume, Step and Stop over a program that is no longer the one on show. Its
+    // stop is not a run of the new chapter's: it meets no step there.
+    this.learn.journey.addEventListener('chapter', () => {
+      if (!this.device.simulating || !this.device.sim.paused) return
+      this.learn.journey.watcher.forgetRun()
+      this._stop()
+    })
     // The open objective's CodeTrek, in the block palette (and the Python one, below).
     this.trek = null
     this.codeTrek = installCodeTrek(this.workspace, { used: () => this.learn.event('trek-used') })
@@ -587,6 +595,17 @@ export class App {
     }
   }
 
+  // A click on Run, Step or Resume hands the keyboard to the simulated board,
+  // so its keys (CodeX's A and B) work at once, not on the button. Pressed
+  // from the keyboard (a click with no detail) the focus stays on the button:
+  // Enter again steps again, and a screen reader stays where it was.
+  _boardFocus(e) {
+    const view = this.device.simulating && this.device.sim.view
+    if (!e.detail || !view) return
+    view.focusEl.focus({ preventScroll: true })
+    if (document.activeElement === view.focusEl) view.keysInUse(true)
+  }
+
   _stepLanded() {
     if (!this._stepPending) return
     this._stepPending = false
@@ -623,10 +642,13 @@ export class App {
       this._togglePopover(conn, connMenu, false)
       this._useSim()
     })
-    $('btn-run').addEventListener('click', () => this._run())
+    $('btn-run').addEventListener('click', (e) => { this._boardFocus(e); this._run() })
     $('btn-stop').addEventListener('click', () => this._stop())
-    $('btn-pause').addEventListener('click', () => this._togglePause())
-    $('btn-step').addEventListener('click', () => this._step())
+    $('btn-pause').addEventListener('click', (e) => {
+      if (this.device.sim.paused) this._boardFocus(e)
+      this._togglePause()
+    })
+    $('btn-step').addEventListener('click', (e) => { this._boardFocus(e); this._step() })
     $('btn-clear-term').addEventListener('click', () => {
       if (this._dataOnly()) this.data.clear()
       else this.terminal.clear()

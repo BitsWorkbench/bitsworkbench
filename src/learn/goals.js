@@ -65,7 +65,7 @@ export class GoalWatcher extends EventTarget {
     this.done = goals.map((_, i) => !!done[i])
     this.seen = { program: this.program(), runs: [], events: [], printed: new Set(), picked: new Set(), lines: [], parts: [] }
     // Already running when the watch begins (Run pressed during the step before): it has started.
-    if (this.run) this.seen.events.push({ name: 'started' })
+    if (this.run && !this.run.forgotten) this.seen.events.push({ name: 'started' })
     this.remote = goals.some((g) => judgedThere(g.check)) ? remote : null
     this.sent = null
     this._check()
@@ -136,7 +136,21 @@ export class GoalWatcher extends EventTarget {
     await this._match('pick', part, this.seen?.picked)
   }
 
+  /**
+   * The run going on is not the student's to count: one stopped for them (a
+   * new chapter). Until the program is at rest, it neither starts a run nor
+   * meets one: a stopped CodeAIR lands first, and says it is running again
+   * while it does.
+   */
+  forgetRun() {
+    this.run = { forgotten: true }
+  }
+
   _state(state) {
+    if (this.run?.forgotten) {
+      if (state !== State.RUNNING) this.run = null
+      return
+    }
     if (state === State.RUNNING && !this.run) {
       // On a board over USB its buttons can't be seen: null, a run that meets any `pressed`.
       this.run = { started: performance.now(), failed: false, pressed: this.device.simulating === false ? null : new Set() }
