@@ -8,7 +8,7 @@ import { riskyRegex } from './regex.js'
 import { BRAND } from '../brand.js'
 import { CAMERA_MODES } from '../sim/kinds.js'
 import { libraryOf } from '../blocks/libraries.js'
-import { judgedThere } from './checks.js'
+import { judgedThere, COLORS } from './checks.js'
 
 /**
  * The newest format this build reads. A pack says the format it is written
@@ -620,6 +620,12 @@ const CHECKS = {
     name: [c.text, false],
   }),
   pick: (c) => ({ pick: c.regex }),
+  pixel: (c) => ({
+    pixel: c.whole,
+    color: (v, at) => (typeof v === 'string' ? c.oneOf(v, at, Object.keys(COLORS))
+      : Array.isArray(v) && v.length === 3 && v.every((x) => Number.isInteger(x) && x >= 0 && x <= 255) ? null
+        : c.problem(at, 'should be a color name or [r, g, b]')),
+  }),
 }
 
 // --------------------------------------------------------------- the result

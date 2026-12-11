@@ -527,6 +527,12 @@ export class Learn {
     this.journey.watcher.pressed(n)
   }
 
+  /** A frame of the simulated board (docs/mission-packs.md, `pixel`). */
+  frame(snapshot) {
+    this.watcher.frame(snapshot)
+    this.journey.watcher.frame(snapshot)
+  }
+
   /** Something the student did that a goal can ask for (docs/mission-packs.md, `event`). */
   event(name, detail) {
     this.watcher.event(name, detail)

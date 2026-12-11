@@ -171,6 +171,8 @@ export class App {
     this.device.sim.addEventListener('pick', (e) => this.learn.pick(e.detail))
     // A press of one of its buttons while the program runs, for a mission's `runs` check with `pressed`.
     this.device.sim.addEventListener('button', (e) => this.learn.pressed(e.detail))
+    // What it shows (its NeoPixels' colors), for a mission's `pixel` check.
+    this.device.sim.addEventListener('frame', (e) => this.learn.frame(e.detail))
     // Turning the simulator's camera, and opening a palette category: a journey's `orbit` and `palette` events.
     this.device.sim.addEventListener('orbit', () => this.learn.event('orbit'))
     // One of the simulator's own tools shown (CodeX's rotate, light and buttons, its screen alone): the `sim-tool` event.

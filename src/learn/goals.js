@@ -63,9 +63,10 @@ export class GoalWatcher extends EventTarget {
     this.stop()
     this.goals = goals
     this.done = goals.map((_, i) => !!done[i])
-    this.seen = { program: this.program(), runs: [], events: [], printed: new Set(), picked: new Set(), lines: [], parts: [] }
+    this.seen = { program: this.program(), runs: [], events: [], printed: new Set(), picked: new Set(), shown: new Set(), lines: [], parts: [] }
     // Already running when the watch begins (Run pressed during the step before): it has started.
     if (this.run && !this.run.forgotten) this.seen.events.push({ name: 'started' })
+    if (this.run && !this.run.forgotten && this.run.pressed === null) this.seen.shown.add('*')
     this.remote = goals.some((g) => judgedThere(g.check)) ? remote : null
     this.sent = null
     this._check()
@@ -127,6 +128,18 @@ export class GoalWatcher extends EventTarget {
     this.run?.pressed?.add(n)
   }
 
+  /**
+   * A frame of the simulated board: each NeoPixel's color while a program
+   * runs, kept for `pixel` checks (the colors the program set, before the
+   * board's brightness).
+   */
+  frame(snapshot) {
+    if (!this.goals || !this.run || this.run.forgotten) return
+    const before = this.seen.shown.size
+    snapshot?.devices?.[0]?.pixels?.forEach((p, n) => this.seen.shown.add(`${n}:${p.join(',')}`))
+    if (this.seen.shown.size !== before) this._check()
+  }
+
   /** The student clicked a part of the simulated board. */
   async pick(part) {
     if (this.remote && this.seen) {
@@ -155,6 +168,8 @@ export class GoalWatcher extends EventTarget {
       // On a board over USB its buttons can't be seen: null, a run that meets any `pressed`.
       this.run = { started: performance.now(), failed: false, pressed: this.device.simulating === false ? null : new Set() }
       // `started`: the program is running, met at once, so a step can say "watch it" before "press Stop".
+      // Nor its pixels: a run there meets any `pixel`.
+      if (this.run.pressed === null && this.seen) this.seen.shown.add('*')
       this.event('started')
     }
     else if (state !== State.RUNNING && this.run) {

@@ -39,7 +39,8 @@ export const judgedThere = (check) => !!check && typeof check === 'object' && Ob
  * { program, runs: [{ ok, seconds, pressed: [the simulated board's buttons pressed], or null on a
  *   board over USB, which meets any }], events: [{ name, detail }],
  *   printed: Set of `prints` regexes a line of output matched,
- *   picked: Set of `pick` regexes a clicked part matched }.
+ *   picked: Set of `pick` regexes a clicked part matched,
+ *   shown: Set of "n:r,g,b", each color a pixel showed while a program ran (pixelShown) }.
  */
 export function met(check, seen) {
   if ('all' in check) return check.all.every((c) => met(c, seen))
@@ -50,6 +51,42 @@ export function met(check, seen) {
   if ('runs' in check) return seen.runs.some((r) => r.ok && r.seconds >= (check.seconds ?? 0) && (check.pressed === undefined || r.pressed === null || !!r.pressed?.includes(check.pressed)))
   if ('event' in check) return seen.events.some((e) => e.name === check.event && (check.name === undefined || e.detail === check.name))
   if ('pick' in check) return seen.picked.has(check.pick)
+  if ('pixel' in check) return pixelShown(check, seen.shown)
+  return false
+}
+
+/** The boards' named colors (their colors.py), for a `pixel` check. */
+export const COLORS = {
+  BLACK: [0, 0, 0], WHITE: [255, 255, 255], RED: [255, 0, 0], GREEN: [0, 255, 0], BLUE: [0, 0, 255],
+  YELLOW: [255, 255, 0], CYAN: [0, 255, 255], MAGENTA: [255, 0, 255], BROWN: [111, 78, 55], PINK: [255, 20, 147],
+  LIGHT_GRAY: [211, 211, 211], GRAY: [96, 96, 96], ORANGE: [255, 165, 0], DARK_GREEN: [34, 139, 34],
+  DARK_BLUE: [0, 0, 139], PURPLE: [106, 13, 173],
+}
+
+/**
+ * Did a run show pixel `check.pixel` in `check.color` (a name of COLORS, or
+ * [r, g, b])? `shown`: the "n:r,g,b" each pixel showed while a program ran,
+ * with "*" once a run on a board over USB, which meets any. A color dimmed
+ * (scale_rgb, the same color less bright) is that color; black only black.
+ */
+function pixelShown(check, shown) {
+  if (!shown) return false
+  if (shown.has('*')) return true
+  const want = typeof check.color === 'string' ? COLORS[check.color] : check.color
+  if (!want) return false
+  const top = Math.max(...want)
+  for (const key of shown) {
+    const [n, rgb] = key.split(':')
+    if (Number(n) !== check.pixel) continue
+    const got = rgb.split(',').map(Number)
+    if (top === 0) {
+      if (got.every((v) => v === 0)) return true
+      continue
+    }
+    // The same color at some brightness: each channel the same share of the brightest, within rounding.
+    const k = Math.max(...got) / top
+    if (k > 0 && got.every((v, i) => Math.abs(v - want[i] * k) <= 2)) return true
+  }
   return false
 }
 
