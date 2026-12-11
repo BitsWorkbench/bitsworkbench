@@ -27,6 +27,7 @@ export default {
   'btn.resume': 'Resume',
   'btn.step': 'Step',
   'btn.stepTitle': 'Run your program to its next line, and pause there',
+  'btn.stepStartTitle': 'Start your program paused at its first line, to run it one line at a time',
   'run.controlsLabel': 'Run your program',
   'btn.more': 'More',
   'project.default': 'My project',
@@ -366,7 +367,7 @@ export default {
     <ul>
       <li>No device? <strong>▶ Run</strong> uses the simulator.</li>
       <li>Drag the view to look around.</li>
-      <li><strong>⏸ Pause</strong>, then <strong>⤵ Step</strong>: one line at a time.</li>
+      <li><strong>⤵ Step</strong> (or <strong>⏸ Pause</strong>, then <strong>⤵ Step</strong>): one line at a time.</li>
       <li><strong>↺ Back to start</strong> puts it back where it began.</li>
       <li>Click <strong>Terminal</strong> to see what your program prints.</li>
     </ul>`,
@@ -1209,7 +1210,7 @@ You just told a machine what to do, and it listened. Keep going!`,
   'block.codex_tone.message0': '🎵 play %1 Hz for %2 seconds',
   'block.codex_tone.tooltip': 'Play any pitch you like. Higher numbers sound higher.',
   'block.codex_mp3.message0': '🎵 play sound file %1',
-  'block.codex_mp3.tooltip': 'Play one of the sound files on CodeX to its end, such as sounds/welcome. The simulated CodeX has no sound files yet.',
+  'block.codex_mp3.tooltip': 'Play one of the sound files on CodeX to its end, such as sounds/welcome. The simulated CodeX has the same sound files.',
   'block.codex_song.message0': '🎼 play song %1',
   'block.codex_song.tooltip': 'Play a tune. Each note is length + name + octave, like 4C5.',
   'block.codex_sound_off.message0': '🔇 stop the sound',
