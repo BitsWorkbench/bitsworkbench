@@ -436,6 +436,8 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       if (s.ask) {
         for (const [i, a] of s.answers.entries()) {
           if (!a.correct) continue
+          // Solved at its first right answer, the rest are disabled.
+          if (await page.$('.journey-answers button[disabled]')) break
           await tap(`.journey-answers [data-value="${i}"]`)
           await pause(300)
         }
