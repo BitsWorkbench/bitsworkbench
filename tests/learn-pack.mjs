@@ -369,13 +369,27 @@ console.log('A palette: libraries, drawers, only')
 }
 {
   const old = { ...good(), format: 1 }
-  check('format 3 is this build\'s', FORMAT === 3)
+  check('format 4 is this build\'s', FORMAT === 4)
   check('an SVG picture needs format 3: a pack that says 2 is told so', has(problemsOf({ ...good(), format: 2, assets: { ...good().assets, 'hue.svg': DIAGRAM } }), 'assets.hue.svg: an SVG picture needs format 3 or later (the pack says 2)'))
   check('a format 2 pack of PNGs still reads', problemsOf({ ...good(), format: 2 }).length === 0)
   check('a format 1 pack with no palette still reads', problemsOf(old).length === 0, JSON.stringify(problemsOf(old)))
   check('a palette needs format 2: a pack that says 1 is told so', has(problemsOf({ ...old, palette: { libraries: ['random'] } }), 'palette: needs format 2 or later (the pack says 1)'))
   const objective1 = { ...old, missions: [{ ...old.missions[0], flow: [{ ...old.missions[0].flow[0], palette: { libraries: ['random'] } }] }] }
   check('wherever it is', has(problemsOf(objective1), 'flow[0].palette: needs format 2'))
+}
+{
+  // A chapter's camera (format 4): the simulator's view as the chapter begins.
+  const withCamera = (camera, format = FORMAT) => {
+    const j = journey({})
+    j.chapters[0].camera = camera
+    return { ...good(), format, missions: [{ id: 'T_A', title: 'A', flow: [j] }] }
+  }
+  check('a chapter\'s camera reads', problemsOf(withCamera({ mode: 'chase', turn: 180, height: 0.2 })).length === 0, JSON.stringify(problemsOf(withCamera({ mode: 'chase', turn: 180, height: 0.2 }))))
+  check('it is read as given', readPack(JSON.stringify(withCamera({ mode: 'chase', turn: 180 }))).missions[0].flow[0].chapters[0].camera?.turn === 180)
+  check('a chapter\'s camera needs format 4: a pack that says 3 is told so', has(problemsOf(withCamera({ mode: 'chase' }, 3)), 'chapters[0].camera: needs format 4 or later (the pack says 3)'))
+  check('its mode is a camera mode', problemsOf(withCamera({ mode: 'sideways' })).some((p) => p.includes('chapters[0].camera.mode')))
+  check('its turn is degrees', has(problemsOf(withCamera({ mode: 'chase', turn: 720 })), 'should be degrees'))
+  check('a journey\'s sim camera reads as before', problemsOf({ ...good(), missions: [{ id: 'T_A', title: 'A', flow: [{ ...journey({}), sim: { room: 'gym', camera: { mode: 'chase', turn: 155 } } }] }] }).length === 0)
 }
 {
   const bad = (palette) => problemsOf({ ...good(), palette })

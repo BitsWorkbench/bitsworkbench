@@ -195,6 +195,11 @@ export class Learn {
       if (this.guided) this._drawRail()
       this._hud()
     })
+    // Into a chapter with its own camera (docs/mission-packs.md): the simulator's view turns to it.
+    this.journey.addEventListener('chapter', (e) => {
+      const camera = this.journey.item?.chapters?.[e.detail]?.camera
+      if (camera && this.runOn === 'sim') this.startSim({ camera })
+    })
     this.journey.addEventListener('exit', () => {
       this._save({ journey: false })
       // Leaving the guide of a guided pack leaves the tutorial: there is no drawer to go back to.
