@@ -307,7 +307,8 @@ export class Journey extends EventTarget {
     }
     // What the step points at, on screen first: the controller, not the student, has the screen now.
     this.stage?.(s.ask ? null : s)
-    if (!s.ask) this.places.reveal?.(s.point)
+    // (A block in a category: once that category is open, below; before, another category's block could match.)
+    if (!s.ask && !s.point?.startsWith('palette-item:')) this.places.reveal?.(s.point)
     // And where its block goes, so the student can reach it (on a phone the categories can cover it).
     if (!s.ask && s.to) this.places.reveal?.(s.to)
     this._strip()
@@ -460,7 +461,8 @@ export class Journey extends EventTarget {
     // Never while something is dragged: the blocks area must not slide under the student's hand.
     if (!found && s.point && !this.coach?.good && !this.coach?.passing && Date.now() - (this._staged ?? 0) > 1500) {
       this._staged = Date.now()
-      this.stage?.(s)
+      // Only the palette out of sight: scrolled, without closing the panels or menus the student has open.
+      if (kind !== 'palette' && kind !== 'palette-item') this.stage?.(s)
       this.places.reveal?.(s.point)
       // Its category, scrolled under the palette's fold on a phone.
       if (s.palette) this.places.reveal?.(`palette:${s.palette}`)

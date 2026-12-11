@@ -235,7 +235,8 @@ export class Places {
     if (kind === 'palette') {
       const el = palette.root?.querySelector(`.py-cat[data-id="${CSS.escape(arg)}"]`)
       const box = boxOf(el)
-      return box && { box, el, side: 'right' }
+      // Under the categories' fold (a phone), not on screen: reveal scrolls it up.
+      return box && inside(box, boxOf(el.closest('.py-cats'))) ? { box, el, side: 'right' } : null
     }
     if (kind === 'palette-item') {
       const cat = palette.categories?.[palette.open]

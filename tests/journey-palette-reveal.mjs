@@ -125,6 +125,25 @@ await page.waitForTimeout(2500)
 at = await where()
 check(!!at.box && inside(at.box, at.toolbox) && at.box.y + at.box.h <= at.vh, `the step on "${cat}", the last category, points at it whole in sight (${show(at.box)}, the categories ${show(at.toolbox)})`)
 
+// In Python, the last of its palette's categories, under their fold the same way.
+await page.click('#btn-view')
+await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'text', null, { timeout: 15000 })
+await page.waitForTimeout(800)
+const pyCat = await page.evaluate(() => [...document.querySelectorAll('.py-cats .py-cat')].at(-1)?.dataset.id)
+await page.evaluate(([cat]) => {
+  const j = window.openCodeBot.learn.journey
+  j.steps[1].point = `palette:${cat}`
+  j._go(1, { fresh: false })
+}, [pyCat])
+await page.waitForTimeout(2500)
+const py = await page.evaluate(() => {
+  const j = window.openCodeBot.learn.journey
+  const at = j._locate(j.steps[j.index])
+  const r = document.querySelector('.py-cats').getBoundingClientRect()
+  return { box: at?.box ?? null, cats: { x: r.left, y: r.top, w: r.width, h: r.height }, vh: innerHeight }
+})
+check(!!py.box && inside(py.box, py.cats) && py.box.y + py.box.h <= py.vh, `in Python, the step on "${pyCat}", the last category, points at it whole in sight (${show(py.box)}, the categories ${show(py.cats)})`)
+
 await browser.close()
 if (problems.length) {
   console.log(`\njourney-palette-reveal: ${problems.length} problem(s)`)
