@@ -128,6 +128,22 @@ for (const what of ['the color dropdown', 'the right-click menu']) {
   check((await look(what)).shown, `${what} closed, the bubble is back`)
 }
 
+// Closed by a tap outside the blocks area (on the simulator), the dropdown fades out with no event after it:
+// the bubble is back soon all the same, with the coach's following stopped (as in a question step).
+const p = await target('the color dropdown')
+await page.touchscreen.tap(p.x, p.y)
+await page.waitForTimeout(700)
+check((await look('the color dropdown')).items > 0, 'the color dropdown is open again')
+await page.evaluate(() => clearInterval(window.openCodeBot.learn.journey.coach.timer))
+const sim = await page.evaluate(() => {
+  const r = document.getElementById('panel-sim').getBoundingClientRect()
+  return { x: r.left + r.width / 2, y: r.bottom - 40 }
+})
+await page.touchscreen.tap(sim.x, sim.y)
+await page.waitForTimeout(900)
+const after = await look('the color dropdown')
+check(after.items === 0 && after.shown, `closed by a tap on the simulator, the bubble is back (${JSON.stringify({ items: after.items, shown: after.shown })})`)
+
 await context.close()
 await browser.close()
 if (problems.length) {

@@ -103,7 +103,12 @@ export class Coach extends EventTarget {
   }
 
   _menus() {
-    this.layer.classList.toggle('menu-open', !!this.menuOpen())
+    const open = !!this.menuOpen()
+    this.layer.classList.toggle('menu-open', open)
+    // Open, it is looked at again until it closes: a menu can close by fading, with no event after (a tap
+    // outside the blocks area), and a question step has no following to catch it.
+    clearTimeout(this._menuLater)
+    if (open) this._menuLater = setTimeout(() => this._menus(), 300)
   }
 
   /**
@@ -463,6 +468,7 @@ export class Coach extends EventTarget {
     removeEventListener('resize', this._resize)
     for (const [type, fn] of Object.entries(this._drags)) document.removeEventListener(type, fn, true)
     for (const [type, fn] of Object.entries(this._menuEvents)) document.removeEventListener(type, fn, true)
+    clearTimeout(this._menuLater)
     this.layer.remove()
   }
 }
