@@ -12,13 +12,29 @@
  * Each test goes to the part with the fewest seconds so far, longest test
  * first, and a part runs its tests in the suite's order. At the end the
  * runner prints how long each test took, to bring the numbers up to date
- * when they drift. A test new to the suite goes in this list, not in
- * package.json.
+ * when they drift.
+ *
+ * The suite is every tests/*.mjs file but those run elsewhere (ELSEWHERE): a
+ * new test is in it by being there, with no line to add here, and comes after
+ * the timed ones, by name, until it has its seconds below.
  */
 import { spawnSync } from 'node:child_process'
+import { readdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-// [file, seconds on CI's runner (the parts' own timings, Dec 6)]
-const SUITE = [
+// Test files not in the suite, each run on its own elsewhere.
+const ELSEWHERE = new Set([
+  'run', // this runner
+  'built-site', // the deployed site (deploy.yml)
+  'perf', // timings, by hand
+  'sim-engines', // other browser engines (ci.yml, without-jspi)
+  'learn-packs-ui', // on WebKit (ci.yml, without-jspi)
+  'learn-bubble', // its own job (ci.yml, tutorial-bubble)
+])
+
+// [file, seconds on CI's runner (the parts' own timings, Dec 6)], in the suite's order
+const TIMED = [
   ['protocol', 2],
   ['terminal', 1],
   ['generic-board', 5],
@@ -58,6 +74,7 @@ const SUITE = [
   ['help', 11],
   ['learn-journey', 187],
   ['learn-guided', 63],
+  ['journey-field', 40],
   ['journey-compare', 60],
   ['journey-card', 60],
   ['learn-demo', 243],
@@ -73,11 +90,21 @@ const SUITE = [
   ['coming-soon', 50],
   ['coding-with-codex', 300],
   ['sim-ui', 492],
+  ['step-blocks', 60],
   ['sim-step-draw', 60],
   ['sim-browser', 4],
   ['data-panel', 33],
 ]
 const NEW_TEST_SECONDS = 60
+
+/** The suite: the timed tests, then any other test file, by name. */
+export function suite(files = readdirSync(dirname(fileURLToPath(import.meta.url)))) {
+  const names = files.filter((f) => f.endsWith('.mjs')).map((f) => f.slice(0, -4)).filter((f) => !ELSEWHERE.has(f))
+  const timed = TIMED.filter(([f]) => names.includes(f))
+  const known = new Set(TIMED.map(([f]) => f))
+  return [...timed, ...names.filter((f) => !known.has(f)).sort().map((f) => [f])]
+}
+const SUITE = suite()
 
 /** The suite split into `n` parts of about the same seconds, each in the suite's order. */
 export function parts(n, suite = SUITE) {
