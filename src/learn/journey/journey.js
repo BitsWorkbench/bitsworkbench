@@ -395,8 +395,11 @@ export class Journey extends EventTarget {
     // Pointing at where the block goes (after a drop elsewhere): that is the place itself, not one to shy from.
     if (this._atSlot) return []
     // A category opened: the block the student takes is in its flyout, beside the category, where the bubble sits.
+    // So too on a step that names its category and points elsewhere (the block it goes in): the block to take is
+    // one of the open category's, and on a phone the bubble sat over it (Heartbeat's "button A was pressed").
+    // A step on the block itself keeps clear of that block, its own place, and leaves the rest of the category.
     const category = s.point?.startsWith('palette:')
-    const flyout = category && this.places.flyoutBox?.()
+    const flyout = (category || (s.palette && !s.point?.startsWith('palette-item:'))) && this.places.flyoutBox?.()
     const with_ = (boxes) => (flyout ? [...boxes, flyout] : boxes)
     // Where the block goes, and the room it takes under that spot as the hand lets it go.
     const to = s.to ? this.places.boxes(s.to) : []
@@ -417,7 +420,7 @@ export class Journey extends EventTarget {
     if (fromPalette) {
       // Pointing at the block it goes by: the room under that block, so the bubble stays beside it, pointing.
       const by = !category && !s.point?.startsWith('palette-item:') && this.places.resolve(s.point)?.box
-      if (by) return [{ x: by.x, y: by.y + by.h, w: by.w, h: DROP_ROOM }]
+      if (by) return with_([{ x: by.x, y: by.y + by.h, w: by.w, h: DROP_ROOM }])
       const program = this.places.boxes('program')
       if (program.length) return with_(program)
       // No program yet: the block goes into the open blocks area, about a third of the way in.
