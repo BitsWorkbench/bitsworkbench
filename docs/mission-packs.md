@@ -272,7 +272,9 @@ in Python); `palette:lights`, a category by its id (`basics`, `screen`,
 `lights`, `sound`, `sensors`, `radio`, `move`, `logic`, `loops`, `math`, `text`, `lists`,
 `variables`, `functions`, `python`); `palette-item:` and a pattern, the block in the open
 category whose code matches; `block:` and a pattern, the student's block whose statement
-matches, `field:` its text field and `after:` the place just under it; `start`, the top of the
+matches, `field:` its first text or number field (`field:2:pixels.set(...)` its second, counted
+left to right from 1, so a step can point at an LED's brightness; format 3) and `after:` the
+place just under it; `start`, the top of the
 program, just under its start block, where a block goes in above the rest (blocks only; a block
 dragged off the end of a program goes alone, so a step that trashes a to do block afterwards
 puts the new block at `start`); `part:` and a regular
@@ -289,7 +291,7 @@ until the student switches back.
 
 **In Python** the same places point into the Python view, so a step is written once:
 `palette:` is the Python palette's category and `palette-item:` its card; `block:` is the
-editor's line whose statement matches, `field:` the first string or number in it, and `after:`
+editor's line whose statement matches, `field:` the first string or number in it (`field:2:` the second), and `after:`
 the line under it. The bubble sits to the right of the code it points at, and the Python
 palette is not opened for the student (its cards would cover the code a step may ask them to
 click first): the ring is on the category until they open it. Effects made of blocks

@@ -14,11 +14,11 @@ import { judgedThere } from './checks.js'
  * The newest format this build reads. A pack says the format it is written
  * in, and a pack in a newer one is refused with "needs a newer" by builds
  * before it, rather than with a field they do not know. 2 added `palette`,
- * 3 the `toolbox` and SVG pictures in `assets`.
+ * 3 the `toolbox`, SVG pictures in `assets` and a place's `field:2:`.
  */
 export const FORMAT = 3
 /** The format each later field needs, for a pack that says an older one. */
-const SINCE = { palette: 2, toolbox: 3, svg: 3 }
+const SINCE = { palette: 2, toolbox: 3, svg: 3, fieldNth: 3 }
 export const BOARDS = ['codebot', 'codex', 'codeair']
 export const SECTIONS = ['Blocks', 'Python', 'Concept', 'Caution', 'Peek', 'Remix', 'Run', 'Debug', 'Touch', 'ConsoleData', 'CheckTheTrek']
 export const EVENTS = ['edited', 'file-created', 'trek-used', 'stepped', 'switched', 'orbit', 'palette', 'toolbox', 'tool', 'goals', 'sim-tool', 'started']
@@ -544,8 +544,15 @@ class Checker {
   /** A named place on screen: `run`, `palette:lights`, `block:display.show(...)`, `part:^Neo_0$`... */
   place(v, at) {
     if (typeof v !== 'string') return this.problem(at, 'should be a place')
-    const [kind, arg] = v.split(/:(.*)/s)
+    let [kind, arg] = v.split(/:(.*)/s)
     if (!PLACES.includes(kind)) return this.problem(at, `should start with one of ${PLACES.join(', ')}`)
+    // field:2:pattern, the block's second value (src/learn/journey/places.js placeParts).
+    const nth = kind === 'field' && /^(\d+):(.*)$/s.exec(arg ?? '')
+    if (nth) {
+      if (Number(nth[1]) < 1) this.problem(at, 'field: counts its values from 1')
+      if (Number.isInteger(this.version) && this.version < SINCE.fieldNth) this.problem(at, `field:${nth[1]}: needs format ${SINCE.fieldNth} or later (the pack says ${this.version})`)
+      arg = nth[2]
+    }
     if (['palette', 'palette-item', 'block', 'field', 'after', 'part', 'sim-tool'].includes(kind) && !arg) return this.problem(at, `${kind} needs what it names, after a colon`)
     if (['palette-item', 'block', 'field', 'after'].includes(kind)) this.pattern(arg, at)
     if (kind === 'part') this.regex(arg, at)
