@@ -180,3 +180,5 @@ if (problems.length) {
   process.exit(1)
 }
 console.log('\njourney-keep-clear: all good')
+// Its preview server is a child of this process: exiting stops it (its 'exit' handler).
+process.exit(0)
