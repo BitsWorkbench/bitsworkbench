@@ -7,7 +7,10 @@
  *   - the block dragged from the palette and let go about 50 px from the
  *     outline (past Blockly's own snap) goes in under the show block, and the
  *     step is met;
- *   - one let go far from the outline stays where it was dropped.
+ *   - one let go far from the outline stays where it was dropped;
+ *   - another kind of block let go as near stays where it was dropped;
+ *   - with a block already under the spot, it goes in between, and the rest
+ *     of the program stays joined under it.
  *
  * Run it after `npm run build`.
  */
@@ -53,11 +56,11 @@ await page.evaluate(() => { window.openCodeBot._pickTarget('codex') })
 await page.waitForFunction(() => window.openCodeBot.device.targetId === 'codex', null, { timeout: 30000 })
 
 // Start the journey afresh; a second time, its file holds the block dropped before, so the app asks to replace it.
-const open = async () => {
-  await page.evaluate(async () => {
+const open = async (code = 'from codex import *\n\ndisplay.show("Hi")\n') => {
+  await page.evaluate(async (code) => {
     const item = {
       id: 'snap_test', title: 'Snap test',
-      chapters: [{ title: 'Snapping', code: 'from codex import *\n\ndisplay.show("Hi")\n', steps: [
+      chapters: [{ title: 'Snapping', code, steps: [
         { id: 'snap_test_add', say: 'Drag **set all neopixels** under your show block.', point: 'palette-item:pixels.fill(...)', palette: 'lights', to: 'after:display.show(...)', do: { has: 'pixels.fill(...)' }, fx: ['ghost'] },
       ] }],
     }
@@ -66,7 +69,7 @@ const open = async () => {
     await j.library.setGoals(pack.id, item.id, [])
     // Not awaited: it waits on the question, answered below.
     window.__started = j.start(pack, item, 'blocks', { now: true, chapter: 0 }).then(() => true)
-  })
+  }, code)
   for (let i = 0; i < 40; i++) {
     const asked = await page.$('#modal[open] button[value="choice:replace"]')
     if (asked) await asked.click()
@@ -75,14 +78,18 @@ const open = async () => {
   problems.push('the journey did not start')
 }
 
-// Drag "set all neopixels" from the open palette, let go at (dx, dy) from the outline's top left.
-async function dropNear(dx, dy) {
+// Drag a block (by default "set all neopixels", the step's) from the palette, let go at (dx, dy) from the outline's top left.
+async function dropNear(dx, dy, item = 'pixels.fill(...)', palette = null) {
   await page.waitForSelector('.journey-fx-slot:not([hidden])', { timeout: 15000 })
   await page.waitForTimeout(800)
-  const from = await page.evaluate(() => {
-    const b = window.openCodeBot.learn.journey.places.resolve('palette-item:pixels.fill(...)')?.box
+  if (palette) {
+    await page.evaluate((id) => window.openCodeBot.learn.journey.places.openPalette(id), palette)
+    await page.waitForTimeout(500)
+  }
+  const from = await page.evaluate((item) => {
+    const b = window.openCodeBot.learn.journey.places.resolve(`palette-item:${item}`)?.box
     return b && { x: b.x + 12, y: b.y + 10 }
-  })
+  }, item)
   const slot = await page.locator('.journey-fx-slot').boundingBox()
   if (!from || !slot) return problems.push(`nothing to drag (${JSON.stringify({ from, slot })})`)
   await page.mouse.move(from.x, from.y)
@@ -108,6 +115,27 @@ await open()
 await dropNear(260, 200)
 const far = await shape()
 check(far.loose && !far.met, `let go far from it, it stays loose (${JSON.stringify(far)})`)
+
+// Another kind of block let go as near: it is not the step's, so it stays where it was dropped.
+await open()
+await dropNear(40, 30, 'time.sleep(...)', 'basics')
+const other = await page.evaluate(() => {
+  const ws = window.openCodeBot.workspace.workspace
+  const sleep = ws.getAllBlocks(false).find((b) => b.type === 'ocb_wait')
+  return { found: !!sleep, loose: !!sleep && !sleep.getParent() }
+})
+check(other.found && other.loose, `another kind of block let go as near stays loose (${JSON.stringify(other)})`)
+
+// A block already under the spot: the new one goes in between, the rest of the program under it.
+await open('from codex import *\n\ndisplay.show("Hi")\ndisplay.show("Bye")\n')
+await dropNear(40, 30)
+const between = await page.evaluate(() => {
+  const ws = window.openCodeBot.workspace.workspace
+  const loose = ws.getTopBlocks(false).filter((b) => b.type === 'codex_pixels_fill' || /show/.test(b.type)).length
+  return { code: window.openCodeBot._currentPython(), loose }
+})
+const lines = between.code.split('\n').filter((l) => /display\.show|pixels\.fill/.test(l)).map((l) => l.trim().split('(')[0])
+check(lines.join(' ') === 'display.show pixels.fill display.show', `it goes in between, the rest under it (${lines.join(', ')})`)
 
 await browser.close()
 if (problems.length) {

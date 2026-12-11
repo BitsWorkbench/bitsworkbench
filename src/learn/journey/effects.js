@@ -95,6 +95,7 @@ export class Effects {
    */
   slot(step) {
     if (!step.to) return
+    this.slotType = null
     const el = this._add('div', 'journey-fx-slot', { x: 0, y: 0, w: 0, h: 0 })
     const place = () => {
       const to = this.places.resolve(step.to)?.box
@@ -102,7 +103,11 @@ export class Effects {
       if (!to) return
       // As wide as the block that goes there, when the palette shows it.
       const from = this.places.resolve(step.point)
-      if (from?.block) this.slotSize = { w: from.box.w * 0.9, h: Math.max(from.box.h - 6, 24) }
+      if (from?.block) {
+        this.slotSize = { w: from.box.w * 0.9, h: Math.max(from.box.h - 6, 24) }
+        // The kind of block that goes there, for the snap (the palette may close before the drop).
+        this.slotType = from.block.type
+      }
       const size = this.slotSize ?? { w: 180, h: 36 }
       Object.assign(el.style, { left: `${to.x}px`, top: `${to.y}px`, width: `${size.w}px`, height: `${size.h}px` })
     }
@@ -113,27 +118,32 @@ export class Effects {
   }
 
   /**
-   * A block the student drops loose near the outline (`slot`) goes in there,
-   * as if dropped on the spot: a near miss of the outline is not a wrong move.
-   * Near: its top left corner within SNAP pixels of the outline's.
+   * A block of the step's kind the student drops loose near the outline
+   * (`slot`) goes in there, as if dropped on the spot: a near miss of the
+   * outline is not a wrong move. Near: its top left corner within SNAP pixels
+   * of the outline's. Only where Blockly's own drop would take it: never
+   * around a stack it is part of, nor knocking the blocks after it loose.
    */
   snapNear(step, outline) {
     const ws = this.places.workspace
     if (!ws) return
     this.unsnap?.()
+    const fits = (block, target) => !block.getDescendants(false).includes(target.getSourceBlock())
+      && ws.connectionChecker.canConnect(block.previousConnection, target, true, Infinity)
     const listener = (e) => {
       if (e.type !== Blockly.Events.BLOCK_DRAG || e.isStart) return
       const block = ws.getBlockById(e.blockId)
       if (!block || block.getParent() || !block.previousConnection || block.isInFlyout) return
+      if (!this.slotType || block.type !== this.slotType) return
       const target = this.slotConnection(step)
-      if (!target || outline.hidden) return
+      if (!target || outline.hidden || !fits(block, target)) return
       const at = block.getSvgRoot()?.getBoundingClientRect()
       const spot = outline.getBoundingClientRect()
       if (!at || Math.hypot(at.left - spot.left, at.top - spot.top) > SNAP) return
       // After the drag's own events, so Blockly has settled the block first.
-      setTimeout(() => {
-        if (block.isDisposed() || block.getParent() || target.isConnected?.() && target.targetBlock() === block) return
-        try { target.connect(block.previousConnection) } catch { /* not a fit: it stays where it was dropped */ }
+      this._later(() => {
+        if (block.isDisposed() || block.getParent() || target.isDisposed?.() || !fits(block, target)) return
+        target.connect(block.previousConnection)
       }, 0)
     }
     ws.addChangeListener(listener)
