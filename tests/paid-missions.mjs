@@ -205,6 +205,36 @@ await page.evaluate(() => { window.openCodeBot.classroom.keepSeatMs = 60_000 })
 await page.evaluate(() => window.openCodeBot.learn.tutorial.go({ mission: 1, step: 0 }))
 check(await untilNode(() => keeps() > offAt, 1500), 'coming back to the pack takes its seat at once')
 await until(() => !!window.openCodeBot.classroom._on?.token)
+// Only the session that took a seat gives it back: a seat taken by a classmate's earlier session
+// on this tab is theirs to let run out.
+const leavesNow = fake.state.leaves.length
+await page.evaluate(() => {
+  const c = window.openCodeBot.classroom
+  c._on.token = 'a-classmates-earlier-token'
+  c.onMission(null, null)
+})
+await page.waitForTimeout(500)
+check(fake.state.leaves.length === leavesNow, "a seat another session took is not given back with this student's token")
+// Joining with a paid mission already on show takes its seat at once.
+const joinAt = keeps()
+await page.evaluate(() => {
+  const c = window.openCodeBot.classroom
+  c._on = { pack: 'TESTP', mission: 'TESTP_B', token: null }
+  c.dispatchEvent(new Event('change'))
+})
+check(await untilNode(() => keeps() > joinAt, 1500), 'joining with a paid mission on show takes its seat at once')
+// A reload with the mission on show takes it again as the page comes back.
+await page.evaluate(() => {
+  const c = window.openCodeBot.classroom
+  c._on = null
+  window.openCodeBot.learn.seat()
+})
+await until(() => !!window.openCodeBot.classroom._on?.token)
+const reloadAt = keeps()
+await page.reload({ waitUntil: 'networkidle' })
+await page.waitForFunction(() => !!window.openCodeBot?.classroom)
+check(await untilNode(() => keeps() > reloadAt, 10_000), 'after a reload, the paid mission on show takes its seat again at once')
+await until(() => !!window.openCodeBot.classroom._on?.token)
 await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })))
 check(await untilNode(() => fake.state.leaves.some((l) => l.beacon)), 'as the page goes, the seat goes back by beacon')
 const beacon = fake.state.leaves.find((l) => l.beacon)
