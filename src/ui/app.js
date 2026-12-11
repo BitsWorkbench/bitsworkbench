@@ -271,6 +271,11 @@ export class App {
       }
       // A Step that ran the program to its end has landed too.
       if (state !== State.RUNNING) this._stepLanded()
+      // The run is over once the board is ready again: an error after that (a
+      // line typed at the prompt, the board's own main.py) is not its error.
+      // A moment's grace, for a board whose traceback comes after its prompt.
+      clearTimeout(this._ranEnds)
+      if (state === State.READY && this._ran?.live) this._ranEnds = setTimeout(() => this._ran && (this._ran.live = false), 1000)
       keepPanels({ sim: this.device.simulating })
       this._refreshButtons()
       this._refreshDeviceChip()
@@ -474,7 +479,8 @@ export class App {
     const { code, blockAt } = textMode
       ? { code: this.workspace.pythonText, blockAt: {} }
       : generateWithLines(this.workspace.workspace, this.workspace.targetId)
-    this._ran = { code, blockAt, text: textMode, importsEnd: importsEnd(code) }
+    // `live` until the run is over (the 'state' listener): its error is shown where it is (_showError).
+    this._ran = { code, blockAt, text: textMode, importsEnd: importsEnd(code), live: true }
     // The last run's error (_showError) is lit no longer.
     this.workspace.workspace.highlightBlock?.(null)
     this.pythonEditor.showLine(null)
@@ -575,9 +581,10 @@ export class App {
   _showError(line) {
     if (!this.termOpen && !$('btn-term-toggle').hidden) this._setTermOpen(true)
     const ran = this._ran
-    if (!ran || !line) return
+    if (!ran?.live || !line) return
+    ran.live = false
     // The Python on show is the program that ran: typed, or the blocks' own.
-    if (this.pythonEditor.value === ran.code) this.pythonEditor.showLine(line)
+    if (this.pythonEditor.value === ran.code) this.pythonEditor.showLine(line, { select: false })
     const ws = this.workspace.workspace
     const id = !ran.text && ran.blockAt[line]
     if (id && ws.getBlockById(id)) ws.highlightBlock(id)

@@ -5,8 +5,9 @@
  *
  *   - in Blocks, the terminal opens on the traceback, its error named, and
  *     the wait's block lights, alone;
- *   - the next run lights it no longer;
- *   - in typed Python, the terminal shows it and the editor marks the line.
+ *   - the next run of the same blocks, made right, lights it no longer, and an
+ *     error once the run is over (a line typed at the prompt) lights nothing;
+ *   - in typed Python, the editor marks the line, without selecting it.
  *
  * Run it after `npm run build`.
  */
@@ -92,14 +93,23 @@ check(await page.evaluate(() => document.getElementById('side-pane').dataset.ter
 const blocks = await lit()
 check(blocks.length === 1 && /sleep|wait/i.test(blocks[0]), `the wait's block lights, alone (${blocks})`)
 
-// The next run lights it no longer: a program that runs clean.
-await page.evaluate(async () => {
-  const app = window.openCodeBot
-  app.workspace.replaceBlocks(app.blocksFromPython('from codex import *\n\npixels.fill(RED)\n').state)
+// The next run lights it no longer: the same blocks, the wait's number made right.
+const fixed = await page.evaluate(() => {
+  // -1 is a negate block around 1: made absolute, the wait is 1 second.
+  const n = window.openCodeBot.workspace.workspace.getAllBlocks(false).find((b) => b.type === 'math_single' && b.getFieldValue('OP') === 'NEG')
+  n?.setFieldValue('ABS', 'OP')
+  return !!n
 })
+check(fixed, 'the wait\'s number is set right, in the same blocks')
 await page.waitForTimeout(400)
 await runToEnd()
-check((await lit()).length === 0, `a run with no error lights nothing (${await lit()})`)
+check((await lit()).length === 0, `the next run, with no error, lights nothing (${await lit()})`)
+
+// An error once the run is over (a line typed at the prompt, say) is not the program's: nothing lights.
+await page.waitForTimeout(1500)
+await page.evaluate(() => window.openCodeBot.device.dispatchEvent(new CustomEvent('program-error', { detail: { name: 'NameError', message: "name 'x' isn't defined", line: 5 } })))
+await page.waitForTimeout(300)
+check((await lit()).length === 0, `an error after the run lights nothing (${await lit()})`)
 
 // Typed Python.
 await page.click('#btn-view')
@@ -111,6 +121,7 @@ await page.waitForTimeout(400)
 await runToEnd()
 const marked = await page.evaluate(() => document.querySelector('.cm-run-line, .cm-runLine, [class*="run-line"]')?.textContent ?? null)
 check(marked !== null && marked.includes('time.sleep(-1)'), `the editor marks the failing line (${marked})`)
+check(await page.evaluate(() => window.openCodeBot.pythonEditor.view.state.selection.main.empty), 'without selecting it, so typing does not replace it')
 
 await browser.close()
 if (problems.length) {
