@@ -620,6 +620,7 @@ const CHECKS = {
     name: [c.text, false],
   }),
   pick: (c) => ({ pick: c.regex }),
+  comment: (c) => ({ comment: c.pattern }),
   pixel: (c) => ({
     // CodeX has pixels 0 to 3, CodeAIR 0 to 7.
     pixel: (v, at) => {

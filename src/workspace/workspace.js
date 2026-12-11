@@ -99,6 +99,50 @@ export function fileNameFor(name, extension) {
   return `${base || 'project'}.${extension}`
 }
 
+/**
+ * Add Comment opens the comment's note, ready to type in. Blockly's leaves it
+ * closed behind a "?" on the block, which a student new to comments does not
+ * know to press (Micro Musician's review: Add Comment seemed to add only a "?").
+ */
+let commentsOpen = false
+function openNewComments() {
+  if (commentsOpen) return
+  commentsOpen = true
+  watchCommentTyping()
+  const item = Blockly.ContextMenuRegistry.registry.getItem('blockComment')
+  if (!item) return
+  const COMMENT = Blockly.icons.IconType.COMMENT
+  const add = item.callback
+  item.callback = (scope, ...rest) => {
+    const block = scope.block
+    const adding = !!block && !block.hasIcon(COMMENT)
+    add(scope, ...rest)
+    if (!adding) return
+    const icon = block.getIcon(COMMENT)
+    Promise.resolve(icon?.setBubbleVisible(true)).then(() => {
+      // Its text box, to type in (on a phone the keyboard comes up).
+      const editor = icon?.getBubble?.()?.getEditor?.()
+      if (editor) Blockly.getFocusManager().focusNode(editor)
+    })
+  }
+}
+
+/**
+ * A comment's words reach its block as they are typed (a pause in typing),
+ * not only once its text box loses the focus: Blockly keeps them on the
+ * textarea's change, so a step on the comment waited for the student to tap
+ * elsewhere. The change, fired, leaves the caret be.
+ */
+function watchCommentTyping() {
+  let typed = null
+  document.addEventListener('input', (e) => {
+    const box = e.target
+    if (!box.matches?.('textarea.blocklyCommentText')) return
+    clearTimeout(typed)
+    typed = setTimeout(() => box.isConnected && box.dispatchEvent(new Event('change')), 400)
+  }, true)
+}
+
 export class BlockWorkspace extends EventTarget {
   /**
    * `palette(board)` says what the toolbox shows beyond the default
@@ -115,6 +159,7 @@ export class BlockWorkspace extends EventTarget {
     this.pythonText = ''
     const toolbox = this._toolbox()
     this._toolboxDrawn = JSON.stringify(toolbox)
+    openNewComments()
     this.workspace = Blockly.inject(container, {
       toolbox,
       theme: cuteTheme,
