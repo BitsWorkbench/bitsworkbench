@@ -506,9 +506,6 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
           // Only where the device has no way to do it (no goals on a phone's short view).
           console.log(`  skip  ${label}: skippable, skipped`)
           await tap('.journey-bubble [data-journey="skip"]')
-          // WORKAROUND, out when break works inside forever in blocks (core-gaps): the skipped
-          // step's program is loaded, so the steps after it have the code they build on.
-          if (PROGRAMS[w.id]) await load(PROGRAMS[w.id])
           continue
         }
         if (!check(ok, `${label}: met by doing it`)) {
