@@ -9,6 +9,7 @@ import { paletteWarnings as warningsWith } from '../src/learn/palette-warnings.j
 import { categoriesOf } from '../src/blocks/toolbox.js'
 const paletteWarnings = (pack) => warningsWith(pack, categoriesOf)
 import { renderMarkdown } from '../src/learn/markdown.js'
+import { Tools, missionTools } from '../src/learn/tools.js'
 import { BRAND } from '../src/brand.js'
 import { offersBlocks, greyShare, codeLines, MOST_GREY } from '../src/learn/offer.js'
 
@@ -353,6 +354,27 @@ console.log('A palette: libraries, drawers, only')
   check('a name is text', has(bad({ libraries: [3] }), 'palette.libraries[0]: should be text'))
   check('only names at least one category', has(bad({ only: [] }), 'palette.only: should have at least 1'))
   check('a misspelt field is caught', has(bad({ library: ['random'] }), 'palette.library: not a field'))
+}
+
+console.log('A toolbox')
+{
+  const tool = (id, more = {}) => ({ id, name: id[0].toUpperCase() + id.slice(1), kind: 'board', board: 'codex', md: 'About ' + id + '.', ...more })
+  const raw = { ...good(), format: FORMAT, toolbox: [tool('display', { matches: ['screen'], md: 'Uses ==pixels==.' }), tool('pixels'), tool('comments', { kind: 'python', board: undefined })] }
+  raw.toolbox[2] = { id: 'comments', name: 'Comments', kind: 'python', md: 'A # note.' }
+  raw.missions[0].overview = 'Meet the ==screen==.'
+  check('a pack with a toolbox reads', problemsOf(raw).length === 0, JSON.stringify(problemsOf(raw)))
+  const pack = readPack(JSON.stringify(raw))
+  const tools = new Tools(pack.toolbox)
+  check('a tool answers to its name, its id and its matches, in any case and as a plural', tools.find('Display')?.id === 'display' && tools.find('screens')?.id === 'display' && tools.find('PIXELS')?.id === 'pixels' && tools.find('nothing') === null)
+  check("a mission's tools are those its words link, and those they link", JSON.stringify(missionTools(tools, pack.missions[0]).map((t) => t.id).sort()) === '["display","pixels"]', JSON.stringify(missionTools(tools, pack.missions[0]).map((t) => t.id)))
+  const html = renderMarkdown('Show it on the ==screen==, with ==glitter==.', { mode: 'blocks', tools, collected: new Set(['display']) })
+  check('==term== is a chip that opens its tool, marked once collected', /<button[^>]*class="tool-chip"[^>]*data-tool="display"[^>]*data-have/.test(html), html)
+  check('a term no tool answers to is plain marked text', html.includes('<mark>glitter</mark>'), html)
+  const bad = (toolbox, format = FORMAT) => problemsOf({ ...good(), format, toolbox })
+  check('a toolbox needs format 3', has(bad([tool('display')], 2), 'toolbox: needs format 3'), JSON.stringify(bad([tool('display')], 2)))
+  check('two tools with one id are caught', has(bad([tool('display'), tool('display')]), 'tool display is also at'))
+  check('a kind is one of the four', has(bad([tool('display', { kind: 'gadget' })]), 'toolbox[0].kind'))
+  check('a misspelt field is caught', has(bad([tool('display', { mdd: 'x' })]), 'toolbox[0].mdd: not a field'))
 }
 
 if (failures) {

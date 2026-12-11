@@ -21,8 +21,8 @@ export class Rail extends EventTarget {
     root.addEventListener('click', (e) => this._click(e))
   }
 
-  /** Draw the rail for a pack at a place, `finished` its finished objectives by id, `open` the drawer's state. */
-  render({ pack, place, finished, open }) {
+  /** Draw the rail for a pack at a place, `finished` its finished objectives by id, `open` the drawer's state, `toolbox` its button's (toolboxButton). */
+  render({ pack, place, finished, open, toolbox = null }) {
     this.guided = false
     this.place = place
     this.open = open
@@ -48,6 +48,7 @@ export class Rail extends EventTarget {
     this.root.innerHTML = `${toggle('rail-toggle', '<span aria-hidden="true">🧭</span>', `aria-label="${label}"`)}
       ${steps}
       <span class="rail-spacer"></span>
+      ${toolboxButton(toolbox)}
       ${toggle('rail-chevron', open ? '›' : '‹', 'tabindex="-1" aria-hidden="true"')}`
     this.root.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'nearest' })
   }
@@ -61,7 +62,7 @@ export class Rail extends EventTarget {
    * reader hears what it does too). Fires `missions`, and `chapter` with a
    * chapter's index.
    */
-  renderGuided({ pack, mission, chapters, states, current }) {
+  renderGuided({ pack, mission, chapters, states, current, toolbox = null }) {
     this.guided = true
     const n = mission + 1
     const count = chapters.length
@@ -81,7 +82,8 @@ export class Rail extends EventTarget {
     this.root.innerHTML = `<button type="button" class="rail-toggle${pack.avatar && packIcon.startsWith('<img') ? ' rail-pack-avatar' : ''}" data-rail="missions" title="${esc(pack.title)}" aria-label="${esc(t('guide.packButton', { title: pack.title }))}">${packIcon}</button>
       <button type="button" class="rail-mission" data-rail="missions" title="${esc(m.title)}" aria-label="${esc(t('guide.missionButton', { n, title: m.title }))}">${missionIcon}</button>
       <ol class="rail-steps" aria-label="${esc(t('guide.objectives'))}">${buttons}</ol>
-      <span class="rail-spacer"></span>`
+      <span class="rail-spacer"></span>
+      ${toolboxButton(toolbox)}`
     this.root.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'nearest' })
   }
 
@@ -94,6 +96,7 @@ export class Rail extends EventTarget {
     const chapter = e.target.closest('[data-rail-chapter]')
     if (chapter) return this.dispatchEvent(new CustomEvent('chapter', { detail: Number(chapter.dataset.railChapter) }))
     if (e.target.closest('[data-rail="missions"]')) return this.dispatchEvent(new Event('missions'))
+    if (e.target.closest('[data-rail="toolbox"]')) return this.dispatchEvent(new Event('toolbox'))
     const el = e.target.closest('[data-rail], [data-rail-step]')
     if (!el) return
     if (el.dataset.rail === 'toggle') return this.dispatchEvent(new Event('toggle'))
@@ -102,4 +105,11 @@ export class Rail extends EventTarget {
     if (this.open && this.place && step === this.place.step) return this.dispatchEvent(new Event('toggle'))
     this.dispatchEvent(new CustomEvent('go', { detail: { mission: this.place.mission, step } }))
   }
+}
+
+/** The toolbox's button at the foot of the rail (toolbox.js): `{ have, open }`, the tools the student has; none for a pack with no toolbox. */
+function toolboxButton(toolbox) {
+  if (!toolbox) return ''
+  const label = esc(t('toolbox.button', { n: toolbox.have }))
+  return `<button type="button" class="rail-toolbox" data-rail="toolbox" aria-controls="toolbox-pane" aria-expanded="${!!toolbox.open}" title="${label}" aria-label="${label}"><span aria-hidden="true">🧰</span><span class="rail-toolbox-count" aria-hidden="true">${toolbox.have}</span></button>`
 }
