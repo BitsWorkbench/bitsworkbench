@@ -43,6 +43,16 @@ export function codeOf(chapter, mode) {
   return (mode === 'python' && chapter?.pyCode) || chapter?.code || null
 }
 
+/** 0 to n - 1 in a random order. */
+function shuffled(n) {
+  const order = [...Array(n).keys()]
+  for (let i = n - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[order[i], order[j]] = [order[j], order[i]]
+  }
+  return order
+}
+
 /** A journey's steps in a mode, each knowing its chapter. */
 const stepsIn = (item, mode) => item.chapters.flatMap((c, ci) => c.steps.filter((s) => !s.mode || s.mode === mode).map((s) => ({ ...s, chapter: ci })))
 
@@ -278,6 +288,13 @@ export class Journey extends EventTarget {
     this.hint = false
     this.picked = new Set()
     this.right = new Map() // a paid question's answers the class has judged: place: right?
+    // A question's answers in an order of their own, kept while the step is on show (as a quiz's are),
+    // and when it is drawn again (back from the other mode).
+    const id = this.steps[i]?.id
+    if (fresh || this.orderOf !== id) {
+      this.order = shuffled(this.steps[i]?.answers?.length ?? 0)
+      this.orderOf = id
+    }
     this.effects?.clear()
     this.coach.card(null)
     const s = this.steps[i]
@@ -304,7 +321,11 @@ export class Journey extends EventTarget {
     if (fresh) this.coach.announce(`${t('journey.stepOf', { n: i + 1, m: this.steps.length })}. ${this._plain(s.say)}${!s.do && s.cheer ? ` ${this._plain(s.cheer)}` : ''}`)
     // A block in a category: open it, so the ring lands on the block itself.
     // (Not in Python: its palette's cards cover the code a step may ask to click first; the ring is on the category instead.)
-    if (s.palette && !this.places.resolve(s.point) && !this.places.python?.()) this.places.openPalette(s.palette)
+    if (s.palette && !this.places.resolve(s.point) && !this.places.python?.()) {
+      this.places.openPalette(s.palette)
+      // Where its block goes, again: clear of the category's blocks now they are open.
+      if (s.to) this.places.reveal?.(s.to)
+    }
     if (!s.do) return
     this.effects?.waiting?.(s)
     this.places.sim?.()?.resetTurn?.()
@@ -349,6 +370,7 @@ export class Journey extends EventTarget {
       locate: () => this._locate(s),
       also: () => (s.also ?? []).map((p) => this.places.resolve(p)?.box).filter(Boolean),
       avoid: () => this._keepClear(s),
+      over: () => this.side().sim,
       hints: s.hints?.length ?? 0,
       skippable: !!s.skippable,
       showMe: !!this.effects?.hasHelp?.(s),
@@ -359,14 +381,28 @@ export class Journey extends EventTarget {
 
   /**
    * What the bubble must not cover besides the step's place: where its block
-   * goes (`to`); for a block from the palette with nowhere named, the program,
-   * where it will be dropped, or with no program yet, the open blocks area.
+   * goes (`to`), or while that is out of sight, the room under the program's
+   * last block; for a block from the palette with nowhere named, the room
+   * under the block the step points at (it goes by that one), else the
+   * program, where it will be dropped, or with no program yet, the open
+   * blocks area;
+   * and for a category of the palette, its blocks once it is open.
    */
   _keepClear(s) {
     // Pointing at where the block goes (after a drop elsewhere): that is the place itself, not one to shy from.
     if (this._atSlot) return []
+    // A category opened: the block the student takes is in its flyout, beside the category, where the bubble sits.
+    const category = s.point?.startsWith('palette:')
+    const flyout = category && this.places.flyoutBox?.()
+    const with_ = (boxes) => (flyout ? [...boxes, flyout] : boxes)
     // Where the block goes, and the room it takes under that spot as the hand lets it go.
-    if (s.to) return this.places.boxes(s.to).map((b) => ({ ...b, h: b.h + DROP_ROOM }))
+    const to = s.to ? this.places.boxes(s.to) : []
+    if (to.length) return with_(to.map((b) => ({ ...b, h: b.h + DROP_ROOM })))
+    // Named but out of sight (under the blocks area's edge, or a program not the one the step expects): a block
+    // from the palette goes under the program's last block, so the room there.
+    const fromPalette = category || s.palette || s.point?.startsWith('palette-item:')
+    const last = s.to && fromPalette && this.places.programBlocks().at(-1)?.getSvgRoot()?.getBoundingClientRect()
+    if (last?.width) return with_([{ x: last.left, y: last.bottom - 4, w: Math.max(last.width, 160), h: DROP_ROOM }])
     // A button that opens a panel (the files list): once open, the panel is where the student goes next.
     const control = s.point && this.places.resolve(s.point)?.el
     const panel = control?.getAttribute?.('aria-expanded') === 'true' && document.getElementById(control.getAttribute('aria-controls'))
@@ -374,12 +410,16 @@ export class Journey extends EventTarget {
       const r = panel.getBoundingClientRect()
       if (r.width && r.height) return [{ x: r.left, y: r.top, w: r.width, h: r.height }]
     }
-    if (s.point?.startsWith('palette-item:')) {
+    // A block from the palette, wherever the step points (a category, the block itself, the block it goes by).
+    if (fromPalette) {
+      // Pointing at the block it goes by: the room under that block, so the bubble stays beside it, pointing.
+      const by = !category && !s.point?.startsWith('palette-item:') && this.places.resolve(s.point)?.box
+      if (by) return [{ x: by.x, y: by.y + by.h, w: by.w, h: DROP_ROOM }]
       const program = this.places.boxes('program')
-      if (program.length) return program
+      if (program.length) return with_(program)
       // No program yet: the block goes into the open blocks area, about a third of the way in.
       const a = this.places.blocksArea()
-      return a ? [{ x: a.x + a.w / 3 - 48, y: a.y + a.h / 3 - 48, w: 96, h: 96 }] : []
+      return with_(a ? [{ x: a.x + a.w / 3 - 48, y: a.y + a.h / 3 - 48, w: 96, h: 96 }] : [])
     }
     return []
   }
@@ -421,6 +461,11 @@ export class Journey extends EventTarget {
       this.stage?.(s)
       this.places.reveal?.(s.point)
     }
+    // Where its block goes, gone (a category opened over it): back in sight, now and then, never mid-drag.
+    if (found && s.to && !slot && !this.places.resolve(s.to) && !this.coach?.good && !this.coach?.passing && Date.now() - (this._revealedTo ?? 0) > 1500) {
+      this._revealedTo = Date.now()
+      this.places.reveal?.(s.to)
+    }
     return found
   }
 
@@ -443,6 +488,7 @@ export class Journey extends EventTarget {
       answers: s.answers.map((a, i) => ({ ...a, correct: paid ? this.right.get(i) : !!a.correct, html: this.md(a.a, this.mode) })),
       solved: paid ? this.done.has(s.id) : undefined,
       picked: this.picked,
+      order: this.order,
       over: this.side().sim,
       cheer: s.cheer && this.md(s.cheer, this.mode),
     })

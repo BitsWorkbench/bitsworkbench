@@ -156,13 +156,15 @@ export class Coach extends EventTarget {
    * the place moves), the ring on it, and buttons for help. `also()` gives
    * the boxes of more places to ring with it (both wheels' speeds), the
    * bubble staying by the first; `avoid()` the boxes the bubble must keep
-   * clear of besides the place (where the step's block is dropped); `tip`, a
-   * line of help under the words.
+   * clear of besides the place (where the step's block is dropped); `over()`
+   * the simulator's box, where the bubble goes when no room beside the place
+   * is clear; `tip`, a line of help under the words.
    */
-  step({ index, count, html, locate, also = null, avoid = null, tip = '', hints = 0, hintShown = null, skippable = false, showMe = false, read = false, fresh = true, doneBefore = false }) {
+  step({ index, count, html, locate, also = null, avoid = null, over = null, tip = '', hints = 0, hintShown = null, skippable = false, showMe = false, read = false, fresh = true, doneBefore = false }) {
     this.locate = locate
     this.also = also
     this.avoid = avoid
+    this.over = over
     this.lastBox = null
     this.good = false
     const b = this._open(index, count)
@@ -206,12 +208,14 @@ export class Coach extends EventTarget {
    * A question in the bubble, over the simulator; `picked`, the answers
    * picked. Each answer's `correct` is true, false, or for a paid question
    * not judged yet, undefined (shown waiting); `solved` says when a paid
-   * question is answered (else: once a correct one is picked).
+   * question is answered (else: once a correct one is picked). `order`, the
+   * answers' indexes in the order shown; each answer keeps its own index.
    */
-  ask({ index, count, html, answers, picked, over, cheer, solved = undefined }) {
+  ask({ index, count, html, answers, picked, over, cheer, solved = undefined, order = answers.map((_, i) => i) }) {
     this.locate = () => over && { box: { x: over.x + over.w / 2 - 1, y: over.y + 40, w: 2, h: 2 } }
     this.also = null
     this.avoid = null
+    this.over = null
     // Solved once every right answer is picked: with several, the student finds them all.
     solved ??= answers.some((a) => a.correct === true) && answers.every((a, i) => a.correct !== true || picked.has(i))
     // What the last pick says, while it is not solved: try again, or right and there are more.
@@ -222,7 +226,7 @@ export class Coach extends EventTarget {
     const mark = (a) => (a.correct === true ? 'data-right' : a.correct === false ? 'data-wrong' : 'data-waiting')
     this._body(b, index, `<p class="journey-n">${esc(t('journey.stepOf', { n: index + 1, m: count }))}</p>
       <div class="journey-say">${html}</div>
-      <div class="journey-answers">${answers.map((a, i) => `<button type="button" data-journey="answer" data-value="${i}" ${picked.has(i) ? mark(a) : ''} ${solved ? 'disabled' : ''}>${a.html}</button>`).join('')}</div>
+      <div class="journey-answers">${order.map((i) => [answers[i], i]).map(([a, i]) => `<button type="button" data-journey="answer" data-value="${i}" ${picked.has(i) ? mark(a) : ''} ${solved ? 'disabled' : ''}>${a.html}</button>`).join('')}</div>
       ${!solved && last?.correct === false ? `<p class="journey-again" role="status">${esc(t('journey.wrong'))}</p>` : ''}
       ${!solved && last?.correct === true ? `<p class="journey-more" role="status">${esc(t('journey.more'))}</p>` : ''}
       ${solved ? `<div class="journey-say">${cheer || ''}</div><div class="journey-row"><button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>` : ''}`)
@@ -379,10 +383,16 @@ export class Coach extends EventTarget {
     if (prefer) sides.sort((a, b) => (b[0] === prefer.side) - (a[0] === prefer.side))
     // What the bubble must not cover: the place itself, and what the step keeps clear (where its block goes).
     // (Beside the place the bubble sits 14px off it, its arrow between; around the rest, a fingertip's room.)
-    const keep = [box, ...(this.avoid?.() ?? []).map((k) => grow(k, KEEP_MARGIN))].filter(Boolean)
-    // Beside the place first, the arrow pointing at it; else beside what is kept clear, on its far side
-    // from the place, or in a corner of the screen; those point at nothing.
-    const away = keep.slice(1).flatMap((k) => around(k).map(([, l, tp]) => ['none', l, tp]))
+    // The place and the step's other ringed places come first: covering them hides what the step is about.
+    const mine = [box, ...(box && this.also ? this.also() : [])].filter(Boolean)
+    const kept = (this.avoid?.() ?? []).map((k) => grow(k, KEEP_MARGIN))
+    // Beside the place first, the arrow pointing at it; else over the simulator (on a phone the blocks area
+    // can be too short for room clear of both the place and the drop under it), at its top, middle or
+    // bottom; else beside what is kept clear, on its far side from the place, or in a corner of the screen.
+    // Those point at nothing.
+    const sim = this.over?.()
+    const overSim = sim ? [sim.y + 8, sim.y + (sim.h - H) / 2, sim.y + sim.h - H - 8].map((tp) => ['none', sim.x + (sim.w - w) / 2, tp]) : []
+    const away = kept.flatMap((k) => around(k).map(([, l, tp]) => ['none', l, tp]))
     const corners = [[6, 6], [innerWidth - w - 6, 6], [6, innerHeight - H - 6], [innerWidth - w - 6, innerHeight - H - 6]].map(([l, tp]) => ['none', l, tp])
     const fits = ([, l, tp]) => l >= 6 && tp >= 6 && l + w <= innerWidth - 6 && tp + H <= innerHeight - 6
     const inside = ([side, l, tp]) => [side, Math.max(6, Math.min(l, innerWidth - w - 6)), Math.max(6, Math.min(tp, innerHeight - H - 6))]
@@ -390,13 +400,15 @@ export class Coach extends EventTarget {
     const card = this.$('.journey-card')
     const cr = card.hidden ? null : card.getBoundingClientRect()
     const c = cr && { x: cr.left, y: cr.top, w: cr.width, h: cr.height }
-    // Best: covering nothing kept, then fitting where it was put, then clear of the card, then in order.
+    // Best: covering none of the step's places, then nothing kept, then fitting where it was put, then clear
+    // of the card, then in order.
+    const covers = (me, boxes) => boxes.reduce((sum, k) => sum + overlap(me, k), 0)
     const score = (s, i) => {
       const [, l, tp] = inside(s)
       const me = { x: l, y: tp, w, h: H }
-      return [keep.reduce((sum, k) => sum + overlap(me, k), 0), fits(s) ? 0 : 1, c ? overlap(me, c) : 0, i]
+      return [covers(me, mine), covers(me, kept), fits(s) ? 0 : 1, c ? overlap(me, c) : 0, i]
     }
-    const ranked = [...sides, ...away, ...corners].map((s, i) => ({ s, key: score(s, i) }))
+    const ranked = [...sides, ...overSim, ...away, ...corners].map((s, i) => ({ s, key: score(s, i) }))
     ranked.sort((a, b) => {
       const k = a.key.findIndex((v, j) => v !== b.key[j])
       return k < 0 ? 0 : a.key[k] - b.key[k]

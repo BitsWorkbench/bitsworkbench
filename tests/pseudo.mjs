@@ -259,7 +259,8 @@ const demoSteps = async (view) => {
     }
     // A question: each answer picked in turn, with what each says.
     if (await page.locator('.journey-answers').count()) {
-      for (const pick of await page.$$eval('.journey-answers [data-journey="answer"]', (els) => els.map((b) => b.dataset.value))) {
+      // In the pack's order, not the order shown (shuffled), so each run sweeps the same states.
+      for (const pick of await page.$$eval('.journey-answers [data-journey="answer"]', (els) => els.map((b) => b.dataset.value).sort((a, b) => a - b))) {
         if (!(await page.locator(`.journey-answers [data-value="${pick}"]:not([disabled])`).count())) break
         await page.click(`.journey-answers [data-value="${pick}"]`)
         await sweep(`the demo in ${view}: ${id}, answer ${pick}`)
