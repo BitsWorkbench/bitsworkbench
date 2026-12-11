@@ -55,7 +55,7 @@ await page.evaluate(async (picture) => {
     id: 'read_test', title: 'Read test',
     chapters: [{ title: 'Reading', code: 'from codex import *\n', steps: [
       { id: 'read_test_story', say: 'CodeX has **four** NeoPixels.', cheer: 'Bright ideas ahead!', more: 'Each NeoPixel holds a red, a green and a blue light.', show: { card: 'picture', asset: 'pixel.svg', caption: 'A NeoPixel up close.' } },
-      { id: 'read_test_quiz', ask: 'How many NeoPixels?', answers: [{ a: 'Four', correct: true }, { a: 'Two' }], more: 'Count the corners of the board.' },
+      { id: 'read_test_quiz', ask: 'How many NeoPixels?', answers: [{ a: 'Four', correct: true }, { a: 'Two' }], more: 'Count the corners of the board.', show: { card: 'picture', asset: 'pixel.svg', caption: 'The board, from the top.' } },
       { id: 'read_test_press', say: 'Press **A**.', point: 'run', do: { event: 'never-sent' }, hints: ['Button A is on the left.'], more: 'Buttons A and B sit under the screen.', show: { card: 'picture', asset: 'pixel.svg', caption: 'Button A, on the left.' } },
     ] }],
   }
@@ -90,8 +90,10 @@ await page.click('.journey-bubble [data-journey="next"]')
 await page.waitForFunction(() => /How many/.test(document.querySelector('.journey-bubble')?.textContent ?? ''), null, { timeout: 10000 })
 const quiz = await page.evaluate(() => {
   const more = document.querySelector('.journey-bubble details.journey-more-read')
-  return { moreOpen: more ? more.open : null, moreText: more?.textContent ?? '' }
+  const card = document.querySelector('.journey-card')
+  return { moreOpen: more ? more.open : null, moreText: more?.textContent ?? '', card: card && !card.hidden ? card.textContent : null }
 })
+check(/from the top/.test(quiz.card ?? ''), 'a question shows its picture with it')
 check(quiz.moreOpen === false && /corners/.test(quiz.moreText), 'a question has its `more` too, folded')
 await page.click('.journey-bubble .journey-more-read summary')
 await page.click('.journey-bubble [data-journey="answer"] >> text=Two')

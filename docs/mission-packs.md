@@ -261,8 +261,8 @@ Each step is either something to do or a question:
 | `more` | Markdown: more to read, folded. |
 | `skippable` | `true`: the student may skip it (any step that needs sight, such as turning the camera). |
 | `onward` | `true`: once met, straight on to the next step, with no Next to press (a step that only opens the way to the next, such as opening a category of the palette). Its `cheer` is not shown. A step to read is not met: `onward` means nothing there. |
-| `show` | A card beside the simulator, shown with the step's bubble (a `compare` on a step to do: once met, with the program the student made): `{ "card": "picture", "asset": "...", "caption": "..." }`, `compare` (the program as Python) or `callout`. |
-| `fx` | Effects: `ghost` (while the step waits, the `point` block flies to `to`, with a hand; "Show me" plays it again), and once met `beam <place> > <place>` (a line of light, to each part of a `part:`), `zoom <place>` (a magnifier on the board's screen), `pulse <place>` (each part glows), `morph` (each of the student's blocks lights in turn). Under reduced motion they stand still. |
+| `show` | A card beside the simulator, shown with the step's bubble or question (a `compare` on a step to do: once met, with the program the student made): `{ "card": "picture", "asset": "...", "caption": "..." }`, `compare` (the program as Python) or `callout`. |
+| `fx` | Effects: `ghost` (while the step waits, the `point` block flies to `to`, with a hand; "Show me" plays it again), and once met (a step to read: with it) `beam <place> > <place>` (a line of light, to each part of a `part:`), `zoom <place>` (a magnifier on the board's screen), `pulse <place>` (each part glows), `morph` (each of the student's blocks lights in turn). Under reduced motion they stand still. |
 | `mode` | `blocks` or `python`: a step only that mode plays. |
 
 **Places** name things on screen, never selectors: `run`, `stop`, `pause`, `step` (shown once a

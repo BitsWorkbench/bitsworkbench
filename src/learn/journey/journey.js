@@ -153,6 +153,7 @@ export class Journey extends EventTarget {
       this.paused = true
       this.watcher.stop()
       this.effects?.clear()
+      this.coach.card(null)
       const other = t(mode === 'python' ? 'journey.modeBlocks' : 'journey.modePython')
       this.coach.centre(`<h2 tabindex="-1">${esc(t('journey.pausedTitle'))}</h2><p>${esc(t('journey.paused', { mode: other }))}</p>
         <div class="journey-row"><button type="button" class="btn btn-small" data-journey="switch-back">${esc(t('journey.switchBack', { mode: other }))}</button>
@@ -218,11 +219,11 @@ export class Journey extends EventTarget {
     // And where its block goes, so the student can reach it (on a phone the categories can cover it).
     if (!s.ask && s.to) this.places.reveal?.(s.to)
     this._strip()
-    if (s.ask) return this._ask()
-    this.coach.step({ ...this._view(s), tip: this._panTip(s), fresh })
     // Its card shows with the bubble (a picture is often the help the step needs), all but
     // a compare on a step to do, which shows the program the student made once it is met.
     if (s.show && (!s.do || s.show.card !== 'compare')) this.coach.card(this._card(s.show), this.side().terminal)
+    if (s.ask) return this._ask()
+    this.coach.step({ ...this._view(s), tip: this._panTip(s), fresh })
     // A step to read plays its effects with it: there is nothing to meet first.
     if (!s.do) this.effects?.met?.(s)
     if (fresh) this.coach.announce(`${t('journey.stepOf', { n: i + 1, m: this.steps.length })}. ${this._plain(s.say)}${!s.do && s.cheer ? ` ${this._plain(s.cheer)}` : ''}`)
