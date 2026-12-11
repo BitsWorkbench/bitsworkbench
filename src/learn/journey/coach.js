@@ -60,7 +60,7 @@ export class Coach extends EventTarget {
     this.layer.className = 'journey-layer'
     this.layer.innerHTML = `<div class="journey-ring" aria-hidden="true"></div><div class="journey-also" aria-hidden="true"></div>
       <div class="journey-strip" role="status"></div>
-      <section class="journey-bubble" role="region" aria-label="${esc(t('journey.guide'))}" hidden><span class="journey-arrow" aria-hidden="true"></span>
+      <section class="journey-bubble" role="region" aria-label="${esc(t('journey.guide'))}" tabindex="-1" hidden><span class="journey-arrow" aria-hidden="true"></span>
         <button type="button" class="journey-fold" data-journey="fold" aria-label="${esc(t('journey.hide'))}" title="${esc(t('journey.hide'))}"><span aria-hidden="true">−</span></button>
         <button type="button" class="journey-chip" data-journey="unfold"><span class="journey-chip-n"></span><span class="journey-chip-open">${esc(t('journey.unhide'))}</span></button>
         <div class="journey-body"></div></section>
@@ -75,7 +75,9 @@ export class Coach extends EventTarget {
     })
     this.layer.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.$('.journey-bubble').contains(e.target)) {
+        // Only the fold: not the page's Escape too, which stops a running program.
         e.preventDefault()
+        e.stopPropagation()
         this.dispatchEvent(new CustomEvent('action', { detail: { action: 'fold' } }))
       }
     })
@@ -344,7 +346,9 @@ export class Coach extends EventTarget {
     this.folded = folded
     b.classList.toggle('folded', folded)
     this.follow()
-    b.querySelector(folded ? '.journey-chip' : '.journey-fold').focus({ preventScroll: true })
+    // Unfolded, the bubble itself: on − an Enter (a phone's, the next key) would fold it straight back.
+    // Escape still folds it, and Tab reaches − next.
+    ;(folded ? b.querySelector('.journey-chip') : b).focus({ preventScroll: true })
   }
 
   hide() {
