@@ -130,6 +130,9 @@ console.log('A CodeBot whose park fails anyway')
 {
   const b = await connected({ parkFails: true })
   await until(() => b.manager.state === 'ready', 4000)
+  // The park sent on connecting is answered first: its prompt, arriving
+  // after the flag below is set, would end the park this case stands for.
+  await until(() => !b.manager._parking, 4000)
   // Even a park that raised must not be taken for the student's error, or
   // parked after, which would raise again: a loop that never ends.
   b.manager.link.send('motors.enable(False)\r')
