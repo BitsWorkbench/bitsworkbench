@@ -125,6 +125,21 @@ export class Journey extends EventTarget {
     return true
   }
 
+  /**
+   * Where the student makes a file named `name` while the step on show asks
+   * them to make it (a `file-created` of that name): the journey's folder,
+   * when one of its chapters works in a file of that name, so that chapter
+   * takes the student's file wherever they asked for it. Else null.
+   */
+  fileFor(name) {
+    const s = this.running && !this.paused ? this.steps[this.index] : null
+    const same = (a, b) => typeof a === 'string' && a.split('/').pop().toLowerCase() === b.toLowerCase()
+    const asks = (d) => !!d && (d.event === 'file-created' ? same(d.name, name) : [...(d.all ?? []), ...(d.any ?? [])].some(asks))
+    if (!s || !asks(s.do)) return null
+    const at = this.item.chapters.map((c, i) => fileOf(this.item, i)).find((w) => same(w.file, name))
+    return at ? `${at.folder}/${at.file}` : null
+  }
+
   /** The journey starts in its file, from its first chapter's program. */
   async _begin() {
     if (!(await this.useFile({ ...fileOf(this.item, 0), code: codeOf(this.item.chapters[0], this.mode), ours: startsOf(this.item.chapters[0]), carry: true }))) return false
