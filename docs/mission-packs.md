@@ -104,7 +104,8 @@ same, and the text, the CodeTrek and the palette follow the switch. But some Pyt
 block (a `def` that returns a value, lists and dicts, f-strings, `try`), and stays a grey Python
 block; an objective whose code is mostly grey blocks is Python in disguise. The imports at the
 top of a program never are: the blocks write their own, so a `code` of nothing but
-`from codex import *` opens as no blocks, and an import the grey Python uses goes with it and is
+`from codex import *` opens as an empty **when program starts** block, ready for the first
+block a step drags under it, and an import the grey Python uses goes with it and is
 written in the Python again. So each objective is
 **taught in blocks** or not. Unless its `blocks` field says, BitsWorkbench works it out from the
 program the objective builds toward (its `solution`, else its `code`, else its CodeTrek's

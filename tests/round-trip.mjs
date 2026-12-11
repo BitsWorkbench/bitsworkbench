@@ -758,6 +758,17 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   r = await from('from botcore import *\nmotors.enable(True)\nmotors.run(LEFT, 30)\n')
   check(/^motors\.enable\(True\)$/m.test(r.back), 'a program that turns them on still does')
 
+  // The board's import alone (a mission's first code) is an empty "on start", as a new
+  // blocks file is, so a step has somewhere to drag its first block; its Python is unchanged.
+  await board('codex')
+  r = await from('from codex import *\n')
+  check(r.shape.length === 1 && r.shape[0].type === 'ocb_on_start' && !r.shape[0].inputs?.DO, `from codex import * alone is an empty "when program starts" (${JSON.stringify(r.shape)})`)
+  const fresh = await page.evaluate(() => {
+    window.openCodeBot.workspace.workspace.clear()
+    return window.openCodeBot._blocksPython()
+  })
+  check(r.back === fresh, `and its Python is an empty program's, as before (${JSON.stringify(r.back)})`)
+  await board('codebot')
   // A program of imports only keeps them, in an empty "on start".
   r = await from('import radio\n')
   check(/^import radio$/m.test(r.back), `import radio alone stays (${JSON.stringify(body(r))})`)

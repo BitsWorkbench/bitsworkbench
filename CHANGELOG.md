@@ -7,6 +7,9 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A program of nothing but its board's import (a mission's first code) opens
+  in blocks with an empty **when program starts** block, as a new file does,
+  so the first block has somewhere to go.
 - A CodeBot on USB connects cleanly again. Connecting stopped the robot's own
   program and then turned its motors off with a line its fresh prompt did not
   understand, which raised an error, which turned the motors off again, over

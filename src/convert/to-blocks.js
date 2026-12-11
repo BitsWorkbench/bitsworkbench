@@ -935,8 +935,12 @@ class Context {
     const keeps = Object.keys(kept).length > 0
     let hat = null
     const doc = this.moduleDoc ?? null
+    // A program with no blocks at all (the board's import alone) still has an empty
+    // "on start", as a new blocks file does, so there is somewhere to drag the first block.
+    // A program of notes alone stays notes.
+    const bare = !defs.length && !forever && !this.loose.length
     if (first) hat = { type: 'ocb_on_start', inputs: { DO: { block: first } } }
-    else if ((keeps && !forever) || doc !== null) hat = { type: 'ocb_on_start' }
+    else if ((keeps && !forever) || doc !== null || bare) hat = { type: 'ocb_on_start' }
     if (doc !== null) this.docOn(hat, doc, 'module')
     const last = forever ? copy(forever) : null
     const holder = hat || last
