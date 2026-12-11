@@ -324,7 +324,24 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       return check(false, `a tap on the ${name} dropdown at ${Math.round(p.x)},${Math.round(p.y)} (on ${under}) opens it`)
     }
     await item.scrollIntoViewIfNeeded()
-    await (touch ? item.tap() : item.click())
+    // The coach's bubble can sit over the menu on a phone: a student folds it, then opens the dropdown again.
+    const press = (o) => (touch ? item.tap(o) : item.click(o))
+    if (!(await press({ trial: true, timeout: 1500 }).then(() => true, () => false))) {
+      await page.keyboard.press('Escape')
+      const fold = page.locator('.journey-bubble [data-journey="fold"]')
+      if (await fold.isVisible()) await (touch ? fold.tap() : fold.click())
+      await pause(300)
+      const q = await fieldBox(blockId, name)
+      if (q) await tapAt(q)
+      if (!(await item.waitFor({ timeout: 5000 }).then(() => true, () => false))) return check(false, `the ${name} dropdown opens again after folding the coach`)
+      await item.scrollIntoViewIfNeeded()
+      if (!(await press({ trial: true, timeout: 1500 }).then(() => true, () => false))) {
+        await snap(`dropdown-${name}-covered`)
+        const over = await item.evaluate((e) => { const r = e.getBoundingClientRect(); const o = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return `${o?.tagName}.${o?.getAttribute('class')} in ${o?.closest('[class]')?.parentElement?.className} at ${Math.round(r.x)},${Math.round(r.y)}: ${o?.textContent?.slice(0, 60)}` })
+        return check(false, `the ${label} item of the ${name} dropdown can be pressed (covered by ${over})`)
+      }
+    }
+    await press()
     await pause(300)
     return true
   }
