@@ -287,7 +287,8 @@ simulator's own tools.
 A journey plays in the mode the student starts it in: the mode on show when they press Begin,
 so a switch at the opening card is theirs to make. The program is the same in both, but
 each step's words and places belong to its mode, so switching mid-journey pauses the coach
-until the student switches back.
+until the student switches back, or chooses to carry on in the new mode: the journey then
+takes that mode's steps, from the first one in the same chapter not yet done.
 
 **In Python** the same places point into the Python view, so a step is written once:
 `palette:` is the Python palette's category and `palette-item:` its card; `block:` is the

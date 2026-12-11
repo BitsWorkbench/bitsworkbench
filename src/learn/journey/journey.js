@@ -111,7 +111,8 @@ export class Journey extends EventTarget {
     this.running = true
     if (chapter !== null) {
       const first = this.steps.findIndex((s) => s.chapter === chapter)
-      this.steps.filter((s) => s.chapter >= chapter).forEach((s) => this.done.delete(s.id))
+      // In both modes: a student who carried on in the other has its steps done too.
+      item.chapters.slice(chapter).forEach((c) => c.steps.forEach((s) => this.done.delete(s.id)))
       this.done.delete(FINISHED)
       await this._save()
       this._go(first)
@@ -158,7 +159,10 @@ export class Journey extends EventTarget {
     this.running = false
   }
 
-  /** The student switched mode: pause the journey until they switch back. */
+  /**
+   * The student switched mode: pause the journey, which carries on when they
+   * switch back, or in the new mode when they choose to.
+   */
   setMode(mode) {
     if (!this.running) return
     // At the opening, nothing begun: the journey is the student's in the mode they pick.
@@ -169,17 +173,65 @@ export class Journey extends EventTarget {
     }
     if (mode !== this.mode && !this.paused) {
       this.paused = true
+      this.pausedIn = mode
       this.watcher.stop()
       this.effects?.clear()
       this.coach.card(null)
-      const other = t(mode === 'python' ? 'journey.modeBlocks' : 'journey.modePython')
-      this.coach.centre(`<h2 tabindex="-1">${esc(t('journey.pausedTitle'))}</h2><p>${esc(t('journey.paused', { mode: other }))}</p>
-        <div class="journey-row"><button type="button" class="btn btn-small" data-journey="switch-back">${esc(t('journey.switchBack', { mode: other }))}</button>
+      const name = (m) => t(m === 'python' ? 'journey.modePython' : 'journey.modeBlocks')
+      this.coach.centre(`<h2 tabindex="-1">${esc(t('journey.pausedTitle'))}</h2><p>${esc(t('journey.paused', { mode: name(this.mode) }))}</p>
+        <div class="journey-row"><button type="button" class="btn btn-small" data-journey="switch-back">${esc(t('journey.switchBack', { mode: name(this.mode) }))}</button>
+        <button type="button" class="btn btn-small" data-journey="carry-on">${esc(t('journey.carryOnIn', { mode: name(mode) }))}</button>
         <button type="button" class="btn-plain journey-link" data-journey="exit">${esc(t('journey.exit'))}</button></div>`, () => this.side().sim)
     } else if (mode === this.mode && this.paused) {
       this.paused = false
       this._go(this.index, { fresh: false })
     }
+  }
+
+  /**
+   * Paused in the other mode, the student carries on in it: the journey's
+   * steps become that mode's, from the first in the same chapter not yet done
+   * (the program is the same either way). At the finish it stays there. A
+   * chapter the student finished in the old mode counts as finished in this
+   * one too (its steps of this mode only are marked done), so the journey
+   * carries on here when it opens again.
+   */
+  async _carryOn() {
+    if (!this.paused) return
+    const finished = this.index >= this.steps.length
+    const chapter = this.chapter
+    const was = { mode: this.mode, steps: this.steps }
+    this.mode = this.pausedIn
+    this.steps = stepsIn(this.item, this.mode)
+    const next = finished ? -1 : this.steps.findIndex((s) => s.chapter >= chapter && !this.done.has(s.id))
+    const to = next === -1 ? this.steps.length : next
+    // Into a later chapter: its own file or program, as Next takes the student there.
+    if (to < this.steps.length && this.steps[to].chapter !== chapter && !(await this._enterChapter(this.steps[to].chapter, chapter))) {
+      // The student chose neither: still paused, as before.
+      Object.assign(this, was)
+      return
+    }
+    const finishedIn = (c) => was.steps.every((s) => s.chapter !== c || this.done.has(s.id))
+    this.steps.filter((s) => s.mode === this.mode && (finished || s.chapter < chapter) && finishedIn(s.chapter)).forEach((s) => this.done.add(s.id))
+    await this._save()
+    this.paused = false
+    this._go(to)
+  }
+
+  /**
+   * Into chapter `i` from chapter `from` (the one before, as Next goes): a
+   * chapter with a file of its own, or a `fresh` one, starts from its own
+   * program there (the student's file as they left it, when reached before),
+   * and one in another file than `from`'s opens it. False when the student,
+   * asked about the file, chose neither.
+   */
+  async _enterChapter(i, from = i - 1) {
+    const c = this.item.chapters[i]
+    const same = (a, b) => a.folder === b.folder && a.file === b.file
+    if (!c.file && !c.fresh && same(fileOf(this.item, i), fileOf(this.item, from))) return true
+    const reached = this.steps.some((x) => x.chapter === i && this.done.has(x.id))
+    const code = c.fresh && !reached ? codeOf(c, this.mode) : null
+    return this.useFile({ ...fileOf(this.item, i), code, ours: startsOf(c), carry: true })
   }
 
   /** The chapter the step on show belongs to (0 at the opening, the last at the finish). */
@@ -469,17 +521,8 @@ export class Journey extends EventTarget {
           this.done.add(read.id)
           await this._save()
         }
-        // Into a chapter with a file of its own, or a `fresh` one: it starts from its own program there.
         const s = this.steps[this.index + 1]
-        const from = this.steps[this.index]?.chapter
-        const c = s && s.chapter !== from && this.item.chapters[s.chapter]
-        if (c && (c.file || c.fresh)) {
-          const there = fileOf(this.item, s.chapter)
-          // Reached before (a student going over it again): their file as they left it.
-          const reached = this.steps.some((x) => x.chapter === s.chapter && this.done.has(x.id))
-          const code = c.fresh && !reached ? codeOf(c, this.mode) : null
-          if (!(await this.useFile({ ...there, code, ours: startsOf(c), carry: true }))) return
-        }
+        if (s && s.chapter !== this.steps[this.index]?.chapter && !(await this._enterChapter(s.chapter))) return
         return this._go(this.index + 1)
       }
       case 'skip':
@@ -519,6 +562,8 @@ export class Journey extends EventTarget {
         return this.coach.fold(false)
       case 'switch-back':
         return this.dispatchEvent(new CustomEvent('switch-mode', { detail: this.mode }))
+      case 'carry-on':
+        return this._carryOn()
       case 'exit':
         this.stop()
         return this.dispatchEvent(new CustomEvent('exit'))
