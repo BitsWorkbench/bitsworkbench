@@ -107,9 +107,32 @@ told.lit = await lit()
 check(told.paused && told.lit === 4, `stepped to the last light, paused (${JSON.stringify({ paused: told.paused, lit: told.lit })})`)
 check(/\b4 of 4 NeoPixels lit/.test(told.desc), `the board's description says what it shows now (${told.desc})`)
 
+// Paused, then another board picked: a new run there starts as running, never shown paused.
+await page.evaluate((code) => { window.openCodeBot.pythonEditor.value = code }, LOOP)
+await page.evaluate(() => window.openCodeBot._stop?.())
+await page.waitForFunction(() => window.openCodeBot.device.state !== 'running', null, { timeout: 10000 })
+await page.click('#btn-run')
+await page.waitForFunction(() => window.openCodeBot.device.state === 'running', null, { timeout: 20000 })
+await page.evaluate(() => window.openCodeBot.device.sim.pause())
+await page.waitForFunction(() => window.openCodeBot.device.sim.paused, null, { timeout: 10000 })
+await page.evaluate(() => window.openCodeBot._pickTarget('codebot'))
+await page.waitForFunction(() => window.openCodeBot.device.targetId === 'codebot' && window.openCodeBot.device.state === 'ready', null, { timeout: 30000 })
+await page.evaluate(() => {
+  window.openCodeBot.pythonEditor.value = 'import time\nprint("again")\nwhile True:\n    time.sleep(0.05)\n'
+  // Every word the chip shows from here on.
+  const chip = document.getElementById('status-chip')
+  window.__said = []
+  new MutationObserver(() => window.__said.push(chip.textContent.trim())).observe(chip, { childList: true, characterData: true, subtree: true })
+})
+await page.click('#btn-run')
+await page.waitForFunction(() => /again/.test(window.openCodeBot.terminal.text()), null, { timeout: 30000 })
+const said = await page.evaluate(() => window.__said)
+check(said.includes('Running') && !said.includes('Paused'), `paused, another board picked, a new run there is never shown paused (${said.join(', ')})`)
+
 await browser.close()
 if (problems.length) {
   console.log(`\npaused-status: ${problems.length} problem(s)`)
+  for (const p of problems) console.log(`  - ${p}`)
   process.exit(1)
 }
 console.log('\npaused-status: all good')
