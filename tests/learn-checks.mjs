@@ -103,6 +103,13 @@ check('pixel: dark green, dimmed, is not green', !met({ pixel: 0, color: 'GREEN'
 check('pixel: a color as [r, g, b]', met({ pixel: 1, color: [255, 20, 147] }, shown('1:255,20,147')))
 check('pixel: on a board over USB, which cannot be seen, any run meets it', met({ pixel: 0, color: 'GREEN' }, shown('*')))
 check('pixel: nothing shown, not met', !met({ pixel: 0, color: 'GREEN' }, seen('')))
+const commented = (program) => met({ comment: 'display.show(...)' }, seen(program))
+check('comment: a comment with words just above the statement', commented('from codex import *\n# Show the music picture.\ndisplay.show(pics.MUSIC)\n'))
+check('comment: or at the end of its line', commented('display.show(pics.MUSIC)  # the music picture\n'))
+check('comment: or among the comment lines just above it', commented('# Show the\n# music picture.\ndisplay.show(pics.MUSIC)\n') && commented('# Show it.\n#\ndisplay.show(pics.MUSIC)\n'))
+check('comment: an empty comment (Add Comment, nothing typed) is none', !commented('#\ndisplay.show(pics.MUSIC)\n') && !commented('#   \ndisplay.show(pics.MUSIC)\n') && !commented('display.show(pics.MUSIC)  #\n'))
+check('comment: one above another statement, or the line before, is not its', !commented('# Wait.\ntime.sleep(1)\ndisplay.show(pics.MUSIC)\n') && !commented('# Wait.\n\ndisplay.show(pics.MUSIC)\n'))
+check('comment: none on the statement, not met', !commented('display.show(pics.MUSIC)\n') && !commented('# no show here\n'))
 check('all and any', met({ all: [{ has: 'x = 1' }, { any: [{ event: 'stepped' }, { runs: true }] }] }, seen('x = 1\n', { runs: [{ ok: true, seconds: 1 }] })))
 
 console.log('Regular expressions a pack may not use')

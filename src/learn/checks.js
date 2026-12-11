@@ -7,7 +7,7 @@
  * output and the clicked parts have matched (the caller tests those, time-boxed:
  * see regex.js).
  */
-import { tree } from '../convert/tree.js'
+import { lineAt, tree } from '../convert/tree.js'
 
 /** The single statement a pattern is, parsed once. */
 const patterns = new Map()
@@ -20,10 +20,13 @@ function patternOf(source) {
   return patterns.get(source)
 }
 
-/** The program, parsed once per text. */
-let parsed = { source: null, root: null }
+/** The program, parsed once per text: its tree, and its comments. */
+let parsed = { source: null, root: null, comments: [] }
 function programOf(source) {
-  if (parsed.source !== source) parsed = { source, root: tree(source).root }
+  if (parsed.source !== source) {
+    const { root, comments } = tree(source)
+    parsed = { source, root, comments }
+  }
   return parsed.root
 }
 
@@ -52,7 +55,31 @@ export function met(check, seen) {
   if ('event' in check) return seen.events.some((e) => e.name === check.event && (check.name === undefined || e.detail === check.name))
   if ('pick' in check) return seen.picked.has(check.pick)
   if ('pixel' in check) return pixelShown(check, seen.shown)
+  if ('comment' in check) return commented(check.comment, seen.program)
   return false
+}
+
+/**
+ * Has a statement matching `pattern` a comment with words in it: at the end
+ * of its first line, or among the comment lines just above it (where a
+ * block's comment is written)? An empty comment (Add Comment, nothing typed:
+ * `#`) is none.
+ */
+function commented(pattern, source) {
+  const nodes = find(source, pattern)
+  if (!nodes.length) return false
+  const { comments } = parsed
+  const words = (c) => !!c?.text.trim()
+  return nodes.some((n) => {
+    const first = lineAt(source, n.from)
+    if (comments.some((c) => c.line === first && !c.ownLine && words(c))) return true
+    for (let line = first - 1; line >= 1; line--) {
+      const c = comments.find((c) => c.line === line && c.ownLine)
+      if (!c) return false
+      if (words(c)) return true
+    }
+    return false
+  })
 }
 
 /** The boards' named colors (their colors.py), for a `pixel` check. */
