@@ -85,7 +85,7 @@ const met = () => page.evaluate(() => window.openCodeBot.learn.journey.done.has(
 
 await run('from codex import *\nimport time\n\npixels.set(0, RED)\npixels.set(1, GREEN)\ntime.sleep(0.5)\n')
 check(!(await met()), 'pixel 0 red and pixel 1 green do not meet "pixel 0 green"')
-await run('from codex import *\nimport time\n\npixels.set(0, BLACK)\npixels.set(1, BLACK)\npixels.set(0, (0, 40, 0))\ntime.sleep(0.5)\n')
+await run('from codex import *\nimport time\n\npixels.set(0, BLACK)\npixels.set(1, BLACK)\npixels.set(0, GREEN, brightness=20)\ntime.sleep(0.5)\n')
 check(await met(), 'pixel 0 green, dimmed, meets it')
 
 await browser.close()

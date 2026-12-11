@@ -621,10 +621,18 @@ const CHECKS = {
   }),
   pick: (c) => ({ pick: c.regex }),
   pixel: (c) => ({
-    pixel: c.whole,
-    color: (v, at) => (typeof v === 'string' ? c.oneOf(v, at, Object.keys(COLORS))
-      : Array.isArray(v) && v.length === 3 && v.every((x) => Number.isInteger(x) && x >= 0 && x <= 255) ? null
-        : c.problem(at, 'should be a color name or [r, g, b]')),
+    // CodeX has pixels 0 to 3, CodeAIR 0 to 7.
+    pixel: (v, at) => {
+      c.whole(v, at)
+      if (v > 7) c.problem(at, 'no board has a pixel past 7')
+    },
+    color: (v, at) => {
+      const rgb = typeof v === 'string' ? COLORS[v] : v
+      if (typeof v === 'string' && !rgb) return c.oneOf(v, at, Object.keys(COLORS))
+      if (!Array.isArray(rgb) || rgb.length !== 3 || !rgb.every((x) => Number.isInteger(x) && x >= 0 && x <= 255)) return c.problem(at, 'should be a color name or [r, g, b]')
+      // Every board's pixels start off, so every run would meet it.
+      return Math.max(...rgb) ? null : c.problem(at, 'black (off) cannot be checked: a board\'s pixels start off')
+    },
   }),
 }
 

@@ -137,6 +137,8 @@ const mistakes = [
   ['a pattern that does not parse', 'goals[0].check.has: Python does not parse', (p) => ((p.missions[0].flow[0].goals[0].check = { has: 'leds.user(' }), p)],
   ['two kinds in one check', 'should be one check of', (p) => ((p.missions[0].flow[0].goals[0].check = { has: 'x', prints: 'y' }), p)],
   ['a pixel check with a color no board names', 'goals[0].check.color: should be one of', (p) => ((p.missions[0].flow[0].goals[0].check = { pixel: 0, color: 'TEAL' }), p)],
+  ['a pixel check for black', 'goals[0].check.color: black (off) cannot be checked', (p) => ((p.missions[0].flow[0].goals[0].check = { pixel: 0, color: 'BLACK' }), p)],
+  ['a pixel no board has', 'goals[0].check.pixel: no board has a pixel past 7', (p) => ((p.missions[0].flow[0].goals[0].check = { pixel: 9, color: 'RED' }), p)],
   ['a pixel check with a color out of range', 'goals[0].check.color: should be a color name or [r, g, b]', (p) => ((p.missions[0].flow[0].goals[0].check = { pixel: 0, color: [0, 300, 0] }), p)],
   ['a field of another check kind', 'goals[0].check.seconds: not a field', (p) => ((p.missions[0].flow[0].goals[0].check = { has: 'x', seconds: 1 }), p)],
   ['a bad regular expression', 'is not a regular expression', (p) => ((p.missions[0].flow[0].goals[0].check = { prints: '(' }), p)],

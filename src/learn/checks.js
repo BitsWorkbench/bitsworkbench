@@ -64,28 +64,34 @@ export const COLORS = {
 }
 
 /**
+ * The dimmest a pixel can be and still show a color a check can name: below
+ * it, a color's smaller channels round down to the next color's (a dark
+ * green that dim is green; a white that dim is red).
+ */
+export const PIXEL_DIMMEST = 12
+
+/**
  * Did a run show pixel `check.pixel` in `check.color` (a name of COLORS, or
  * [r, g, b])? `shown`: the "n:r,g,b" each pixel showed while a program ran,
  * with "*" once a run on a board over USB, which meets any. A color dimmed
- * (scale_rgb, the same color less bright) is that color; black only black.
+ * (scale_rgb, the same color less bright) is that color, down to
+ * PIXEL_DIMMEST. Black is no color to check: a board's pixels start off.
  */
 function pixelShown(check, shown) {
   if (!shown) return false
   if (shown.has('*')) return true
   const want = typeof check.color === 'string' ? COLORS[check.color] : check.color
-  if (!want) return false
-  const top = Math.max(...want)
+  const top = want ? Math.max(...want) : 0
+  if (!top) return false
   for (const key of shown) {
     const [n, rgb] = key.split(':')
     if (Number(n) !== check.pixel) continue
     const got = rgb.split(',').map(Number)
-    if (top === 0) {
-      if (got.every((v) => v === 0)) return true
-      continue
-    }
+    const bright = Math.max(...got)
+    if (bright < PIXEL_DIMMEST) continue
     // The same color at some brightness: each channel the same share of the brightest, within rounding.
-    const k = Math.max(...got) / top
-    if (k > 0 && got.every((v, i) => Math.abs(v - want[i] * k) <= 2)) return true
+    const k = bright / top
+    if (got.every((v, i) => Math.abs(v - want[i] * k) <= 2)) return true
   }
   return false
 }
