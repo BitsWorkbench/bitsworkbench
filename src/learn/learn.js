@@ -79,7 +79,9 @@ export class Learn {
     /**
      * The class, for a class pack's paid missions (classroom.js), or null:
      * `judge(pack, mission, body)` sends a check (false when it cannot),
-     * `open(pack, mission)` tries again for a locked mission.
+     * `open(pack, mission)` tries again for a locked mission, `on(pack,
+     * mission)` says which paid mission is on show (null, null: none), so
+     * the student keeps their seat of its pack while it is.
      */
     this.paid = null
     const offered = new WeakMap() // objective: taught in blocks? Packs do not change once read.
@@ -525,6 +527,15 @@ export class Learn {
     this.journey.watcher.event(name, detail)
   }
 
+  /** Tell the class which paid mission is on show, if one is (a locked one is not yet). */
+  seat() {
+    const pack = this.isOpen ? this.tutorial.pack : null
+    const place = pack ? this.tutorial.place : null
+    const mission = place ? pack.missions[place.mission] : null
+    const paid = mission?.paid && !mission.locked
+    this.paid?.on?.(paid ? pack.id : null, paid ? mission.id : null)
+  }
+
   /** Watch the objective on show, if one is, starting from the goals met before. */
   async _watch() {
     const pack = this.tutorial.pack
@@ -536,6 +547,7 @@ export class Learn {
     const place = this.isOpen && pack ? this.tutorial.place : null
     const mission = place ? pack.missions[place.mission] : null
     this.onPalette(mission ? missionPalette(pack, mission, objective || null) : null)
+    this.seat()
     if (this.journey.running && this.journey.item !== objective) this.journey.stop()
     if (objective?.type === 'journey') {
       this.tutorial.journeyProgress = await this.library.goals(pack.id, objective.id)
@@ -621,6 +633,8 @@ export class Learn {
     const was = place && this.tutorial.pack.missions[place.mission]
     this.tutorial.finished = await this.library.finished(pack)
     this.tutorial.show(pack, place)
+    // The mission on show may be the one that came: its seat is kept from now.
+    this.seat()
     // A guided mission the student was waiting for begins now it is here.
     if (this.guided && was?.locked && !pack.missions[place.mission]?.locked) return this._beginMission(place.mission)
     const w = this.watching

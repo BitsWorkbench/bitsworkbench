@@ -59,6 +59,7 @@ const SUITE = [
   ['learn-journey', 187],
   ['learn-guided', 63],
   ['journey-started', 40],
+  ['journey-card', 60],
   ['learn-demo', 243],
   ['round-trip', 7],
   ['start-imports', 8],

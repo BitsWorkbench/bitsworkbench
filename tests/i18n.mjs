@@ -8,6 +8,8 @@ import path from 'node:path'
 import assert from 'node:assert/strict'
 import { t, listOf, pseudo, LANGUAGES } from '../src/i18n/index.js'
 import en from '../src/i18n/en.js'
+import es from '../src/i18n/es.js'
+import { KINDS } from '../src/sim/kinds.js'
 
 let failed = 0
 function test(name, fn) {
@@ -155,6 +157,15 @@ for (const lang of LANGUAGES.filter((l) => l !== 'en')) {
     assert.deepEqual(Object.keys(table).filter((k) => JSON.stringify(table[k]).includes('\u2014')), [])
   })
 }
+
+test('the sound file block names a sound the simulated CodeX has, and says it has them', () => {
+  for (const table of [en, es]) {
+    const tip = table['block.codex_mp3.tooltip']
+    const named = tip.match(/sounds\/(\w+)/)?.[1]
+    assert.ok(KINDS.codex.sounds.includes(named), `${named} is one of the simulated CodeX's sounds`)
+    assert.doesNotMatch(tip, /no sound files|no tiene archivos/)
+  }
+})
 
 test('the pseudo-language accents letters and keeps what the code fills in', () => {
   assert.equal(pseudo('Saved {file}.'), '⟦Šåṽéð {file}.⟧')
