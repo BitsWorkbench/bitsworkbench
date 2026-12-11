@@ -83,7 +83,7 @@ export default {
   'status.offline': 'Not connected',
   'status.connecting': 'Connecting',
   'status.ready': 'Ready',
-  'status.stepAgain': 'The program has finished. Press Step again to start it over.',
+  'status.stepAgain': 'Program finished. Step again to restart.',
   'status.loading': 'Sending',
   'status.running': 'Running',
   'status.paused': 'Paused',

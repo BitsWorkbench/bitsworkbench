@@ -4,9 +4,10 @@
  * In the simulator, with CodeX, a two-line program stepped from rest:
  *
  *   - stepped to its end, it is over (Run and Step are back);
- *   - one Step more says it has finished and that Step again starts it over,
+ *   - one Step more says it has finished and that Step again restarts it,
  *     and runs nothing;
  *   - that Step again starts it, paused at its first line;
+ *   - stepped to its end and then changed, Step starts it at once;
  *   - Run after a stepped end runs it straight away.
  *
  * Run it after `npm run build`.
@@ -78,11 +79,21 @@ await page.click('#btn-step')
 await page.waitForTimeout(1500)
 at = await state()
 check(at.state === 'ready' && !at.paused && at.firsts === 1, `one Step more runs nothing (${JSON.stringify(at)})`)
-check(/Step again to start it over/.test(at.msg), `and says Step again starts it over (${at.msg})`)
+check(/Step again to restart/.test(at.msg), `and says Step again restarts it (${at.msg})`)
 await page.click('#btn-step')
 await page.waitForFunction(() => window.openCodeBot.device.sim.paused, null, { timeout: 20000 }).catch(() => {})
 at = await state()
 check(at.state === 'running' && at.paused, `Step again starts it, paused at its first line (${JSON.stringify(at)})`)
+await page.evaluate(() => window.openCodeBot._stop())
+await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 10000 })
+
+// Stepped to its end, then changed: Step starts it at once.
+await stepToEnd()
+await page.evaluate((code) => { window.openCodeBot.pythonEditor.value = code }, PROGRAM.replace('second', 'third'))
+await page.click('#btn-step')
+await page.waitForFunction(() => window.openCodeBot.device.sim.paused, null, { timeout: 20000 }).catch(() => {})
+at = await state()
+check(at.state === 'running' && at.paused, `stepped to its end and then changed, Step starts it at once (${JSON.stringify(at)})`)
 await page.evaluate(() => window.openCodeBot._stop())
 await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 10000 })
 

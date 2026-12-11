@@ -290,6 +290,8 @@ export class App {
     device.addEventListener('device', (e) => {
       // Another board, or a new simulator: what was copied before may not be there.
       this.copiedFiles = new CopiedFiles()
+      // Nor is a program stepped to its end there: Step starts one.
+      this._steppedToEnd = false
       const { targetId, target, firmware } = e.detail
       if (targetId && target?.supported) {
         this._adoptConnectedTarget(targetId)
@@ -1327,6 +1329,8 @@ export class App {
     // The MicroPython / CircuitPython board opens any serial port; the others only theirs.
     this.device.board.setPick?.(this.workspace.targetId)
     this.workspace.addEventListener('change', () => {
+      // A program changed is not the one a Step ran to its end: Step starts it.
+      this._steppedToEnd = false
       this.device.board.setPick?.(this.workspace.targetId)
       this._refreshHint()
       // Another board, another palette (rebuilt only when the board changed).
