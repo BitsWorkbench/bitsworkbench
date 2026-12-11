@@ -250,6 +250,30 @@ await test('a tight loop costs simulated time', async () => {
   assert.ok(n > 5000 && n < 500000, `${n} iterations in a simulated second`)
 })
 
+// A loop's test is compiled at its top (sim/runtime/py.patch), for stepping by
+// line, and the device tests at the bottom: a round of it costs one branch all
+// the same (5 us; the VM charges 1000 at a time), so 10000 rounds about 50 ms,
+// not twice that.
+await test('a round of a while or range loop costs one branch, as on the device', async () => {
+  const r = await runHeadless({ source: `import time
+def took(t):
+    return (time.monotonic_ns() - t) // 1000000
+t = time.monotonic_ns()
+i = 0
+while i < 10000:
+    i += 1
+a = took(t)
+t = time.monotonic_ns()
+for j in range(10000):
+    pass
+b = took(t)
+print(a, b)` })
+  assert.equal(r.error, undefined, r.output)
+  const [w, f] = r.output.trim().split(/\s+/).map(Number)
+  assert.ok(w >= 45 && w <= 60, `${w} ms for 10000 rounds of a while loop`)
+  assert.ok(f >= 45 && f <= 60, `${f} ms for 10000 rounds of a range loop`)
+})
+
 await test('an error gives the device traceback, with the line', async () => {
   const r = await runHeadless({ source: 'print("hi")\nx = [1]\nprint(x[3])' })
   assert.equal(r.ok, false)
