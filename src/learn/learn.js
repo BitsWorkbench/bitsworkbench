@@ -515,10 +515,10 @@ export class Learn {
     this.journey.watcher.programChanged()
   }
 
-  /** The student clicked a part of the simulated board (docs/mission-packs.md, `pick`). */
-  pick(part) {
-    this.watcher.pick(part)
-    this.journey.watcher.pick(part)
+  /** The student clicked the simulated board: the parts it names (docs/mission-packs.md, `pick`). */
+  pick(parts) {
+    this.watcher.pick(parts)
+    this.journey.watcher.pick(parts)
   }
 
   /** A button of the simulated board pressed while a program runs (docs/mission-packs.md, `runs` with `pressed`). */

@@ -71,6 +71,17 @@ export class CodeBotFigure {
     return best ?? this.parts?.at(raycaster) ?? null
   }
 
+  // What partAt names, each with its box (parts.js pickables): an LED's is
+  // the 6 mm cube about its centre, in the world.
+  pickables() {
+    const leds = Object.entries(this.leds).flatMap(([group, list]) => list.map((led, n) => ({
+      name: `LED_${group}_${n}`,
+      box: new THREE.Box3().setFromCenterAndSize(led.mesh.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(0.006, 0.006, 0.006)),
+      space: null,
+    })))
+    return [...leds, ...(this.parts?.pickables() ?? [])]
+  }
+
   // env: studio light for the metal to reflect (view.js)
   async load(loader, base, env) {
     const [body, wheel, parts] = await Promise.all([

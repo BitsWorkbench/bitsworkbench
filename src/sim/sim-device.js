@@ -97,8 +97,9 @@ export class SimDevice extends EventTarget {
     this.speaker = new Speaker()
     this._roomMusic(room)
 
-    // A click on the board names a part: the `pick` event, { detail: name }.
-    const onPick = (name) => this.dispatchEvent(new CustomEvent('pick', { detail: name }))
+    // A click on the board names parts: the `pick` event, { detail: names },
+    // the part under it first (view.js partsAt).
+    const onPick = (names) => this.dispatchEvent(new CustomEvent('pick', { detail: names }))
     try {
       await this._openView(kind, room, assetsBase, onPick)
     } catch (err) {

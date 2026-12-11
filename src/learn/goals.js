@@ -152,13 +152,18 @@ export class GoalWatcher extends EventTarget {
     this._check()
   }
 
-  /** The student clicked a part of the simulated board. */
-  async pick(part) {
+  /**
+   * The student clicked the simulated board: the part under the click, or
+   * its names, that part's first, then the small part within a fingertip
+   * (view.js partsAt). A pick check is met by either.
+   */
+  async pick(parts) {
+    const names = [].concat(parts).map(String)
     if (this.remote && this.seen) {
-      keep(this.seen.parts, String(part))
+      for (const name of names) keep(this.seen.parts, name)
       this._remoteSoon()
     }
-    await this._match('pick', part, this.seen?.picked)
+    for (const name of names) await this._match('pick', name, this.seen?.picked)
   }
 
   /**

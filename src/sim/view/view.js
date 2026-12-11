@@ -16,6 +16,7 @@ import { UPRIGHT } from '../world/codex.js'
 import { worldAxes } from './axes.js'
 import { t } from '../../i18n/index.js'
 import { courseMesh } from './course-mesh.js'
+import { withinReach } from './parts.js'
 import { CameraRig } from './camera-rig.js'
 import { Handles } from './handles.js'
 import { PRESETS, AutoRealism, guessLevel, gpuName } from './realism.js'
@@ -24,6 +25,10 @@ import * as tuner from './led-tuner.js'
 import { simAssetUrl } from '../asset-url.js'
 
 const FIGURES = { codebot: CodeBotFigure, codeair: CodeAIRFigure, codex: CodeXFigure }
+// Is an object drawn: it and every parent visible (a key's press target and the axes are not the board's surface).
+const drawn = (o) => { for (let n = o; n; n = n.parent) if (!n.visible) return false; return true }
+// How many of the small parts within a tap's reach are tried, nearest first, for one the board shows there (partsAt).
+const MAX_REACH_RAYS = 3
 const SKY = 0xdfe8ef
 // The showroom's sky: a panorama in sim-assets/ (equirectangular, its
 // source in sim/assets/showroom/, sim/tools/showroom-sky.mjs), or null for
@@ -53,7 +58,8 @@ export class SimView {
   // Shift with Page Up and Page Down (Z), 15 degrees a press; Home stands it
   // upright again. A turn not asked for by setAngles tells the page with a
   // `boardorient` event from the view's host (detail: its angles).
-  // `onPick(name)`: a click on a board names the part it lands on (parts.js).
+  // `onPick(names)`: a click on a board names the part it lands on, then
+  // the small part within a fingertip of it, if any (partsAt).
   // `onOrbit()`: the student has turned the camera 45 degrees, by drag or
   // key, in all since the last time (a mission's `orbit` event).
   // `hand`, for a board a hand can take (CodeAIR): { hold(pose), release(),
@@ -518,28 +524,99 @@ export class SimView {
   // Each matching part's own box on the page, in model order (a journey's
   // effect lights each NeoPixel): [{ name, x, y, w, h }], those on screen.
   partBoxes(re) {
-    const r = this.renderer.domElement.getBoundingClientRect()
     const out = []
     for (const f of this.figures.values()) {
-      const parts = f.parts
-      if (!parts) continue
-      parts.model.updateWorldMatrix(true, false)
-      for (const { name, box } of parts.boxes) {
-        if (!re.test(name)) continue
-        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
-        for (let i = 0; i < 8; i++) {
-          const p = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z)
-          parts.model.localToWorld(p).project(this.camera)
-          const px = r.left + ((p.x + 1) / 2) * r.width
-          const py = r.top + ((1 - p.y) / 2) * r.height
-          x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py)
-        }
-        // Clipped to the canvas: a part off screen is pointed at where it leaves it.
-        x0 = Math.max(x0, r.left); y0 = Math.max(y0, r.top); x1 = Math.min(x1, r.right); y1 = Math.min(y1, r.bottom)
-        if (x1 > x0 && y1 > y0) out.push({ name, x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
+      if (!f.parts) continue
+      for (const p of f.parts.pickables()) {
+        if (!re.test(p.name)) continue
+        const b = this._onPage(p)
+        if (b) out.push(b)
       }
     }
     return out
+  }
+
+  // A part's box ({ name, box, space }: the box in the coordinates of `space`,
+  // or the world's when null) on the page: { name, x, y, w, h }, clipped to the
+  // canvas (a part off screen is pointed at where it leaves it), or null.
+  _onPage({ name, box, space }) {
+    const r = this.renderer.domElement.getBoundingClientRect()
+    space?.updateWorldMatrix(true, false)
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    for (let i = 0; i < 8; i++) {
+      const p = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z)
+      if (space) space.localToWorld(p)
+      p.project(this.camera)
+      const px = r.left + ((p.x + 1) / 2) * r.width
+      const py = r.top + ((1 - p.y) / 2) * r.height
+      x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py)
+    }
+    x0 = Math.max(x0, r.left); y0 = Math.max(y0, r.top); x1 = Math.min(x1, r.right); y1 = Math.min(y1, r.bottom)
+    return x1 > x0 && y1 > y0 ? { name, x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null
+  }
+
+  // How far the camera is from the nearest point of a part's box (as _onPage takes it), in the world.
+  _nearestDistance({ box, space }) {
+    const world = space ? box.clone().applyMatrix4(space.matrixWorld) : box
+    return world.distanceToPoint(this.camera.position)
+  }
+
+  // A figure's size in the world: the diagonal of its box, measured once (it walks every vertex).
+  _worldSize(f) {
+    this._sizes ??= new WeakMap()
+    if (!this._sizes.has(f)) this._sizes.set(f, new THREE.Box3().setFromObject(f.root).getSize(new THREE.Vector3()).length())
+    return this._sizes.get(f)
+  }
+
+  // What a tap at page point (x, y) names: the part under it, and, where that
+  // part is not itself too small to tap (the board, a large part, or none),
+  // the one nearest part too small to tap whose `size`-pixel target holds the
+  // tap (parts.js withinReach) and that the board shows there (a ray at its
+  // centre meets it). A tap on a small part names that part alone, so one tap
+  // never meets the checks of the small parts beside it. [] for a tap off
+  // every board.
+  partsAt(x, y, size) {
+    const canvas = this.renderer.domElement
+    const r = canvas.getBoundingClientRect()
+    const ray = new THREE.Raycaster()
+    const aim = (px, py) => ray.setFromCamera(new THREE.Vector2(((px - r.left) / r.width) * 2 - 1, -((py - r.top) / r.height) * 2 + 1), this.camera)
+    aim(x, y)
+    let under = null
+    let underFigure = null
+    for (const f of this.figures.values()) {
+      under = f.partAt?.(ray) ?? null
+      if (under) {
+        underFigure = f
+        break
+      }
+    }
+    const figures = underFigure ? [underFigure] : [...this.figures.values()]
+    let near = []
+    for (const f of figures) {
+      const pickables = f.pickables?.() ?? f.parts?.pickables() ?? []
+      const boxes = pickables.map((p) => this._onPage(p)).filter(Boolean)
+      const own = under && boxes.find((b) => b.name === under)
+      // Tapped on a small part, smaller than a fingertip both ways: that is the part meant.
+      if (own && own.w < size && own.h < size) return [under]
+      // Where the tap meets the board: a part wholly behind that (on the board's far side) is not shown there.
+      const surface = f.root ? ray.intersectObject(f.root, true).find((h) => h.object.isMesh && drawn(h.object))?.distance : undefined
+      const depth = surface === undefined ? null : surface + this._worldSize(f) * 0.005
+      for (const name of withinReach(boxes, x, y, size)) {
+        const p = pickables.find((q) => q.name === name)
+        if (depth !== null && this._nearestDistance(p) > depth) continue
+        const b = boxes.find((o) => o.name === name)
+        // A box around the tap on the page that the part under it is not: the tap is not on that part
+        // (partAt names the smallest part around where the tap meets the board), only its box is over it.
+        if (under && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) continue
+        near.push({ f, b })
+      }
+    }
+    // The nearest the board shows; a ray each is costly on a large model, so only the nearest few are tried.
+    for (const { f, b } of near.slice(0, MAX_REACH_RAYS)) {
+      aim(b.x + b.w / 2, b.y + b.h / 2)
+      if (f.partAt?.(ray) === b.name) return under ? [under, b.name] : [b.name]
+    }
+    return under ? [under] : []
   }
 
   // The board's screen as a picture, top row first, for a journey's magnifier:
@@ -672,19 +749,17 @@ export class SimView {
       return -1
     }
     let held = null                 // { id, n } a key held down
-    // A click (not a drag that turns the camera) names the part it lands on:
-    // `onPick(name)`, by the CAD's name for it (parts.js), for mission packs.
+    // A click (not a drag that turns the camera) names the parts it lands on:
+    // `onPick(names)`, by the CAD's names for them (parts.js), for mission packs.
     let press = null                // { id, x, y, at } where the last press began
     canvas.addEventListener('pointerup', (e) => {
       const p = press
       press = null
       if (!p || p.id !== e.pointerId || !this.onPick) return
       if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6 || performance.now() - p.at > 600) return
-      aim(e)
-      for (const f of this.figures.values()) {
-        const name = f.partAt?.(ray)
-        if (name) return this.onPick(name)
-      }
+      // A fingertip is about 44 pixels across; a mouse needs the 24 of WCAG's minimum target.
+      const names = this.partsAt(e.clientX, e.clientY, e.pointerType === 'touch' ? 44 : 24)
+      if (names.length) this.onPick(names)
     })
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button === 0) press = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now() }
