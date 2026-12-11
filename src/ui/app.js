@@ -1301,12 +1301,13 @@ export class App {
 
   _setStatus(state, message) {
     const chip = $('status-chip')
+    // A program the simulator holds (paused, or stepping) is running, but stands still: the chip says so.
+    const paused = state === State.RUNNING && !!this.device.active?.paused
     const known = [State.OFFLINE, State.CONNECTING, State.READY, State.LOADING, State.RUNNING, 'error']
-    chip.textContent = t(`status.${known.includes(state) ? state : State.READY}`)
-    chip.dataset.state =
-      { [State.READY]: 'ready', [State.LOADING]: 'busy', [State.RUNNING]: 'running', error: 'error' }[
-        state
-      ] || 'idle'
+    chip.textContent = paused ? t('status.paused') : t(`status.${known.includes(state) ? state : State.READY}`)
+    chip.dataset.state = paused
+      ? 'paused'
+      : { [State.READY]: 'ready', [State.LOADING]: 'busy', [State.RUNNING]: 'running', error: 'error' }[state] || 'idle'
     $('status-msg').textContent = message || ''
   }
 
