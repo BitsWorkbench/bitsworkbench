@@ -229,11 +229,13 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       if (PROGRAMS[id]) await load(PROGRAMS[id])
       // A step that also wants an edit (a comment of the student's own) gets one first.
       else if (d.all?.some((c) => c.event === 'edited')) await load((await program()) + '\n# A note.\n')
+      // An edit counts once the program has settled, as when a student types and then reaches for Run.
+      if (d.all?.some((c) => c.event === 'edited')) await pause(2500)
       await page.waitForSelector('#btn-run:not([hidden]):not([disabled])', { timeout: 20000 })
       await tap('#btn-run')
       // A program that runs on: its buttons pressed while it runs, then stopped.
       // (Or one the step says to stop, such as a long song.)
-      if (/while True/.test(await program()) || /press \*\*Stop\*\*/.test(s.say || '')) {
+      if (/while True/.test(await program()) || /press \*\*Stop\*\*/i.test(s.say || '')) {
         await pause(((d.seconds || d.all?.find((c) => c.runs)?.seconds || 0) + 1.5) * 1000)
         const fx = (s.fx || []).join(' ')
         if (/BTN_A/.test(fx)) await pressPart('^BTN_A$', 2)
