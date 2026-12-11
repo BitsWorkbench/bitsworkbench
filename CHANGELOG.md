@@ -7,9 +7,6 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
-- A guided step's question with several right answers waits for the student
-  to find them all, as the mission pack guide says, instead of counting the
-  first one picked; a right answer with more to find says so.
 - In the simulator, sleeping for less than no time is an error, as on the
   board: CodeX says "sleep length must be non-negative" and CodeAIR "seconds
   must be >= 0", at the student's line. It used to return quietly.
