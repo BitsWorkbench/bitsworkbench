@@ -4,8 +4,8 @@
  * gave code with no line of its own the last line compiled): not at the end
  * of the program (Display Games' "For the win"), nor round a loop, nor at
  * the end of a function, nor after a call, and in blocks the else's block is
- * never lit. Nor does an if not taken pause on its body, nor a loop on its
- * last line for its test. Run it after `npm run build`.
+ * never lit, nor, for an elif's test, a block in the if's branch. Nor does
+ * an if not taken pause on its body, nor a loop on its last line for its test. Run it after `npm run build`.
  */
 import { spawn } from 'node:child_process'
 import { chromium } from 'playwright'
@@ -148,6 +148,19 @@ const elseLine = await page.evaluate(() => {
 })
 if (!elseLine || blocks.paused.includes(elseLine)) problems.push(`blocks, an if/else ending the program: paused on the else's block (line ${elseLine}): ${JSON.stringify(blocks)}`)
 else console.log(`step-branch: blocks: paused on ${blocks.paused.join(', ')}, never the else's block (line ${elseLine})`)
+
+// Blocks, an if/elif/else with no button pressed: the elif's test lights the if block, never a block in the if's branch.
+const ELIF = 'from codex import *\nif buttons.is_pressed(BTN_A):\n    pixels.set(0, RED)\nelif buttons.is_pressed(BTN_B):\n    pixels.set(0, GREEN)\nelse:\n    pixels.set(0, BLUE)\n'
+const elif = await stepThrough('blocks', ELIF)
+const lit = await page.evaluate((paused) => {
+  const app = window.openCodeBot
+  const ws = app.workspace.workspace
+  const lines = app._ran.code.split('\n')
+  return paused.map((l) => ({ line: l, code: lines[l - 1]?.trim(), block: ws.getBlockById(app._ran.blockAt[l])?.type ?? null, red: /RED/.test(ws.getBlockById(app._ran.blockAt[l])?.toString() ?? '') && ws.getBlockById(app._ran.blockAt[l])?.type !== 'controls_if' }))
+}, elif.paused)
+const elifLine = lit.find((x) => /^elif/.test(x.code ?? ''))
+if (lit.some((x) => x.red) || !elifLine || elifLine.block !== 'controls_if') problems.push(`blocks, an if/elif/else with no button: a block in the if's branch lit, or the elif not on the if block: ${JSON.stringify(lit)}`)
+else console.log(`step-branch: blocks, if/elif/else: ${lit.map((x) => `${x.code} -> ${x.block}`).join('; ')}`)
 
 await browser.close()
 if (problems.length) {
