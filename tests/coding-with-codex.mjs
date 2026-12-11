@@ -560,8 +560,9 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       return !!r && r.top >= 0 && r.bottom <= window.innerHeight
     })
     check(reach, `${missionId}: its finish card's button is on screen`)
-    // The last mission's finish ends the pack, and its closing card covers the rail: the toolbox is seen first.
-    if (missionId !== MISSIONS.at(-1) || !ENDS) await finish(reach)
+    // The last mission played: the toolbox is seen with its finish card up, before the next card (the next
+    // mission's opening, or the pack's closing card) covers the rail.
+    if (missionId !== MISSIONS.at(-1)) await finish(reach)
   }
 
   // ------------------------------------------------------------- the toolbox
