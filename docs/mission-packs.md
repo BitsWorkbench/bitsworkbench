@@ -452,6 +452,10 @@ make Python. A **pattern** is one Python statement or expression:
 - A body matches when the pattern's statements are in it in that order, with others between
   them or not.
 - `if a: ...` matches an `if` with `elif` and `else` branches too.
+- A comment at the end of the pattern's line asks for that comment: `pass  # TODO: Motors off` matches
+  only a statement whose line ends with a comment holding those words, or with a comment line just
+  above it (where a block's comment goes), in any case or spacing. A step can so point at one of two
+  alike lines (`block:pass  # TODO: Motors off`). Without one, comments do not matter.
 - An expression matches wherever it is in the program; a statement matches any statement.
 - The spellings blocks write match the ones a person types: `sleep(1)` matches
   `time.sleep(1)` in a program that has `import time` (a wait block writes that),
