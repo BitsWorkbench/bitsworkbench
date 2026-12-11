@@ -223,7 +223,7 @@ export class Coach extends EventTarget {
     this.$('.journey-ring').hidden = true
     this.$('.journey-centre').hidden = true
     this.follow()
-    if (solved) b.querySelector('.journey-next').focus({ preventScroll: true })
+    if (solved && !typing()) b.querySelector('.journey-next').focus({ preventScroll: true })
   }
 
   /** A card beside the simulator, over the terminal: `html`, or null to take it away. */
