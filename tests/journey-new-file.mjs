@@ -87,6 +87,15 @@ if (!/# mine/.test(after.code)) problems.push(`the chapter's file has not the st
 else if (after.top) problems.push(`a second lights_on.py was left at the top of the files: ${JSON.stringify({ made, after })}`)
 else console.log(`journey-new-file: made at the top, it went in ${made.open}, and the next chapter works in it (${after.open}) with the student's code`)
 
+// Later, with no step asking for it, a file of that name is made where the student asks.
+const later = await page.evaluate(async () => {
+  const app = window.openCodeBot
+  const error = await app._createEntry('browser', 'Lights_On.py', 'file')
+  return { error, open: app.openFile?.path ?? null }
+})
+if (later.error || later.open !== 'Lights_On.py') problems.push(`with no step asking, a new file still went to the mission: ${JSON.stringify(later)}`)
+else console.log('journey-new-file: with no step asking for it, a file of that name is made where asked')
+
 await browser.close()
 if (problems.length) {
   console.error('journey-new-file: FAILED')
