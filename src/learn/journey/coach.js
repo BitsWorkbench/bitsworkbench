@@ -61,7 +61,10 @@ export class Coach extends EventTarget {
         this.dispatchEvent(new CustomEvent('action', { detail: { action: 'fold' } }))
       }
     })
-    this._resize = () => this.follow()
+    this._resize = () => {
+      this.follow()
+      this._centreFit?.()
+    }
     addEventListener('resize', this._resize)
     this._watchDrags()
   }
@@ -228,17 +231,22 @@ export class Coach extends EventTarget {
     const c = this.$('.journey-centre')
     c.hidden = false
     c.innerHTML = html
-    const w = Math.min(360, innerWidth - 24)
-    c.style.width = `${w}px`
-    c.style.left = `${Math.max(12, Math.min(over ? over.x + over.w / 2 - w / 2 : innerWidth / 2 - w / 2, innerWidth - w - 12))}px`
     // Never taller than the window, and moved up as far as it must be, so its
-    // buttons are always on screen; what does not fit scrolls inside it.
-    c.style.maxHeight = `${Math.max(120, innerHeight - 24)}px`
+    // buttons are always on screen; what does not fit scrolls inside it, the
+    // buttons staying in sight (app.css). Fitted again when the window changes
+    // (a phone turned, a zoom) and when a picture in it loads.
     const want = over ? over.y + Math.min(48, over.h / 6) : 80
-    const place = () => { c.style.top = `${Math.max(12, Math.min(want, innerHeight - c.offsetHeight - 12))}px` }
-    place()
-    // A picture makes the card taller once it has loaded: place it again then.
-    for (const img of c.querySelectorAll('img')) if (!img.complete) img.addEventListener('load', place, { once: true })
+    const fit = () => {
+      if (this._centreFit !== fit || c.hidden) return
+      const w = Math.min(360, innerWidth - 24)
+      c.style.width = `${w}px`
+      c.style.left = `${Math.max(12, Math.min(over ? over.x + over.w / 2 - w / 2 : innerWidth / 2 - w / 2, innerWidth - w - 12))}px`
+      c.style.maxHeight = `${Math.max(120, innerHeight - 24)}px`
+      c.style.top = `${Math.max(12, Math.min(want, innerHeight - c.offsetHeight - 12))}px`
+    }
+    this._centreFit = fit
+    fit()
+    for (const img of c.querySelectorAll('img')) if (!img.complete) img.addEventListener('load', fit, { once: true })
     clearInterval(this.timer)
     if (focus) (c.querySelector('h2') || c.querySelector('button'))?.focus({ preventScroll: true })
   }

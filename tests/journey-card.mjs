@@ -1,8 +1,8 @@
 /**
  * A journey's centre cards (the opening and the finish) with a tall, portrait
  * picture: on a Chromebook, a phone and a phone on its side, the card stays
- * inside the window and its button is on screen and takes the click, the
- * rest scrolling inside the card. Run after `npm run build`.
+ * inside the window and its button is on screen and takes the click without
+ * scrolling, the rest scrolling under it, and so again when the window turns. Run after `npm run build`.
  */
 import { spawn } from 'node:child_process'
 import { chromium } from 'playwright'
@@ -86,15 +86,12 @@ try {
         why: `button ${Math.round(r.top)}..${Math.round(r.bottom)}, card ${Math.round(c.top)}..${Math.round(c.bottom)}, window ${innerHeight}`,
       }
     }, sel)
-    // Brought into the card's view, as a student scrolling the card would.
-    const scrollTo = (sel) => page.evaluate((sel) => document.querySelector(sel).scrollIntoView({ block: 'nearest' }), sel)
 
     await page.setInputFiles('#pack-input', { name: 'tall.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(PACK)) })
     await page.click('#learn-drawer .pack-card.is-fresh')
     const begin = '.journey-centre [data-journey="begin"]'
     await page.waitForSelector(begin, { timeout: 30000 })
     await page.waitForFunction(() => [...document.querySelectorAll('.journey-centre img')].every((i) => i.complete))
-    await scrollTo(begin)
     let r = await reachableButton(begin)
     check(r.ok, `the opening card's button is on screen and takes the click (${r.why})`)
     await page.click(begin)
@@ -111,9 +108,13 @@ try {
     })
     check(fit.cardBottom <= fit.h, `the finish card ends inside the window (${Math.round(fit.cardBottom)} of ${fit.h})`)
     check(fit.img <= fit.h * 0.4, `a portrait picture takes no more than about a third of the window (${Math.round(fit.img)} of ${fit.h})`)
-    await scrollTo(finish)
     r = await reachableButton(finish)
-    check(r.ok, `the finish card's Next is on screen and takes the click (${r.why})`)
+    check(r.ok, `the finish card's Next is on screen and takes the click, without scrolling the card (${r.why})`)
+    // The window changes while the card shows: a phone turned, or a zoom.
+    await page.setViewportSize({ width: height, height: width })
+    await page.waitForFunction(() => document.querySelector('.journey-centre').getBoundingClientRect().bottom <= innerHeight)
+    r = await reachableButton(finish)
+    check(r.ok, `turned to ${height}x${width}, the card fits again and Next still takes the click (${r.why})`)
     await page.click(finish)
     await page.waitForFunction(() => document.querySelector('.journey-centre')?.querySelector('[data-journey="finish"]') == null, null, { timeout: 15000 })
     check(true, 'Next on the finish card goes on')
