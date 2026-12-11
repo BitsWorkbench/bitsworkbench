@@ -1,8 +1,140 @@
+diff --git a/py/compile.c b/py/compile.c
+index 90704eaea..59bab5121 100644
+--- a/py/compile.c
++++ b/py/compile.c
+@@ -1397,14 +1397,17 @@ static void compile_while_stmt(compiler_t *comp, mp_parse_node_struct_t *pns) {
+     START_BREAK_CONTINUE_BLOCK
+ 
+     if (!mp_parse_node_is_const_false(pns->nodes[0])) { // optimisation: don't emit anything for "while False"
+-        uint top_label = comp_next_label(comp);
+-        if (!mp_parse_node_is_const_true(pns->nodes[0])) { // optimisation: don't jump to cond for "while True"
+-            EMIT_ARG(jump, continue_label);
++        // The condition at the top, compiled under the while's own line (the
++        // line table only counts up): each turn of the loop reports the while
++        // line, never the body's last line, for stepping by line.
++        uint else_label = comp_next_label(comp);
++        EMIT_ARG(label_assign, continue_label);
++        if (!mp_parse_node_is_const_true(pns->nodes[0])) { // optimisation: no condition for "while True"
++            c_if_cond(comp, pns->nodes[0], false, else_label); // condition
+         }
+-        EMIT_ARG(label_assign, top_label);
+         compile_node(comp, pns->nodes[1]); // body
+-        EMIT_ARG(label_assign, continue_label);
+-        c_if_cond(comp, pns->nodes[0], true, top_label); // condition
++        EMIT_ARG(jump, continue_label);
++        EMIT_ARG(label_assign, else_label);
+     }
+ 
+     // break/continue apply to outer loop (if any) in the else block
+@@ -1434,8 +1437,8 @@ static void compile_while_stmt(compiler_t *comp, mp_parse_node_struct_t *pns) {
+ static void compile_for_stmt_optimised_range(compiler_t *comp, mp_parse_node_t pn_var, mp_parse_node_t pn_start, mp_parse_node_t pn_end, mp_parse_node_t pn_step, mp_parse_node_t pn_body, mp_parse_node_t pn_else) {
+     START_BREAK_CONTINUE_BLOCK
+ 
+-    uint top_label = comp_next_label(comp);
+     uint entry_label = comp_next_label(comp);
++    uint done_label = comp_next_label(comp);
+ 
+     // put the end value on the stack if it's not a small-int constant
+     bool end_on_stack = !MP_PARSE_NODE_IS_SMALL_INT(pn_end);
+@@ -1446,16 +1449,10 @@ static void compile_for_stmt_optimised_range(compiler_t *comp, mp_parse_node_t p
+     // compile: start
+     compile_node(comp, pn_start);
+ 
++    // The step and the test at the top, compiled under the for's own line
++    // (the line table only counts up): each turn of the loop reports the for
++    // line, never the body's last line, for stepping by line.
+     EMIT_ARG(jump, entry_label);
+-    EMIT_ARG(label_assign, top_label);
+-
+-    // duplicate next value and store it to var
+-    EMIT(dup_top);
+-    c_assign(comp, pn_var, ASSIGN_STORE);
+-
+-    // compile body
+-    compile_node(comp, pn_body);
+-
+     EMIT_ARG(label_assign, continue_label);
+ 
+     // compile: var + step
+@@ -1478,7 +1475,16 @@ static void compile_for_stmt_optimised_range(compiler_t *comp, mp_parse_node_t p
+     } else {
+         EMIT_ARG(binary_op, MP_BINARY_OP_MORE);
+     }
+-    EMIT_ARG(pop_jump_if, true, top_label);
++    EMIT_ARG(pop_jump_if, false, done_label);
++
++    // duplicate next value and store it to var
++    EMIT(dup_top);
++    c_assign(comp, pn_var, ASSIGN_STORE);
++
++    // compile body
++    compile_node(comp, pn_body);
++    EMIT_ARG(jump, continue_label);
++    EMIT_ARG(label_assign, done_label);
+ 
+     // break/continue apply to outer loop (if any) in the else block
+     END_BREAK_CONTINUE_BLOCK
+@@ -3082,6 +3088,8 @@ static bool compile_scope(compiler_t *comp, scope_t *scope, pass_kind_t pass) {
+             check_for_doc_string(comp, scope->pn);
+         }
+         compile_node(comp, scope->pn);
++        // The return no statement wrote has no line of the source (MP_NO_SOURCE_LINE), not the last line compiled.
++        EMIT_ARG(set_source_line, MP_NO_SOURCE_LINE);
+         EMIT_ARG(load_const_tok, MP_TOKEN_KW_NONE);
+         EMIT(return_value);
+     } else if (scope->kind == SCOPE_FUNCTION) {
+@@ -3104,6 +3112,7 @@ static bool compile_scope(compiler_t *comp, scope_t *scope, pass_kind_t pass) {
+         }
+ 
+         compile_node(comp, pns->nodes[3]); // 3 is function body
++        EMIT_ARG(set_source_line, MP_NO_SOURCE_LINE);
+         EMIT_ARG(load_const_tok, MP_TOKEN_KW_NONE);
+         EMIT(return_value);
+     } else if (scope->kind == SCOPE_LAMBDA) {
+@@ -3203,6 +3212,7 @@ static bool compile_scope(compiler_t *comp, scope_t *scope, pass_kind_t pass) {
+ 
+         id_info_t *id = scope_find(scope, MP_QSTR___class__);
+         assert(id != NULL);
++        EMIT_ARG(set_source_line, MP_NO_SOURCE_LINE);
+         if (id->kind == ID_INFO_KIND_LOCAL) {
+             EMIT_ARG(load_const_tok, MP_TOKEN_KW_NONE);
+         } else {
+diff --git a/py/emit.h b/py/emit.h
+index 033ac9c76..498c88f0d 100644
+--- a/py/emit.h
++++ b/py/emit.h
+@@ -29,6 +29,12 @@
+ #include "py/lexer.h"
+ #include "py/scope.h"
+ 
++// For set_source_line: code no line of the source wrote (a function's own
++// return at its end), given a line past the end of the source, so a trace
++// (stepping by line) can tell it from the last line compiled.
++#define MP_NO_SOURCE_LINE (0)
++#define MP_NO_SOURCE_LINE_SKIP (0x7ff)
++
+ /* Notes on passes:
+  * We don't know exactly the opcodes in pass 1 because they depend on the
+  * closing over of variables (LOAD_CLOSURE, BUILD_TUPLE, MAKE_CLOSURE), which
+diff --git a/py/emitbc.c b/py/emitbc.c
+index 723641bf9..901946a96 100644
+--- a/py/emitbc.c
++++ b/py/emitbc.c
+@@ -439,6 +439,9 @@ void mp_emit_bc_set_source_line(emit_t *emit, mp_uint_t source_line) {
+         return;
+     }
+     #endif
++    if (source_line == MP_NO_SOURCE_LINE) {
++        source_line = emit->last_source_line + MP_NO_SOURCE_LINE_SKIP;
++    }
+     if (source_line > emit->last_source_line) {
+         mp_uint_t bytes_to_skip = emit->bytecode_offset - emit->last_source_line_offset;
+         mp_uint_t lines_to_skip = source_line - emit->last_source_line;
 diff --git a/py/profile.c b/py/profile.c
-index 0523a18..8e42c0a 100644
+index 0523a1806..5e10fef52 100644
 --- a/py/profile.c
 +++ b/py/profile.c
-@@ -280,7 +280,11 @@ mp_obj_t mp_prof_instr_tick(mp_code_state_t *code_state, bool is_exception) {
+@@ -280,7 +280,18 @@ mp_obj_t mp_prof_instr_tick(mp_code_state_t *code_state, bool is_exception) {
      const mp_bytecode_prelude_t *prelude = &rc->prelude;
      size_t prev_line_no = args->frame->lineno;
      size_t current_line_no = mp_prof_bytecode_lineno(rc, code_state->ip - prelude->opcodes);
@@ -11,7 +143,14 @@ index 0523a18..8e42c0a 100644
 +    size_t at = code_state->ip - prelude->opcodes;
 +    bool back = at < args->frame->lasti;
 +    args->frame->lasti = at;
-+    if (prev_line_no != current_line_no || back) {
++    // No statement starts with a bare jump, a pop or a cleanup: they are a
++    // loop's or a block's own code (its jump back, its pops at its end), and
++    // carry the line compiled before them, the last line of its body, where an
++    // if's branch would otherwise seem to run on into its else.
++    byte op = *code_state->ip;
++    bool own = op == MP_BC_JUMP || op == MP_BC_POP_TOP || op == MP_BC_POP_EXCEPT_JUMP
++        || op == MP_BC_WITH_CLEANUP || op == MP_BC_END_FINALLY;
++    if ((prev_line_no != current_line_no || back) && !own) {
          args->frame->lineno = current_line_no;
          args->event = MP_OBJ_NEW_QSTR(MP_QSTR_line);
          top = mp_prof_callback_invoke(callback, args);

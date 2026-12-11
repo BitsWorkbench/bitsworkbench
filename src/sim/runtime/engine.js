@@ -12,7 +12,6 @@
 //
 // Each run gets a fresh VM, as the device soft-reboots before each program.
 import { encodePing, PING_REPLY as PING_REPLY_TEXT } from '../../device/data-pipe.js'
-import { notRun } from './not-run.js'
 
 const FRAME_MS = 16
 const PING = encodePing()
@@ -275,8 +274,8 @@ export class Engine {
       // A new line of main.py (with `trace`): 1 pauses there.
       line: (n) => {
         if (!live()) return 0
-        // A jump reported on a line it does not run (not-run.js): no pause there.
-        if (this._notRun?.(this.line, n)) return 0
+        // Past main.py's end: code no line wrote (a function's own return at its end; sim/runtime/py.patch).
+        if (n > this._lineCount) return 0
         this.line = n
         if (!this.lineStepPending) return 0
         this.lineStepPending = false
@@ -326,7 +325,7 @@ export class Engine {
     this.stepPending = false
     this.lineStepPending = !!stepFirst
     this.line = null
-    this._notRun = this.o.trace ? notRun(source) : null
+    this._lineCount = source.split('\n').length
     this._interrupts = 0
     this._stopAgain = false
     this.replVM = null

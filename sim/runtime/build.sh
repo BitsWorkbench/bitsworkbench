@@ -34,7 +34,10 @@ if [ "$(git rev-parse HEAD)" != "$MP_COMMIT" ]; then
 fi
 git checkout -q -- ports/webassembly py shared/runtime
 git apply "$HERE/port.patch"
-# A jump back reports its line again (a loop of one line), for stepping by line.
+# For stepping by line: a jump back reports its line again (a loop of one line);
+# a loop's test is compiled at its top, under its own line, not its last; and
+# a function's own return at its end has a line past the end of the source;
+# and no line is reported on a bare jump, a pop or a cleanup (no statement starts so).
 git apply "$HERE/py.patch"
 # The event-driven REPL (this port's) waits for the rest of a key on an empty
 # line: an arrow's ESC no longer starts a new prompt, so history works there.

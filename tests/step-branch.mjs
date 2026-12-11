@@ -1,11 +1,11 @@
 /**
  * Stepping through an if/else pauses only on the branch that runs. With the
  * if true, the Step after its body never pauses on the else (MicroPython
- * gives the jump out of the branch the else's line number): not at the end
+ * gave code with no line of its own the last line compiled): not at the end
  * of the program (Display Games' "For the win"), nor round a loop, nor at
- * the end of a function, and in blocks the else's block is never lit. Nor
- * does entering a while loop pause on its last line (its test is reported
- * there). Run it after `npm run build`.
+ * the end of a function, nor after a call, and in blocks the else's block is
+ * never lit. Nor does an if not taken pause on its body, nor a loop on its
+ * last line for its test. Run it after `npm run build`.
  */
 import { spawn } from 'node:child_process'
 import { chromium } from 'playwright'
@@ -82,7 +82,7 @@ else console.log(`step-branch: Python, an if/else ending the program: paused on 
 const LOOP = 'from codex import *\nn = 0\nwhile n < 2:\n    n += 1\n    if n == 1:\n        pixels.set(0, GREEN)\n    else:\n        pixels.set(1, RED)\n'
 const loop = await stepThrough('python', LOOP)
 const after6 = loop.paused.indexOf(6) >= 0 ? loop.paused[loop.paused.indexOf(6) + 1] : null
-// (The loop's test is reported on its body's last line: entering the loop is no pause there either.)
+// (Entering the loop: the while, then its body's first line, never its last.)
 const after3 = loop.paused[loop.paused.indexOf(3) + 1]
 if (!loop.paused.includes(6) || after6 === 8 || after3 !== 4 || loop.paused.filter((l) => l === 8).length !== 1) problems.push(`Python, a loop ending with an if/else: after line 6 paused on ${after6}, after the while on ${after3}, or the else (line 8) paused other than once: ${JSON.stringify(loop)}`)
 else console.log(`step-branch: Python, round a loop: paused on ${loop.paused.join(', ')}`)
@@ -92,6 +92,31 @@ const FN = 'from codex import *\ndef light(n):\n    if n == 1:\n        pixels.s
 const fn = await stepThrough('python', FN)
 if (fn.paused.includes(6) || !fn.paused.includes(4) || !fn.paused.includes(8)) problems.push(`Python, a function ending with an if/else: paused on the else (line 6), or missed line 4 or 8: ${JSON.stringify(fn)}`)
 else console.log(`step-branch: Python, the end of a function: paused on ${fn.paused.join(', ')}`)
+
+// A branch that calls a function: back from it, on past the else.
+const CALL = 'from codex import *\ndef light():\n    pixels.set(0, GREEN)\nx = 1\nif x == 1:\n    light()\nelse:\n    pixels.set(0, RED)\n'
+const call = await stepThrough('python', CALL)
+if (call.paused.includes(8) || !call.paused.includes(3)) problems.push(`Python, a branch calling a function: paused on the else (line 8), or not in the function (line 3): ${JSON.stringify(call)}`)
+else console.log(`step-branch: Python, a branch calling a function: paused on ${call.paused.join(', ')}`)
+
+// An if with no else, not taken: its body never paused on.
+const NOELSE = 'from codex import *\nx = 0\nif x == 1:\n    pixels.set(0, RED)\n'
+const noElse = await stepThrough('python', NOELSE)
+if (noElse.paused.includes(4) || !noElse.paused.includes(3)) problems.push(`Python, an if not taken with no else: paused on its body (line 4): ${JSON.stringify(noElse)}`)
+else console.log(`step-branch: Python, an if not taken: paused on ${noElse.paused.join(', ')}`)
+
+// Recursion: each call's line after the inner call is paused on.
+const REC = 'from codex import *\ndef count(n):\n    if n > 0:\n        count(n - 1)\n        pixels.set(n, GREEN)\n    else:\n        pixels.set(0, RED)\ncount(2)\n'
+const rec = await stepThrough('python', REC)
+if (rec.paused.filter((l) => l === 5).length !== 2 || rec.paused.filter((l) => l === 7).length !== 1) problems.push(`Python, recursion: line 5 not paused on twice or line 7 not once: ${JSON.stringify(rec)}`)
+else console.log(`step-branch: Python, recursion: paused on ${rec.paused.join(', ')}`)
+
+// A for loop over a range, its body ending in an if/else.
+const FOR = 'from codex import *\nfor i in range(2):\n    if i == 0:\n        pixels.set(0, GREEN)\n    else:\n        pixels.set(1, RED)\n'
+const forRange = await stepThrough('python', FOR)
+const after4 = forRange.paused[forRange.paused.indexOf(4) + 1]
+if (after4 === 6 || forRange.paused.filter((l) => l === 6).length !== 1) problems.push(`Python, a for loop ending with an if/else: after line 4 paused on ${after4}, or the else (line 6) other than once: ${JSON.stringify(forRange)}`)
+else console.log(`step-branch: Python, a for loop: paused on ${forRange.paused.join(', ')}`)
 
 // Blocks: the same program as the mission's, its else block never lit.
 const blocks = await stepThrough('blocks', END)
