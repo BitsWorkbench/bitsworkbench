@@ -680,6 +680,7 @@ export default {
   'journey.hint': "Pista",
   'journey.skip': "Saltar",
   'journey.done': "Hecho",
+  'journey.readMore': "Leer más",
   'journey.next': "Siguiente ›",
   'journey.wrong': "Casi. Inténtalo otra vez.",
   'journey.more': "¡Bien! Hay más de una respuesta correcta. Encuentra las otras.",

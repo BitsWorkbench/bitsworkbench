@@ -220,6 +220,8 @@ export class Journey extends EventTarget {
     this._strip()
     if (s.ask) return this._ask()
     this.coach.step({ ...this._view(s), tip: this._panTip(s), fresh })
+    // A step to read shows its picture with it: there is nothing to meet first.
+    if (!s.do && s.show) this.coach.card(this._card(s.show), this.side().terminal)
     if (fresh) this.coach.announce(`${t('journey.stepOf', { n: i + 1, m: this.steps.length })}. ${this._plain(s.say)}`)
     // A block in a category: open it, so the ring lands on the block itself.
     // (Not in Python: its palette's cards cover the code a step may ask to click first; the ring is on the category instead.)
@@ -263,7 +265,8 @@ export class Journey extends EventTarget {
       doneBefore: this.done.has(s.id),
       index: this.index,
       count: this.steps.length,
-      html: this.md(s.say, this.mode),
+      // A step to read has its cheer with it (no meeting to wait for), and any step its `more`, folded.
+      html: this.md(s.say, this.mode) + (!s.do && s.cheer ? `<div class="journey-read-cheer">${this.md(s.cheer, this.mode)}</div>` : '') + this._more(s),
       locate: () => this._locate(s),
       also: () => (s.also ?? []).map((p) => this.places.resolve(p)?.box).filter(Boolean),
       avoid: () => this._keepClear(s),
@@ -357,7 +360,7 @@ export class Journey extends EventTarget {
     this.coach.ask({
       index: this.index,
       count: this.steps.length,
-      html: this.md(s.ask, this.mode),
+      html: this.md(s.ask, this.mode) + this._more(s),
       answers: s.answers.map((a, i) => ({ ...a, correct: paid ? this.right.get(i) : !!a.correct, html: this.md(a.a, this.mode) })),
       solved: paid ? this.done.has(s.id) : undefined,
       picked: this.picked,
@@ -375,10 +378,15 @@ export class Journey extends EventTarget {
     // A step that only opens the way to the next: on to it, no Next to press.
     if (s.onward && this.index + 1 < this.steps.length) return this._action({ action: 'next' })
     this._strip()
-    this.coach.met({ html: s.cheer && this.md(s.cheer, this.mode) })
+    this.coach.met({ html: (s.cheer ? this.md(s.cheer, this.mode) : '') + this._more(s) })
     this.coach.announce(`${t('journey.done')}. ${this._plain(s.cheer || '')}`)
     this.effects?.met?.(s)
     if (s.show) this.coach.card(this._card(s.show), this.side().terminal)
+  }
+
+  /** A step's `more`: Markdown to read, folded until the student opens it. */
+  _more(s) {
+    return s.more ? `<details class="journey-more-read"><summary>${esc(t('journey.readMore'))}</summary>${this.md(s.more, this.mode)}</details>` : ''
   }
 
   _card(show) {
