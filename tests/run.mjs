@@ -4,19 +4,25 @@
  * `npm run build` first.
  *
  *   npm test                    every test, in the order below
- *   npm test -- --shard 2/3     the second of three parts, as CI runs them side by side
+ *   npm test -- --shard 2/6     the second of six parts, as CI runs them side by side
  *   npm test -- --list          the files, one a line, with the part each falls in
+ *   npm test -- --plan 6        each of six parts' planned minutes, and nothing run
  *
  * The parts are balanced by the seconds each test took on CI's runner (the
  * numbers below; a new test is counted as a minute until it has its own).
  * Each test goes to the part with the fewest seconds so far, longest test
- * first, and a part runs its tests in the suite's order. At the end the
- * runner prints how long each test took, to bring the numbers up to date
- * when they drift.
+ * first, and a part runs its tests in the suite's order. A part's log opens
+ * with every part's planned minutes, and a plan over PART_BUDGET fails at
+ * once: a part that runs past CI's 30-minute limit is cancelled with no
+ * word of which test was slow. At the end the runner prints how long each
+ * test took, and names any that took far longer than its number here, to
+ * bring the numbers up to date when they drift.
  *
  * The suite is every tests/*.mjs file but those run elsewhere (ELSEWHERE): a
  * new test is in it by being there, with no line to add here, and comes after
- * the timed ones, by name, until it has its seconds below.
+ * the timed ones, by name, until it has its seconds below. A test that takes
+ * more than a few minutes wants its line at once (the mission playthroughs
+ * take a quarter of an hour each).
  */
 import { spawnSync } from 'node:child_process'
 import { readdirSync } from 'node:fs'
@@ -33,72 +39,84 @@ const ELSEWHERE = new Set([
   'learn-bubble', // its own job (ci.yml, tutorial-bubble)
 ])
 
-// [file, seconds on CI's runner (the parts' own timings, Dec 6)], in the suite's order
+// [file, seconds on CI's runner], in the suite's order: the longest each took
+// in three runs of Dec 11 (a test's time varies by a third from run to run).
 const TIMED = [
   ['protocol', 2],
   ['terminal', 1],
   ['generic-board', 5],
-  ['codebot-connect', 5],
+  ['codebot-connect', 9],
   ['brand', 1],
   ['learn-pack', 1],
   ['learn-checks', 1],
   ['i18n', 1],
-  ['smoke', 45],
-  ['device', 47],
-  ['project', 29],
-  ['newer-save', 441],
-  ['text-mode', 49],
-  ['lazy-parts', 87],
+  ['smoke', 65],
+  ['device', 42],
+  ['project', 55],
+  ['newer-save', 433],
+  ['text-mode', 70],
+  ['lazy-parts', 86],
   ['palette', 5],
-  ['palette-size', 17],
-  ['libraries', 77],
+  ['palette-size', 18],
+  ['libraries', 81],
   ['files', 30],
-  ['files-board', 60],
-  ['panels', 36],
+  ['files-board', 53],
+  ['panels', 43],
   ['companions', 14],
-  ['a11y', 41],
-  ['pseudo', 71],
-  ['subpath', 16],
+  ['a11y', 38],
+  ['pseudo', 85],
+  ['subpath', 22],
   ['hosting', 1],
-  ['new-build', 3],
-  ['update-notice', 44],
-  ['room-update', 28],
-  ['privacy', 20],
-  ['classroom', 36],
-  ['paid-missions', 95],
-  ['legal', 24],
+  ['new-build', 4],
+  ['update-notice', 55],
+  ['room-update', 44],
+  ['privacy', 25],
+  ['classroom', 38],
+  ['paid-missions', 103],
+  ['legal', 21],
   ['examples', 24],
-  ['learn-board', 60],
-  ['learn-ui', 35],
-  ['learn-drawer', 25],
+  ['learn-board', 44],
+  ['learn-ui', 36],
+  ['learn-drawer', 26],
   ['help', 11],
-  ['learn-journey', 187],
-  ['learn-guided', 63],
-  ['journey-field', 40],
-  ['journey-compare', 60],
-  ['journey-card', 60],
-  ['journey-cheer', 30],
-  ['journey-new-file', 30],
-  ['learn-demo', 243],
-  ['round-trip', 7],
+  ['learn-journey', 186],
+  ['learn-guided', 95],
+  ['journey-field', 44],
+  ['journey-compare', 95],
+  ['journey-card', 73],
+  ['journey-cheer', 21],
+  ['journey-new-file', 14],
+  ['learn-demo', 277],
+  ['round-trip', 9],
   ['start-imports', 8],
   ['generic-ui', 4],
-  ['my-blocks', 4],
+  ['my-blocks', 5],
   ['value-prompt', 32],
-  ['sim', 17],
-  ['step-branch', 40],
+  ['sim', 23],
+  ['step-branch', 138],
   ['codeair-floor', 4],
-  ['free-missions', 1],
-  ['bench-programs', 7],
+  ['free-missions', 2],
+  ['bench-programs', 6],
   ['coming-soon', 50],
-  ['coding-with-codex', 300],
-  ['sim-ui', 492],
-  ['step-blocks', 60],
-  ['sim-step-draw', 60],
+  ['coding-with-codex', 456],
+  ['sim-ui', 627],
+  ['step-blocks', 21],
+  ['sim-step-draw', 52],
   ['sim-browser', 4],
-  ['data-panel', 33],
+  ['data-panel', 50],
+  ['journey-met-focus', 16],
+  ['journey-read', 14],
+  ['journey-started', 23],
+  // The mission playthroughs, each three missions on two screens in blocks and Python.
+  ['coding-with-robots', 870],
+  ['fly-with-code', 181],
 ]
 const NEW_TEST_SECONDS = 60
+// The most a part may plan, in seconds: CI cancels a part at 30 minutes, the
+// setup before the tests takes two, and a part's time varies by a fifth.
+export const PART_BUDGET = 22 * 60
+// A test that takes this many times its number (and a minute more) is named at the end.
+const DRIFT = 1.5
 
 /** The suite: the timed tests, then any other test file, by name. */
 export function suite(files = readdirSync(dirname(fileURLToPath(import.meta.url)))) {
@@ -122,6 +140,17 @@ export function parts(n, suite = SUITE) {
   return Array.from({ length: n }, (_, i) => ({ files: suite.filter(([f]) => partOf.get(f) === i).map(([f]) => f), seconds: load[i] }))
 }
 
+/** Each part's planned minutes, one a line, and whether every part is within PART_BUDGET. */
+function plan(all) {
+  const n = all.length
+  const minutes = (s) => (s / 60).toFixed(1)
+  for (const [i, p] of all.entries()) {
+    const over = p.seconds > PART_BUDGET ? `  over the ${minutes(PART_BUDGET)}-minute budget` : ''
+    console.log(`  part ${i + 1} of ${n}: ${p.files.length} tests, ${minutes(p.seconds)} minutes planned${over}`)
+  }
+  return all.every((p) => p.seconds <= PART_BUDGET)
+}
+
 function main(args) {
   let k = 1
   let n = 1
@@ -129,18 +158,35 @@ function main(args) {
   if (at >= 0) {
     const m = /^(\d+)\/(\d+)$/.exec(args[at + 1] ?? '')
     if (!m || +m[1] < 1 || +m[1] > +m[2]) {
-      console.error('run.mjs: --shard takes a part and a count, like 2/3')
+      console.error('run.mjs: --shard takes a part and a count, like 2/6')
       process.exit(2)
     }
     ;[k, n] = [+m[1], +m[2]]
+  }
+  const planAt = args.indexOf('--plan')
+  if (planAt >= 0) {
+    const count = Number(args[planAt + 1])
+    if (!Number.isInteger(count) || count < 1) {
+      console.error('run.mjs: --plan takes a count of parts, like 6')
+      process.exit(2)
+    }
+    process.exit(plan(parts(count)) ? 0 : 1)
   }
   const all = parts(n)
   if (args.includes('--list')) {
     all.forEach((p, i) => p.files.forEach((f) => console.log(`${i + 1}/${n}\ttests/${f}.mjs`)))
     return
   }
-  const { files, seconds } = all[k - 1]
-  if (n > 1) console.log(`Part ${k} of ${n}: ${files.length} tests, about ${Math.round(seconds / 60)} minutes on CI\n`)
+  if (n > 1) {
+    console.log(`The suite in ${n} parts, by each test's seconds on CI (tests/run.mjs TIMED):`)
+    if (!plan(all)) {
+      console.error(`\nrun.mjs: a part plans more than ${PART_BUDGET / 60} minutes, and would near CI's 30-minute limit. Run the suite in more parts (ci.yml and deploy.yml), and check \`npm test -- --plan <parts>\`.`)
+      process.exit(1)
+    }
+    console.log(`\nPart ${k} of ${n}: ${all[k - 1].files.length} tests\n`)
+  }
+  const { files } = all[k - 1]
+  const planned = new Map(SUITE.map(([f, s]) => [f, s ?? NEW_TEST_SECONDS]))
   const took = []
   let failed = null
   for (const f of files) {
@@ -155,6 +201,13 @@ function main(args) {
   console.log(`\nSeconds each test took${n > 1 ? ` (part ${k} of ${n})` : ''}:`)
   for (const [f, s] of took) console.log(`  ${f.padEnd(16)} ${Math.round(s)}`)
   console.log(`  ${'all'.padEnd(16)} ${Math.round(took.reduce((a, [, s]) => a + s, 0))}`)
+  // On CI, a test far slower than its number: the parts are planned on that number.
+  const slow = took.filter(([f, s]) => s > planned.get(f) * DRIFT + 60)
+  for (const [f, s] of slow) {
+    const where = TIMED.some(([t]) => t === f) ? 'its number in tests/run.mjs TIMED' : 'no line in tests/run.mjs TIMED yet'
+    const line = `tests/${f}.mjs took ${Math.round(s)} seconds, planned at ${planned.get(f)} (${where}): give it its time, so the parts stay balanced`
+    console.log(process.env.GITHUB_ACTIONS ? `::warning title=Test time::${line}` : `\n${line}`)
+  }
   if (failed) {
     console.error(`\n${failed}`)
     process.exit(1)
