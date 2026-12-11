@@ -44,6 +44,16 @@ export function codeOf(chapter, mode) {
 }
 
 /** A journey's steps in a mode, each knowing its chapter. */
+/** 0 to n - 1 in a random order. */
+function shuffled(n) {
+  const order = [...Array(n).keys()]
+  for (let i = n - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[order[i], order[j]] = [order[j], order[i]]
+  }
+  return order
+}
+
 const stepsIn = (item, mode) => item.chapters.flatMap((c, ci) => c.steps.filter((s) => !s.mode || s.mode === mode).map((s) => ({ ...s, chapter: ci })))
 
 /** A chapter's programs in both modes: a file holding one is the pack's, replaced without asking. */
@@ -278,6 +288,8 @@ export class Journey extends EventTarget {
     this.hint = false
     this.picked = new Set()
     this.right = new Map() // a paid question's answers the class has judged: place: right?
+    // A question's answers in an order of their own, kept while the step is on show (as a quiz's are).
+    this.order = shuffled(this.steps[i]?.answers?.length ?? 0)
     this.effects?.clear()
     this.coach.card(null)
     const s = this.steps[i]
@@ -443,6 +455,7 @@ export class Journey extends EventTarget {
       answers: s.answers.map((a, i) => ({ ...a, correct: paid ? this.right.get(i) : !!a.correct, html: this.md(a.a, this.mode) })),
       solved: paid ? this.done.has(s.id) : undefined,
       picked: this.picked,
+      order: this.order,
       over: this.side().sim,
       cheer: s.cheer && this.md(s.cheer, this.mode),
     })
