@@ -374,6 +374,15 @@ export class Places {
     if (item && toolbox.getSelectedItem() !== item) toolbox.setSelectedItem(item)
   }
 
+  /**
+   * Is one of Blockly's menus open: a field's dropdown, or a block's or the
+   * blocks area's right-click menu (not a text field being typed in, which
+   * shares the right-click menu's holder)?
+   */
+  menuOpen() {
+    return Blockly.DropDownDiv.isVisible() || (Blockly.WidgetDiv.isVisible() && !!document.querySelector('.blocklyWidgetDiv .blocklyMenu'))
+  }
+
   /** The palette's open flyout (a category's blocks, or in Python its cards), on screen; null while closed. */
   flyoutBox() {
     if (this.python()) return boxOf(document.getElementById('py-flyout'))
