@@ -166,7 +166,18 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     else if (kind === 'field') target = places.resolve(s.to)?.field?.getSourceBlock()?.outputConnection?.targetConnection
     else if (kind === 'start') target = places.resolve('start')?.block?.getInput('DO').connection
     if (!target) return null
-    const drop = screen(ws, target)
+    let drop = screen(ws, target)
+    // WORKAROUND, out when the engine's blocksArea() allows for the open flyout (core-gaps): a
+    // wide category (Screen) can cover the place to drop, so scroll the program clear of it first.
+    const flyout = ws.getFlyout?.()
+    const right = flyout?.isVisible?.() && ws.getInjectionDiv().getBoundingClientRect().left + (ws.getToolbox?.()?.getWidth?.() ?? 0) + flyout.getWidth()
+    if (right && drop.x < right + 24) {
+      const dx = right + 60 - drop.x
+      const x0 = ws.scrollX
+      ws.scroll(x0 + dx, ws.scrollY)
+      drop = screen(ws, target)
+      if (drop.x < right + 24) { ws.scroll(x0 - dx, ws.scrollY); drop = screen(ws, target) }
+    }
     return { grip, hand: { x: drop.x + grip.x - own.x, y: drop.y + grip.y - own.y } }
   })
 
