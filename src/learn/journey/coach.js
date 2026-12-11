@@ -21,16 +21,22 @@
  * Keyboard and screen readers: the bubble is a labelled region whose words are
  * announced when a step opens and when it is met; when it is met, focus moves
  * to Next, unless the student is typing (in the code, a block's comment or
- * field): a space typed there would press Next and lose the rest. Nothing
+ * field) or at the board's keys: a space typed there would press Next and
+ * lose the rest, and the board's keys would stop working. Nothing
  * moves on its own; Escape folds the bubble, as − does.
  */
 import { t } from '../../i18n/index.js'
 import { esc } from '../esc.js'
 
-/** Whether the student is typing: focus in a text box or editable text (the code, a block's comment or field). */
+/**
+ * Whether the student is typing: focus in a text box or editable text (the
+ * code, a block's comment or field), or at the simulated board's keys
+ * (CodeX's A and B; SimView.keysInUse). A drag that turns the camera
+ * focuses the board too, and leaves Next to take the focus.
+ */
 const typing = () => {
   const el = document.activeElement
-  return !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(button|checkbox|radio|range|submit|reset|file|color)$/i.test(el.type)) || el.tagName === 'SELECT')
+  return !!el && (el.isContentEditable || el.hasAttribute('data-keys-in-use') || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(button|checkbox|radio|range|submit|reset|file|color)$/i.test(el.type)) || el.tagName === 'SELECT')
 }
 
 const FOLLOW_MS = 250
