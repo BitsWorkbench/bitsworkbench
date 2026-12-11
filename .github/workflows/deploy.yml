@@ -192,11 +192,11 @@ jobs:
         run: node tests/built-site.mjs "https://${{ vars.FIREBASE_PROJECT_ID }}.web.app/"
 
   # Fast mode: the whole suite, as the deploy job runs it, on the commit the
-  # publish job put live, in three parts side by side as CI runs it
+  # publish job put live, in six parts side by side as CI runs it
   # (tests/run.mjs). It gates nothing; a newer publish cancels it and tests
   # its own commit instead.
   published-build:
-    name: published-build (${{ matrix.shard }}/3)
+    name: published-build (${{ matrix.shard }}/6)
     needs: publish
     if: always() && needs.publish.outputs.published == 'true'
     runs-on: ubuntu-24.04
@@ -204,7 +204,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
     concurrency:
       group: deploy-tests-${{ matrix.shard }}
       cancel-in-progress: true
@@ -242,9 +242,9 @@ jobs:
       # rest of its part, and the first failure stays on the run as a warning.
       - name: Test the build that is live
         run: |
-          if npm test -- --shard ${{ matrix.shard }}/3; then exit 0; fi
+          if npm test -- --shard ${{ matrix.shard }}/6; then exit 0; fi
           echo "::warning title=Flaky test::Part ${{ matrix.shard }} of the test suite failed once and is being run again. See the log above for the check that failed."
-          npm test -- --shard ${{ matrix.shard }}/3
+          npm test -- --shard ${{ matrix.shard }}/6
 
       - name: Keep the test screenshots
         if: failure()
