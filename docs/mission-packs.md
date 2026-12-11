@@ -35,14 +35,14 @@ once a pack is in use.
 
 | Field | Required | What it is |
 |---|---|---|
-| `format` | yes | `1`, `2` for a pack that uses `palette` (below), or `3` for one with a `toolbox`. A pack with a higher number than the app reads is refused with "needs a newer BitsWorkbench", so a pack written for this version says so plainly in an older one instead of failing on a field it does not know. |
+| `format` | yes | `1`, `2` for a pack that uses `palette` (below), or `3` for one with a `toolbox` or an SVG picture. A pack with a higher number than the app reads is refused with "needs a newer BitsWorkbench", so a pack written for this version says so plainly in an older one instead of failing on a field it does not know. |
 | `id`, `title`, `brief` | yes | Text. |
 | `overview`, `complete` | no | Markdown. |
 | `board` | yes | `codebot`, `codex` or `codeair`: the board an objective runs on unless it names its own. The student runs it in the simulator or on a board over USB. |
 | `licence` | no | Text: who owns the pack and on what terms it may be shared. Shown, small, under the pack's missions. |
 | `runs` | no | `sim` or `usb`: a pack made for one way of running, so a guided pack does not ask (the demo is `sim`). Left out, the student chooses. |
 | `avatar` | no | The name of an image in `assets`. |
-| `assets` | no | Images the Markdown and avatars use, by name: `data:` URLs of PNG, JPEG, GIF or WebP. A pack is one file, so its pictures travel inside it. |
+| `assets` | no | Images the Markdown and avatars use, by name: base64 `data:` URLs of PNG, JPEG, GIF, WebP or SVG. A pack is one file, so its pictures travel inside it. An SVG suits a diagram (below, "Images"), and needs `"format": 3`. |
 | `toolbox` | no | The tools its words name (below, "The toolbox"). Needs `format` 3. |
 | `missions` | yes | The missions, in order. |
 
@@ -378,7 +378,14 @@ Instructions, goals, hints and the rest are Markdown. On top of plain Markdown:
   `--File title={blink.py}/--` asks the student to make a new file of that name.
 - **Tools**: `==term==` links the toolbox's tool for the term (above): a chip that opens it.
   A term no tool answers to shows marked, as plain text.
-- **Images**: `![what it shows](name.png)` with a name from `assets`.
+- **Images**: `![what it shows](name.png)` with a name from `assets`. The words in the brackets
+  are the picture's text for a screen reader. A diagram (a hue wheel, a camera's field of view)
+  is best an SVG: sharp at any size and small. It is shown as a picture, like any image, so
+  nothing in it runs and it loads nothing from elsewhere; an SVG with a `<script>`, an event
+  handler (`onload=`) or `<foreignObject>` is refused. Give the `<svg>` a `width` and `height`
+  (its size in CSS pixels) with its `viewBox`: without them it is drawn at a default size. It
+  is never wider than the pane.
+- **Videos** have no place in a pack: link to one (`[watch the kernel slide](https://...)`).
 - **The app's name**: write `{app}`, never the name itself ("{app} saves your work as you
   go"), here and in any of a pack's words: titles, briefs, CodeTrek captions, quiz answers,
   `index.json`. It shows as the name in `src/brand.js`, so a pack reads right when the name
@@ -519,6 +526,16 @@ waits the same way and is tried again, after a minute or a few seconds more each
 or answer stays waiting, never judged wrong here, and the student is told once that the class is
 busy and their work is kept. The service keeps the student's progress in paid missions and records it for the
 teacher, so the app writes none of it; when a mission is done, the next one comes.
+
+A class's license counts floating seats: a pack with 30 seats can have any 30 students on its
+paid missions at the same time. A student holds a seat of a pack for five minutes after each read
+of one of its paid missions or check on one. So while a paid mission is on show and the page is
+visible, the app reads it again every 2 minutes by its ETag (a 304 that reads nothing); a hidden
+page reads nothing and lets the seat run out. Moving off the pack's paid missions (to a free
+mission, another pack, or out of Learn) gives the seat back at once
+(`POST /client/v1/packs/{pack}/leave`), and so does the page going away, by `sendBeacon` with the
+token as a `text/plain` body; leaving the class ends the session, which gives back every seat. Past
+the seats nothing stops: the teacher is told and Firia Labs gets a flag.
 
 The paid missions are kept in the browser for the student who opened them, and join the pack only
 while that student is in a class session: with none, the pack is its free missions only. Leaving a

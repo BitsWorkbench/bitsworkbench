@@ -7,6 +7,14 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- In the simulator, **⤵ Step** now shows beside Run before a program runs. It
+  starts the program paused at its first line, so a program that finishes in a
+  blink (four colors on one light, two messages on the screen) can be watched
+  one line at a time. Until now Step appeared only once a running program was
+  paused, which a program with no waits never gave the chance to do.
+- In the simulator, sleeping for less than no time is an error, as on the
+  board: CodeX says "sleep length must be non-negative" and CodeAIR "seconds
+  must be >= 0", at the student's line. It used to return quietly.
 - A mission pack can have a **🧰 toolbox**: a short guide to each idea a
   mission introduces, opened from a word in the mission and kept by the
   student, with the mission bar's 🧰 listing every tool found. In blocks a
@@ -17,6 +25,18 @@ adds a line under **Unreleased**.
   when it moves on, so the simulator is in sight again. Coding with CodeX
   (until now Python with CodeX) has its first two missions as guided steps,
   in blocks and in Python; it stays Coming soon on the site.
+- Mission packs can carry diagrams as SVG pictures, sharp at any size and
+  shown as pictures only, so nothing in them runs (docs/mission-packs.md).
+- In a class, a paid mission's seat is shared fairly: a student holds one
+  only while working on that pack's paid missions. Leaving the pack, or the
+  page, gives it back at once, so the next class finds the seats free; a tab
+  left in the background lets it go after a few minutes.
+- A CodeBot on USB connects cleanly again. Connecting stopped the robot's own
+  program and then turned its motors off with a line its fresh prompt did not
+  understand, which raised an error, which turned the motors off again, over
+  and over, with a "Something has no name yet" message each time until the
+  cable came out. Turning the motors off now imports what it needs and cannot
+  fail, and a hiccup there is never shown as the student's error or retried.
 - CodeBot's sensor missions as blocks: a new **🔧 CodeBot extras** library
   reads both proximity sensors at once, at a power and sensitivity, and how
   close something is on each side; checks all five line sensors at once
