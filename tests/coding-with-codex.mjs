@@ -421,6 +421,11 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'text')
   }
 
+  /** A mission's finish pressed: by tap where a student can reach it, else by script so the run goes on. */
+  const finish = async (reach) => {
+    if (reach) await tap('.journey-centre [data-journey="finish"]')
+    else await page.evaluate(() => document.querySelector('.journey-centre [data-journey="finish"]')?.click())
+  }
   for (const missionId of MISSIONS) {
     const opened = await page.waitForSelector('.journey-centre:not([hidden]) [data-journey="begin"]', { timeout: 30000 }).then(() => true, () => false)
     if (!opened) {
@@ -495,13 +500,12 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       const r = document.querySelector('.journey-centre [data-journey="finish"]')?.getBoundingClientRect()
       return !!r && r.top >= 0 && r.bottom <= window.innerHeight
     })
-    if (check(reach, `${missionId}: its finish card's button is on screen`)) await tap('.journey-centre [data-journey="finish"]')
-    else await page.evaluate(() => document.querySelector('.journey-centre [data-journey="finish"]')?.click())
+    check(reach, `${missionId}: its finish card's button is on screen`)
+    // The last mission's finish ends the pack, and its closing card covers the rail: the toolbox is seen first.
+    if (missionId !== MISSIONS.at(-1)) await finish(reach)
   }
 
   // ------------------------------------------------------------- the toolbox
-  await pause(1500)
-  await snap('after-the-last-mission')
   const toolbox = await page.evaluate(() => [...window.openCodeBot.learn.tutorial.collected])
   check(['toolbox', 'codex-display'].every((id) => toolbox.includes(id)), `the tools whose chips were clicked are collected (${toolbox.join(', ')})`)
   check((await page.innerText('#learn-rail .rail-toolbox-count')).trim() === String(toolbox.length), 'the rail counts them')
@@ -525,6 +529,16 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
   await tap('#toolbox-pane .toolbox-close')
   await pause(300)
   check(await page.isHidden('#toolbox-pane'), '✕ closes the toolbox')
+
+  // ------------------------------------------------------------- the end of the pack
+  await finish(await page.evaluate(() => {
+    const r = document.querySelector('.journey-centre [data-journey="finish"]')?.getBoundingClientRect()
+    return !!r && r.top >= 0 && r.bottom <= window.innerHeight
+  }))
+  const closing = await page.waitForSelector('#modal[open]', { timeout: 10000 }).catch(() => null)
+  check(!!closing && /You finished/.test(await closing.innerText()), 'the last mission ends on the pack\'s closing card')
+  await snap('pack-done')
+  if (closing) await tap('#modal[open] button[value="choice:exit"]')
   await context.close()
 }
 await browser.close()
