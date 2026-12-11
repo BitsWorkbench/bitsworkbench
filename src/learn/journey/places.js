@@ -180,13 +180,16 @@ export class Places {
         // The block's own text or number fields, and those of blocks plugged into it (a text value is a
         // block of its own), in reading order on screen: the nth of them. Blockly lists a block's own
         // fields before those of the blocks plugged into it, so the order comes from where each is drawn.
-        const fields = block.getDescendants(false).flatMap((b) => b.inputList.flatMap((i) => i.fieldRow)).filter((f) => (f instanceof Blockly.FieldTextInput || f instanceof Blockly.FieldNumber) && f.isVisible())
+        // Only its own inputs and the values plugged into them: not the statements after it or inside it.
+        const valuesOf = (b) => b.inputList.flatMap((i) => [...i.fieldRow, ...(i.connection?.type === Blockly.ConnectionType.INPUT_VALUE && i.connection.targetBlock() ? valuesOf(i.connection.targetBlock()) : [])])
+        const fields = valuesOf(block).filter((f) => (f instanceof Blockly.FieldTextInput || f instanceof Blockly.FieldNumber) && f.isVisible())
         const field = fields.map((f) => ({ f, r: f.getSvgRoot().getBoundingClientRect() })).sort((a, b) => {
           const dy = (a.r.top + a.r.bottom - b.r.top - b.r.bottom) / 2
           return Math.abs(dy) < Math.min(a.r.height, b.r.height) / 2 ? a.r.left - b.r.left : dy
         })[nth - 1]?.f
+        // None that many: the block itself, as in Python the line.
         const fbox = field && boxOf(field.getSvgRoot())
-        return fbox && { box: fbox, el: field.getSvgRoot(), block, field }
+        return fbox ? { box: fbox, el: field.getSvgRoot(), block, field } : { box: own, el: svg, block }
       }
       case 'sim-tool': {
         const el = SIM_TOOLS[arg] && document.querySelector(`#sim-host ${SIM_TOOLS[arg]}`)

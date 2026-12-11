@@ -29,7 +29,7 @@ const check = (ok, label) => {
   if (!ok) problems.push(label)
 }
 
-const CODE = 'from codex import *\n\npixels.set(0, RED, brightness=50)\n'
+const CODE = 'from codex import *\nimport time\n\npixels.set(0, RED, brightness=50)\ntime.sleep(7)\n'
 const PACK = {
   format: 3,
   id: 'FIELDS',
@@ -89,6 +89,14 @@ try {
     check(first === '0', `field: is the first value, the pixel's number (${first})`)
     check(one === '0', `field:1: is the same (${one})`)
     check(second === '50', `field:2: is the second value, the brightness (${second})`)
+    // Past its last value: the statement itself, never a value in the line after it.
+    const third = await page.evaluate(() => {
+      const p = window.openCodeBot.learn.journey.places
+      const a = p.resolve('field:3:pixels.set(...)')
+      const line = p.resolve('block:pixels.set(...)')
+      return a && line ? { field: !!a.field, same: Math.abs(a.box.x - line.box.x) < 2 && Math.abs(a.box.y - line.box.y) < 2 } : null
+    })
+    check(third && !third.field && third.same, `field:3: rings the statement, not the sleep after it (${JSON.stringify(third)})`)
     const ring = await page.evaluate(() => {
       const found = window.openCodeBot.learn.journey.places.resolve('field:2:pixels.set(...)')
       const ring = document.querySelector('.journey-ring:not([hidden])')
