@@ -273,7 +273,8 @@ export class App {
         this._usbOn = state !== State.OFFLINE
         if (was && !this._usbOn && !this._leavingSim) this._ensureConnection()
       }
-      // A Step that ran the program to its end has landed too.
+      // A Step that ran the program to its end has landed too; the next Step only says so (below).
+      if (state === State.READY && this._stepPending) this._steppedToEnd = true
       if (state !== State.RUNNING) this._stepLanded()
       // The run is over once the board is ready again: an error after that (a
       // line typed at the prompt, the board's own main.py) is not its error.
@@ -289,6 +290,8 @@ export class App {
     device.addEventListener('device', (e) => {
       // Another board, or a new simulator: what was copied before may not be there.
       this.copiedFiles = new CopiedFiles()
+      // Nor is a program stepped to its end there: Step starts one.
+      this._steppedToEnd = false
       const { targetId, target, firmware } = e.detail
       if (targetId && target?.supported) {
         this._adoptConnectedTarget(targetId)
@@ -451,6 +454,7 @@ export class App {
 
   // stepFirst: in the simulator, the program starts paused at its first line (Step at rest).
   async _run({ stepFirst = false } = {}) {
+    this._steppedToEnd = false
     // Not from a page that could not open the saved program: it would put another program on the board.
     if (this.workspace.unopened && !this._canWrite()) return
     // A run is to be watched: the side comes back if it was hidden.
@@ -619,6 +623,11 @@ export class App {
     if (this.device.state === State.RUNNING) {
       this._stepPending = true
       this.device.sim.stepLine()
+    } else if (this.device.state === State.READY && this._steppedToEnd) {
+      // The program a Step ran to its end: one Step more says it is over, not starts it again at
+      // the top (Light Show's review: a student stepping along found the program back at its start).
+      this._steppedToEnd = false
+      this._setStatus(State.READY, t('status.stepAgain'))
     } else if (this.device.state === State.READY && !(await this._run({ stepFirst: true }))) {
       this._stepPending = false
     }
@@ -1320,6 +1329,8 @@ export class App {
     // The MicroPython / CircuitPython board opens any serial port; the others only theirs.
     this.device.board.setPick?.(this.workspace.targetId)
     this.workspace.addEventListener('change', () => {
+      // A program changed is not the one a Step ran to its end: Step starts it.
+      this._steppedToEnd = false
       this.device.board.setPick?.(this.workspace.targetId)
       this._refreshHint()
       // Another board, another palette (rebuilt only when the board changed).

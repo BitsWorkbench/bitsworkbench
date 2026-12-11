@@ -78,6 +78,7 @@ export default {
   'status.offline': 'Sin conexión',
   'status.connecting': 'Conectando',
   'status.ready': 'Listo',
+  'status.stepAgain': 'Programa terminado. Paso otra vez para reiniciar.',
   'status.loading': 'Enviando',
   'status.running': 'En ejecución',
   'status.paused': 'En pausa',
