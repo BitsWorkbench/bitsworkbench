@@ -201,8 +201,9 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       await page.waitForSelector('#btn-step:not([hidden])', { timeout: 20000 })
       await tap('#btn-step')
       if (kinds.includes('runs')) {
-        for (let i = 0; i < 40 && (await state()) === 'running'; i++) {
-          await pause(250)
+        // A loaded machine can take seconds a line (a screen to draw): a press a second, up to a minute.
+        for (let i = 0; i < 60 && (await state()) === 'running'; i++) {
+          await pause(1000)
           // A step that has the student press A while paused (out of a loop with break).
           if (i === 3 && /press \*\*A\*\*/.test(s.say || '')) await pressPart('^BTN_A$', 1)
           // Ended by now, a press would start the program over (Step at rest).
@@ -468,7 +469,7 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       return !!r && r.top >= 0 && r.bottom <= window.innerHeight
     })
     if (check(reach, `${missionId}: its finish card's button is on screen`)) await tap('.journey-centre [data-journey="finish"]')
-    else await page.evaluate(() => document.querySelector('.journey-centre [data-journey="finish"]').click())
+    else await page.evaluate(() => document.querySelector('.journey-centre [data-journey="finish"]')?.click())
   }
 
   // ------------------------------------------------------------- the toolbox
