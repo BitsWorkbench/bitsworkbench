@@ -163,9 +163,28 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
   /** In Python: the editor's line holding `text`, selected whole, then `typed` in its place, as typed on a keyboard. */
   const retype = async (text, typed) => {
     const line = page.locator('.cm-line', { hasText: text }).first()
-    const box = await line.boundingBox()
-    // Into the line where it shows (a long line runs on under the mission bar), then its end.
-    await tapAt({ x: box.x + 24, y: box.y + box.height / 2 })
+    // Into the line where it shows: a long line runs on under the mission bar, or starts scrolled off to the left.
+    const at = async () => {
+      const b = await line.boundingBox()
+      // The line numbers stay put while the code scrolls sideways under them.
+      const view = await page.evaluate(() => document.querySelector('.cm-gutters')?.getBoundingClientRect().right ?? 0)
+      return { x: Math.max(b.x, view) + 24, y: b.y + b.height / 2 }
+    }
+    let p = await at()
+    // Under the coach's bubble (a long program on a phone): the bubble folded away with its −, as a student does,
+    // and if its chip is over the line, the code scrolled to bring the line up.
+    const covered = (p) => page.evaluate((p) => !document.elementFromPoint(p.x, p.y)?.closest('.cm-content'), p)
+    if ((await covered(p)) && (await page.isVisible('.journey-bubble [data-journey="fold"]'))) {
+      await tap('.journey-bubble [data-journey="fold"]')
+      await pause(300)
+      p = await at()
+    }
+    if (await covered(p)) {
+      await line.evaluate((e) => e.scrollIntoView({ block: 'start' }))
+      await pause(300)
+      p = await at()
+    }
+    await tapAt(p)
     await page.keyboard.press('End')
     await page.keyboard.press('Shift+Home')
     // Home stops at the indentation first: once more takes in the whole line.
@@ -632,7 +651,7 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
   for (const missionId of MISSIONS) {
     const opened = await page.waitForSelector('.journey-centre:not([hidden]) [data-journey="begin"]', { timeout: 30000 }).then(() => true, () => false)
     if (!opened) {
-      await page.screenshot({ path: '/tmp/claude-1000/s/212394790576/scratchpad/no-begin.png' })
+      await snap(`${missionId}-no-begin`)
       console.log(await page.evaluate(() => { const j = window.openCodeBot.learn.journey; return JSON.stringify({ item: j.item?.id, index: j.index, running: j.running, mode: window.openCodeBot.workspace.mode, modal: document.querySelector('#modal[open]')?.innerText }) }))
     }
     await snap(`${missionId}-opening`)
