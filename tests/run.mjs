@@ -81,6 +81,7 @@ const TIMED = [
   ['help', 11],
   ['learn-journey', 186],
   ['learn-guided', 95],
+  ['journey-flyout', 60],
   ['journey-field', 44],
   ['journey-compare', 95],
   ['journey-card', 73],

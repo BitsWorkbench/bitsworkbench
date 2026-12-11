@@ -48,6 +48,9 @@ const CONTROLS = {
   rail: '#learn-rail .rail-steps',
   goals: '.goals-hud',
 }
+// The least room an open category may leave for a place to count as clear of it (clearArea), in pixels.
+export const MIN_CLEAR = 160
+
 /** The simulator's own tools, by the name a `sim-tool:` place gives them. */
 const SIM_TOOLS = { rotate: '.sim-tog[data-ov="rotate"]', light: '.sim-tog[data-ov="light"]', buttons: '.sim-tog[data-ov="buttons"]', screen: '.sim-full' }
 
@@ -174,7 +177,7 @@ export class Places {
         // Scrolled out of the blocks area, or under the palette's categories (on a phone they cover a
         // third of it), it is not on screen: reveal brings it back. A block goes in under another at
         // its left edge, so for `after:` that is what must be in sight.
-        if (!within(own, this.blocksArea(), kind === 'after' ? own.x + 16 : undefined)) return null
+        if (!within(own, this.clearArea(), kind === 'after' ? own.x + 16 : undefined)) return null
         if (kind === 'block') return { box: own, el: svg, block }
         if (kind === 'after') return { box: { x: own.x, y: own.y + own.h - 4, w: Math.max(own.w, 160), h: Math.max(own.h, 36) }, el: null, block }
         // The block's own text or number fields, and those of blocks plugged into it (a text value is a
@@ -299,7 +302,11 @@ export class Places {
     if (ws.scrollBoundsIntoView) {
       const r = block.getBoundingRectangle()
       const room = kind === 'after' ? 48 : 0
-      ws.scrollBoundsIntoView(new Blockly.utils.Rect(r.top, Math.min(r.bottom, r.top + block.height) + room, r.left, Math.min(r.right, r.left + 240)), 16)
+      // Blockly scrolls within the view right of the categories; an open category's blocks lie over
+      // it (the workspace lets the program scroll that much further: ClearOfFlyout, workspace.js).
+      const area = this.blocksArea(), clear = this.clearArea()
+      const under = area && clear ? (clear.x - area.x) / (ws.scale || 1) : 0
+      ws.scrollBoundsIntoView(new Blockly.utils.Rect(r.top, Math.min(r.bottom, r.top + block.height) + room, r.left - under, Math.min(r.right, r.left + 240)), 16)
     } else ws.centerOnBlock?.(block.id)
   }
 
@@ -309,6 +316,24 @@ export class Places {
     const toolbox = this.workspace.getToolbox?.()
     const left = toolbox?.isVisible?.() !== false ? (toolbox?.getWidth?.() ?? 0) : 0
     return area && left < area.w ? { ...area, x: area.x + left, w: area.w - left } : area
+  }
+
+  /**
+   * The blocks area clear of an open category's blocks, where a block the
+   * student drags out can be seen to go (Screen's reach most of the way across
+   * a Chromebook's). Where they leave too little (a phone), the blocks area:
+   * the category closes as a drag starts, and what was under it shows.
+   */
+  clearArea() {
+    const area = this.blocksArea()
+    const under = this.flyoutWidth()
+    return area && under && area.w - under >= MIN_CLEAR ? { ...area, x: area.x + under, w: area.w - under } : area
+  }
+
+  /** How far the open category's blocks reach over the blocks area, in pixels: 0 with none open. */
+  flyoutWidth() {
+    const flyout = this.workspace.getFlyout?.()
+    return flyout?.isVisible?.() ? (flyout.getWidth?.() ?? 0) : 0
   }
 
   /** Every box a place names: each part on its own for `part:`, else the one box (or none). */
