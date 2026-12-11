@@ -121,7 +121,7 @@ function seenOf(body, checks) {
 }
 
 export async function startClassroom({ port = 4191, data = classData() } = {}) {
-  const state = { ...data, requests: [], sessions: new Map(), writes: new Map(), refused: [], packReads: [], checkBodies: [], checkFails: [], checkFailed: [] }
+  const state = { ...data, requests: [], sessions: new Map(), writes: new Map(), refused: [], packReads: [], checkBodies: [], checkFails: [], checkFailed: [], leaves: [] }
   state.expire = () => state.sessions.clear()
   // A file's version: its save time, never the same twice.
   let clock = 0
@@ -147,6 +147,15 @@ export async function startClassroom({ port = 4191, data = classData() } = {}) {
     if (req.method === 'OPTIONS') return reply(204)
     let raw = ''
     for await (const chunk of req) raw += chunk
+    // A seat given back: the token in the Authorization header, or as the whole text/plain body
+    // (a beacon, as the page goes away, which can send no header).
+    const leaving = url.pathname.match(/^\/client\/v1\/packs\/([^/]+)\/leave$/)
+    if (req.method === 'POST' && leaving) {
+      const t = (req.headers.authorization || '').replace(/^Bearer /, '') || raw.trim()
+      if (!state.sessions.has(t)) return fail(401, 'session_expired')
+      state.leaves.push({ pack: leaving[1], subject: state.sessions.get(t).subject, beacon: !req.headers.authorization, type: req.headers['content-type'] ?? null })
+      return reply(200, { released: true })
+    }
     let body = {}
     try {
       body = raw ? JSON.parse(raw) : {}
