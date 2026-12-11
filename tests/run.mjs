@@ -166,7 +166,7 @@ function main(args) {
   const planAt = args.indexOf('--plan')
   if (planAt >= 0) {
     const count = Number(args[planAt + 1])
-    if (!(count >= 1)) {
+    if (!Number.isInteger(count) || count < 1) {
       console.error('run.mjs: --plan takes a count of parts, like 6')
       process.exit(2)
     }

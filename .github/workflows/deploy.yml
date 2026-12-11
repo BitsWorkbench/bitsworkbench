@@ -22,7 +22,9 @@ permissions:
 # here:
 #
 # - Unset or anything but "true": the deploy job tests the bundle with the
-#   whole suite, then publishes it. About 25 minutes from merge to live.
+#   whole suite, then publishes it. The suite now takes well over an hour
+#   in one job, past this job's 45-minute limit: before turning fast mode
+#   off, run this job's tests in parts as published-build does.
 # - "true": the publish job builds, runs a seconds-long check of the bundle
 #   and publishes at once, about a minute from merge to live. Then the
 #   published-build job runs the whole suite on the commit now live. It does
