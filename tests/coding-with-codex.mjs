@@ -201,9 +201,16 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     const kinds = JSON.stringify(d)
     const state = () => page.evaluate(() => window.openCodeBot.device.state)
     const pressPart = async (re, times = 1, gap = 900) => {
+      // A and B by their keys, as the bubbles offer, from any camera angle; the canvas takes them once focused.
+      const key = { '^BTN_A$': 'a', '^BTN_B$': 'b' }[re]
       for (let i = 0; i < times; i++) {
-        const box = await page.evaluate((re) => window.openCodeBot.device.sim.view?.partBox?.(new RegExp(re)) ?? null, re)
-        if (box) await tapAt(middle(box))
+        if (key) {
+          await page.evaluate(() => document.querySelector('#panel-sim canvas.sim-canvas')?.focus())
+          await page.keyboard.press(key)
+        } else {
+          const box = await page.evaluate((re) => window.openCodeBot.device.sim.view?.partBox?.(new RegExp(re)) ?? null, re)
+          if (box) await tapAt(middle(box))
+        }
         await pause(gap)
       }
     }
