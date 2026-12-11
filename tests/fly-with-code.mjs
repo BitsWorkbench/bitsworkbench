@@ -218,7 +218,8 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
 
   /** In blocks: a palette block dragged from its category into the program, at `to`. */
   const dragIn = async (category, point, to) => {
-    await page.evaluate((c) => window.openCodeBot.learn.journey.places.openPalette(c), category)
+    // Where it goes slid into sight first (the student slides the blocks area), then the category opened.
+    await page.evaluate(({ c, to }) => { const places = window.openCodeBot.learn.journey.places; places.reveal(to); places.openPalette(c) }, { c: category, to })
     await pause(500)
     const p = await plan(point, to)
     if (!p) return false
@@ -226,6 +227,138 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     await pause(400)
     return true
   }
+
+  /** In blocks: the ids of the program's blocks of a type, top to bottom. */
+  const blockIds = (type) => page.evaluate((type) => window.openCodeBot.workspace.workspace.getAllBlocks(true).filter((b) => b.type === type).map((b) => b.id), type)
+
+  /** In blocks: the block of `type` that `act` adds, by its id. */
+  const added = async (type, act) => {
+    const before = new Set(await blockIds(type))
+    if ((await act()) === false) return null
+    await pause(300)
+    return (await blockIds(type)).find((id) => !before.has(id)) ?? null
+  }
+
+  /** In blocks: a block of the program slid into sight, clear of the categories, as the coach does (places.reveal) and a student would. */
+  const revealBlock = (blockId) => page.evaluate((id) => {
+    const ws = window.openCodeBot.workspace.workspace
+    const block = ws.getBlockById(id)
+    const r = block.getBoundingRectangle()
+    const Rect = r.constructor
+    ws.scrollBoundsIntoView(new Rect(r.top, Math.min(r.bottom, r.top + block.height) + 48, r.left, Math.min(r.right, r.left + 240)), 16)
+  }, blockId)
+
+  /** In blocks: a field of a block (its own, or the value block plugged into `name`), as a box on screen. */
+  const fieldBox = async (blockId, name) => {
+    // Slid into sight first, as a student slides a block at the edge of the blocks area into view.
+    await revealBlock(blockId)
+    await pause(400)
+    // A field past the edge of the blocks area (a wide block on a phone), or under its zoom buttons at the right: the area slid along.
+    await page.evaluate(({ blockId, name }) => {
+      const ws = window.openCodeBot.workspace.workspace
+      const block = ws.getBlockById(blockId)
+      const field = block?.getField(name) ?? block?.getInputTargetBlock(name)?.inputList.flatMap((i) => i.fieldRow).find((f) => f.EDITABLE)
+      const area = window.openCodeBot.learn.journey.places.blocksArea()
+      const f = field?.getSvgRoot()?.getBoundingClientRect()
+      if (!f || !area || (f.left >= area.x && f.right <= area.x + area.w - 90)) return
+      const b = block.getSvgRoot().getBoundingClientRect()
+      const r = block.getBoundingRectangle()
+      const left = r.left + (f.left - b.left) / ws.scale
+      ws.scrollBoundsIntoView(new r.constructor(r.top, r.top + block.height, left - 16, left + (f.width + 100) / ws.scale), 16)
+    }, { blockId, name })
+    await pause(400)
+    return fieldBoxNow(blockId, name)
+  }
+  const fieldBoxNow = (blockId, name) => page.evaluate(({ blockId, name }) => {
+    const block = window.openCodeBot.workspace.workspace.getBlockById(blockId)
+    const field = block?.getField(name) ?? block?.getInputTargetBlock(name)?.inputList.flatMap((i) => i.fieldRow).find((f) => f.EDITABLE)
+    const r = field?.getSvgRoot()?.getBoundingClientRect()
+    // Its left end: on a phone the blocks area's zoom buttons can sit over the rest of it.
+    return r ? { x: r.left + Math.min(14, r.width / 2), y: r.top + r.height / 2 } : null
+  }, { blockId, name })
+
+  /** In blocks: a number typed into a block's field, as a student does. */
+  const typeInto = async (blockId, name, text) => {
+    const p = await fieldBox(blockId, name)
+    if (!p) return false
+    await tapAt(p)
+    if (!(await page.waitForSelector(touch ? 'dialog.value-prompt input' : '.blocklyHtmlInput', { timeout: 5000 }).then(() => true, () => false))) {
+      await snap(`field-${name}-unopened`)
+      return check(false, `a tap on the ${name} field at ${Math.round(p.x)},${Math.round(p.y)} opens it`)
+    }
+    await page.keyboard.press('Control+A')
+    await page.keyboard.type(text, { delay: 25 })
+    await page.keyboard.press('Enter')
+    await pause(300)
+    return true
+  }
+
+  /** In blocks: an item picked from a block's dropdown (its own, or the value block's in `name`). */
+  const pickInto = async (blockId, name, label) => {
+    const p = await fieldBox(blockId, name)
+    if (!p) return false
+    await tapAt(p)
+    const item = page.locator('.blocklyDropDownDiv .blocklyMenuItem', { hasText: new RegExp(`^${label}$`, 'i') }).first()
+    if (!(await item.waitFor({ timeout: 5000 }).then(() => true, () => false))) {
+      await snap(`dropdown-${name}-unopened`)
+      const under = await page.evaluate((p) => { const e = document.elementFromPoint(p.x, p.y); return `${e?.tagName}.${e?.getAttribute('class')}` }, p)
+      return check(false, `a tap on the ${name} dropdown at ${Math.round(p.x)},${Math.round(p.y)} (on ${under}) opens it`)
+    }
+    await item.scrollIntoViewIfNeeded()
+    await (touch ? item.tap() : item.click())
+    await pause(300)
+    return true
+  }
+
+  /** In blocks: a block of the program dragged by its edge to join under another (`after`) or into a loop's mouth (`into`). */
+  const moveBlock = async (blockId, { after, into }) => {
+    const p = await page.evaluate(({ blockId, after, into }) => {
+      const ws = window.openCodeBot.workspace.workspace
+      const block = ws.getBlockById(blockId)
+      const target = after ? ws.getBlockById(after)?.nextConnection : ws.getBlockById(into)?.getInput('DO')?.connection
+      if (!block || !target) return null
+      const div = ws.getInjectionDiv().getBoundingClientRect()
+      const o = ws.getOriginOffsetInPixels()
+      const screen = (c) => ({ x: div.left + o.x + c.x * ws.scale, y: div.top + o.y + c.y * ws.scale })
+      const r = block.getSvgRoot().getBoundingClientRect()
+      const grip = { x: r.left + 8, y: r.top + 10 }
+      const own = screen(block.previousConnection)
+      const drop = screen(target)
+      return { grip, hand: { x: drop.x + grip.x - own.x, y: drop.y + grip.y - own.y } }
+    }, { blockId, after, into })
+    if (!p) return false
+    await drag(p.grip, p.hand, { sideways: false })
+    await pause(400)
+    return true
+  }
+
+  /** In blocks: a block of the program duplicated from its menu (right-click, or a long press on the phone); the copy's id. */
+  const duplicate = async (blockId) => added('codeair_led', async () => {
+    await revealBlock(blockId)
+    await pause(400)
+    const p = await page.evaluate((id) => {
+      const r = window.openCodeBot.workspace.workspace.getBlockById(id).getSvgRoot().getBoundingClientRect()
+      return { x: r.left + 10, y: r.top + 10 }
+    }, blockId)
+    if (touch) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y, id: 1 }] })
+      await pause(1000)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    } else {
+      await page.mouse.click(p.x, p.y, { button: 'right' })
+    }
+    const item = page.locator('.blocklyContextMenu .blocklyMenuItem', { hasText: 'Duplicate' }).first()
+    if (!(await item.waitFor({ timeout: 4000 }).then(() => true, () => false))) {
+      await snap('duplicate-no-menu')
+      const under = await page.evaluate((p) => { const e = document.elementFromPoint(p.x, p.y); return `${e?.tagName}.${e?.getAttribute('class')}` }, p)
+      return check(false, `the block's menu has Duplicate (${touch ? 'long press' : 'right-click'} at ${Math.round(p.x)},${Math.round(p.y)} on ${under})`)
+    }
+    await (touch ? item.tap() : item.click())
+    return true
+  })
+
+  /** In blocks: the program's block whose statement matches `pattern`, by id. */
+  const programBlockId = (pattern) => page.evaluate((p) => window.openCodeBot.learn.journey.places.programBlock(p)?.id ?? null, pattern)
 
   /** The steps of these missions done in blocks that the general moves above do not cover; null for none. */
   const blocksStep = async (id) => {
@@ -240,6 +373,69 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       }
       return true
     }
+    if (id === 'FLY_PreFlight_more') {
+      // Two more blinks: on, wait, off and wait twice more, from the palette, under LED 0's off block.
+      for (let i = 0; i < 2; i++) {
+        for (const [category, point] of [['basics', 'palette-item:time.sleep(...)'], ['lights', 'palette-item:leds.set(...)'], ['basics', 'palette-item:time.sleep(...)'], ['lights', 'palette-item:leds.set(...)']]) {
+          if (!(await dragIn(category, point, 'after:leds.set(0, 0)'))) return false
+        }
+      }
+      return true
+    }
+    if (id === 'FLY_PreFlight_forever') {
+      // Dropped on the blocks area below the program, standing on its own.
+      await page.evaluate(() => window.openCodeBot.learn.journey.places.openPalette('basics'))
+      await pause(500)
+      const p = await page.evaluate(() => {
+        const places = window.openCodeBot.learn.journey.places
+        const from = places.resolve('palette-item:while True: ...')
+        const prog = places.resolve('program')
+        const area = places.blocksArea()
+        if (!from || !prog || !area) return null
+        const grip = { x: from.box.x + 10, y: from.box.y + 10 }
+        return { grip, hand: { x: Math.max(area.x + 40, prog.box.x), y: Math.min(prog.box.y + prog.box.h + 50, area.y + area.h - 60) } }
+      })
+      if (!p) return false
+      await drag(p.grip, p.hand)
+      return true
+    }
+    if (id === 'FLY_PreFlight_inside') {
+      const top = await programBlockId('leds.set(0, 50)')
+      const loop = (await blockIds('ocb_forever'))[0]
+      return !!top && !!loop && moveBlock(top, { into: loop })
+    }
+    if (id === 'FLY_PreFlight_fix') {
+      // LED 0's off block duplicated, the copy put under each LED's wait and made that LED's.
+      for (const n of [1, 2, 3]) {
+        const off = await programBlockId('leds.set(0, 0)')
+        const copy = off && (await duplicate(off))
+        if (!copy) return false
+        const wait = await page.evaluate((n) => window.openCodeBot.learn.journey.places.programBlock(`leds.set(${n}, 50)`)?.getNextBlock()?.id ?? null, n)
+        if (!wait || !(await moveBlock(copy, { after: wait }))) return false
+        if (!(await typeInto(copy, 'NUM', String(n)))) return false
+      }
+      return true
+    }
+    if (id === 'FLY_PreFlight_remix') return typeInField('field:speaker.beep(...)', '300')
+    if (id === 'FLY_PreFlight_experiment') {
+      const pixel = (await blockIds('codeair_pixel_set'))[0]
+      return !!pixel && pickInto(pixel, 'COLOR', 'green')
+    }
+    if (id === 'FLY_PreFlight_green') {
+      for (const [label, after] of [['front right top \\(0\\)', 'pixels.set(3, RED)'], ['front right bottom \\(1\\)', 'pixels.set(3, RED)']]) {
+        const block = await added('codeair_pixel_set', () => dragIn('lights', 'palette-item:pixels.set(...)', `after:${after}`))
+        if (!block) return false
+        if (!(await pickInto(block, 'NUM', label))) return false
+        if (!(await pickInto(block, 'COLOR', 'green'))) return false
+      }
+      return true
+    }
+    if (id === 'FLY_PreFlight_strobe') {
+      const fill = await added('codeair_pixels_fill', () => dragIn('lights', 'palette-item:pixels.fill(...)', 'after:time.sleep(1)'))
+      if (!fill || !(await pickInto(fill, 'COLOR', 'white')) || !(await typeInto(fill, 'BRIGHT', '50'))) return false
+      const wait = await added('ocb_wait', () => dragIn('basics', 'palette-item:time.sleep(...)', 'after:pixels.fill(...)'))
+      return !!wait && typeInto(wait, 'SECS', '0.02')
+    }
     return null
   }
 
@@ -249,6 +445,36 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     if (id === 'FLY_Intro_type') return retype('TODO', 'leds.set(0, 50)')
     if (id === 'FLY_Intro_led1type') return retype('leds.set(0', 'leds.set(0, 50)\nleds.set(1, 50)')
     if (id === 'FLY_Intro_alleight') return retype('leds.set(1', 'leds.set(1, 50)\nleds.set(2, 50)\nleds.set(3, 50)\nleds.set(4, 50)\nleds.set(5, 50)\nleds.set(6, 50)\nleds.set(7, 50)')
+    if (id === 'FLY_PreFlight_wait1py') return retype('leds.set(0, 50)', 'leds.set(0, 50)\nsleep(1)')
+    if (id === 'FLY_PreFlight_wait2py') return retype('leds.set(0, 0)', 'leds.set(0, 0)\nsleep(1)')
+    if (id === 'FLY_PreFlight_more') return retype('leds.set(0, 0)', 'leds.set(0, 0)\nsleep(1)\nleds.set(0, 50)\nsleep(1)\nleds.set(0, 0)\nsleep(1)\nleds.set(0, 50)\nsleep(1)\nleds.set(0, 0)')
+    if (id === 'FLY_PreFlight_whilepy') {
+      // The loop typed above the blink (Enter indents the line after the colon), then the rest selected and indented with Tab.
+      await retype('leds.set(0, 50)', 'while True:\nleds.set(0, 50)')
+      if (touch) {
+        // A phone's keyboard has no Tab: four spaces typed at the start of each line, as the bubble says.
+        for (const text of ['sleep(0.1)', 'leds.set(0, 0)', 'sleep(0.2)']) await retype(text, `    ${text}`)
+        return true
+      }
+      const box = await page.locator('.cm-line', { hasText: 'sleep(0.1)' }).first().boundingBox()
+      await tapAt({ x: box.x + 24, y: box.y + box.height / 2 })
+      await page.keyboard.press('Home')
+      await page.keyboard.press('Shift+ArrowDown')
+      await page.keyboard.press('Shift+ArrowDown')
+      await page.keyboard.press('Shift+End')
+      await page.keyboard.press('Tab')
+      return true
+    }
+    if (id === 'FLY_PreFlight_fix') {
+      // Each LED off just before the next one lights (the hint's other way), LED 3 before LED 0 comes round again.
+      await retype('leds.set(2, 50)', 'leds.set(1, 0)\nleds.set(2, 50)')
+      await retype('leds.set(3, 50)', 'leds.set(2, 0)\nleds.set(3, 50)')
+      return retype('leds.set(0, 50)', 'leds.set(3, 0)\nleds.set(0, 50)')
+    }
+    if (id === 'FLY_PreFlight_remix') return retype('speaker.beep(E5, 100)', 'speaker.beep(E5, 300)')
+    if (id === 'FLY_PreFlight_experiment') return retype('pixels.set', 'pixels.set(3, GREEN)')
+    if (id === 'FLY_PreFlight_green') return retype('TODO', 'pixels.set(TOP_FRONT_RIGHT, GREEN)\npixels.set(BOTTOM_FRONT_RIGHT, GREEN)')
+    if (id === 'FLY_PreFlight_strobe') return retype('sleep(1)', 'sleep(1)\npixels.fill(WHITE, brightness=50)\nsleep(0.02)')
     return null
   }
 
@@ -260,7 +486,13 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     const kinds = JSON.stringify(d)
     if (d.runs) {
       await page.waitForSelector('#btn-run:not([hidden]):not([disabled])', { timeout: 20000 })
-      return tap('#btn-run')
+      await tap('#btn-run')
+      // A run of so many seconds is a loop that never ends: watched that long, then stopped, as the bubble says.
+      if (d.seconds) {
+        await pause((d.seconds + 1) * 1000)
+        await tap('#btn-stop')
+      }
+      return true
     }
     if (d.event === 'goals') {
       if (!(await page.isVisible('.goals-hud [data-hud="toggle"]'))) return false
