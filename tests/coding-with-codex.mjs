@@ -334,6 +334,35 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
         if (PROGRAMS[id] && !(await met(id, 2500))) await load(PROGRAMS[id])
         return true
       }
+      if (id === 'LCX_Heartbeat_waspressed') {
+        // Built by hand, not loaded from Python: a block that only a drop shows wrong (break in forever) shows here.
+        const into = (palette, item, input) => page.evaluate(({ palette, item, input }) => {
+          const places = window.openCodeBot.learn.journey.places
+          places.openPalette(palette)
+          const from = places.resolve(`palette-item:${item}`)
+          const ws = places.workspace
+          const iff = ws.getAllBlocks(false).find((b) => b.type === 'controls_if')
+          const target = iff?.getInput(input)?.connection
+          if (!from?.block || !target) return null
+          const screen = (w, c) => {
+            const div = w.getInjectionDiv().getBoundingClientRect()
+            const o = w.getOriginOffsetInPixels()
+            return { x: div.left + o.x + c.x * w.scale, y: div.top + o.y + c.y * w.scale }
+          }
+          const fb = from.block
+          const grip = { x: from.box.x + Math.min(12, from.box.w / 4), y: from.box.y + Math.min(14, from.box.h / 2) }
+          const own = screen(fb.workspace, fb.outputConnection || fb.previousConnection)
+          const drop = screen(ws, target)
+          return { grip, hand: { x: drop.x + grip.x - own.x, y: drop.y + grip.y - own.y } }
+        }, { palette, item, input })
+        for (const [palette, item, input] of [['sensors', 'buttons.was_pressed(...)', 'IF0'], ['loops', 'break', 'DO0']]) {
+          await pause(500)
+          const p = (await into(palette, item, input)) ?? (await pause(800), await into(palette, item, input))
+          if (!check(!!p, `${id}: ${item} is in the palette, with the if to go in`)) return false
+          await drag(p.grip, p.hand)
+        }
+        return true
+      }
       if (id === 'LCX_Welcome_name') {
         const f = await page.evaluate(() => { const j = window.openCodeBot.learn.journey; return j.places.resolve('field:display.show(...)')?.box })
         await tapAt(middle(f))
