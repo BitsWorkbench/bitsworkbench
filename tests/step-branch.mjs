@@ -1,0 +1,114 @@
+/**
+ * Stepping through an if/else pauses only on the branch that runs. With the
+ * if true, the Step after its body never pauses on the else (MicroPython
+ * gives the jump out of the branch the else's line number): not at the end
+ * of the program (Display Games' "For the win"), nor round a loop, nor at
+ * the end of a function, and in blocks the else's block is never lit. Nor
+ * does entering a while loop pause on its last line (its test is reported
+ * there). Run it after `npm run build`.
+ */
+import { spawn } from 'node:child_process'
+import { chromium } from 'playwright'
+
+// Its own port, so it never meets another test's (or someone's) server.
+const PORT = '4190'
+const URL = process.env.OCB_URL || `http://localhost:${PORT}/`
+
+async function reachable(url) {
+  try { return (await fetch(url, { signal: AbortSignal.timeout(1500) })).ok } catch { return false }
+}
+async function ensureServer() {
+  if (await reachable(URL)) return null
+  // its own process group, so stopping it stops vite and not only npx
+  const proc = spawn('npx', ['vite', 'preview', '--port', PORT, '--strictPort'], { stdio: 'ignore', detached: true })
+  const server = { kill: () => { try { process.kill(-proc.pid) } catch { /* gone */ } } }
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 250))
+    if (await reachable(URL)) return server
+  }
+  server.kill()
+  throw new Error(`Nothing is serving ${URL}; run \`npm run build\` first.`)
+}
+
+const server = await ensureServer()
+process.on('exit', () => server?.kill())
+
+const problems = []
+const browser = await chromium.launch()
+const page = await browser.newPage({ viewport: { width: 1366, height: 768 } })
+page.on('pageerror', (err) => problems.push(`page error: ${err.message}`))
+await page.goto(URL)
+await page.waitForFunction(() => window.openCodeBot?.device, null, { timeout: 30000 })
+await page.keyboard.press('Escape')
+await page.evaluate(() => { window.openCodeBot._pickTarget('codex') })
+await page.waitForFunction(() => window.openCodeBot.device.state === 'ready' && window.openCodeBot.device.targetId === 'codex', null, { timeout: 30000 })
+await page.evaluate(() => {
+  window.__paused = []
+  window.openCodeBot.device.sim.addEventListener('line', (e) => { if (e.detail.line) window.__paused.push(e.detail.line) })
+})
+
+// Step from rest to the end: the lines paused on.
+async function stepThrough(mode, code) {
+  if (await page.evaluate(() => window.openCodeBot.workspace.mode) !== 'text') {
+    await page.click('#btn-view')
+    await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'text', null, { timeout: 15000 })
+  }
+  await page.evaluate((code) => { window.openCodeBot.pythonEditor.value = code }, code)
+  if (mode === 'blocks') {
+    await page.click('#btn-view')
+    await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'blocks', null, { timeout: 15000 })
+    await page.waitForTimeout(300)
+  }
+  await page.evaluate(() => { window.__paused = [] })
+  for (let i = 0; i < 30; i++) {
+    const before = await page.evaluate(() => window.__paused.length)
+    await page.click('#btn-step')
+    const moved = await page.waitForFunction((n) => window.__paused.length > n || window.openCodeBot.device.state === 'ready', before, { timeout: 8000 }).then(() => true, () => false)
+    await page.waitForTimeout(150)
+    if (!moved || await page.evaluate(() => window.openCodeBot.device.state === 'ready')) break
+  }
+  await page.evaluate(() => window.openCodeBot.device.stop?.())
+  await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 15000 }).catch(() => {})
+  return { paused: await page.evaluate(() => window.__paused) }
+}
+
+// The mission's own shape: the if/else ends the program.
+const END = 'from codex import *\nx = 1\nif x == 1:\n    pixels.set(0, GREEN)\nelse:\n    pixels.set(0, RED)\n'
+const end = await stepThrough('python', END)
+if (end.paused.includes(6) || !end.paused.includes(4)) problems.push(`Python, an if/else ending the program: paused on the else (line 6) or not on the if's body (line 4): ${JSON.stringify(end)}`)
+else console.log(`step-branch: Python, an if/else ending the program: paused on ${end.paused.join(', ')}, never the else`)
+
+// Round a loop: the if's body, then back to the loop, not on to the else.
+const LOOP = 'from codex import *\nn = 0\nwhile n < 2:\n    n += 1\n    if n == 1:\n        pixels.set(0, GREEN)\n    else:\n        pixels.set(1, RED)\n'
+const loop = await stepThrough('python', LOOP)
+const after6 = loop.paused.indexOf(6) >= 0 ? loop.paused[loop.paused.indexOf(6) + 1] : null
+// (The loop's test is reported on its body's last line: entering the loop is no pause there either.)
+const after3 = loop.paused[loop.paused.indexOf(3) + 1]
+if (!loop.paused.includes(6) || after6 === 8 || after3 !== 4 || loop.paused.filter((l) => l === 8).length !== 1) problems.push(`Python, a loop ending with an if/else: after line 6 paused on ${after6}, after the while on ${after3}, or the else (line 8) paused other than once: ${JSON.stringify(loop)}`)
+else console.log(`step-branch: Python, round a loop: paused on ${loop.paused.join(', ')}`)
+
+// The end of a function.
+const FN = 'from codex import *\ndef light(n):\n    if n == 1:\n        pixels.set(0, GREEN)\n    else:\n        pixels.set(0, RED)\nlight(1)\npixels.set(1, BLUE)\n'
+const fn = await stepThrough('python', FN)
+if (fn.paused.includes(6) || !fn.paused.includes(4) || !fn.paused.includes(8)) problems.push(`Python, a function ending with an if/else: paused on the else (line 6), or missed line 4 or 8: ${JSON.stringify(fn)}`)
+else console.log(`step-branch: Python, the end of a function: paused on ${fn.paused.join(', ')}`)
+
+// Blocks: the same program as the mission's, its else block never lit.
+const blocks = await stepThrough('blocks', END)
+const elseLine = await page.evaluate(() => {
+  const ran = window.openCodeBot._ran
+  const code = ran?.code ?? ''
+  const lines = code.split('\n')
+  return lines.findIndex((l) => /pixels\.set\(0, RED\)/.test(l)) + 1
+})
+if (!elseLine || blocks.paused.includes(elseLine)) problems.push(`blocks, an if/else ending the program: paused on the else's block (line ${elseLine}): ${JSON.stringify(blocks)}`)
+else console.log(`step-branch: blocks: paused on ${blocks.paused.join(', ')}, never the else's block (line ${elseLine})`)
+
+await browser.close()
+if (problems.length) {
+  console.error('step-branch: FAILED')
+  for (const p of problems) console.error('  ' + p)
+  process.exit(1)
+}
+console.log('step-branch: all good')
+process.exit(0)

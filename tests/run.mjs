@@ -66,6 +66,7 @@ const SUITE = [
   ['my-blocks', 4],
   ['value-prompt', 32],
   ['sim', 17],
+  ['step-branch', 40],
   ['codeair-floor', 4],
   ['free-missions', 1],
   ['bench-programs', 7],
