@@ -2,7 +2,9 @@
  * A journey's steps to read show all they carry (docs/mission-packs.md,
  * "Journeys"): a step with nothing to do has its cheer and its `show` card
  * with it (there is no meeting to wait for), and any step's `more` is there,
- * folded until the student opens it. Run it after `npm run build`.
+ * folded until the student opens it, and stays open while the step is drawn
+ * again (a hint, an answer picked). A step to do shows its picture with its
+ * bubble too: the picture is often the help. Run it after `npm run build`.
  */
 import { spawn } from 'node:child_process'
 import { chromium } from 'playwright'
@@ -54,6 +56,7 @@ await page.evaluate(async (picture) => {
     chapters: [{ title: 'Reading', code: 'from codex import *\n', steps: [
       { id: 'read_test_story', say: 'CodeX has **four** NeoPixels.', cheer: 'Bright ideas ahead!', more: 'Each NeoPixel holds a red, a green and a blue light.', show: { card: 'picture', asset: 'pixel.svg', caption: 'A NeoPixel up close.' } },
       { id: 'read_test_quiz', ask: 'How many NeoPixels?', answers: [{ a: 'Four', correct: true }, { a: 'Two' }], more: 'Count the corners of the board.' },
+      { id: 'read_test_press', say: 'Press **A**.', point: 'run', do: { event: 'never-sent' }, hints: ['Button A is on the left.'], more: 'Buttons A and B sit under the screen.', show: { card: 'picture', asset: 'pixel.svg', caption: 'Button A, on the left.' } },
     ] }],
   }
   const pack = { id: 'read-test', title: 'Read test', board: 'codex', items: [item], assets: { 'pixel.svg': picture } }
@@ -90,6 +93,27 @@ const quiz = await page.evaluate(() => {
   return { moreOpen: more ? more.open : null, moreText: more?.textContent ?? '' }
 })
 check(quiz.moreOpen === false && /corners/.test(quiz.moreText), 'a question has its `more` too, folded')
+await page.click('.journey-bubble .journey-more-read summary')
+await page.click('.journey-bubble [data-journey="answer"] >> text=Two')
+await page.waitForTimeout(300)
+check(await page.evaluate(() => document.querySelector('.journey-bubble .journey-more-read')?.open === true), 'opened, it stays open when a wrong answer is picked')
+await page.click('.journey-bubble [data-journey="answer"] >> text=Four')
+await page.waitForTimeout(300)
+check(await page.evaluate(() => document.querySelector('.journey-bubble .journey-more-read')?.open === true), 'and once the question is answered')
+
+// A step to do: its picture shows with its bubble, before it is met.
+await page.click('.journey-bubble [data-journey="next"]')
+await page.waitForFunction(() => /Press/.test(document.querySelector('.journey-bubble .journey-say')?.textContent ?? ''), null, { timeout: 10000 })
+await page.waitForTimeout(300)
+const press = await page.evaluate(() => {
+  const card = document.querySelector('.journey-card')
+  return card && !card.hidden ? { img: card.querySelector('img')?.getAttribute('src') ?? null, text: card.textContent } : null
+})
+check(!!press?.img?.startsWith('data:image/svg') && /on the left/.test(press.text), 'a step to do shows its picture with its bubble')
+await page.click('.journey-bubble .journey-more-read summary')
+await page.click('.journey-bubble [data-journey="hint"]')
+await page.waitForFunction(() => /is on the left/.test(document.querySelector('.journey-bubble')?.textContent ?? ''), null, { timeout: 5000 })
+check(await page.evaluate(() => document.querySelector('.journey-bubble .journey-more-read')?.open === true), 'an opened `more` stays open when a hint is asked for')
 
 await browser.close()
 if (problems.length) {

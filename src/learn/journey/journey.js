@@ -220,9 +220,12 @@ export class Journey extends EventTarget {
     this._strip()
     if (s.ask) return this._ask()
     this.coach.step({ ...this._view(s), tip: this._panTip(s), fresh })
-    // A step to read shows its picture with it: there is nothing to meet first.
-    if (!s.do && s.show) this.coach.card(this._card(s.show), this.side().terminal)
-    if (fresh) this.coach.announce(`${t('journey.stepOf', { n: i + 1, m: this.steps.length })}. ${this._plain(s.say)}`)
+    // Its card shows with the bubble (a picture is often the help the step needs), all but
+    // a compare on a step to do, which shows the program the student made once it is met.
+    if (s.show && (!s.do || s.show.card !== 'compare')) this.coach.card(this._card(s.show), this.side().terminal)
+    // A step to read plays its effects with it: there is nothing to meet first.
+    if (!s.do) this.effects?.met?.(s)
+    if (fresh) this.coach.announce(`${t('journey.stepOf', { n: i + 1, m: this.steps.length })}. ${this._plain(s.say)}${!s.do && s.cheer ? ` ${this._plain(s.cheer)}` : ''}`)
     // A block in a category: open it, so the ring lands on the block itself.
     // (Not in Python: its palette's cards cover the code a step may ask to click first; the ring is on the category instead.)
     if (s.palette && !this.places.resolve(s.point) && !this.places.python?.()) this.places.openPalette(s.palette)
