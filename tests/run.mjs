@@ -78,6 +78,7 @@ const TIMED = [
   ['journey-compare', 60],
   ['journey-card', 60],
   ['journey-cheer', 30],
+  ['journey-keep-clear', 30],
   ['learn-demo', 243],
   ['round-trip', 7],
   ['start-imports', 8],

@@ -349,6 +349,15 @@ export class Places {
     if (item && toolbox.getSelectedItem() !== item) toolbox.setSelectedItem(item)
   }
 
+  /** The palette's open flyout (a category's blocks), on screen; null while closed. */
+  flyoutBox() {
+    const flyout = this.workspace.getFlyout?.()
+    if (!flyout?.isVisible?.()) return null
+    const el = this.workspace.getParentSvg?.()?.parentNode?.querySelector('.blocklyToolboxFlyout, .blocklyFlyout')
+    const box = boxOf(el)
+    return box && box.w && box.h ? box : null
+  }
+
   /** The block in the palette's open flyout whose code matches a pattern. */
   flyoutBlock(pattern) {
     const flyout = this.workspace.getFlyout?.()
