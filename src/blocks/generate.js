@@ -170,15 +170,24 @@ export function generateWithLines(workspace, targetId) {
     pythonGenerator.STATEMENT_PREFIX = saved
   }
   const out = []
+  const indent = (s) => s.match(/^\s*/)[0].length
   let pending = null
   for (const line of marked.split('\n')) {
     const m = /^\s*#@@'(.*)'$/.exec(line)
     if (m) { pending = m[1]; continue }
     out.push(line)
-    if (pending) { blockAt[out.length] = pending; pending = null }
-    // A line with no marker (the rest of a statement's code, an `else:`)
-    // belongs to the block before it.
-    else if (blockAt[out.length - 1]) blockAt[out.length] = blockAt[out.length - 1]
+    if (pending) { blockAt[out.length] = pending; pending = null; continue }
+    // A line with no marker belongs to the block of the nearest line above
+    // it at its indent or less: the rest of a statement's code to that
+    // statement's block, an `elif` or `else:` to its if block (not to the
+    // last block of the branch above it, as if that branch ran).
+    if (!line.trim()) continue
+    for (let at = out.length - 1; at > 0; at--) {
+      const above = out[at - 1]
+      if (!above.trim() || indent(above) > indent(line)) continue
+      if (blockAt[at]) blockAt[out.length] = blockAt[at]
+      break
+    }
   }
   return out.join('\n') === code ? { code, blockAt } : { code, blockAt: [] }
 }
