@@ -90,6 +90,8 @@ check('runs: a run without an error', met({ runs: true }, seen('', { runs: [{ ok
 check('runs for at least n seconds', met({ runs: true, seconds: 2 }, seen('', { runs: [{ ok: true, seconds: 2.5 }] })) && !met({ runs: true, seconds: 2 }, seen('', { runs: [{ ok: true, seconds: 1 }] })))
 check('prints: a regex output matched', met({ prints: '^hello' }, seen('', { printed: new Set(['^hello']) })) && !met({ prints: '^hello' }, seen('')))
 check('event, with a name', met({ event: 'file-created', name: 'a.py' }, seen('', { events: [{ name: 'file-created', detail: 'a.py' }] })) && !met({ event: 'file-created', name: 'a.py' }, seen('', { events: [{ name: 'file-created', detail: 'b.py' }] })))
+check('runs with a button pressed: that button, not the other', met({ runs: true, pressed: 1 }, seen('', { runs: [{ ok: true, seconds: 1, pressed: [1] }] })) && !met({ runs: true, pressed: 1 }, seen('', { runs: [{ ok: true, seconds: 1, pressed: [0] }] })))
+check('and in the same run, without an error', !met({ runs: true, pressed: 0 }, seen('', { runs: [{ ok: true, seconds: 1, pressed: [] }, { ok: false, seconds: 1, pressed: [0] }] })) && !met({ runs: true, pressed: 0 }, seen('', { runs: [{ ok: true, seconds: 1 }] })))
 check('all and any', met({ all: [{ has: 'x = 1' }, { any: [{ event: 'stepped' }, { runs: true }] }] }, seen('x = 1\n', { runs: [{ ok: true, seconds: 1 }] })))
 
 console.log('Regular expressions a pack may not use')

@@ -36,7 +36,7 @@ export const judgedThere = (check) => !!check && typeof check === 'object' && Ob
 
 /**
  * Is `check` met? `seen` is what has happened since the objective opened:
- * { program, runs: [{ ok, seconds }], events: [{ name, detail }],
+ * { program, runs: [{ ok, seconds, pressed: [the board's buttons pressed] }], events: [{ name, detail }],
  *   printed: Set of `prints` regexes a line of output matched,
  *   picked: Set of `pick` regexes a clicked part matched }.
  */
@@ -46,7 +46,7 @@ export function met(check, seen) {
   if ('has' in check) return hasMet(check, seen.program)
   if ('order' in check) return inOrder(check.order, seen.program)
   if ('prints' in check) return seen.printed.has(check.prints)
-  if ('runs' in check) return seen.runs.some((r) => r.ok && r.seconds >= (check.seconds ?? 0))
+  if ('runs' in check) return seen.runs.some((r) => r.ok && r.seconds >= (check.seconds ?? 0) && (check.pressed === undefined || !!r.pressed?.includes(check.pressed)))
   if ('event' in check) return seen.events.some((e) => e.name === check.event && (check.name === undefined || e.detail === check.name))
   if ('pick' in check) return seen.picked.has(check.pick)
   return false

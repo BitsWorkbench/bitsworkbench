@@ -521,6 +521,12 @@ export class Learn {
     this.journey.watcher.pick(part)
   }
 
+  /** A button of the simulated board pressed while a program runs (docs/mission-packs.md, `runs` with `pressed`). */
+  pressed(n) {
+    this.watcher.pressed(n)
+    this.journey.watcher.pressed(n)
+  }
+
   /** Something the student did that a goal can ask for (docs/mission-packs.md, `event`). */
   event(name, detail) {
     this.watcher.event(name, detail)
