@@ -258,12 +258,15 @@ export class SimDevice extends EventTarget {
   setCourse(id) {
     this.course = id || null
     this._post({ t: 'course', course: this.course })
+    this.dispatchEvent(new CustomEvent('place'))
   }
   // Move a 3D board to another room (an id from kinds.js ROOMS); it starts
   // again at the room's start, on the course if one is laid.
+  // Either fires `place`, for the panel's room and course to follow (a mission's `sim` sets them).
   setRoom(id) {
     if (!ROOMS[id]) return
     this.room = id
+    this.dispatchEvent(new CustomEvent('place'))
     if (!this.worker || KINDS[this.targetId]?.view !== '3d') return
     this._post({ t: 'room', env: id })
     this.view?.loadRoom(id).catch((err) => console.warn('room', err))
