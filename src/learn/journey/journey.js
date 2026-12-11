@@ -9,6 +9,7 @@
  * the student switches back.
  */
 import { t } from '../../i18n/index.js'
+import { getTarget } from '../../device/targets.js'
 import { esc } from '../esc.js'
 import { Coach } from './coach.js'
 
@@ -408,7 +409,9 @@ export class Journey extends EventTarget {
     this.stage?.(null)
     this.dispatchEvent(new CustomEvent('place'))
     this._strip()
-    const cheers = t('journey.cheers').split('\n')
+    // A line naming the board ({board}) is left out for a pack with none.
+    const board = getTarget(this.item.board || this.pack.board)?.name
+    const cheers = t('journey.cheers', { board }).split('\n').filter((c) => board || !c.includes('{board}'))
     const cheer = cheers[Math.floor(Math.random() * cheers.length)]
     this.coach.centre(`<h2 tabindex="-1">🎉 ${esc(t('journey.finished'))}</h2><p class="journey-cheer"><strong>${esc(cheer)}</strong></p>${this.md(this.item.complete || '', this.mode)}
       <div class="journey-row"><button type="button" class="btn" data-journey="finish">${esc(t('journey.next'))}</button></div>`, () => this.side().sim)
