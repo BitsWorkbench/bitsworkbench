@@ -41,6 +41,7 @@ export class GoalWatcher extends EventTarget {
    */
   constructor({ device, program, tester }) {
     super()
+    this.device = device
     this.program = program
     this.tester = tester
     this.goals = null
@@ -123,7 +124,7 @@ export class GoalWatcher extends EventTarget {
 
   /** One of the simulated board's buttons (BTN 0, BTN 1) pressed: kept with the run, for `runs` with `pressed`. */
   pressed(n) {
-    this.run?.pressed.add(n)
+    this.run?.pressed?.add(n)
   }
 
   /** The student clicked a part of the simulated board. */
@@ -137,7 +138,8 @@ export class GoalWatcher extends EventTarget {
 
   _state(state) {
     if (state === State.RUNNING && !this.run) {
-      this.run = { started: performance.now(), failed: false, pressed: new Set() }
+      // On a board over USB its buttons can't be seen: null, a run that meets any `pressed`.
+      this.run = { started: performance.now(), failed: false, pressed: this.device.simulating === false ? null : new Set() }
       // `started`: the program is running, met at once, so a step can say "watch it" before "press Stop".
       this.event('started')
     }
@@ -145,7 +147,7 @@ export class GoalWatcher extends EventTarget {
       const { started, failed, pressed } = this.run
       this.run = null
       if (!this.goals) return
-      this.seen.runs.push({ ok: !failed, seconds: (performance.now() - started) / 1000, pressed: [...pressed].sort() })
+      this.seen.runs.push({ ok: !failed, seconds: (performance.now() - started) / 1000, pressed: pressed && [...pressed].sort((a, b) => a - b) })
       this._check()
       this._remoteSoon()
     }
