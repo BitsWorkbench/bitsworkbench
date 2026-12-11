@@ -216,7 +216,13 @@ export class Coach extends EventTarget {
     c.hidden = !html || !under
     if (c.hidden) return
     c.innerHTML = html
-    Object.assign(c.style, { left: `${under.x + 8}px`, top: `${under.y + 8}px`, width: `${Math.max(under.w - 16, 220)}px` })
+    // Over the terminal where it has room, but always inside the window (a
+    // short or folded terminal, a phone's narrow side), scrolling when taller.
+    const w = Math.min(Math.max(under.w - 16, 220), innerWidth - 24)
+    c.style.width = `${w}px`
+    c.style.maxHeight = `${Math.max(120, innerHeight - 24)}px`
+    c.style.left = `${Math.max(12, Math.min(under.x + 8, innerWidth - w - 12))}px`
+    c.style.top = `${Math.max(12, Math.min(under.y + 8, innerHeight - c.offsetHeight - 12))}px`
   }
 
   /** The opening, the finish and the pause: a card over the simulator, with buttons. */

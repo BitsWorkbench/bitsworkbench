@@ -7,6 +7,8 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A mission step's card of your program as Python shows it in Python mode too
+  (it was empty there), and sits inside the window instead of mostly below it.
 - A mission pack can have a **🧰 toolbox**: a short guide to each idea a
   mission introduces, opened from a word in the mission and kept by the
   student, with the mission bar's 🧰 listing every tool found. In blocks a

@@ -1514,6 +1514,8 @@ kbd {
 .journey-card {
   position: absolute; background: var(--paper); border-radius: 14px; box-shadow: var(--shadow-lg); padding: 12px 14px; font-size: 14px; line-height: 1.45;
   animation: journey-pop 300ms ease;
+  /* coach.js caps it at the window; a long program scrolls inside it. */
+  overflow-y: auto; overscroll-behavior: contain;
 }
 .journey-card-row { display: flex; gap: 12px; align-items: center; }
 .journey-card-row img { width: 72px; height: auto; flex: none; }
