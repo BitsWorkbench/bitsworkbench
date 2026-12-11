@@ -12,7 +12,13 @@
  *   block:display.show(...)                  the student's block whose code matches
  *   field:display.show(...)                  that block's first text or number field
  *   after:display.show(...)                  just under that block, where the next one goes
+ *   start                                    the program's first slot, under "when program
+ *                                            starts" (blocks only), where a block goes above the rest
  *   part:^Neo_0$                             a part of the simulated board, by its CAD name
+ *   connect, files                           the connection button, the open file's button
+ *   toolbox, rail, goals                     the rail's toolbox, its objectives, the goals HUD
+ *   sim-tool:rotate                          one of the simulator's own tools (rotate, light,
+ *                                            buttons, screen)
  *
  * A place that is not on screen now (a closed category, a block not yet
  * made) resolves to null, and the coach falls back to the step's words.
@@ -28,7 +34,21 @@ import { generatePython, generateWithLines } from '../../blocks/generate.js'
 import { lineAt } from '../../convert/tree.js'
 import { find } from '../checks.js'
 
-const CONTROLS = { run: '#btn-run', stop: '#btn-stop', pause: '#btn-pause', step: '#btn-step', switch: '#btn-view', terminal: '#panel-terminal' }
+const CONTROLS = {
+  run: '#btn-run',
+  stop: '#btn-stop',
+  pause: '#btn-pause',
+  step: '#btn-step',
+  switch: '#btn-view',
+  terminal: '#panel-terminal',
+  connect: '#btn-conn',
+  files: '#btn-files',
+  toolbox: '#learn-rail .rail-toolbox',
+  rail: '#learn-rail .rail-steps',
+  goals: '.goals-hud',
+}
+/** The simulator's own tools, by the name a `sim-tool:` place gives them. */
+const SIM_TOOLS = { rotate: '.sim-tog[data-ov="rotate"]', light: '.sim-tog[data-ov="light"]', buttons: '.sim-tog[data-ov="buttons"]', screen: '.sim-full' }
 
 /** A DOMRect-like box, or null when the element is missing or hidden. */
 function boxOf(el) {
@@ -124,6 +144,15 @@ export class Places {
         const box = block && boxOf(block.getSvgRoot())
         return box && { box, el: block.getSvgRoot(), block }
       }
+      case 'start': {
+        // Under the start block's own row: a block dropped there goes in above the program's first.
+        const hat = this.workspace.getTopBlocks(true).find((b) => b.getInput('DO') && !b.previousConnection && !b.outputConnection)
+        const whole = hat && boxOf(hat.getSvgRoot())
+        if (!whole) return null
+        const top = whole.y + (hat.getInput('DO').connection.getOffsetInBlock?.().y ?? 40) * this.workspace.scale
+        const box = { x: whole.x + 16, y: top - 4, w: Math.max(whole.w - 16, 160), h: 36 }
+        return within(box, this.blocksArea(), box.x) ? { box, el: null, block: hat } : null
+      }
       case 'block':
       case 'field':
       case 'after': {
@@ -144,6 +173,11 @@ export class Places {
         const field = block.getDescendants(false).flatMap((b) => b.inputList.flatMap((i) => i.fieldRow)).find((f) => (f instanceof Blockly.FieldTextInput || f instanceof Blockly.FieldNumber) && f.isVisible())
         const fbox = field && boxOf(field.getSvgRoot())
         return fbox && { box: fbox, el: field.getSvgRoot(), block, field }
+      }
+      case 'sim-tool': {
+        const el = SIM_TOOLS[arg] && document.querySelector(`#sim-host ${SIM_TOOLS[arg]}`)
+        const box = boxOf(el)
+        return box && { box, el }
       }
       case 'part': {
         const view = this.sim()
