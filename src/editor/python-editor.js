@@ -117,9 +117,10 @@ function indentPanel(view) {
     b.type = 'button'
     b.className = 'cm-indent-button'
     b.dataset.indent = command === indentMore ? 'more' : 'less'
-    b.title = t(key)
-    b.setAttribute('aria-label', t(key))
-    b.innerHTML = `<span aria-hidden="true">${glyph}</span> ${t(key)}`
+    const mark = document.createElement('span')
+    mark.setAttribute('aria-hidden', 'true')
+    mark.textContent = `${glyph} `
+    b.append(mark, t(key))
     b.addEventListener('pointerdown', (e) => e.preventDefault())
     b.addEventListener('mousedown', (e) => e.preventDefault())
     b.addEventListener('click', () => {
