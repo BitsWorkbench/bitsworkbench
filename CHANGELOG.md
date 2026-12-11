@@ -7,9 +7,9 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
-- A program of nothing but its board's import (a mission's first code) opens
-  in blocks with an empty **when program starts** block, so the first block
-  has somewhere to go. An empty file still opens as an empty canvas.
+- In the simulator, sleeping for less than no time is an error, as on the
+  board: CodeX says "sleep length must be non-negative" and CodeAIR "seconds
+  must be >= 0", at the student's line. It used to return quietly.
 - A mission pack can have a **🧰 toolbox**: a short guide to each idea a
   mission introduces, opened from a word in the mission and kept by the
   student, with the mission bar's 🧰 listing every tool found. In blocks a

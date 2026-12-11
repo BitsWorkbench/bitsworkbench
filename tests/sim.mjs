@@ -258,6 +258,24 @@ await test('an error gives the device traceback, with the line', async () => {
   assert.doesNotMatch(r.output, /<stdin>/)
 })
 
+await test('a negative sleep is the board\'s own ValueError, at the student\'s line', async () => {
+  const codex = await runHeadless({ kind: 'codex', source: 'import time\ndelay = 0.2\ndelay = delay - 0.4\ntime.sleep(delay)' })
+  assert.deepEqual(codex.error, { name: 'ValueError', message: 'sleep length must be non-negative', line: 4 }, codex.output)
+  assert.match(codex.output, /File "main.py", line 4, in <module>\r\nValueError: sleep length must be non-negative/, 'only the student\'s frame, as the board prints it')
+  const ms = await runHeadless({ kind: 'codex', source: 'from time import sleep_ms\nsleep_ms(-5)' })
+  assert.deepEqual(ms.error, { name: 'ValueError', message: 'sleep_ms length must be non-negative', line: 2 }, ms.output)
+  const air = await runHeadless({ kind: 'codeair', source: 'import time\ntime.sleep(-0.2)' })
+  assert.deepEqual(air.error, { name: 'ValueError', message: 'seconds must be >= 0', line: 2 }, air.output)
+  const nearZero = await runHeadless({ kind: 'codeair', source: 'import time\ntime.sleep(-0.0009)\nprint("ok")' })
+  assert.equal(nearZero.error, undefined, nearZero.output)
+  const past = await runHeadless({ kind: 'codeair', source: 'import time\ntime.sleep(-0.0015)' })
+  assert.equal(past.error?.message, 'seconds must be >= 0', past.output)
+  const fine = await runHeadless({ kind: 'codex', source: 'import time\ntime.sleep(0)\ntime.sleep(0.1)\nprint("ok")' })
+  assert.equal(fine.error, undefined, fine.output)
+  const text = await runHeadless({ kind: 'codex', source: 'import time\ntime.sleep("1")' })
+  assert.equal(text.error?.name, 'TypeError', text.output)
+})
+
 await test('a program that never ends is stopped at its deadline', async () => {
   const r = await runHeadless({ source: 'while True:\n    pass', seconds: 3 })
   assert.equal(r.stopped, true)
