@@ -1,6 +1,6 @@
 /**
- * Coding with CodeX, missions 1 and 2, played end to end as a student plays
- * them, in blocks and in Python, at a Chromebook's size with the mouse and on
+ * Coding with CodeX, missions 1 to 6 (the free sampler), played end to end
+ * as a student plays them, in blocks and in Python, at a Chromebook's size with the mouse and on
  * an Android phone (a Pixel 7) by touch. Nothing is met by the test's say-so:
  *
  *   - the pack is opened from Learn, its run choice answered (the simulator);
@@ -16,10 +16,22 @@
  *   - the toolbox: its tools collected as their chips are clicked, its list,
  *     and a tool's example shown as blocks in blocks and as Python in Python.
  *
+ * Missions 3 to 6 add Step (pressed until the program ends, at rest or paused),
+ * runs that are stopped or pressed through (a loop, a button pressed on the
+ * board while it runs), and errors made on purpose. Where a step changes a
+ * value in a block or a line of typed Python, the program after it is put in
+ * from tests/fixtures/coding-with-codex-programs.json: the blocks dragged, the
+ * buttons pressed and the parts clicked are still done for real.
+ *
+ * The six missions are two parts, for CI's time limit: this file plays
+ * missions 1 to 3, and tests/coding-with-codex-later.mjs missions 4 to 6,
+ * from mission 4's opening card. OCB_MISSIONS=all plays all six, or a list of
+ * ids plays those, from the first named.
+ *
  * OCB_SHOTS=<dir> keeps a picture of every step. Run after `npm run build`.
  */
 import { spawn } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { chromium, devices } from 'playwright'
 
 const BASE = process.env.OCB_URL || 'http://localhost:4173/'
@@ -52,8 +64,15 @@ const SIZES = [
 ].filter(([size]) => !process.env.OCB_SIZES || size.includes(process.env.OCB_SIZES))
 const MODES = ['blocks', 'python'].filter((m) => !process.env.OCB_MODES || process.env.OCB_MODES.includes(m))
 
-/** The missions played, by id, in order. */
-const MISSIONS = ['LCX_Welcome', 'LCX_WelcomeToCodeX']
+/** The pack's missions, and the ones played, by id, in order. */
+const ALL = ['LCX_Welcome', 'LCX_WelcomeToCodeX', 'LCX_LightShow', 'LCX_DisplayGames', 'LCX_MicroMusician', 'LCX_Heartbeat']
+const ASKED = process.env.OCB_MISSIONS ?? 'LCX_Welcome,LCX_WelcomeToCodeX,LCX_LightShow'
+const MISSIONS = ASKED === 'all' ? ALL : ALL.filter((m) => ASKED.split(',').includes(m))
+/** The first part's chips are clicked in missions 1 and 2; the pack's closing card follows its last mission. */
+const CHIPS = MISSIONS.includes('LCX_Welcome')
+const ENDS = MISSIONS.at(-1) === ALL.at(-1)
+/** The program after each step that changes a value or a typed line, by step id. */
+const PROGRAMS = JSON.parse(readFileSync(new URL('./fixtures/coding-with-codex-programs.json', import.meta.url), 'utf8'))
 
 const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePath: process.env.OCB_CHROMIUM } : {})
 for (const [size, device, touch] of SIZES) for (const mode of MODES) {
@@ -156,7 +175,18 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     else if (kind === 'field') target = places.resolve(s.to)?.field?.getSourceBlock()?.outputConnection?.targetConnection
     else if (kind === 'start') target = places.resolve('start')?.block?.getInput('DO').connection
     if (!target) return null
-    const drop = screen(ws, target)
+    let drop = screen(ws, target)
+    // WORKAROUND, out when the engine's blocksArea() allows for the open flyout (core-gaps): a
+    // wide category (Screen) can cover the place to drop, so scroll the program clear of it first.
+    const flyout = ws.getFlyout?.()
+    const right = flyout?.isVisible?.() && ws.getInjectionDiv().getBoundingClientRect().left + (ws.getToolbox?.()?.getWidth?.() ?? 0) + flyout.getWidth()
+    if (right && drop.x < right + 24) {
+      const dx = right + 60 - drop.x
+      const x0 = ws.scrollX
+      ws.scroll(x0 + dx, ws.scrollY)
+      drop = screen(ws, target)
+      if (drop.x < right + 24) { ws.scroll(x0 - dx, ws.scrollY); drop = screen(ws, target) }
+    }
     return { grip, hand: { x: drop.x + grip.x - own.x, y: drop.y + grip.y - own.y } }
   })
 
@@ -178,9 +208,68 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     const id = s.id
     const d = s.do || {}
     const kinds = JSON.stringify(d)
-    if (d.runs) {
+    const state = () => page.evaluate(() => window.openCodeBot.device.state)
+    const pressPart = async (re, times = 1, gap = 900) => {
+      // A and B by their keys, as the bubbles offer, from any camera angle; the canvas takes them once focused.
+      const key = { '^BTN_A$': 'a', '^BTN_B$': 'b' }[re]
+      for (let i = 0; i < times; i++) {
+        if (key) {
+          await page.evaluate(() => document.querySelector('#panel-sim canvas.sim-canvas')?.focus())
+          await page.keyboard.press(key)
+        } else {
+          const box = await page.evaluate((re) => window.openCodeBot.device.sim.view?.partBox?.(new RegExp(re)) ?? null, re)
+          if (box) await tapAt(middle(box))
+        }
+        await pause(gap)
+      }
+    }
+    if (d.event === 'stepped' || s.point === 'step') {
+      // Step, at rest or paused; for a step that wants the program run, on to its end.
+      await page.waitForSelector('#btn-step:not([hidden])', { timeout: 20000 })
+      await tap('#btn-step')
+      if (kinds.includes('runs')) {
+        // From rest, that press starts the program (Step at rest): wait for it to be running.
+        await page.waitForFunction(() => window.openCodeBot.device.state === 'running', null, { timeout: 20000 }).catch(() => null)
+        // A loaded machine can take seconds a line (a screen to draw): a press a second, up to a minute.
+        for (let i = 0; i < 60 && (await state()) === 'running'; i++) {
+          await pause(1000)
+          // A step that has the student press A while paused (out of a loop with break).
+          if (i === 3 && /press \*\*A\*\*/.test(s.say || '')) await pressPart('^BTN_A$', 1)
+          // Ended by now, a press would start the program over (Step at rest).
+          if ((await state()) === 'running' && (await page.isVisible('#btn-step'))) await tap('#btn-step')
+        }
+      }
+      return true
+    }
+    if (d.prints) {
       await page.waitForSelector('#btn-run:not([hidden]):not([disabled])', { timeout: 20000 })
-      return tap('#btn-run')
+      await tap('#btn-run')
+      // An error the student makes by pressing B until the delay goes below zero.
+      if (d.prints === 'ValueError') await pressPart('^BTN_B$', 20, 700)
+      return true
+    }
+    if (s.point === 'stop') {
+      await page.waitForSelector('#btn-stop:not([hidden])', { timeout: 20000 })
+      return tap('#btn-stop')
+    }
+    if (d.runs || d.all?.some((c) => c.runs)) {
+      if (PROGRAMS[id]) await load(PROGRAMS[id])
+      // A step that also wants an edit (a comment of the student's own) gets one first.
+      else if (d.all?.some((c) => c.event === 'edited')) await load((await program()) + '\n# A note.\n')
+      // An edit counts once the program has settled, as when a student types and then reaches for Run.
+      if (d.all?.some((c) => c.event === 'edited')) await pause(2500)
+      await page.waitForSelector('#btn-run:not([hidden]):not([disabled])', { timeout: 20000 })
+      await tap('#btn-run')
+      // A program that runs on: its buttons pressed while it runs, then stopped.
+      // (Or one the step says to stop, such as a long song.)
+      if (/while True/.test(await program()) || /press \*\*Stop\*\*/i.test(s.say || '')) {
+        await pause(((d.seconds || d.all?.find((c) => c.runs)?.seconds || 0) + 1.5) * 1000)
+        const fx = (s.fx || []).join(' ')
+        if (/BTN_A/.test(fx)) await pressPart('^BTN_A$', 2)
+        if (/BTN_\[AB\]/.test(fx)) await pressPart('^BTN_B$', 2)
+        if ((await state()) === 'running') await tap('#btn-stop')
+      }
+      return true
     }
     if (d.event === 'goals') {
       if (!(await page.isVisible('.goals-hud [data-hud="toggle"]'))) return false
@@ -250,6 +339,100 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
         }
         if (!check(!!p, `${id}: the block to drag is in the palette, with somewhere to go`)) return false
         await drag(p.grip, p.hand)
+        // A value in the dropped block (a color, a number) is then set as the step asks.
+        if (PROGRAMS[id] && !(await met(id, 2500))) await load(PROGRAMS[id])
+        return true
+      }
+      if (id === 'LCX_Heartbeat_waspressed') {
+        // Built by hand, not loaded from Python: a block that only a drop shows wrong (break in forever) shows here.
+        const into = (palette, item, input) => page.evaluate(({ palette, item, input }) => {
+          const places = window.openCodeBot.learn.journey.places
+          const ws = places.workspace
+          // The block as the app shows it (scrolled into sight on a phone), and only where a touch reaches it.
+          const gripOf = (b) => ({ x: b.x + Math.min(12, b.w / 4), y: b.y + Math.min(14, b.h / 2) })
+          const reach = (b) => !!document.elementFromPoint(gripOf(b).x, gripOf(b).y)?.closest('.blocklyFlyout')
+          // A block below the palette's fold is scrolled up first, as a finger would (the app's own reveal).
+          if (!places.resolve(`palette-item:${item}`)) places.reveal(`palette-item:${item}`)
+          let from = places.resolve(`palette-item:${item}`)
+          // Workaround until the editor gap 45a2c1a9 is fixed: on a phone a block in sight can sit under the
+          // step's bubble, so the palette is scrolled, as a finger would, to put it in a band a touch reaches.
+          const fold = [...document.querySelectorAll('.blocklyFlyout')].map((f) => f.getBoundingClientRect()).find((r) => r.width > 0 && r.height > 0)
+          const fw = ws.getFlyout?.()?.getWorkspace?.()
+          if (from?.box && fold && fw && !reach(from.box)) {
+            const x = fold.left + Math.min(20, fold.width / 4)
+            const bands = []
+            for (let y = fold.top + 2; y < fold.bottom; y += 4) {
+              if (!document.elementFromPoint(x, y)?.closest('.blocklyFlyout')) continue
+              const last = bands.at(-1)
+              if (last && y - last.to <= 4) last.to = y; else bands.push({ from: y, to: y })
+            }
+            for (const band of bands.filter((b) => b.to - b.from >= 16)) {
+              fw.scrollbar?.set(0, fw.getMetrics().viewTop + gripOf(from.box).y - (band.from + band.to) / 2)
+              from = places.resolve(`palette-item:${item}`)
+              if (from?.box && reach(from.box)) break
+            }
+          }
+          const at = from?.box && gripOf(from.box)
+          if (at && !document.elementFromPoint(at.x, at.y)?.closest('.blocklyFlyout')) {
+            window.__aimMiss = { block: from.box, grip: at, bubble: document.querySelector('.journey-bubble')?.getBoundingClientRect() }
+            return null
+          }
+          const iff = ws.getAllBlocks(false).find((b) => b.type === 'controls_if')
+          const target = iff?.getInput(input)?.connection
+          if (!from?.block || !target) return null
+          const screen = (w, c) => {
+            const div = w.getInjectionDiv().getBoundingClientRect()
+            const o = w.getOriginOffsetInPixels()
+            return { x: div.left + o.x + c.x * w.scale, y: div.top + o.y + c.y * w.scale }
+          }
+          const fb = from.block
+          const grip = { x: from.box.x + Math.min(12, from.box.w / 4), y: from.box.y + Math.min(14, from.box.h / 2) }
+          const own = screen(fb.workspace, fb.outputConnection || fb.previousConnection)
+          // The drop in sight and clear of the category list, where a block let go is thrown away.
+          // The open palette closes as the block leaves it, so it may sit over the drop.
+          const div = ws.getInjectionDiv().getBoundingClientRect()
+          const left = div.left + (ws.getToolbox?.()?.getWidth?.() ?? 0) + 40
+          let drop = screen(ws, target)
+          const dx = drop.x < left ? left - drop.x : drop.x > div.right - 40 ? div.right - 40 - drop.x : 0
+          if (dx) { ws.scroll(ws.scrollX + dx, ws.scrollY); drop = screen(ws, target) }
+          return { grip, hand: { x: drop.x + grip.x - own.x, y: drop.y + grip.y - own.y } }
+        }, { palette, item, input })
+        let folded = false
+        for (const [palette, item, input] of [['sensors', 'buttons.was_pressed(...)', 'IF0'], ['loops', 'break', 'DO0']]) {
+          // The category opened, then given time to lay out (and the program to settle) before aiming.
+          await page.evaluate((palette) => window.openCodeBot.learn.journey.places.openPalette(palette), palette)
+          await pause(1200)
+          let p = null
+          for (let i = 0; i < 3 && !p; i++) p = (await into(palette, item, input)) ?? (await pause(1000), null)
+          if (!p && touch && !folded) {
+            // Where no scroll clears it (the block near the palette's top, the bubble over all of that),
+            // the student folds the bubble with its − and tries again (45a2c1a9).
+            await tap('.journey-bubble:not([hidden]) [data-journey="fold"]')
+            folded = true
+            await page.evaluate((palette) => window.openCodeBot.learn.journey.places.openPalette(palette), palette)
+            await pause(1200)
+            for (let i = 0; i < 3 && !p; i++) p = (await into(palette, item, input)) ?? (await pause(1000), null)
+          }
+          if (!check(!!p, `${id}: ${item} is in the palette, with the if to go in`)) {
+            console.log(`    aim: ${JSON.stringify(await page.evaluate(() => window.__aimMiss ?? null))}`)
+            await snap(`${id}-${input}-unaimed`)
+            return false
+          }
+          await drag(p.grip, p.hand)
+          await pause(600)
+          // Joined only if the new block is there: the if already holds false, which the drop replaces.
+          const got = await page.evaluate((input) => {
+            const ws = window.openCodeBot.workspace.workspace
+            const t = ws.getAllBlocks(false).find((b) => b.type === 'controls_if')?.getInput(input)?.connection?.targetBlock()
+            return { type: t?.type ?? null, top: ws.getTopBlocks(false).map((b) => b.type) }
+          }, input)
+          if (!check(got.type && got.type !== 'logic_boolean', `${id}: ${item} dropped into the if`)) {
+            console.log(`    in the if: ${got.type}; loose blocks: ${got.top.join(', ')}`)
+            await snap(`${id}-${input}-missed`)
+          }
+        }
+        // The bubble brought back by its chip, as it was.
+        if (folded && (await page.locator('.journey-bubble.folded .journey-chip').count())) await tap('.journey-bubble.folded .journey-chip')
         return true
       }
       if (id === 'LCX_Welcome_name') {
@@ -279,7 +462,7 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
         await (touch ? item.tap() : item.click())
         return true
       }
-      if (id === 'LCX_WelcomeToCodeX_done') {
+      if (/_(done|todo)$/.test(id)) {
         // The to do block, dragged by its edge onto the trash.
         const p = await page.evaluate(() => {
           const ws = window.openCodeBot.workspace.workspace
@@ -296,8 +479,24 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       if (id === 'LCX_WelcomeToCodeX_type') return retype('TODO', 'display.show(pics.HEART)')
       if (id === 'LCX_WelcomeToCodeX_music') return retype('display.show', 'display.show(pics.MUSIC)')
     }
+    if (PROGRAMS[id] || d.event === 'edited') return load(PROGRAMS[id] || (await program()) + '\n# A note.\n')
     check(false, `${id}: the test has no way to do it (${kinds})`)
     return false
+  }
+
+  /** The program put in: typed into the editor in Python, made into blocks in blocks. */
+  async function load(py) {
+    return page.evaluate(async ({ py, typed }) => {
+      const app = window.openCodeBot
+      if (typed) {
+        const view = app.pythonEditor.view
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: py } })
+        return true
+      }
+      const r = app.blocksFromPython(py)
+      if (r.ok) app.workspace.replaceBlocks(r.state)
+      return r.ok
+    }, { py, typed: mode === 'python' })
   }
 
   // ------------------------------------------------- open the pack from Learn
@@ -323,6 +522,18 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'text')
   }
 
+  // A later part: its first mission begun as the missions before it would leave it (they unlock it).
+  if (MISSIONS[0] !== ALL[0]) {
+    await page.waitForSelector('.journey-centre:not([hidden]) [data-journey="begin"]', { timeout: 30000 })
+    await page.evaluate((i) => window.openCodeBot.learn._beginMission(i), ALL.indexOf(MISSIONS[0]))
+    await pause(1500)
+  }
+
+  /** A mission's finish pressed: by tap where a student can reach it, else by script so the run goes on. */
+  const finish = async (reach) => {
+    if (reach) await tap('.journey-centre [data-journey="finish"]')
+    else await page.evaluate(() => document.querySelector('.journey-centre [data-journey="finish"]')?.click())
+  }
   for (const missionId of MISSIONS) {
     const opened = await page.waitForSelector('.journey-centre:not([hidden]) [data-journey="begin"]', { timeout: 30000 }).then(() => true, () => false)
     if (!opened) {
@@ -359,8 +570,13 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       await snap(w.id)
       const s = w.step
       if (s.ask) {
-        const right = s.answers.findIndex((a) => a.correct)
-        await tap(`.journey-answers [data-value="${right}"]`)
+        for (const [i, a] of s.answers.entries()) {
+          if (!a.correct) continue
+          // Solved at its first right answer, the rest are disabled.
+          if (await page.$('.journey-answers button[disabled]')) break
+          await tap(`.journey-answers [data-value="${i}"]`)
+          await pause(300)
+        }
       } else if (s.do) {
         check(!s.point || !!w.place || s.skippable, `${label}: it points at something on screen`)
         const done = await act(w)
@@ -387,10 +603,19 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     await snap(`${missionId}-finish`)
     const done = await page.evaluate((id) => window.openCodeBot.learn.journey.done.has('$done') && window.openCodeBot.learn.journey.item.id === `${id}_J`, missionId)
     check(done, `${missionId}: kept as finished`)
-    await tap('.journey-centre [data-journey="finish"]')
+    // Its button on screen, where a student can reach it (a tall picture can push it below).
+    const reach = await page.evaluate(() => {
+      const r = document.querySelector('.journey-centre [data-journey="finish"]')?.getBoundingClientRect()
+      return !!r && r.top >= 0 && r.bottom <= window.innerHeight
+    })
+    check(reach, `${missionId}: its finish card's button is on screen`)
+    // The last mission played: the toolbox is seen with its finish card up, before the next card (the next
+    // mission's opening, or the pack's closing card) covers the rail.
+    if (missionId !== MISSIONS.at(-1)) await finish(reach)
   }
 
   // ------------------------------------------------------------- the toolbox
+  if (CHIPS) {
   const toolbox = await page.evaluate(() => [...window.openCodeBot.learn.tutorial.collected])
   check(['toolbox', 'codex-display'].every((id) => toolbox.includes(id)), `the tools whose chips were clicked are collected (${toolbox.join(', ')})`)
   check((await page.innerText('#learn-rail .rail-toolbox-count')).trim() === String(toolbox.length), 'the rail counts them')
@@ -411,9 +636,27 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     check((await page.$$('#toolbox-pane .toolbox-blocks')).length === 0 && (await page.isVisible('#toolbox-pane .toolbox-md pre')), 'in Python, the Display tool shows its examples as Python')
     check(!/\bblocks?\b/i.test(await page.innerText('#toolbox-pane .toolbox-md')), 'and says nothing of blocks')
   }
-  await tap('#toolbox-pane .toolbox-close')
+  // ✕, unless the last mission's finish card sits over it (on a phone): then 🧰 on the mission bar, as a student would.
+  const covered = await page.evaluate(() => {
+    const x = document.querySelector('#toolbox-pane .toolbox-close'), r = x?.getBoundingClientRect()
+    return !r || !x.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+  })
+  await tap(covered ? '#learn-rail .rail-toolbox' : '#toolbox-pane .toolbox-close')
   await pause(300)
-  check(await page.isHidden('#toolbox-pane'), '✕ closes the toolbox')
+  check(await page.isHidden('#toolbox-pane'), `${covered ? '🧰' : '✕'} closes the toolbox`)
+  }
+
+  // ------------------------------------------------------------- the end of the pack
+  if (ENDS) {
+  await finish(await page.evaluate(() => {
+    const r = document.querySelector('.journey-centre [data-journey="finish"]')?.getBoundingClientRect()
+    return !!r && r.top >= 0 && r.bottom <= window.innerHeight
+  }))
+  const closing = await page.waitForSelector('#modal[open]', { timeout: 10000 }).catch(() => null)
+  check(!!closing && /You finished/.test(await closing.innerText()), 'the last mission ends on the pack\'s closing card')
+  await snap('pack-done')
+  if (closing) await tap('#modal[open] button[value="choice:exit"]')
+  }
   await context.close()
 }
 await browser.close()
@@ -423,4 +666,4 @@ if (problems.length) {
   console.error(`\n${problems.length} problem(s):\n  ${problems.join('\n  ')}`)
   process.exit(1)
 }
-console.log('\nCoding with CodeX, missions 1 and 2: played end to end.')
+console.log(`\nCoding with CodeX, ${MISSIONS.length} missions played end to end.`)

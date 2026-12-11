@@ -103,7 +103,6 @@ const TIMED = [
   ['free-missions', 2],
   ['bench-programs', 6],
   ['coming-soon', 50],
-  ['coding-with-codex', 456],
   ['sim-ui', 627],
   ['step-blocks', 21],
   ['sim-step-draw', 52],
@@ -114,6 +113,9 @@ const TIMED = [
   ['journey-started', 23],
   // The mission playthroughs, each three missions on two screens in blocks and Python.
   ['coding-with-robots', 870],
+  // Estimates from missions 1 and 2's 456 seconds, by steps, until CI has timed them.
+  ['coding-with-codex', 950],
+  ['coding-with-codex-later', 1000],
   ['fly-with-code', 181],
 ]
 const NEW_TEST_SECONDS = 60
