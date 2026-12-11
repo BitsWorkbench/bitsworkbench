@@ -326,8 +326,13 @@ export class Places {
       .filter((id) => id && !seen.has(id) && seen.add(id)).map((id) => this.workspace.getBlockById(id)).filter(Boolean)
   }
 
-  /** The student's program as Python, the same in either mode. */
+  /**
+   * The student's program as Python: in Python, the editor's text (the blocks
+   * behind it may be none); in blocks, the Python the blocks make.
+   */
   programText() {
+    const py = this.python()
+    if (py) return py.editor.value
     return generatePython(this.workspace, this.blocks.targetId)
   }
 

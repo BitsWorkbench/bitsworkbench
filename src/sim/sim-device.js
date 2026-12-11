@@ -353,6 +353,7 @@ export class SimDevice extends EventTarget {
         this._pace = null
         this.slow = false
         this._held = m.state === 'paused'
+        this.view?.hold?.(this._held)
         if (m.state === 'paused') this._setState(State.RUNNING, m.line ? t('sim.pausedAt', { line: m.line }) : t('sim.paused'))
         else if (m.state === 'running') this._setState(State.RUNNING, t('sim.running'))
         this._line(m.state === 'paused' ? m.line : null)
@@ -361,6 +362,7 @@ export class SimDevice extends EventTarget {
         const r = m.result
         this.speaker?.hold(false)
         this._held = false
+        this.view?.hold?.(false)
         this.slow = false
         this._line(null)
         this._stopped?.()
