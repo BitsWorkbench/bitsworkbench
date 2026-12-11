@@ -376,14 +376,21 @@ export class Journey extends EventTarget {
 
   /**
    * What the bubble must not cover besides the step's place: where its block
-   * goes (`to`); for a block from the palette with nowhere named, the program,
-   * where it will be dropped, or with no program yet, the open blocks area.
+   * goes (`to`); for a block from the palette with nowhere named, the room
+   * under the block the step points at (it goes by that one), else the
+   * program, where it will be dropped, or with no program yet, the open
+   * blocks area;
+   * and for a category of the palette, its blocks once it is open.
    */
   _keepClear(s) {
     // Pointing at where the block goes (after a drop elsewhere): that is the place itself, not one to shy from.
     if (this._atSlot) return []
+    // A category opened: the block the student takes is in its flyout, beside the category, where the bubble sits.
+    const category = s.point?.startsWith('palette:')
+    const flyout = category && this.places.flyoutBox?.()
+    const with_ = (boxes) => (flyout ? [...boxes, flyout] : boxes)
     // Where the block goes, and the room it takes under that spot as the hand lets it go.
-    if (s.to) return this.places.boxes(s.to).map((b) => ({ ...b, h: b.h + DROP_ROOM }))
+    if (s.to) return with_(this.places.boxes(s.to).map((b) => ({ ...b, h: b.h + DROP_ROOM })))
     // A button that opens a panel (the files list): once open, the panel is where the student goes next.
     const control = s.point && this.places.resolve(s.point)?.el
     const panel = control?.getAttribute?.('aria-expanded') === 'true' && document.getElementById(control.getAttribute('aria-controls'))
@@ -391,12 +398,16 @@ export class Journey extends EventTarget {
       const r = panel.getBoundingClientRect()
       if (r.width && r.height) return [{ x: r.left, y: r.top, w: r.width, h: r.height }]
     }
-    if (s.point?.startsWith('palette-item:')) {
+    // A block from the palette, wherever the step points (a category, the block itself, the block it goes by).
+    if (category || s.palette || s.point?.startsWith('palette-item:')) {
+      // Pointing at the block it goes by: the room under that block, so the bubble stays beside it, pointing.
+      const by = !category && !s.point?.startsWith('palette-item:') && this.places.resolve(s.point)?.box
+      if (by) return [{ x: by.x, y: by.y + by.h, w: by.w, h: DROP_ROOM }]
       const program = this.places.boxes('program')
-      if (program.length) return program
+      if (program.length) return with_(program)
       // No program yet: the block goes into the open blocks area, about a third of the way in.
       const a = this.places.blocksArea()
-      return a ? [{ x: a.x + a.w / 3 - 48, y: a.y + a.h / 3 - 48, w: 96, h: 96 }] : []
+      return with_(a ? [{ x: a.x + a.w / 3 - 48, y: a.y + a.h / 3 - 48, w: 96, h: 96 }] : [])
     }
     return []
   }

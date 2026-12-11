@@ -380,10 +380,12 @@ export class Coach extends EventTarget {
     if (prefer) sides.sort((a, b) => (b[0] === prefer.side) - (a[0] === prefer.side))
     // What the bubble must not cover: the place itself, and what the step keeps clear (where its block goes).
     // (Beside the place the bubble sits 14px off it, its arrow between; around the rest, a fingertip's room.)
-    const keep = [box, ...(this.avoid?.() ?? []).map((k) => grow(k, KEEP_MARGIN))].filter(Boolean)
+    // The place and the step's other ringed places come first: covering them hides what the step is about.
+    const mine = [box, ...(box && this.also ? this.also() : [])].filter(Boolean)
+    const kept = (this.avoid?.() ?? []).map((k) => grow(k, KEEP_MARGIN))
     // Beside the place first, the arrow pointing at it; else beside what is kept clear, on its far side
     // from the place, or in a corner of the screen; those point at nothing.
-    const away = keep.slice(1).flatMap((k) => around(k).map(([, l, tp]) => ['none', l, tp]))
+    const away = kept.flatMap((k) => around(k).map(([, l, tp]) => ['none', l, tp]))
     const corners = [[6, 6], [innerWidth - w - 6, 6], [6, innerHeight - H - 6], [innerWidth - w - 6, innerHeight - H - 6]].map(([l, tp]) => ['none', l, tp])
     const fits = ([, l, tp]) => l >= 6 && tp >= 6 && l + w <= innerWidth - 6 && tp + H <= innerHeight - 6
     const inside = ([side, l, tp]) => [side, Math.max(6, Math.min(l, innerWidth - w - 6)), Math.max(6, Math.min(tp, innerHeight - H - 6))]
@@ -391,11 +393,13 @@ export class Coach extends EventTarget {
     const card = this.$('.journey-card')
     const cr = card.hidden ? null : card.getBoundingClientRect()
     const c = cr && { x: cr.left, y: cr.top, w: cr.width, h: cr.height }
-    // Best: covering nothing kept, then fitting where it was put, then clear of the card, then in order.
+    // Best: covering none of the step's places, then nothing kept, then fitting where it was put, then clear
+    // of the card, then in order.
+    const covers = (me, boxes) => boxes.reduce((sum, k) => sum + overlap(me, k), 0)
     const score = (s, i) => {
       const [, l, tp] = inside(s)
       const me = { x: l, y: tp, w, h: H }
-      return [keep.reduce((sum, k) => sum + overlap(me, k), 0), fits(s) ? 0 : 1, c ? overlap(me, c) : 0, i]
+      return [covers(me, mine), covers(me, kept), fits(s) ? 0 : 1, c ? overlap(me, c) : 0, i]
     }
     const ranked = [...sides, ...away, ...corners].map((s, i) => ({ s, key: score(s, i) }))
     ranked.sort((a, b) => {
