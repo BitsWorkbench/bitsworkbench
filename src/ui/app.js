@@ -43,6 +43,8 @@ const GUIDE_LEFT = 'opencodebot.guideLeft.v1' // { 'store:path': the program the
 const WELCOME = 'opencodebot.welcome.v1' // 'off': no welcome (tests, kiosks)
 const DEMO_ASKED = 'opencodebot.demoAsked' // this tab chose Try a Demo! and the demo has not opened yet (a reload on the way keeps the choice)
 const DEMO_ASKED_MS = 120_000
+// Stepping blocks: lines with no block run on, at most this many in a row (_showLine).
+const RUN_ON = 50
 const PICKED_DEVICE = 'opencodebot.device.v1'
 const TERMINAL_PANEL = 'opencodebot.terminalPanel.v1'
 const DATA_SPLIT = 'opencodebot.dataSplit.v1' // 'on': the terminal and the data side by side, when there is room
@@ -463,6 +465,8 @@ export class App {
       ? { code: this.workspace.pythonText, blockAt: {} }
       : generateWithLines(this.workspace.workspace, this.workspace.targetId)
     this._ran = { code, blockAt, text: textMode }
+    this._runOn = 0
+    this._stepPending = false
     if (!(await this._copyCompanions(code))) return
     // The mission drawer gets out of the way of the simulator and the terminal; the rail brings it back.
     this.learn.collapse()
@@ -525,15 +529,19 @@ export class App {
   // Mark the line a paused program is at (null: none): typed Python's line in
   // the editor, while it still holds the program that runs; else on its block.
   // A program from blocks is stepped by block: a line no block made (the
-  // import, a blank between) runs on to the next, so a step always stops on
-  // a block, as the status line's "Paused at line" and the lit block agree.
+  // import, a forever loop's own line) runs on to the next, so a step stops
+  // on a block, as the status line's "Paused at line" and the lit block
+  // agree. A loop with no block in it (an empty forever) would run on without
+  // end: after RUN_ON lines in a row it stays paused where it is.
   _showLine(line) {
     const ws = this.workspace.workspace
     const ran = this._ran
-    if (line && ran && !ran.text && !ran.blockAt[line] && ran.blockAt.some(Boolean)) {
+    if (line && ran && !ran.text && !ran.blockAt[line] && ran.blockAt.some(Boolean) && (this._runOn ?? 0) < RUN_ON) {
+      this._runOn = (this._runOn ?? 0) + 1
       this.device.sim.stepLine()
       return
     }
+    if (line) this._runOn = 0
     const id = line && ran?.blockAt[line]
     ws.highlightBlock?.(id && ws.getBlockById(id) ? id : null)
     if (ran?.text) {
@@ -544,6 +552,8 @@ export class App {
   }
 
   async _stop() {
+    // a Step stopped before it landed is not met
+    this._stepPending = false
     await this.device.stop()
   }
 
