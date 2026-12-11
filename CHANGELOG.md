@@ -7,6 +7,10 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- In a class, a paid mission's seat is shared fairly: a student holds one
+  only while working on that pack's paid missions. Leaving the pack, or the
+  page, gives it back at once, so the next class finds the seats free; a tab
+  left in the background lets it go after a few minutes.
 - A CodeBot on USB connects cleanly again. Connecting stopped the robot's own
   program and then turned its motors off with a line its fresh prompt did not
   understand, which raised an error, which turned the motors off again, over

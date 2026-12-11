@@ -467,6 +467,16 @@ or answer stays waiting, never judged wrong here, and the student is told once t
 busy and their work is kept. The service keeps the student's progress in paid missions and records it for the
 teacher, so the app writes none of it; when a mission is done, the next one comes.
 
+A class's license counts floating seats: a pack with 30 seats can have any 30 students on its
+paid missions at the same time. A student holds a seat of a pack for five minutes after each read
+of one of its paid missions or check on one. So while a paid mission is on show and the page is
+visible, the app reads it again every 2 minutes by its ETag (a 304 that reads nothing); a hidden
+page reads nothing and lets the seat run out. Moving off the pack's paid missions (to a free
+mission, another pack, or out of Learn) gives the seat back at once
+(`POST /client/v1/packs/{pack}/leave`), and so does the page going away, by `sendBeacon` with the
+token as a `text/plain` body; leaving the class ends the session, which gives back every seat. Past
+the seats nothing stops: the teacher is told and Firia Labs gets a flag.
+
 The paid missions are kept in the browser for the student who opened them, and join the pack only
 while that student is in a class session: with none, the pack is its free missions only. Leaving a
 shared computer takes them with the student's other progress. learn-packs builds these files

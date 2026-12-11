@@ -2448,7 +2448,9 @@ export class App {
     })
     c.addEventListener('left', (e) => this._leftClass(e.detail))
     // A class pack's paid missions: judged by the class, and each one coming as it opens to the student.
-    this.learn.paid = { judge: (pack, mission, body) => c.judge(pack, mission, body), open: (pack, mission) => c.openMission(pack, mission) }
+    this.learn.paid = { judge: (pack, mission, body) => c.judge(pack, mission, body), open: (pack, mission) => c.openMission(pack, mission), on: (pack, mission) => c.onMission(pack, mission) }
+    // A paid mission already on show when the class came: its seat is kept from now.
+    this.learn.seat()
     c.addEventListener('judged', (e) => this.learn.judged(e.detail).catch((err) => console.warn('classroom: judged', err)))
     c.addEventListener('checkDelayed', () => this.learn.checkDelayed())
     c.addEventListener('missions', (e) => this.learn.missionsCame(e.detail.pack).catch((err) => console.warn('classroom: missions', err)))
