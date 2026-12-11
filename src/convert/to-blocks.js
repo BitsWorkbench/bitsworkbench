@@ -414,22 +414,11 @@ function listNames(node, names = new Set()) {
   return names
 }
 
-/** `while True:` with no `break` of its own. */
+/** `while True:` (a `break` in it breaks out of forever, as in the blocks). */
 function isForever(s) {
   if (s.name !== 'WhileStatement') return false
   const cond = s.children.find((c) => c.name !== 'while' && c.name !== 'Body')
-  if (!cond || cond.name !== 'Boolean' || cond.text !== 'True') return false
-  const body = s.children.find((c) => c.name === 'Body')
-  return !hasOwnBreak(body)
-}
-
-function hasOwnBreak(node) {
-  for (const c of node.children || []) {
-    if (c.name === 'BreakStatement') return true
-    if (c.name === 'WhileStatement' || c.name === 'ForStatement' || c.name === 'FunctionDefinition') continue
-    if (hasOwnBreak(c)) return true
-  }
-  return false
+  return !!cond && cond.name === 'Boolean' && cond.text === 'True'
 }
 
 /** The lines of Python a workspace state makes, spaces collapsed. */
