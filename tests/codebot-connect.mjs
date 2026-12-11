@@ -116,7 +116,8 @@ console.log('A CodeBot program that crashes')
 {
   const b = await connected()
   await until(() => b.manager.state === 'ready', 4000)
-  await sleep(300)
+  // The park sent on connecting is answered first, or the crash below is taken for that park's.
+  check('the park on connecting is answered', await until(() => !b.manager._parking, 4000))
   const before = parks(b.board)
   b.board.mode = 'busy'
   b.board.endProgram('Traceback (most recent call last):\r\n  File "main.py", line 7, in <module>\r\nValueError: too fast')
@@ -132,7 +133,7 @@ console.log('A CodeBot whose park fails anyway')
   await until(() => b.manager.state === 'ready', 4000)
   // The park sent on connecting is answered first: its prompt, arriving
   // after the flag below is set, would end the park this case stands for.
-  await until(() => !b.manager._parking, 4000)
+  check('the park on connecting is answered', await until(() => !b.manager._parking, 4000))
   // Even a park that raised must not be taken for the student's error, or
   // parked after, which would raise again: a loop that never ends.
   b.manager.link.send('motors.enable(False)\r')
