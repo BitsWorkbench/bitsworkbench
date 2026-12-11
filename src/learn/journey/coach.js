@@ -178,13 +178,15 @@ export class Coach extends EventTarget {
    * the place moves), the ring on it, and buttons for help. `also()` gives
    * the boxes of more places to ring with it (both wheels' speeds), the
    * bubble staying by the first; `avoid()` the boxes the bubble must keep
-   * clear of besides the place (where the step's block is dropped); `tip`, a
-   * line of help under the words.
+   * clear of besides the place (where the step's block is dropped); `over()`
+   * the simulator's box, where the bubble goes when no room beside the place
+   * is clear; `tip`, a line of help under the words.
    */
-  step({ index, count, html, locate, also = null, avoid = null, tip = '', hints = 0, hintShown = null, skippable = false, showMe = false, read = false, fresh = true, doneBefore = false }) {
+  step({ index, count, html, locate, also = null, avoid = null, over = null, tip = '', hints = 0, hintShown = null, skippable = false, showMe = false, read = false, fresh = true, doneBefore = false }) {
     this.locate = locate
     this.also = also
     this.avoid = avoid
+    this.over = over
     this.lastBox = null
     this.good = false
     const b = this._open(index, count)
@@ -235,6 +237,7 @@ export class Coach extends EventTarget {
     this.locate = () => over && { box: { x: over.x + over.w / 2 - 1, y: over.y + 40, w: 2, h: 2 } }
     this.also = null
     this.avoid = null
+    this.over = null
     // Solved once every right answer is picked: with several, the student finds them all.
     solved ??= answers.some((a) => a.correct === true) && answers.every((a, i) => a.correct !== true || picked.has(i))
     // What the last pick says, while it is not solved: try again, or right and there are more.
@@ -406,8 +409,12 @@ export class Coach extends EventTarget {
     // The place and the step's other ringed places come first: covering them hides what the step is about.
     const mine = [box, ...(box && this.also ? this.also() : [])].filter(Boolean)
     const kept = (this.avoid?.() ?? []).map((k) => grow(k, KEEP_MARGIN))
-    // Beside the place first, the arrow pointing at it; else beside what is kept clear, on its far side
-    // from the place, or in a corner of the screen; those point at nothing.
+    // Beside the place first, the arrow pointing at it; else over the simulator (on a phone the blocks area
+    // can be too short for room clear of both the place and the drop under it), at its top, middle or
+    // bottom; else beside what is kept clear, on its far side from the place, or in a corner of the screen.
+    // Those point at nothing.
+    const sim = this.over?.()
+    const overSim = sim ? [sim.y + 8, sim.y + (sim.h - H) / 2, sim.y + sim.h - H - 8].map((tp) => ['none', sim.x + (sim.w - w) / 2, tp]) : []
     const away = kept.flatMap((k) => around(k).map(([, l, tp]) => ['none', l, tp]))
     const corners = [[6, 6], [innerWidth - w - 6, 6], [6, innerHeight - H - 6], [innerWidth - w - 6, innerHeight - H - 6]].map(([l, tp]) => ['none', l, tp])
     const fits = ([, l, tp]) => l >= 6 && tp >= 6 && l + w <= innerWidth - 6 && tp + H <= innerHeight - 6
@@ -424,7 +431,7 @@ export class Coach extends EventTarget {
       const me = { x: l, y: tp, w, h: H }
       return [covers(me, mine), covers(me, kept), fits(s) ? 0 : 1, c ? overlap(me, c) : 0, i]
     }
-    const ranked = [...sides, ...away, ...corners].map((s, i) => ({ s, key: score(s, i) }))
+    const ranked = [...sides, ...overSim, ...away, ...corners].map((s, i) => ({ s, key: score(s, i) }))
     ranked.sort((a, b) => {
       const k = a.key.findIndex((v, j) => v !== b.key[j])
       return k < 0 ? 0 : a.key[k] - b.key[k]
