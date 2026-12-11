@@ -7,6 +7,8 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- Mission packs can carry diagrams as SVG pictures, sharp at any size and
+  shown as pictures only, so nothing in them runs (docs/mission-packs.md).
 - A CodeBot on USB connects cleanly again. Connecting stopped the robot's own
   program and then turned its motors off with a line its fresh prompt did not
   understand, which raised an error, which turned the motors off again, over
