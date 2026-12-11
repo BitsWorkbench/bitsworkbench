@@ -71,7 +71,9 @@ export class Coach extends EventTarget {
     })
     this.layer.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.$('.journey-bubble').contains(e.target)) {
+        // Only the fold: not the page's Escape too, which stops a running program.
         e.preventDefault()
+        e.stopPropagation()
         this.dispatchEvent(new CustomEvent('action', { detail: { action: 'fold' } }))
       }
     })
