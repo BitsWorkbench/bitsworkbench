@@ -63,6 +63,8 @@ export class GoalWatcher extends EventTarget {
     this.goals = goals
     this.done = goals.map((_, i) => !!done[i])
     this.seen = { program: this.program(), runs: [], events: [], printed: new Set(), picked: new Set(), lines: [], parts: [] }
+    // Already running when the watch begins (Run pressed during the step before): it has started.
+    if (this.run) this.seen.events.push({ name: 'started' })
     this.remote = goals.some((g) => judgedThere(g.check)) ? remote : null
     this.sent = null
     this._check()
@@ -129,7 +131,11 @@ export class GoalWatcher extends EventTarget {
   }
 
   _state(state) {
-    if (state === State.RUNNING && !this.run) this.run = { started: performance.now(), failed: false }
+    if (state === State.RUNNING && !this.run) {
+      this.run = { started: performance.now(), failed: false }
+      // `started`: the program is running, met at once, so a step can say "watch it" before "press Stop".
+      this.event('started')
+    }
     else if (state !== State.RUNNING && this.run) {
       const { started, failed } = this.run
       this.run = null

@@ -38,6 +38,7 @@ git apply "$HERE/port.patch"
 # a loop's test is compiled at its top, under its own line, not its last; and
 # no line is reported on code no statement starts with (a loop's or a block's
 # own jumps, pops and cleanups, a function's own return at its end).
+# Staying in such a loop costs one branch a round, as at the bottom (vm.c).
 git apply "$HERE/py.patch"
 # The event-driven REPL (this port's) waits for the rest of a key on an empty
 # line: an arrow's ESC no longer starts a new prompt, so history works there.

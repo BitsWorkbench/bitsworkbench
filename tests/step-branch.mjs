@@ -10,8 +10,9 @@
 import { spawn } from 'node:child_process'
 import { chromium } from 'playwright'
 
-// Its own port, so it never meets another test's (or someone's) server.
-const PORT = '4190'
+// Its own port, so it never meets another test's (or someone's) server; not
+// 4190, which fetch refuses ("bad port": the Fetch standard blocks it).
+const PORT = '4196'
 const URL = process.env.OCB_URL || `http://localhost:${PORT}/`
 
 async function reachable(url) {
