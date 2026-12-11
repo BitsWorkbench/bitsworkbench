@@ -11,6 +11,7 @@
  *   palette-item:pixels.fill(...)            the block in the open category whose code matches
  *   block:display.show(...)                  the student's block whose code matches
  *   field:display.show(...)                  that block's first text or number field
+ *   field:2:pixels.set(...)                  its second (counted left to right, from 1)
  *   after:display.show(...)                  just under that block, where the next one goes
  *   start                                    the program's first slot, under "when program
  *                                            starts" (blocks only), where a block goes above the rest
@@ -26,7 +27,7 @@
  * The same places work in Python, so a step is written once: there `palette:`
  * is the Python palette's category, `palette-item:` its card, `block:` the
  * editor's line whose statement matches, `field:` the first string or number
- * in it, and `after:` the line under it. `end` is Python's only: the line
+ * in it (`field:2:` the second), and `after:` the line under it. `end` is Python's only: the line
  * under the program's last, where a card dropped at the end goes.
  */
 import * as Blockly from 'blockly/core'
@@ -63,7 +64,14 @@ function boxOf(el) {
 /** The places that are the editor's or the Python palette's in Python. */
 const PY_KINDS = new Set(['palette', 'palette-item', 'block', 'field', 'after', 'program', 'end'])
 /** A string or a number in a line of Python: what `field:` points at there. */
-const LITERAL = /(["'])(?:\\.|(?!\1).)*\1|(?<![\w.])\d+(?:\.\d+)?\b/
+const LITERAL = /(["'])(?:\\.|(?!\1).)*\1|(?<![\w.])\d+(?:\.\d+)?\b/g
+
+/** A place's kind, what it names, and for `field:` which value (`field:2:...`, from 1; else the first). */
+export function placeParts(place) {
+  const [kind, rest] = (place || '').split(/:(.*)/s)
+  const m = kind === 'field' && /^(\d+):(.*)$/s.exec(rest ?? '')
+  return m ? { kind, arg: m[2], nth: Number(m[1]) } : { kind, arg: rest, nth: 1 }
+}
 
 /** Is a box's middle (or the point across it at `x`) inside an area (none: not on screen)? */
 function within(box, area, x = box.x + box.w / 2) {
@@ -111,7 +119,7 @@ export class Places {
   /** { box, el } for a place, or null when it is not on screen. */
   resolve(place) {
     if (!place) return null
-    const [kind, arg] = place.split(/:(.*)/s)
+    const { kind, arg, nth } = placeParts(place)
     if (CONTROLS[kind]) {
       let el = document.querySelector(CONTROLS[kind])
       // Run is hidden while a program runs, Stop in its place: pressed first, so it is pointed at.
@@ -120,7 +128,7 @@ export class Places {
       return box && { box, el }
     }
     const py = this.python()
-    if (py && PY_KINDS.has(kind)) return this._inPython(py, kind, arg)
+    if (py && PY_KINDS.has(kind)) return this._inPython(py, kind, arg, nth)
     switch (kind) {
       case 'program': {
         // Every block of the program, as one box, within the part of the blocks area in sight.
@@ -172,10 +180,19 @@ export class Places {
         if (!within(own, this.clearArea(), kind === 'after' ? own.x + 16 : undefined)) return null
         if (kind === 'block') return { box: own, el: svg, block }
         if (kind === 'after') return { box: { x: own.x, y: own.y + own.h - 4, w: Math.max(own.w, 160), h: Math.max(own.h, 36) }, el: null, block }
-        // The block's own text field, or one in a block plugged into it (a text value is a block of its own).
-        const field = block.getDescendants(false).flatMap((b) => b.inputList.flatMap((i) => i.fieldRow)).find((f) => (f instanceof Blockly.FieldTextInput || f instanceof Blockly.FieldNumber) && f.isVisible())
+        // The block's own text or number fields, and those of blocks plugged into it (a text value is a
+        // block of its own), in reading order on screen: the nth of them. Blockly lists a block's own
+        // fields before those of the blocks plugged into it, so the order comes from where each is drawn.
+        // Only its own inputs and the values plugged into them: not the statements after it or inside it.
+        const valuesOf = (b) => b.inputList.flatMap((i) => [...i.fieldRow, ...(i.connection?.type === Blockly.ConnectionType.INPUT_VALUE && i.connection.targetBlock() ? valuesOf(i.connection.targetBlock()) : [])])
+        const fields = valuesOf(block).filter((f) => (f instanceof Blockly.FieldTextInput || f instanceof Blockly.FieldNumber) && f.isVisible())
+        const field = fields.map((f) => ({ f, r: f.getSvgRoot().getBoundingClientRect() })).sort((a, b) => {
+          const dy = (a.r.top + a.r.bottom - b.r.top - b.r.bottom) / 2
+          return Math.abs(dy) < Math.min(a.r.height, b.r.height) / 2 ? a.r.left - b.r.left : dy
+        })[nth - 1]?.f
+        // None that many: the block itself, as in Python the line.
         const fbox = field && boxOf(field.getSvgRoot())
-        return fbox && { box: fbox, el: field.getSvgRoot(), block, field }
+        return fbox ? { box: fbox, el: field.getSvgRoot(), block, field } : { box: own, el: svg, block }
       }
       case 'sim-tool': {
         const el = SIM_TOOLS[arg] && document.querySelector(`#sim-host ${SIM_TOOLS[arg]}`)
@@ -193,7 +210,7 @@ export class Places {
   }
 
   /** A place in the Python view: the palette's category or card, or the editor's line, literal or the line under it. */
-  _inPython({ editor, palette }, kind, arg) {
+  _inPython({ editor, palette }, kind, arg, nth = 1) {
     if (kind === 'palette') {
       const el = palette.root?.querySelector(`.py-cat[data-id="${CSS.escape(arg)}"]`)
       const box = boxOf(el)
@@ -251,8 +268,8 @@ export class Places {
     const line = (box) => ({ box, el: view.contentDOM, side: 'right', beside })
     if (kind === 'block') return line(own)
     if (kind === 'after') return { ...line({ x: own.x, y: own.y + own.h, w: Math.max(own.w, 160), h: own.h }), el: null }
-    // field: the first string or number in the statement.
-    const m = LITERAL.exec(doc.sliceString(at.from, at.to))
+    // field: the nth string or number in the statement.
+    const m = [...doc.sliceString(at.from, at.to).matchAll(LITERAL)][nth - 1]
     if (!m) return line(own)
     const a = view.coordsAtPos(at.from + m.index)
     const b = view.coordsAtPos(at.from + m.index + m[0].length)
@@ -267,7 +284,7 @@ export class Places {
 
   /** Bring a place into view where the controller can: the student's block, scrolled to the middle of the blocks area. */
   reveal(place) {
-    const [kind, arg] = (place || '').split(/:(.*)/s)
+    const { kind, arg } = placeParts(place)
     if (!['block', 'field', 'after'].includes(kind) || this.resolve(place)) return
     const py = this.python()
     if (py) {
@@ -334,8 +351,13 @@ export class Places {
       .filter((id) => id && !seen.has(id) && seen.add(id)).map((id) => this.workspace.getBlockById(id)).filter(Boolean)
   }
 
-  /** The student's program as Python, the same in either mode. */
+  /**
+   * The student's program as Python: in Python, the editor's text (the blocks
+   * behind it may be none); in blocks, the Python the blocks make.
+   */
   programText() {
+    const py = this.python()
+    if (py) return py.editor.value
     return generatePython(this.workspace, this.blocks.targetId)
   }
 
@@ -350,6 +372,14 @@ export class Places {
     const toolbox = this.workspace.getToolbox()
     const item = toolbox?.getToolboxItemById(id)
     if (item && toolbox.getSelectedItem() !== item) toolbox.setSelectedItem(item)
+  }
+
+  /** The palette's open flyout (a category's blocks, or in Python its cards), on screen; null while closed. */
+  flyoutBox() {
+    if (this.python()) return boxOf(document.getElementById('py-flyout'))
+    if (!this.workspace.getFlyout?.()?.isVisible?.()) return null
+    // The toolbox's own flyout, not the trashcan's
+    return boxOf(this.workspace.getParentSvg?.()?.parentNode?.querySelector('.blocklyToolboxFlyout'))
   }
 
   /** The block in the palette's open flyout whose code matches a pattern. */

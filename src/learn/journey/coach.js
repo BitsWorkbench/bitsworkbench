@@ -20,10 +20,24 @@
  *
  * Keyboard and screen readers: the bubble is a labelled region whose words are
  * announced when a step opens and when it is met; when it is met, focus moves
- * to Next. Nothing moves on its own; Escape folds the bubble, as − does.
+ * to Next, unless the student is typing (in the code, a block's comment or
+ * field) or at the board's keys: a space typed there would press Next and
+ * lose the rest, and the board's keys would stop working. Nothing
+ * moves on its own; Escape folds the bubble, as − does.
  */
 import { t } from '../../i18n/index.js'
 import { esc } from '../esc.js'
+
+/**
+ * Whether the student is typing: focus in a text box or editable text (the
+ * code, a block's comment or field), or at the simulated board's keys
+ * (CodeX's A and B; SimView.keysInUse). A drag that turns the camera
+ * focuses the board too, and leaves Next to take the focus.
+ */
+const typing = () => {
+  const el = document.activeElement
+  return !!el && (el.isContentEditable || el.hasAttribute('data-keys-in-use') || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(button|checkbox|radio|range|submit|reset|file|color)$/i.test(el.type)) || el.tagName === 'SELECT')
+}
 
 const FOLLOW_MS = 250
 const DRAG_PX = 6 // a press that moves this far is a drag: the bubble lets it through
@@ -61,7 +75,11 @@ export class Coach extends EventTarget {
         this.dispatchEvent(new CustomEvent('action', { detail: { action: 'fold' } }))
       }
     })
-    this._resize = () => this.follow()
+    this._resize = () => {
+      this.follow()
+      this._cardFit?.()
+      this._centreFit?.()
+    }
     addEventListener('resize', this._resize)
     this._watchDrags()
   }
@@ -150,7 +168,7 @@ export class Coach extends EventTarget {
     const b = this._open(index, count)
     b.classList.remove('good')
     b.classList.toggle('pop', fresh && !this.reduced)
-    b.querySelector('.journey-body').innerHTML = `<p class="journey-n">${esc(t('journey.stepOf', { n: index + 1, m: count }))}</p>
+    this._body(b, index, `<p class="journey-n">${esc(t('journey.stepOf', { n: index + 1, m: count }))}</p>
       <div class="journey-say">${html}</div>
       ${tip ? `<p class="journey-tip">${tip}</p>` : ''}
       ${hintShown ? `<div class="journey-hint">💡 ${hintShown}</div>` : ''}
@@ -160,14 +178,14 @@ export class Coach extends EventTarget {
         ${skippable && !doneBefore ? `<button type="button" class="btn-plain journey-link" data-journey="skip">${esc(t('journey.skip'))}</button>` : ''}
         ${doneBefore && !read ? `<span class="journey-before">✓ ${esc(t('journey.doneBefore'))}</span>` : ''}
         ${doneBefore || read ? `<button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button>` : ''}
-      </div>`
+      </div>`)
     this.$('.journey-centre').hidden = true
     if (fresh) this.dim()
     this.follow()
     this._following()
   }
 
-  /** The step is met: the bubble turns green with the cheer, and Next takes the focus. */
+  /** The step is met: the bubble turns green with the cheer, and Next takes the focus (not from typing). */
   met({ html }) {
     this.good = true
     const b = this.$('.journey-bubble')
@@ -175,39 +193,56 @@ export class Coach extends EventTarget {
     this.folded = false
     b.classList.remove('folded')
     b.classList.add('good')
-    b.querySelector('.journey-body').innerHTML = `<p class="journey-n">✓ ${esc(t('journey.done'))}</p>
+    this._body(b, this._bodyAt, `<p class="journey-n">✓ ${esc(t('journey.done'))}</p>
       <div class="journey-say">${html || ''}</div>
-      <div class="journey-row"><button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>`
+      <div class="journey-row"><button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>`)
     this.$('.journey-ring').hidden = true
     this.$('.journey-ring').classList.remove('dim')
     this.follow()
-    b.querySelector('.journey-next').focus({ preventScroll: true })
+    if (!typing()) b.querySelector('.journey-next').focus({ preventScroll: true })
   }
 
   /**
    * A question in the bubble, over the simulator; `picked`, the answers
    * picked. Each answer's `correct` is true, false, or for a paid question
    * not judged yet, undefined (shown waiting); `solved` says when a paid
-   * question is answered (else: once a correct one is picked).
+   * question is answered (else: once a correct one is picked). `order`, the
+   * answers' indexes in the order shown; each answer keeps its own index.
    */
-  ask({ index, count, html, answers, picked, over, cheer, solved = undefined }) {
+  ask({ index, count, html, answers, picked, over, cheer, solved = undefined, order = answers.map((_, i) => i) }) {
     this.locate = () => over && { box: { x: over.x + over.w / 2 - 1, y: over.y + 40, w: 2, h: 2 } }
     this.also = null
     this.avoid = null
-    solved ??= answers.some((a, i) => a.correct === true && picked.has(i))
+    // Solved once every right answer is picked: with several, the student finds them all.
+    solved ??= answers.some((a) => a.correct === true) && answers.every((a, i) => a.correct !== true || picked.has(i))
+    // What the last pick says, while it is not solved: try again, or right and there are more.
+    const last = answers[[...picked].at(-1)]
     this.good = solved
     const b = this._open(index, count)
     b.classList.toggle('good', solved)
     const mark = (a) => (a.correct === true ? 'data-right' : a.correct === false ? 'data-wrong' : 'data-waiting')
-    b.querySelector('.journey-body').innerHTML = `<p class="journey-n">${esc(t('journey.stepOf', { n: index + 1, m: count }))}</p>
+    this._body(b, index, `<p class="journey-n">${esc(t('journey.stepOf', { n: index + 1, m: count }))}</p>
       <div class="journey-say">${html}</div>
-      <div class="journey-answers">${answers.map((a, i) => `<button type="button" data-journey="answer" data-value="${i}" ${picked.has(i) ? mark(a) : ''} ${solved ? 'disabled' : ''}>${a.html}</button>`).join('')}</div>
-      ${!solved && [...picked].some((i) => answers[i]?.correct === false) ? `<p class="journey-again" role="status">${esc(t('journey.wrong'))}</p>` : ''}
-      ${solved ? `<div class="journey-say">${cheer || ''}</div><div class="journey-row"><button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>` : ''}`
+      <div class="journey-answers">${order.map((i) => [answers[i], i]).map(([a, i]) => `<button type="button" data-journey="answer" data-value="${i}" ${picked.has(i) ? mark(a) : ''} ${solved ? 'disabled' : ''}>${a.html}</button>`).join('')}</div>
+      ${!solved && last?.correct === false ? `<p class="journey-again" role="status">${esc(t('journey.wrong'))}</p>` : ''}
+      ${!solved && last?.correct === true ? `<p class="journey-more" role="status">${esc(t('journey.more'))}</p>` : ''}
+      ${solved ? `<div class="journey-say">${cheer || ''}</div><div class="journey-row"><button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>` : ''}`)
     this.$('.journey-ring').hidden = true
     this.$('.journey-centre').hidden = true
     this.follow()
-    if (solved) b.querySelector('.journey-next').focus({ preventScroll: true })
+    if (solved && !typing()) b.querySelector('.journey-next').focus({ preventScroll: true })
+  }
+
+  /**
+   * The bubble's contents for step `index`. A `more` the student opened stays
+   * open when the same step is drawn again (a hint, an answer picked, met).
+   */
+  _body(b, index, html) {
+    const body = b.querySelector('.journey-body')
+    const open = this._bodyAt === index && !!body.querySelector('.journey-more-read[open]')
+    body.innerHTML = html
+    this._bodyAt = index
+    if (open) body.querySelector('.journey-more-read')?.setAttribute('open', '')
   }
 
   /** A card beside the simulator, over the terminal: `html`, or null to take it away. */
@@ -216,7 +251,20 @@ export class Coach extends EventTarget {
     c.hidden = !html || !under
     if (c.hidden) return
     c.innerHTML = html
-    Object.assign(c.style, { left: `${under.x + 8}px`, top: `${under.y + 8}px`, width: `${Math.max(under.w - 16, 220)}px` })
+    // Over the terminal where it has room, but always inside the window (a
+    // short or folded terminal, a phone's narrow side), scrolling when taller.
+    // Fitted again when the window changes and when a picture in it loads.
+    const fit = () => {
+      if (this._cardFit !== fit || c.hidden) return
+      const w = Math.min(Math.max(under.w - 16, 220), innerWidth - 24)
+      c.style.width = `${w}px`
+      c.style.maxHeight = `${Math.max(120, innerHeight - 24)}px`
+      c.style.left = `${Math.max(12, Math.min(under.x + 8, innerWidth - w - 12))}px`
+      c.style.top = `${Math.max(12, Math.min(under.y + 8, innerHeight - c.offsetHeight - 12))}px`
+    }
+    this._cardFit = fit
+    fit()
+    for (const img of c.querySelectorAll('img')) if (!img.complete) img.addEventListener('load', fit, { once: true })
   }
 
   /** The opening, the finish and the pause: a card over the simulator, with buttons. */
@@ -228,10 +276,28 @@ export class Coach extends EventTarget {
     const c = this.$('.journey-centre')
     c.hidden = false
     c.innerHTML = html
-    const w = Math.min(360, innerWidth - 24)
-    c.style.width = `${w}px`
-    c.style.left = `${Math.max(12, Math.min(over ? over.x + over.w / 2 - w / 2 : innerWidth / 2 - w / 2, innerWidth - w - 12))}px`
-    c.style.top = `${over ? over.y + Math.min(48, over.h / 6) : 80}px`
+    // Never taller than the window, and moved up as far as it must be, so its
+    // buttons are always on screen; what does not fit scrolls inside it, the
+    // buttons staying in sight (app.css). Fitted again when the window changes
+    // (a phone turned, a zoom) and when a picture in it loads.
+    // `over` is the area it goes over, or a function that measures it, so a resize fits it to the area as it is now.
+    const fit = () => {
+      if (this._centreFit !== fit || c.hidden) return
+      const at = typeof over === 'function' ? over() : over
+      const want = at ? at.y + Math.min(48, at.h / 6) : 80
+      // Inside the area it is over (the simulator), so it leaves the mission bar beside it clear,
+      // unless that is too narrow for it: then inside the window.
+      let [from, to] = [Math.max(0, at?.x ?? 0), Math.min(innerWidth, at ? at.x + at.w : innerWidth)]
+      if (to - from < 244) [from, to] = [0, innerWidth]
+      const w = Math.min(360, to - from - 24)
+      c.style.width = `${w}px`
+      c.style.left = `${Math.max(from + 12, Math.min((from + to) / 2 - w / 2, to - w - 12))}px`
+      c.style.maxHeight = `${Math.max(120, innerHeight - 24)}px`
+      c.style.top = `${Math.max(12, Math.min(want, innerHeight - c.offsetHeight - 12))}px`
+    }
+    this._centreFit = fit
+    fit()
+    for (const img of c.querySelectorAll('img')) if (!img.complete) img.addEventListener('load', fit, { once: true })
     clearInterval(this.timer)
     if (focus) (c.querySelector('h2') || c.querySelector('button'))?.focus({ preventScroll: true })
   }
@@ -314,10 +380,12 @@ export class Coach extends EventTarget {
     if (prefer) sides.sort((a, b) => (b[0] === prefer.side) - (a[0] === prefer.side))
     // What the bubble must not cover: the place itself, and what the step keeps clear (where its block goes).
     // (Beside the place the bubble sits 14px off it, its arrow between; around the rest, a fingertip's room.)
-    const keep = [box, ...(this.avoid?.() ?? []).map((k) => grow(k, KEEP_MARGIN))].filter(Boolean)
+    // The place and the step's other ringed places come first: covering them hides what the step is about.
+    const mine = [box, ...(box && this.also ? this.also() : [])].filter(Boolean)
+    const kept = (this.avoid?.() ?? []).map((k) => grow(k, KEEP_MARGIN))
     // Beside the place first, the arrow pointing at it; else beside what is kept clear, on its far side
     // from the place, or in a corner of the screen; those point at nothing.
-    const away = keep.slice(1).flatMap((k) => around(k).map(([, l, tp]) => ['none', l, tp]))
+    const away = kept.flatMap((k) => around(k).map(([, l, tp]) => ['none', l, tp]))
     const corners = [[6, 6], [innerWidth - w - 6, 6], [6, innerHeight - H - 6], [innerWidth - w - 6, innerHeight - H - 6]].map(([l, tp]) => ['none', l, tp])
     const fits = ([, l, tp]) => l >= 6 && tp >= 6 && l + w <= innerWidth - 6 && tp + H <= innerHeight - 6
     const inside = ([side, l, tp]) => [side, Math.max(6, Math.min(l, innerWidth - w - 6)), Math.max(6, Math.min(tp, innerHeight - H - 6))]
@@ -325,11 +393,13 @@ export class Coach extends EventTarget {
     const card = this.$('.journey-card')
     const cr = card.hidden ? null : card.getBoundingClientRect()
     const c = cr && { x: cr.left, y: cr.top, w: cr.width, h: cr.height }
-    // Best: covering nothing kept, then fitting where it was put, then clear of the card, then in order.
+    // Best: covering none of the step's places, then nothing kept, then fitting where it was put, then clear
+    // of the card, then in order.
+    const covers = (me, boxes) => boxes.reduce((sum, k) => sum + overlap(me, k), 0)
     const score = (s, i) => {
       const [, l, tp] = inside(s)
       const me = { x: l, y: tp, w, h: H }
-      return [keep.reduce((sum, k) => sum + overlap(me, k), 0), fits(s) ? 0 : 1, c ? overlap(me, c) : 0, i]
+      return [covers(me, mine), covers(me, kept), fits(s) ? 0 : 1, c ? overlap(me, c) : 0, i]
     }
     const ranked = [...sides, ...away, ...corners].map((s, i) => ({ s, key: score(s, i) }))
     ranked.sort((a, b) => {

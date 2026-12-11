@@ -154,6 +154,98 @@ await page.click('#learn-pane [data-mission="2"]')
 await page.waitForSelector('#learn-pane .learn-locked')
 check(await untilNode(() => fake.state.packReads.filter((r) => r.part === 'TESTP_C' && r.status === 403).length === 1), 'going to a locked mission asks the class for it; not open yet, the page says why')
 
+console.log('the seat')
+// Seats float: a seat is a student on a pack's paid missions now, kept by reading the mission on
+// show again while the page is visible, and given back on moving off the pack or as the page goes.
+const onShow = () => page.evaluate(() => JSON.stringify(window.openCodeBot.classroom._on))
+const keeps = () => fake.state.packReads.filter((r) => r.part === 'TESTP_B' && r.status === 304).length
+const setHidden = (hidden) => page.evaluate((h) => {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => h })
+  document.dispatchEvent(new Event('visibilitychange'))
+}, hidden)
+await page.evaluate(() => window.openCodeBot.learn.tutorial.go({ mission: 1, step: 0 }))
+check(await until(() => window.openCodeBot.classroom._on?.mission === 'TESTP_B'), `the paid mission on show is the one whose seat is kept (${await onShow()})`)
+check((await page.evaluate(() => window.openCodeBot.classroom.keepSeatMs)) === 120_000, 'it is read again every 2 minutes')
+// The same, every 300 ms here.
+await page.evaluate(() => {
+  const c = window.openCodeBot.classroom
+  c.keepSeatMs = 300
+  c.onMission(null, null, { quiet: true })
+  window.openCodeBot.learn.seat()
+})
+const before = keeps()
+check(await untilNode(() => keeps() >= before + 2), 'while it is on show, the mission is read again by its ETag (a 304 that reads nothing)')
+// Another mission of the same pack keeps the seat's timer: moving on more often than it ticks
+// must never starve the reads.
+check(await page.evaluate(() => {
+  const c = window.openCodeBot.classroom
+  const timer = c._keeping
+  c.onMission('TESTP', 'TESTP_C')
+  c.onMission('TESTP', 'TESTP_B')
+  return c._keeping === timer
+}), 'moving to another mission of the same pack keeps the seat and its timer')
+const leavesBefore = fake.state.leaves.length
+await setHidden(true)
+await page.waitForTimeout(400)
+const hiddenAt = keeps()
+await page.waitForTimeout(900)
+check(keeps() === hiddenAt, 'a hidden page reads nothing: its seat runs out by itself')
+check(fake.state.leaves.length === leavesBefore, 'and gives nothing back, so switching tabs does not churn seats')
+await setHidden(false)
+check(await untilNode(() => keeps() > hiddenAt, 1000), 'back on the page, the seat is kept again at once')
+// Off the paid missions: to the locked one (which writes nothing; the free one would write its own progress).
+await page.evaluate(() => window.openCodeBot.learn.tutorial.go({ mission: 2, step: -1 }))
+check(await untilNode(() => fake.state.leaves.length === leavesBefore + 1), 'moving off the paid missions gives the seat back at once')
+check(fake.state.leaves.at(-1)?.pack === 'TESTP' && fake.state.leaves.at(-1)?.subject === 's-ana' && !fake.state.leaves.at(-1).beacon, 'the seat of that pack, as that student')
+const offAt = keeps()
+await page.waitForTimeout(900)
+check(keeps() === offAt && (await onShow()) === 'null', 'and nothing is read again once off it')
+// Back on the pack: the seat is taken at once, not a timer's turn (a minute here) later.
+await page.evaluate(() => { window.openCodeBot.classroom.keepSeatMs = 60_000 })
+await page.evaluate(() => window.openCodeBot.learn.tutorial.go({ mission: 1, step: 0 }))
+check(await untilNode(() => keeps() > offAt, 1500), 'coming back to the pack takes its seat at once')
+await until(() => !!window.openCodeBot.classroom._on?.token)
+// Only the session that took a seat gives it back: a seat taken by a classmate's earlier session
+// on this tab is theirs to let run out.
+const leavesNow = fake.state.leaves.length
+await page.evaluate(() => {
+  const c = window.openCodeBot.classroom
+  c._on.token = 'a-classmates-earlier-token'
+  c.onMission(null, null)
+})
+await page.waitForTimeout(500)
+check(fake.state.leaves.length === leavesNow, "a seat another session took is not given back with this student's token")
+// Joining with a paid mission already on show takes its seat at once.
+const joinAt = keeps()
+await page.evaluate(() => {
+  const c = window.openCodeBot.classroom
+  c._on = { pack: 'TESTP', mission: 'TESTP_B', token: null }
+  c.dispatchEvent(new Event('change'))
+})
+check(await untilNode(() => keeps() > joinAt, 1500), 'joining with a paid mission on show takes its seat at once')
+// A reload with the mission on show takes it again as the page comes back.
+await page.evaluate(() => {
+  const c = window.openCodeBot.classroom
+  c._on = null
+  window.openCodeBot.learn.seat()
+})
+await until(() => !!window.openCodeBot.classroom._on?.token)
+const reloadAt = keeps()
+await page.reload({ waitUntil: 'networkidle' })
+await page.waitForFunction(() => !!window.openCodeBot?.classroom)
+check(await untilNode(() => keeps() > reloadAt, 10_000), 'after a reload, the paid mission on show takes its seat again at once')
+await until(() => !!window.openCodeBot.classroom._on?.token)
+await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })))
+check(await untilNode(() => fake.state.leaves.some((l) => l.beacon)), 'as the page goes, the seat goes back by beacon')
+const beacon = fake.state.leaves.find((l) => l.beacon)
+check(beacon.subject === 's-ana' && beacon.pack === 'TESTP' && /^text\/plain/.test(beacon.type ?? ''), 'the token as a text/plain body, which needs no preflight')
+await page.evaluate(() => {
+  const c = window.openCodeBot.classroom
+  c.keepSeatMs = 120_000
+  c.onMission(null, null, { quiet: true })
+  window.openCodeBot.learn.seat()
+})
+
 console.log('a paid goal')
 await page.evaluate(() => window.openCodeBot._toText())
 await page.evaluate(() => window.openCodeBot.learn.tutorial.go({ mission: 1, step: 0 }))

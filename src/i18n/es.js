@@ -22,6 +22,7 @@ export default {
   'btn.resume': 'Continuar',
   'btn.step': 'Paso',
   'btn.stepTitle': 'Ejecuta tu programa hasta la siguiente línea y pausa ahí',
+  'btn.stepStartTitle': 'Inicia tu programa en pausa en su primera línea, para ejecutarlo línea por línea',
   'run.controlsLabel': 'Ejecutar tu programa',
   'btn.more': 'Más',
   'project.default': 'Mi proyecto',
@@ -356,7 +357,7 @@ export default {
     <ul>
       <li>¿Sin dispositivo? <strong>▶ Ejecutar</strong> usa el simulador.</li>
       <li>Arrastra la vista para mirar alrededor.</li>
-      <li><strong>⏸ Pausa</strong> y luego <strong>⤵ Paso</strong>: una línea cada vez.</li>
+      <li><strong>⤵ Paso</strong> (o <strong>⏸ Pausa</strong> y luego <strong>⤵ Paso</strong>): una línea cada vez.</li>
       <li><strong>↺ Volver al inicio</strong> lo devuelve a donde empezó.</li>
       <li>Haz clic en <strong>Terminal</strong> para ver lo que escribe tu programa.</li>
     </ul>`,
@@ -679,22 +680,25 @@ export default {
   'journey.hint': "Pista",
   'journey.skip': "Saltar",
   'journey.done': "Hecho",
+  'journey.readMore': "Leer más",
   'journey.next': "Siguiente ›",
   'journey.wrong': "Casi. Inténtalo otra vez.",
+  'journey.more': "¡Bien! Hay más de una respuesta correcta. Encuentra las otras.",
   'journey.hide': "Plegar la guía",
   'journey.unhide': "Mostrar",
   'journey.panTip': "✋ Consejo: arrastra un espacio vacío del área de bloques para mover todos tus bloques (con un dedo en una pantalla táctil). Pulsa − para plegar esta guía.",
   'journey.begin': "¡Vamos!",
   'journey.finished': "¡Misión cumplida!",
-  'journey.cheers': `¡Lo lograste! Tu robot, tus reglas.
+  'journey.cheers': `¡Lo lograste! Tu {board}, tus reglas.
 ¡Mírate! Tu código hizo que eso pasara.
 ¡Bum! Código real, resultados reales.
 Eso fue todo obra tuya. ¡Imagina lo que harás después!
 ¡Misión aplastada! Los ingenieros de todo el mundo te aplauden.
 Le acabas de decir a una máquina qué hacer, y te hizo caso. ¡Sigue así!`,
   'journey.pausedTitle': "Guía en pausa",
-  'journey.paused': "Esta misión es en {mode}. Tu programa es el mismo en ambos; vuelve para continuar.",
+  'journey.paused': "Esta misión es en {mode}. Tu programa es el mismo en ambos: vuelve, o sigue desde aquí en el otro.",
   'journey.switchBack': "Volver a {mode}",
+  'journey.carryOnIn': "Seguir en {mode}",
   'journey.exit': "Salir de la guía",
   'journey.modeBlocks': "Bloques",
   'journey.modePython': "Python",
@@ -1184,7 +1188,7 @@ Le acabas de decir a una máquina qué hacer, y te hizo caso. ¡Sigue así!`,
   'block.codex_tone.message0': '🎵 tocar %1 Hz por %2 segundos',
   'block.codex_tone.tooltip': 'Toca el tono que quieras. Los números más altos suenan más agudos.',
   'block.codex_mp3.message0': '🎵 reproducir archivo de sonido %1',
-  'block.codex_mp3.tooltip': 'Reproduce hasta el final uno de los archivos de sonido de CodeX, como sounds/welcome. El CodeX simulado aún no tiene archivos de sonido.',
+  'block.codex_mp3.tooltip': 'Reproduce hasta el final uno de los archivos de sonido de CodeX, como sounds/welcome. El CodeX simulado tiene los mismos archivos de sonido.',
   'block.codex_song.message0': '🎼 tocar canción %1',
   'block.codex_song.tooltip': 'Toca una melodía. Cada nota es duración + nombre + octava, como 4C5.',
   'block.codex_sound_off.message0': '🔇 detener el sonido',

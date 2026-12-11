@@ -27,6 +27,7 @@ export default {
   'btn.resume': 'Resume',
   'btn.step': 'Step',
   'btn.stepTitle': 'Run your program to its next line, and pause there',
+  'btn.stepStartTitle': 'Start your program paused at its first line, to run it one line at a time',
   'run.controlsLabel': 'Run your program',
   'btn.more': 'More',
   'project.default': 'My project',
@@ -366,7 +367,7 @@ export default {
     <ul>
       <li>No device? <strong>▶ Run</strong> uses the simulator.</li>
       <li>Drag the view to look around.</li>
-      <li><strong>⏸ Pause</strong>, then <strong>⤵ Step</strong>: one line at a time.</li>
+      <li><strong>⤵ Step</strong> (or <strong>⏸ Pause</strong>, then <strong>⤵ Step</strong>): one line at a time.</li>
       <li><strong>↺ Back to start</strong> puts it back where it began.</li>
       <li>Click <strong>Terminal</strong> to see what your program prints.</li>
     </ul>`,
@@ -703,23 +704,26 @@ export default {
   'journey.hint': "Hint",
   'journey.skip': "Skip",
   'journey.done': "Done",
+  'journey.readMore': "Read more",
   'journey.next': "Next ›",
   'journey.wrong': "Not quite. Try again.",
+  'journey.more': "Right! There's more than one right answer. Find the others.",
   'journey.hide': "Fold the guide away",
   'journey.unhide': "Show",
   'journey.panTip': "✋ Tip: drag an empty spot in the blocks area to slide all your blocks (one finger on a touch screen). Press − to fold this guide away.",
   'journey.begin': "Let's go",
   'journey.finished': "Mission complete!",
   // One line, picked at random, under Mission complete! A line each; keep them short and loud.
-  'journey.cheers': `Nailed it! Your robot, your rules.
+  'journey.cheers': `Nailed it! Your {board}, your rules.
 Look at you go! Your code made that happen.
 Boom! Real code, real results.
 That was all you. Imagine what you'll make next!
 Mission crushed! Engineers everywhere are nodding with respect.
 You just told a machine what to do, and it listened. Keep going!`,
   'journey.pausedTitle': "Guide paused",
-  'journey.paused': "This mission is in {mode}. Your program is the same either way; switch back to carry on.",
+  'journey.paused': "This mission is in {mode}. Your program is the same either way: switch back, or carry on from here in the other.",
   'journey.switchBack': "Back to {mode}",
+  'journey.carryOnIn': "Carry on in {mode}",
   'journey.exit': "Leave the guide",
   'journey.modeBlocks': "Blocks",
   'journey.modePython': "Python",
@@ -1209,7 +1213,7 @@ You just told a machine what to do, and it listened. Keep going!`,
   'block.codex_tone.message0': '🎵 play %1 Hz for %2 seconds',
   'block.codex_tone.tooltip': 'Play any pitch you like. Higher numbers sound higher.',
   'block.codex_mp3.message0': '🎵 play sound file %1',
-  'block.codex_mp3.tooltip': 'Play one of the sound files on CodeX to its end, such as sounds/welcome. The simulated CodeX has no sound files yet.',
+  'block.codex_mp3.tooltip': 'Play one of the sound files on CodeX to its end, such as sounds/welcome. The simulated CodeX has the same sound files.',
   'block.codex_song.message0': '🎼 play song %1',
   'block.codex_song.tooltip': 'Play a tune. Each note is length + name + octave, like 4C5.',
   'block.codex_sound_off.message0': '🔇 stop the sound',

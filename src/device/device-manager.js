@@ -342,7 +342,12 @@ export class DeviceManager extends EventTarget {
     // and never a reason to park again.
     if (this._parking) return
 
-    const lineMatch = [...frames.matchAll(/line (\d+)/g)].pop()
+    // The line in the student's own program (main.py, or <stdin> when run
+    // through the raw REPL), never one in a library it called.
+    const lineMatch = [...frames.matchAll(/File "([^"]*)", line (\d+)/g)]
+      .filter(([, file]) => /(^|\/)(main|code)\.py$|^<stdin>$/.test(file))
+      .map(([, , n]) => [null, n])
+      .pop()
     const [name, ...rest] = errorLine.split(':')
     // A crashed CodeBot program leaves the wheels turning; park them.
     if (!this.busy) this.parkActuators()

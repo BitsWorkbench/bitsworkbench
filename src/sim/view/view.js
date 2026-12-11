@@ -141,7 +141,11 @@ export class SimView {
     this._turnedBy = 0
     canvas.addEventListener('keydown', key)
     canvas.addEventListener('keyup', key)
-    canvas.addEventListener('blur', () => { this._releaseAll(); this.rig.held.clear() })
+    canvas.addEventListener('blur', () => {
+      this._releaseAll()
+      this.rig.held.clear()
+      this.keysInUse(false)
+    })
     if (buttons) this._bindPointer(canvas)
     // registered after the keys' and the camera's, but on the host, so a press on a handle comes to it first
     this.handles = hand ? new Handles(this, hand) : null
@@ -184,6 +188,14 @@ export class SimView {
   // What a screen reader names and describes (sim/describe.js).
   get focusEl() {
     return this.renderer.domElement
+  }
+
+  // Whether the student is at the board's keys (CodeX's A and B): from a
+  // key of the board's pressed, or the keyboard handed to the board for a
+  // run, until the board loses the focus. A journey's met step leaves the
+  // focus with them then (journey/coach.js), as it does with someone typing.
+  keysInUse(on) {
+    this.renderer.domElement.toggleAttribute('data-keys-in-use', on)
   }
 
   async loadRoom(id) {
@@ -558,6 +570,7 @@ export class SimView {
     const n = this.buttons.keys[e.key]
     if (n === undefined) return false
     e.preventDefault()
+    if (e.type === 'keydown') this.keysInUse(true)
     if (!(e.type === 'keydown' && e.repeat)) this._press(n, e.type === 'keydown')
     return true
   }
@@ -706,7 +719,9 @@ export class SimView {
     // started over (time going back) or a device more or fewer starts afresh.
     const last = this._snaps[this._snaps.length - 1]
     if (last && (frame.t < last.t || frame.devices.length !== last.devices.length)) this._snaps = []
-    if (!last || frame.t !== last.t) this._snaps.push({ t: frame.t, at, devices: frame.devices })
+    // A frame at the time of the last (a line stepped that took no time) is the newer picture of it.
+    if (last && frame.t === last.t && this._snaps.length) last.devices = frame.devices
+    else this._snaps.push({ t: frame.t, at, devices: frame.devices })
     if (this._snaps.length > SNAPS) this._snaps.shift()
     // Frames keep coming while nothing moves; only a change needs drawing.
     const key = JSON.stringify(frame.devices)
@@ -715,6 +730,22 @@ export class SimView {
 
   _touch() {
     this._changedAt = performance.now()
+  }
+
+  /**
+   * Held still (a program paused, or stepped a line): no frame comes after
+   * the last, so the picture goes straight to it rather than playing out
+   * behind it, and each Step's change shows at once.
+   */
+  hold(on) {
+    // Let go, it plays on from the newest: the frames before the pause would
+    // steer it back behind, and pace it by the wall time the pause took.
+    if (this._held && !on && this._snaps.length) {
+      this._snaps = this._snaps.slice(-1)
+      this._play = this._snaps[0].t
+    }
+    this._held = !!on
+    this._touch()
   }
 
   // A camera (camera-rig.js), at its home; again, back to its home.
@@ -798,6 +829,7 @@ export class SimView {
   //           newest (PLAY_STEER a second), so it neither drifts nor jumps
   //   jump    a clock more than PLAY_JUMP snapshots out (a pause, a reset, a
   //           slow page) goes straight to its place
+  //   held    paused or stepped (hold), no later frame is coming: it draws the newest
   _current(dt) {
     const snaps = this._snaps
     const newest = snaps[snaps.length - 1]
@@ -811,6 +843,7 @@ export class SimView {
     t += pace * 1000 * Math.min(dt, 0.1)
     t += (want - t) * Math.min(1, PLAY_STEER * dt)
     if (Math.abs(want - t) > PLAY_JUMP * gap) t = want
+    if (this._held) t = newest.t
     t = Math.min(newest.t, Math.max(first.t, t))
     this._play = t
     let i = snaps.length - 1
