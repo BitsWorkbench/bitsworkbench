@@ -489,7 +489,10 @@ console.log('A click on a part of the board')
 console.log('A pack that comes with the app')
 {
   const index = await page.evaluate(() => fetch(new URL('learn/packs/index.json', document.baseURI)).then((r) => r.json()))
-  const first = index[0]
+  // A pack whose missions open as a list in the pane: a guided pack (every mission one journey) starts its first mission instead.
+  const guided = await page.evaluate((ids) => Promise.all(ids.map((id) => fetch(new URL(`learn/packs/${id}.json`, document.baseURI)).then((r) => r.json())
+    .then((p) => p.missions.filter((m) => !m.locked).every((m) => m.flow.length === 1 && m.flow[0].type === 'journey')))), index.map((p) => p.file ? p.file.replace(/\.json$/, '') : p.id))
+  const first = index.find((p, i) => !guided[i])
   await openLearn()
   await page.click(`#learn-drawer [data-ex-device="${first.board}"]`)
   const mine = index.filter((p) => p.board === first.board)
