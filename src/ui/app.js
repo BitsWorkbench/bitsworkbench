@@ -585,6 +585,17 @@ export class App {
     }
   }
 
+  // A click on Run, Step or Resume hands the keyboard to the simulated board,
+  // so its keys (CodeX's A and B) work at once, not on the button. Pressed
+  // from the keyboard (a click with no detail) the focus stays on the button:
+  // Enter again steps again, and a screen reader stays where it was.
+  _boardFocus(e) {
+    const view = this.device.simulating && this.device.sim.view
+    if (!e.detail || !view) return
+    view.focusEl.focus({ preventScroll: true })
+    if (document.activeElement === view.focusEl) view.keysInUse(true)
+  }
+
   _stepLanded() {
     if (!this._stepPending) return
     this._stepPending = false
@@ -621,10 +632,13 @@ export class App {
       this._togglePopover(conn, connMenu, false)
       this._useSim()
     })
-    $('btn-run').addEventListener('click', () => this._run())
+    $('btn-run').addEventListener('click', (e) => { this._boardFocus(e); this._run() })
     $('btn-stop').addEventListener('click', () => this._stop())
-    $('btn-pause').addEventListener('click', () => this._togglePause())
-    $('btn-step').addEventListener('click', () => this._step())
+    $('btn-pause').addEventListener('click', (e) => {
+      if (this.device.sim.paused) this._boardFocus(e)
+      this._togglePause()
+    })
+    $('btn-step').addEventListener('click', (e) => { this._boardFocus(e); this._step() })
     $('btn-clear-term').addEventListener('click', () => {
       if (this._dataOnly()) this.data.clear()
       else this.terminal.clear()
