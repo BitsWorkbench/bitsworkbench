@@ -1,7 +1,7 @@
 /**
  * A journey's centre cards (the opening and the finish) with a tall, portrait
  * picture: on a Chromebook, a phone and a phone on its side, the card stays
- * inside the window and its button is on screen and takes the click without
+ * inside the window, clear of the mission bar, and its button is on screen and takes the click without
  * scrolling, the rest scrolling under it, and so again when the window turns. Run after `npm run build`.
  */
 import { spawn } from 'node:child_process'
@@ -104,8 +104,10 @@ try {
     const fit = await page.evaluate(() => {
       const card = document.querySelector('.journey-centre')
       const img = card.querySelector('img').getBoundingClientRect()
-      return { cardBottom: card.getBoundingClientRect().bottom, img: img.height, h: innerHeight }
+      const rail = document.querySelector('.learn-rail:not([hidden])')?.getBoundingClientRect()
+      return { cardBottom: card.getBoundingClientRect().bottom, cardRight: card.getBoundingClientRect().right, railLeft: rail?.width ? rail.left : null, img: img.height, h: innerHeight }
     })
+    check(fit.railLeft == null || fit.cardRight <= fit.railLeft, `the finish card leaves the mission bar clear (card's right ${Math.round(fit.cardRight)}, bar's left ${fit.railLeft == null ? 'none' : Math.round(fit.railLeft)})`)
     check(fit.cardBottom <= fit.h, `the finish card ends inside the window (${Math.round(fit.cardBottom)} of ${fit.h})`)
     check(fit.img <= fit.h * 0.4, `a portrait picture takes no more than about a third of the window (${Math.round(fit.img)} of ${fit.h})`)
     r = await reachableButton(finish)

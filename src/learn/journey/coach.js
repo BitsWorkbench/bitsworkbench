@@ -238,9 +238,13 @@ export class Coach extends EventTarget {
     const want = over ? over.y + Math.min(48, over.h / 6) : 80
     const fit = () => {
       if (this._centreFit !== fit || c.hidden) return
-      const w = Math.min(360, innerWidth - 24)
+      // Inside the area it is over (the simulator), so it leaves the mission bar beside it clear,
+      // unless that is too narrow for it: then inside the window.
+      let [from, to] = [Math.max(0, over?.x ?? 0), Math.min(innerWidth, over ? over.x + over.w : innerWidth)]
+      if (to - from < 244) [from, to] = [0, innerWidth]
+      const w = Math.min(360, to - from - 24)
       c.style.width = `${w}px`
-      c.style.left = `${Math.max(12, Math.min(over ? over.x + over.w / 2 - w / 2 : innerWidth / 2 - w / 2, innerWidth - w - 12))}px`
+      c.style.left = `${Math.max(from + 12, Math.min((from + to) / 2 - w / 2, to - w - 12))}px`
       c.style.maxHeight = `${Math.max(120, innerHeight - 24)}px`
       c.style.top = `${Math.max(12, Math.min(want, innerHeight - c.offsetHeight - 12))}px`
     }

@@ -10,7 +10,8 @@ adds a line under **Unreleased**.
 - A mission's opening and finishing cards always fit the window: a tall
   picture is shown smaller, and what does not fit scrolls inside the card, so
   its button is always on screen (a portrait picture had pushed Next off a
-  Chromebook's screen).
+  Chromebook's screen). On a phone they stay off the mission bar beside the
+  simulator.
 - A mission pack can have a **🧰 toolbox**: a short guide to each idea a
   mission introduces, opened from a word in the mission and kept by the
   student, with the mission bar's 🧰 listing every tool found. In blocks a
