@@ -67,11 +67,12 @@ export function met(check, seen) {
  */
 function commented(pattern, source) {
   const nodes = find(source, pattern)
-  if (!nodes.length) return false
+  if (!nodes.length || parsed.root.error) return false
   const { comments } = parsed
-  const words = (c) => !!c?.text.trim()
+  // Words: a letter or two at least, not a stray mark.
+  const words = (c) => /\p{L}{2}/u.test(c?.text ?? '')
   return nodes.some((n) => {
-    const first = lineAt(source, n.from)
+    const first = lineAt(source, statementAt(parsed.root, n.from)?.from ?? n.from)
     if (comments.some((c) => c.line === first && !c.ownLine && words(c))) return true
     for (let line = first - 1; line >= 1; line--) {
       const c = comments.find((c) => c.line === line && c.ownLine)
@@ -80,6 +81,16 @@ function commented(pattern, source) {
     }
     return false
   })
+}
+
+/** The innermost statement holding position `pos` (a pattern may match an expression on its later lines). */
+function statementAt(node, pos, found = null) {
+  if (pos < node.from || pos >= node.to) return found
+  const here = /Statement$/.test(node.name) ? node : found
+  for (const child of node.children ?? []) {
+    if (pos >= child.from && pos < child.to) return statementAt(child, pos, here)
+  }
+  return here
 }
 
 /** The boards' named colors (their colors.py), for a `pixel` check. */

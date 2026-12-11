@@ -108,6 +108,7 @@ let commentsOpen = false
 function openNewComments() {
   if (commentsOpen) return
   commentsOpen = true
+  watchCommentTyping()
   const item = Blockly.ContextMenuRegistry.registry.getItem('blockComment')
   if (!item) return
   const COMMENT = Blockly.icons.IconType.COMMENT
@@ -124,9 +125,15 @@ function openNewComments() {
       if (editor) Blockly.getFocusManager().focusNode(editor)
     })
   }
-  // A comment's words reach its block as they are typed (a pause in typing), not only once its
-  // text box loses the focus: Blockly keeps them on the textarea's change, so a step on the
-  // comment waited for the student to tap elsewhere. The change, fired, leaves the caret be.
+}
+
+/**
+ * A comment's words reach its block as they are typed (a pause in typing),
+ * not only once its text box loses the focus: Blockly keeps them on the
+ * textarea's change, so a step on the comment waited for the student to tap
+ * elsewhere. The change, fired, leaves the caret be.
+ */
+function watchCommentTyping() {
   let typed = null
   document.addEventListener('input', (e) => {
     const box = e.target

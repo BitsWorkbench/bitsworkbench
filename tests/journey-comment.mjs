@@ -97,10 +97,7 @@ for (const [size, device] of SIZES) {
   await page.mouse.click(at.x, at.y, { button: 'right' })
   const item = page.locator('.blocklyWidgetDiv .blocklyMenuItem', { hasText: /^\s*Add Comment\s*$/ })
   await item.waitFor({ timeout: 5000 })
-  // Where the bubble meets the menu it is over it until PR 254's change lands: out of the way for the pick.
-  await page.evaluate(() => { document.querySelector('.journey-bubble').style.visibility = 'hidden' })
   await item.click()
-  await page.evaluate(() => { document.querySelector('.journey-bubble').style.visibility = '' })
   await page.waitForTimeout(600)
   const open = await page.evaluate(() => {
     const ta = document.querySelector('.blocklyBubbleCanvas textarea.blocklyCommentText')
