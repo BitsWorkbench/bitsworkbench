@@ -77,6 +77,7 @@ const TIMED = [
   ['journey-field', 40],
   ['journey-compare', 60],
   ['journey-card', 60],
+  ['journey-cheer', 30],
   ['journey-new-file', 30],
   ['learn-demo', 243],
   ['round-trip', 7],
