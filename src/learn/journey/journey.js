@@ -321,7 +321,11 @@ export class Journey extends EventTarget {
     if (fresh) this.coach.announce(`${t('journey.stepOf', { n: i + 1, m: this.steps.length })}. ${this._plain(s.say)}${!s.do && s.cheer ? ` ${this._plain(s.cheer)}` : ''}`)
     // A block in a category: open it, so the ring lands on the block itself.
     // (Not in Python: its palette's cards cover the code a step may ask to click first; the ring is on the category instead.)
-    if (s.palette && !this.places.resolve(s.point) && !this.places.python?.()) this.places.openPalette(s.palette)
+    if (s.palette && !this.places.resolve(s.point) && !this.places.python?.()) {
+      this.places.openPalette(s.palette)
+      // Where its block goes, again: clear of the category's blocks now they are open.
+      if (s.to) this.places.reveal?.(s.to)
+    }
     if (!s.do) return
     this.effects?.waiting?.(s)
     this.places.sim?.()?.resetTurn?.()
@@ -456,6 +460,11 @@ export class Journey extends EventTarget {
       this._staged = Date.now()
       this.stage?.(s)
       this.places.reveal?.(s.point)
+    }
+    // Where its block goes, gone (a category opened over it): back in sight, now and then, never mid-drag.
+    if (found && s.to && !slot && !this.places.resolve(s.to) && !this.coach?.good && !this.coach?.passing && Date.now() - (this._revealedTo ?? 0) > 1500) {
+      this._revealedTo = Date.now()
+      this.places.reveal?.(s.to)
     }
     return found
   }
