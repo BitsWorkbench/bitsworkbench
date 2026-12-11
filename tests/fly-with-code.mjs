@@ -459,7 +459,7 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       const fill = await added('codeair_pixels_fill', () => dragIn('lights', 'palette-item:pixels.fill(...)', 'after:time.sleep(1)'))
       if (!fill || !(await pickInto(fill, 'COLOR', 'white')) || !(await typeInto(fill, 'BRIGHT', '50'))) return false
       const wait = await added('ocb_wait', () => dragIn('basics', 'palette-item:time.sleep(...)', 'after:pixels.fill(...)'))
-      return !!wait && typeInto(wait, 'SECS', '0.02')
+      return !!wait && typeInto(wait, 'SECS', '0.1')
     }
     return null
   }
@@ -500,7 +500,7 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     if (id === 'FLY_PreFlight_experiment') return retype('pixels.set', 'pixels.set(3, GREEN)')
     if (id === 'FLY_PreFlight_white') return retype('for color in', 'for color in [RED, WHITE, BLUE]:')
     if (id === 'FLY_PreFlight_green') return retype('TODO', 'pixels.set(TOP_FRONT_RIGHT, GREEN)\npixels.set(BOTTOM_FRONT_RIGHT, GREEN)')
-    if (id === 'FLY_PreFlight_strobe') return retype('sleep(1)', 'sleep(1)\npixels.fill(WHITE, brightness=50)\nsleep(0.02)')
+    if (id === 'FLY_PreFlight_strobe') return retype('sleep(1)', 'sleep(1)\npixels.fill(WHITE, brightness=50)\nsleep(0.1)')
     return null
   }
 
