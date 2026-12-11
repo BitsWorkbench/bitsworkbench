@@ -348,8 +348,16 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
         const into = (palette, item, input) => page.evaluate(({ palette, item, input }) => {
           const places = window.openCodeBot.learn.journey.places
           places.openPalette(palette)
-          const from = places.resolve(`palette-item:${item}`)
           const ws = places.workspace
+          // An item below the palette's fold (the phone's short view) scrolled up into it, as a finger would.
+          const fly = ws.getFlyout?.()
+          const seen = places.resolve(`palette-item:${item}`)
+          const fold = [...document.querySelectorAll('.blocklyFlyout')].map((f) => f.getBoundingClientRect()).find((r) => r.width > 0 && r.height > 0)
+          if (seen?.box && fold && seen.box.y + seen.box.h > fold.bottom - 10) {
+            const fw = fly.getWorkspace()
+            fw.scrollbar?.set(0, fw.getMetrics().viewTop + (seen.box.y - fold.top - 20))
+          }
+          const from = places.resolve(`palette-item:${item}`)
           const iff = ws.getAllBlocks(false).find((b) => b.type === 'controls_if')
           const target = iff?.getInput(input)?.connection
           if (!from?.block || !target) return null
@@ -361,17 +369,13 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
           const fb = from.block
           const grip = { x: from.box.x + Math.min(12, from.box.w / 4), y: from.box.y + Math.min(14, from.box.h / 2) }
           const own = screen(fb.workspace, fb.outputConnection || fb.previousConnection)
+          // The drop in sight and clear of the category list, where a block let go is thrown away.
+          // The open palette closes as the block leaves it, so it may sit over the drop.
+          const div = ws.getInjectionDiv().getBoundingClientRect()
+          const left = div.left + (ws.getToolbox?.()?.getWidth?.() ?? 0) + 40
           let drop = screen(ws, target)
-          // WORKAROUND, as in plan(): out when blocksArea() allows for the open flyout (core-gaps).
-          const flyout = ws.getFlyout?.()
-          const right = flyout?.isVisible?.() && ws.getInjectionDiv().getBoundingClientRect().left + (ws.getToolbox?.()?.getWidth?.() ?? 0) + flyout.getWidth()
-          if (right && drop.x < right + 24) {
-            const dx = right + 60 - drop.x
-            const x0 = ws.scrollX
-            ws.scroll(x0 + dx, ws.scrollY)
-            drop = screen(ws, target)
-            if (drop.x < right + 24) { ws.scroll(x0 - dx, ws.scrollY); drop = screen(ws, target) }
-          }
+          const dx = drop.x < left ? left - drop.x : drop.x > div.right - 40 ? div.right - 40 - drop.x : 0
+          if (dx) { ws.scroll(ws.scrollX + dx, ws.scrollY); drop = screen(ws, target) }
           return { grip, hand: { x: drop.x + grip.x - own.x, y: drop.y + grip.y - own.y } }
         }, { palette, item, input })
         for (const [palette, item, input] of [['sensors', 'buttons.was_pressed(...)', 'IF0'], ['loops', 'break', 'DO0']]) {
