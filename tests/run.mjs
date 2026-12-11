@@ -87,6 +87,7 @@ const TIMED = [
   ['journey-cheer', 21],
   ['journey-new-file', 14],
   ['journey-pressed', 30],
+  ['journey-keep-clear', 30],
   ['learn-demo', 277],
   ['round-trip', 9],
   ['start-imports', 8],
