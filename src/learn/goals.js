@@ -129,7 +129,11 @@ export class GoalWatcher extends EventTarget {
   }
 
   _state(state) {
-    if (state === State.RUNNING && !this.run) this.run = { started: performance.now(), failed: false }
+    if (state === State.RUNNING && !this.run) {
+      this.run = { started: performance.now(), failed: false }
+      // `started`: the program is running, met at once, so a step can say "watch it" before "press Stop".
+      this.event('started')
+    }
     else if (state !== State.RUNNING && this.run) {
       const { started, failed } = this.run
       this.run = null

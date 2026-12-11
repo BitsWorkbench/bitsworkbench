@@ -21,7 +21,7 @@ export const FORMAT = 3
 const SINCE = { palette: 2, toolbox: 3, svg: 3 }
 export const BOARDS = ['codebot', 'codex', 'codeair']
 export const SECTIONS = ['Blocks', 'Python', 'Concept', 'Caution', 'Peek', 'Remix', 'Run', 'Debug', 'Touch', 'ConsoleData', 'CheckTheTrek']
-export const EVENTS = ['edited', 'file-created', 'trek-used', 'stepped', 'switched', 'orbit', 'palette', 'toolbox', 'tool', 'goals', 'sim-tool']
+export const EVENTS = ['edited', 'file-created', 'trek-used', 'stepped', 'switched', 'orbit', 'palette', 'toolbox', 'tool', 'goals', 'sim-tool', 'started']
 /** Events that may name what they are about (`"name"`); file-created must. */
 const NAMED_EVENTS = ['file-created', 'palette', 'tool', 'sim-tool']
 /** A toolbox entry's kinds, each a heading of the toolbox (docs/mission-packs.md, "The toolbox"). */
