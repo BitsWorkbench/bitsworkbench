@@ -14,8 +14,9 @@
  *     to the Blocks step;
  *   - with the second chapter all done, carrying on goes into the third, from
  *     its own program;
- *   - at the finish, carrying on stays at the finish;
- *   - starting the second chapter over clears its steps in both modes.
+ *   - at the finish, carrying on stays at the finish, and opened again it is still there;
+ *   - starting the second chapter over clears its steps in both modes;
+ *   - a chapter skipped in Blocks does not count as done in Python.
  *
  * Run it after `npm run build`.
  */
@@ -161,12 +162,25 @@ if (await carry.isVisible()) {
   const f = await state()
   check(f.mode === 'blocks' && !f.paused && f.step === undefined, `carrying on at the finish stays there (${JSON.stringify(f)})`)
   check(await page.locator('.journey-centre [data-journey="finish"]').isVisible(), 'the finish on show')
+  await page.evaluate(() => { const j = window.openCodeBot.learn.journey; return j.start(j.pack, j.item, 'blocks') })
+  await page.waitForTimeout(600)
+  check(await page.locator('.journey-centre [data-journey="finish"]').isVisible(), `opened again in Blocks, it is still at the finish (${(await state()).step})`)
 
   // Starting chapter two over clears its steps in both modes.
   await page.evaluate(() => { const j = window.openCodeBot.learn.journey; return j.start(j.pack, j.item, 'blocks', { chapter: 1 }) })
   await page.waitForTimeout(600)
   const left = await page.evaluate(() => ['mode_test_blocks', 'mode_test_python', 'mode_test_three_py'].filter((id) => window.openCodeBot.learn.journey.done.has(id)))
   check(left.length === 0, `starting chapter two over clears both modes' steps there and after (${left})`)
+
+  // A chapter skipped, not done, in Blocks does not count as done in Python.
+  await page.evaluate(() => { const j = window.openCodeBot.learn.journey; return j.start(j.pack, j.item, 'blocks', { chapter: 2 }) })
+  await page.waitForTimeout(600)
+  await page.click('#btn-view')
+  await page.waitForTimeout(600)
+  await carry.click()
+  await page.waitForTimeout(600)
+  const skipped = await page.evaluate(() => ['mode_test_read', 'mode_test_python', 'mode_test_end'].filter((id) => window.openCodeBot.learn.journey.done.has(id)))
+  check(skipped.length === 0, `carrying on past a chapter skipped in Blocks leaves it not done (${skipped})`)
 }
 
 await browser.close()

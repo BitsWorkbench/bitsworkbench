@@ -189,9 +189,10 @@ export class Journey extends EventTarget {
   /**
    * Paused in the other mode, the student carries on in it: the journey's
    * steps become that mode's, from the first in the same chapter not yet done
-   * (the program is the same either way). The chapters before count as done
-   * in this mode too, so the journey carries on here when it opens again. At
-   * the finish it stays there.
+   * (the program is the same either way). At the finish it stays there. A
+   * chapter the student finished in the old mode counts as finished in this
+   * one too (its steps of this mode only are marked done), so the journey
+   * carries on here when it opens again.
    */
   async _carryOn() {
     if (!this.paused) return
@@ -203,26 +204,29 @@ export class Journey extends EventTarget {
     const next = finished ? -1 : this.steps.findIndex((s) => s.chapter >= chapter && !this.done.has(s.id))
     const to = next === -1 ? this.steps.length : next
     // Into a later chapter: its own file or program, as Next takes the student there.
-    if (to < this.steps.length && this.steps[to].chapter !== chapter && !(await this._enterChapter(this.steps[to].chapter))) {
+    if (to < this.steps.length && this.steps[to].chapter !== chapter && !(await this._enterChapter(this.steps[to].chapter, chapter))) {
       // The student chose neither: still paused, as before.
       Object.assign(this, was)
       return
     }
-    this.steps.filter((s) => s.chapter < chapter).forEach((s) => this.done.add(s.id))
+    const finishedIn = (c) => was.steps.every((s) => s.chapter !== c || this.done.has(s.id))
+    this.steps.filter((s) => s.mode === this.mode && (finished || s.chapter < chapter) && finishedIn(s.chapter)).forEach((s) => this.done.add(s.id))
     await this._save()
     this.paused = false
     this._go(to)
   }
 
   /**
-   * Into chapter `i` from the one before, as Next goes: a chapter with a file
-   * of its own, or a `fresh` one, starts from its own program there (the
-   * student's file as they left it, when reached before). False when the
-   * student, asked about the file, chose neither.
+   * Into chapter `i` from chapter `from` (the one before, as Next goes): a
+   * chapter with a file of its own, or a `fresh` one, starts from its own
+   * program there (the student's file as they left it, when reached before),
+   * and one in another file than `from`'s opens it. False when the student,
+   * asked about the file, chose neither.
    */
-  async _enterChapter(i) {
+  async _enterChapter(i, from = i - 1) {
     const c = this.item.chapters[i]
-    if (!c.file && !c.fresh) return true
+    const same = (a, b) => a.folder === b.folder && a.file === b.file
+    if (!c.file && !c.fresh && same(fileOf(this.item, i), fileOf(this.item, from))) return true
     const reached = this.steps.some((x) => x.chapter === i && this.done.has(x.id))
     const code = c.fresh && !reached ? codeOf(c, this.mode) : null
     return this.useFile({ ...fileOf(this.item, i), code, ours: startsOf(c), carry: true })
