@@ -301,6 +301,7 @@ export class App {
         detail: [message, line ? t('error.atLine', { line }) : ''].filter(Boolean).join(' '),
       })
       this._setStatus('error', t('status.programError', { name, message }))
+      this._showError(line)
     })
 
     device.addEventListener('progress', (e) => {
@@ -474,6 +475,9 @@ export class App {
       ? { code: this.workspace.pythonText, blockAt: {} }
       : generateWithLines(this.workspace.workspace, this.workspace.targetId)
     this._ran = { code, blockAt, text: textMode, importsEnd: importsEnd(code) }
+    // The last run's error (_showError) is lit no longer.
+    this.workspace.workspace.highlightBlock?.(null)
+    this.pythonEditor.showLine(null)
     this._runOn = 0
     // a new run clears a Step still pending; Step at rest's own run is one
     this._stepPending = stepFirst
@@ -561,6 +565,22 @@ export class App {
       editor.showLine(line && editor.value === ran.code ? line : null)
     }
     if (line) this._stepLanded()
+  }
+
+  /**
+   * The program stopped with an error at `line` (the program's line that
+   * ran, or null): the terminal opens on its traceback, and the line's block
+   * lights, or in typed Python the line is marked, until the next run.
+   */
+  _showError(line) {
+    if (!this.termOpen && !$('btn-term-toggle').hidden) this._setTermOpen(true)
+    const ran = this._ran
+    if (!ran || !line) return
+    // The Python on show is the program that ran: typed, or the blocks' own.
+    if (this.pythonEditor.value === ran.code) this.pythonEditor.showLine(line)
+    const ws = this.workspace.workspace
+    const id = !ran.text && ran.blockAt[line]
+    if (id && ws.getBlockById(id)) ws.highlightBlock(id)
   }
 
   async _stop() {
