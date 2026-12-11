@@ -186,6 +186,15 @@ const mistakes = [
   check('and its pattern is checked', has(at('field:2:pixels.set('), 'steps[0].point'), JSON.stringify(at('field:2:pixels.set(')))
 }
 
+// `started`: an event a step can wait on, met while the program runs.
+{
+  const raw = good()
+  raw.missions[0].flow.push(journey({ do: { event: 'started' } }))
+  check('a step can wait for the program to start', problemsOf(raw).length === 0, JSON.stringify(problemsOf(raw)))
+  const bad = good()
+  bad.missions[0].flow.push(journey({ do: { event: 'started', name: 'x' } }))
+  check('started takes no name', has(problemsOf(bad), 'started takes no name'), JSON.stringify(problemsOf(bad)))
+}
 for (const [label, expected, change, rawText] of mistakes) {
   let problems
   if (rawText) {
