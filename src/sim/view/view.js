@@ -706,7 +706,9 @@ export class SimView {
     // started over (time going back) or a device more or fewer starts afresh.
     const last = this._snaps[this._snaps.length - 1]
     if (last && (frame.t < last.t || frame.devices.length !== last.devices.length)) this._snaps = []
-    if (!last || frame.t !== last.t) this._snaps.push({ t: frame.t, at, devices: frame.devices })
+    // A frame at the time of the last (a line stepped that took no time) is the newer picture of it.
+    if (last && frame.t === last.t && this._snaps.length) last.devices = frame.devices
+    else this._snaps.push({ t: frame.t, at, devices: frame.devices })
     if (this._snaps.length > SNAPS) this._snaps.shift()
     // Frames keep coming while nothing moves; only a change needs drawing.
     const key = JSON.stringify(frame.devices)
@@ -715,6 +717,16 @@ export class SimView {
 
   _touch() {
     this._changedAt = performance.now()
+  }
+
+  /**
+   * Held still (a program paused, or stepped a line): no frame comes after
+   * the last, so the picture goes straight to it rather than playing out
+   * behind it, and each Step's change shows at once.
+   */
+  hold(on) {
+    this._held = !!on
+    this._touch()
   }
 
   // A camera (camera-rig.js), at its home; again, back to its home.
@@ -798,6 +810,7 @@ export class SimView {
   //           newest (PLAY_STEER a second), so it neither drifts nor jumps
   //   jump    a clock more than PLAY_JUMP snapshots out (a pause, a reset, a
   //           slow page) goes straight to its place
+  //   held    paused or stepped (hold), no later frame is coming: it draws the newest
   _current(dt) {
     const snaps = this._snaps
     const newest = snaps[snaps.length - 1]
@@ -811,6 +824,7 @@ export class SimView {
     t += pace * 1000 * Math.min(dt, 0.1)
     t += (want - t) * Math.min(1, PLAY_STEER * dt)
     if (Math.abs(want - t) > PLAY_JUMP * gap) t = want
+    if (this._held) t = newest.t
     t = Math.min(newest.t, Math.max(first.t, t))
     this._play = t
     let i = snaps.length - 1

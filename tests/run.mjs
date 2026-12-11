@@ -71,6 +71,7 @@ const SUITE = [
   ['coming-soon', 50],
   ['coding-with-codex', 300],
   ['sim-ui', 492],
+  ['sim-step-draw', 60],
   ['sim-browser', 4],
   ['data-panel', 33],
 ]
