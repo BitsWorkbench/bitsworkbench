@@ -55,6 +55,7 @@ pack.missions = pack.missions.slice(0, 1)
 const journey = pack.missions[0].flow.find((f) => f.type === 'journey')
 const STEPS = [
   { id: 'P_break', goal: 'Break out', say: 'From **Loops**, drag **break out of loop** into the loop.', point: 'palette-item:break', palette: 'loops', to: 'after:time.sleep(...)', do: { order: ['time.sleep(...)', 'break'] } },
+  { id: 'P_btn', goal: 'Button A', say: 'From **Sensors**, drag **button A was pressed** under the wait.', point: 'palette-item:buttons.was_pressed(...)', palette: 'sensors', to: 'after:time.sleep(...)', do: { order: ['time.sleep(...)', 'buttons.was_pressed(...)'] } },
   { id: 'P_cat', goal: 'Open the last one', say: 'Open this category.', point: 'palette:LAST', do: { order: ['time.sleep(...)', 'print(...)'] } },
 ]
 journey.chapters = [{ ...journey.chapters[0], id: 'P_C0', title: 'Palette', code: `${HEADER}while True:\n    time.sleep(1)\n`, steps: STEPS }]
@@ -113,13 +114,42 @@ await page.waitForTimeout(2500)
 at = await where()
 check(at.type === 'controls_flow_statements' && inside(at.box, at.flyout), `scrolled back under the fold, it comes back up (${at.type} at ${show(at.box)})`)
 
+// The bubble keeps off the block, so a touch on it picks it up (a CodeX review: on a phone the bubble
+// sat over the open palette, and a block scrolled to its top could not be picked up). Also with the
+// block scrolled by the student to the palette's top.
+const touch = () => page.evaluate(() => {
+  const j = window.openCodeBot.learn.journey
+  const at = j._locate(j.steps[j.index])
+  if (!at?.box) return { under: 'no place' }
+  const el = document.elementFromPoint(at.box.x + Math.min(20, at.box.w / 2), at.box.y + at.box.h / 2)
+  return { box: at.box, under: el?.closest('.journey-bubble') ? 'the bubble' : el?.closest('.blocklyFlyout') ? 'the palette' : `${el?.tagName}.${el?.getAttribute('class') ?? ''}` }
+})
+let t = await touch()
+check(t.under === 'the palette', `a touch on "break out of loop" reaches the palette (${t.under} at ${show(t.box)})`)
+// "button A was pressed", in Sensors: the student scrolls it to the palette's very top.
+await page.evaluate(() => {
+  const j = window.openCodeBot.learn.journey
+  j._go(j.steps.findIndex((s) => s.id === 'P_btn'), { fresh: false })
+})
+await page.waitForTimeout(1500)
+await page.evaluate(() => {
+  const P = window.openCodeBot.learn.journey.places
+  const fw = P.workspace.getFlyout().getWorkspace()
+  const b = P.flyoutBlock('buttons.was_pressed(...)').getSvgRoot().getBoundingClientRect()
+  fw.scrollbar.set(0, -fw.scrollY + b.top - P.flyoutBox().y)
+})
+await page.waitForTimeout(1500)
+t = await touch()
+check(t.under === 'the palette' && t.box.y < 200, `"button A was pressed" scrolled to the palette's top: a touch on it still reaches the palette (${t.under} at ${show(t.box)})`)
+
 // The last of the palette's categories, the one furthest under the fold.
 const cat = await page.evaluate(() => window.openCodeBot.learn.journey.places.workspace.getToolbox().getToolboxItems().filter((i) => i.isSelectable?.()).at(-1).getId())
 await page.evaluate(([cat]) => {
   const j = window.openCodeBot.learn.journey
   j.places.workspace.getToolbox().clearSelection?.()
-  j.steps[1].point = `palette:${cat}`
-  j._go(1, { fresh: false })
+  const i = j.steps.findIndex((s) => s.id === 'P_cat')
+  j.steps[i].point = `palette:${cat}`
+  j._go(i, { fresh: false })
 }, [cat])
 await page.waitForTimeout(2500)
 at = await where()
@@ -132,8 +162,9 @@ await page.waitForTimeout(800)
 const pyCat = await page.evaluate(() => [...document.querySelectorAll('.py-cats .py-cat')].at(-1)?.dataset.id)
 await page.evaluate(([cat]) => {
   const j = window.openCodeBot.learn.journey
-  j.steps[1].point = `palette:${cat}`
-  j._go(1, { fresh: false })
+  const i = j.steps.findIndex((s) => s.id === 'P_cat')
+  j.steps[i].point = `palette:${cat}`
+  j._go(i, { fresh: false })
 }, [pyCat])
 await page.waitForTimeout(2500)
 const py = await page.evaluate(() => {
