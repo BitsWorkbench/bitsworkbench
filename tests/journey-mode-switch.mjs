@@ -1,14 +1,21 @@
 /**
  * Switching mode mid-journey pauses the coach, and the pause offers to carry
- * on in the new mode (docs/mission-packs.md, "Journeys"). In a journey of two
- * chapters begun in Blocks, with a step of each mode in the second:
+ * on in the new mode (docs/mission-packs.md, "Journeys"). In a journey of three
+ * chapters begun in Blocks, with steps of one mode only, the third `fresh`
+ * with its own file:
  *
  *   - switching to Python pauses it, with "Back to Blocks" and "Carry on in Python";
  *   - carrying on shows the second chapter's first step not yet done, its
  *     Python step and never the Blocks one, with the program as it was and the
  *     journey in Python from then on;
+ *   - the first chapter's Python step counts as done, so the journey opened
+ *     again in Python carries on at the same step;
  *   - switching back to Blocks pauses it again, and carrying on there returns
- *     to the Blocks step.
+ *     to the Blocks step;
+ *   - with the second chapter all done, carrying on goes into the third, from
+ *     its own program;
+ *   - at the finish, carrying on stays at the finish;
+ *   - starting the second chapter over clears its steps in both modes.
  *
  * Run it after `npm run build`.
  */
@@ -59,12 +66,18 @@ await page.evaluate(async () => {
     chapters: [
       { title: 'One', code: 'from codex import *\n\npixels.fill(RED)\n', steps: [
         { id: 'mode_test_one', say: 'Chapter one.', point: 'run' },
+        { id: 'mode_test_one_py', mode: 'python', say: 'Chapter one, in Python.', point: 'run' },
       ] },
       { title: 'Two', steps: [
         { id: 'mode_test_read', say: 'Chapter two begins.', point: 'run' },
         { id: 'mode_test_blocks', mode: 'blocks', say: 'Drag a block.', point: 'run' },
         { id: 'mode_test_python', mode: 'python', say: 'Type a line.', point: 'run' },
         { id: 'mode_test_end', say: 'Both modes end here.', point: 'run' },
+      ] },
+      { title: 'Three', fresh: true, file: 'three.py', code: 'from codex import *\n\npixels.fill(BLUE)\n', steps: [
+        { id: 'mode_test_three', say: 'Chapter three.', point: 'run' },
+        { id: 'mode_test_three_py', mode: 'python', say: 'Chapter three, in Python.', point: 'run' },
+        { id: 'mode_test_three_blocks', mode: 'blocks', say: 'Chapter three, in Blocks.', point: 'run' },
       ] },
     ],
   }
@@ -109,7 +122,15 @@ if (await carry.isVisible()) {
   check((await page.evaluate(() => window.openCodeBot.workspace.pythonText ?? '')).includes('pixels.fill(RED)'), 'the program is as it was')
   check(before.mode === 'blocks', 'it had been in Blocks')
 
-  // Back to Blocks: paused again (the journey is in Python now), and carrying on returns to the Blocks step.
+  // The chapter before counts as done in Python too: opened again in Python, the journey carries on here.
+  check(await page.evaluate(() => window.openCodeBot.learn.journey.done.has('mode_test_one_py')), 'chapter one\'s Python step counts as done')
+  await page.evaluate(() => { const j = window.openCodeBot.learn.journey; return j.start(j.pack, j.item, 'python') })
+  await page.waitForTimeout(600)
+  check((await state()).step === 'mode_test_python', `opened again in Python, it carries on at the same step (${(await state()).step})`)
+
+  // Read on to chapter two's last step, then back to Blocks: paused again, and carrying on returns to the Blocks step.
+  await next()
+  check((await state()).step === 'mode_test_end', `Next goes on to chapter two's last step (${(await state()).step})`)
   await page.click('#btn-view')
   await page.waitForTimeout(600)
   check(await carry.isVisible() && (await carry.textContent()).includes('Blocks'), 'switching to Blocks now pauses it, offering Blocks')
@@ -117,6 +138,35 @@ if (await carry.isVisible()) {
   await page.waitForTimeout(600)
   const b = await state()
   check(b.mode === 'blocks' && b.step === 'mode_test_blocks', `carrying on in Blocks returns to the Blocks step (${JSON.stringify(b)})`)
+
+  // Chapter two done in Blocks, on its last step: carrying on in Python goes into chapter three, from its own program.
+  await next()
+  await page.evaluate(() => window.openCodeBot.learn.journey.mark('mode_test_end'))
+  await page.click('#btn-view')
+  await page.waitForTimeout(600)
+  await carry.click()
+  await page.waitForTimeout(1200)
+  const c = await state()
+  check(c.mode === 'python' && c.step === 'mode_test_three', `with chapter two all done, carrying on goes into chapter three (${c.step})`)
+  check((await page.evaluate(() => window.openCodeBot.workspace.pythonText ?? '')).includes('pixels.fill(BLUE)'), 'chapter three starts from its own program')
+
+  // At the finish, carrying on in the other mode stays at the finish, though that mode has a step there never done.
+  await next()
+  await next()
+  check(await page.locator('.journey-centre [data-journey="finish"]').isVisible(), 'Next reaches the finish')
+  await page.click('#btn-view')
+  await page.waitForTimeout(600)
+  await carry.click()
+  await page.waitForTimeout(600)
+  const f = await state()
+  check(f.mode === 'blocks' && !f.paused && f.step === undefined, `carrying on at the finish stays there (${JSON.stringify(f)})`)
+  check(await page.locator('.journey-centre [data-journey="finish"]').isVisible(), 'the finish on show')
+
+  // Starting chapter two over clears its steps in both modes.
+  await page.evaluate(() => { const j = window.openCodeBot.learn.journey; return j.start(j.pack, j.item, 'blocks', { chapter: 1 }) })
+  await page.waitForTimeout(600)
+  const left = await page.evaluate(() => ['mode_test_blocks', 'mode_test_python', 'mode_test_three_py'].filter((id) => window.openCodeBot.learn.journey.done.has(id)))
+  check(left.length === 0, `starting chapter two over clears both modes' steps there and after (${left})`)
 }
 
 await browser.close()
