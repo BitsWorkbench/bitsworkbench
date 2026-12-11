@@ -446,8 +446,14 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
         if (!block) return false
         if (!(await pickInto(block, 'NUM', label))) return false
         if (!(await pickInto(block, 'COLOR', 'green'))) return false
+        if (!(await typeInto(block, 'BRIGHT', '10'))) return false
       }
       return true
+    }
+    if (id === 'FLY_PreFlight_white') {
+      // The list's green, picked as white.
+      const green = await page.evaluate(() => window.openCodeBot.workspace.workspace.getAllBlocks(true).find((b) => b.type === 'ocb_color' && /green/i.test(b.getFieldValue('COLOR')))?.id ?? null)
+      return !!green && pickInto(green, 'COLOR', 'white')
     }
     if (id === 'FLY_PreFlight_strobe') {
       const fill = await added('codeair_pixels_fill', () => dragIn('lights', 'palette-item:pixels.fill(...)', 'after:time.sleep(1)'))
@@ -492,6 +498,7 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     }
     if (id === 'FLY_PreFlight_remix') return retype('speaker.beep(E5, 100)', 'speaker.beep(E5, 300)')
     if (id === 'FLY_PreFlight_experiment') return retype('pixels.set', 'pixels.set(3, GREEN)')
+    if (id === 'FLY_PreFlight_white') return retype('for color in', 'for color in [RED, WHITE, BLUE]:')
     if (id === 'FLY_PreFlight_green') return retype('TODO', 'pixels.set(TOP_FRONT_RIGHT, GREEN)\npixels.set(BOTTOM_FRONT_RIGHT, GREEN)')
     if (id === 'FLY_PreFlight_strobe') return retype('sleep(1)', 'sleep(1)\npixels.fill(WHITE, brightness=50)\nsleep(0.02)')
     return null
