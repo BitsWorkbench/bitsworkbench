@@ -16,13 +16,17 @@ works on the device (within the limits at the end of this page).
 
 ## Running, pausing and stepping
 
-At rest only **▶ Run** shows at the top. While the program runs, **■ Stop**
-takes its place, with **⏸ Pause** beside it. Paused, Pause says **▶ Resume**
-and **⤵ Step** appears: Step runs the program to its next line and stops
-there, marking that line in the Python view (🐍 Python, bottom left) and on its
-block, which helps a student see what each block does. Pause and Step stay
-until the program stops; then it is Run alone again. A real board cannot be
-paused, so with one plugged in, running shows Stop only.
+At rest **▶ Run** shows at the top, and **⤵ Step** beside it: Step starts the
+program paused at its first line, before that line runs, so even a program
+that would finish in a blink can be watched one line at a time. While the
+program runs, **■ Stop** takes Run's place, with **⏸ Pause** beside it. Paused,
+Pause says **▶ Resume** and **⤵ Step** appears: Step runs the program to its
+next line and stops there, marking that line in the Python view (🐍 Python,
+bottom left) and on its block, which helps a student see what each block does.
+The marked line has not run yet; it runs on the next Step. Pause and Step stay
+until the program stops; then it is Run and Step again. A real board cannot be
+paused, so with one plugged in, only Run shows at rest and running shows Stop
+only.
 
 Nothing is installed and nothing is uploaded: it all runs in the browser, which
 must be Chrome or Edge, version 137 or later (any supported Chromebook has it).

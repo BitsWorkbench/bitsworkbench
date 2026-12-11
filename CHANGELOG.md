@@ -7,6 +7,11 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- In the simulator, **⤵ Step** now shows beside Run before a program runs. It
+  starts the program paused at its first line, so a program that finishes in a
+  blink (four colors on one light, two messages on the screen) can be watched
+  one line at a time. Until now Step appeared only once a running program was
+  paused, which a program with no waits never gave the chance to do.
 - A CodeBot on USB connects cleanly again. Connecting stopped the robot's own
   program and then turned its motors off with a line its fresh prompt did not
   understand, which raised an error, which turned the motors off again, over

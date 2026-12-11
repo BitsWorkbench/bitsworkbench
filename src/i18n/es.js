@@ -22,6 +22,7 @@ export default {
   'btn.resume': 'Continuar',
   'btn.step': 'Paso',
   'btn.stepTitle': 'Ejecuta tu programa hasta la siguiente línea y pausa ahí',
+  'btn.stepStartTitle': 'Inicia tu programa en pausa en su primera línea, para ejecutarlo línea por línea',
   'run.controlsLabel': 'Ejecutar tu programa',
   'btn.more': 'Más',
   'project.default': 'Mi proyecto',
@@ -356,7 +357,7 @@ export default {
     <ul>
       <li>¿Sin dispositivo? <strong>▶ Ejecutar</strong> usa el simulador.</li>
       <li>Arrastra la vista para mirar alrededor.</li>
-      <li><strong>⏸ Pausa</strong> y luego <strong>⤵ Paso</strong>: una línea cada vez.</li>
+      <li><strong>⤵ Paso</strong> (o <strong>⏸ Pausa</strong> y luego <strong>⤵ Paso</strong>): una línea cada vez.</li>
       <li><strong>↺ Volver al inicio</strong> lo devuelve a donde empezó.</li>
       <li>Haz clic en <strong>Terminal</strong> para ver lo que escribe tu programa.</li>
     </ul>`,

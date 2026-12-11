@@ -425,7 +425,8 @@ export class App {
     else await this._ensureConnection()
   }
 
-  async _run() {
+  // stepFirst: in the simulator, the program starts paused at its first line (Step at rest).
+  async _run({ stepFirst = false } = {}) {
     // Not from a page that could not open the saved program: it would put another program on the board.
     if (this.workspace.unopened && !this._canWrite()) return
     // A run is to be watched: the side comes back if it was hidden.
@@ -464,7 +465,7 @@ export class App {
     this.learn.collapse()
     // Run sends class work on: saved now, not after the usual pause.
     if (this.classroom && this.openFile?.store === 'class') this._save(false).then(() => this.classroom.flush())
-    await this.device.run(code)
+    return this.device.run(code, stepFirst && this.device.simulating ? { stepFirst: true } : undefined)
   }
 
   /**
@@ -535,7 +536,8 @@ export class App {
   }
 
   // Pause and Step are the simulator's: a real board cannot hold a program
-  // still. Step runs the program on to its next line and pauses there.
+  // still. Step runs the program on to its next line and pauses there; at
+  // rest, it starts the program paused at its first line.
   _togglePause() {
     const sim = this.device.sim
     if (!this.device.simulating || this.device.state !== State.RUNNING) return
@@ -543,11 +545,11 @@ export class App {
     else sim.pause()
   }
 
-  _step() {
-    if (this.device.simulating && this.device.state === State.RUNNING) {
-      this.device.sim.stepLine()
-      this.learn.event('stepped')
-    }
+  async _step() {
+    if (!this.device.simulating || !this.device.isConnected) return
+    if (this.device.state === State.RUNNING) this.device.sim.stepLine()
+    else if (this.device.state !== State.READY || !(await this._run({ stepFirst: true }))) return
+    this.learn.event('stepped')
   }
 
   // ------------------------------------------------------------ chrome
@@ -734,6 +736,8 @@ export class App {
     const kind = (step?.point || 'sim').split(':')[0]
     if (['sim', 'part', 'terminal'].includes(kind)) this._roomForSide(kind)
     if (kind === 'terminal' && !this.termOpen) this._setTermOpen(true)
+    // On a phone Step at rest shows only when a step is about it (styles: .btn-step[data-wanted]).
+    $('btn-step').toggleAttribute('data-wanted', kind === 'step')
   }
 
   _togglePopover(button, panel, force) {
@@ -1168,16 +1172,18 @@ export class App {
   }
 
   /**
-   * At rest only Run shows. Running: Stop, and in the simulator Pause. Once
+   * At rest Run shows, and in the simulator Step, which starts the program
+   * paused at its first line. Running: Stop, and in the simulator Pause. Once
    * paused, Pause says Resume and Step shows too; both stay until the
-   * program stops, then it is Run alone again. A button that hides while it
-   * has the keyboard hands it to the one now in its place.
+   * program stops. A button that hides while it has the keyboard hands it to
+   * the one now in its place.
    */
   _refreshButtons() {
     const connected = this.device.isConnected
     const running = connected && this.device.state === State.RUNNING
     const sim = running && this.device.simulating
     const paused = sim && this.device.sim.paused
+    const restSim = connected && this.device.simulating && this.device.state === State.READY
     if (paused) this._stepping = true
     if (!running) this._stepping = false
 
@@ -1190,7 +1196,11 @@ export class App {
     run.disabled = !connected || this.device.state === State.LOADING
     stop.hidden = !running
     pause.hidden = !sim
-    step.hidden = !(sim && this._stepping)
+    step.hidden = !((sim && this._stepping) || restSim)
+    step.title = t(restSim ? 'btn.stepStartTitle' : 'btn.stepTitle')
+    // At rest on a phone it shows its arrow alone: its name stays for a screen reader.
+    step.toggleAttribute('data-rest', restSim)
+    step.setAttribute('aria-label', t('btn.step'))
     pause.querySelector('.btn-emoji').textContent = paused ? '▶' : '⏸'
     pause.querySelector('.btn-text').textContent = t(paused ? 'btn.resume' : 'btn.pause')
 
