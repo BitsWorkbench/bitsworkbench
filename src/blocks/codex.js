@@ -337,7 +337,7 @@ defineBlocks([
   },
   {
     // One of the sound files on CodeX (sounds/...), played to its end. The
-    // simulated CodeX has no sound files yet.
+    // simulated CodeX has the same files (sim/tools/codex-sounds.mjs).
     json: {
       type: 'codex_mp3',
       args0: [{ type: 'input_value', name: 'FILE', check: 'String' }],
