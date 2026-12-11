@@ -768,6 +768,10 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
     return window.openCodeBot._blocksPython()
   })
   check(r.back === fresh, `and its Python is an empty program's, as before (${JSON.stringify(r.back)})`)
+  r = await from('')
+  check(!r.shape.length, `an empty file is still an empty canvas (${JSON.stringify(r.shape)})`)
+  r = await from(fresh)
+  check(!r.shape.length, `so is the Python an empty canvas writes (${JSON.stringify(r.shape)})`)
   await board('codebot')
   // A program of imports only keeps them, in an empty "on start".
   r = await from('import radio\n')

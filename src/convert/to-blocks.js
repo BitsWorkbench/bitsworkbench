@@ -96,6 +96,8 @@ export function pythonToBlocks(source, targetId, { imports = '' } = {}) {
     const m = /^((?:pin|adc)_\w+) = /.exec(ctx.text(s))
     if (m && isPinSetupLine(ctx.text(s))) ctx.assigned.delete(m[1])
   }
+  // A program that imports something is one, even with nothing else yet (state(): its empty "on start").
+  ctx.imports = header.some((s) => s.name === 'ImportStatement')
 
   // Functions the blocks can hold come out of the program, as Blockly puts
   // every function before the rest; any other `def` stays where it is.
@@ -935,10 +937,10 @@ class Context {
     const keeps = Object.keys(kept).length > 0
     let hat = null
     const doc = this.moduleDoc ?? null
-    // A program with no blocks at all (the board's import alone) still has an empty
-    // "on start", as a new blocks file does, so there is somewhere to drag the first block.
-    // A program of notes alone stays notes.
-    const bare = !defs.length && !forever && !this.loose.length
+    // A program of imports and nothing else (a mission's first code: the board's import
+    // alone) still has an empty "on start", so a step has somewhere to drag the first block.
+    // An empty file, or one of notes alone, stays an empty canvas or notes.
+    const bare = !!this.imports && !defs.length && !forever && !this.loose.length
     if (first) hat = { type: 'ocb_on_start', inputs: { DO: { block: first } } }
     else if ((keeps && !forever) || doc !== null || bare) hat = { type: 'ocb_on_start' }
     if (doc !== null) this.docOn(hat, doc, 'module')
