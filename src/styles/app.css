@@ -1476,6 +1476,8 @@ kbd {
   z-index: 2; /* over the card beside the simulator, when nowhere else fits */
   transition: opacity 150ms ease;
 }
+/* Focused to hold the focus once unfolded (coach.js fold): a ring only when unfolded from the keyboard. */
+.journey-bubble:focus:not(:focus-visible) { outline: none; }
 /* While anything is dragged: faint, and the pointer goes through to what is under it. */
 .journey-layer.passing .journey-bubble, .journey-layer.passing .journey-card,
 .journey-layer.passing .journey-centre { opacity: 0.15; pointer-events: none; }
