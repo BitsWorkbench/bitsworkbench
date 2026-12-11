@@ -43,6 +43,8 @@ const GUIDE_LEFT = 'opencodebot.guideLeft.v1' // { 'store:path': the program the
 const WELCOME = 'opencodebot.welcome.v1' // 'off': no welcome (tests, kiosks)
 const DEMO_ASKED = 'opencodebot.demoAsked' // this tab chose Try a Demo! and the demo has not opened yet (a reload on the way keeps the choice)
 const DEMO_ASKED_MS = 120_000
+// Stepping blocks: lines with no block run on, at most this many in a row (_showLine).
+const RUN_ON = 50
 const PICKED_DEVICE = 'opencodebot.device.v1'
 const TERMINAL_PANEL = 'opencodebot.terminalPanel.v1'
 const DATA_SPLIT = 'opencodebot.dataSplit.v1' // 'on': the terminal and the data side by side, when there is room
@@ -259,6 +261,8 @@ export class App {
         this._usbOn = state !== State.OFFLINE
         if (was && !this._usbOn && !this._leavingSim) this._ensureConnection()
       }
+      // A Step that ran the program to its end has landed too.
+      if (state !== State.RUNNING) this._stepLanded()
       keepPanels({ sim: this.device.simulating })
       this._refreshButtons()
       this._refreshDeviceChip()
@@ -461,7 +465,10 @@ export class App {
     const { code, blockAt } = textMode
       ? { code: this.workspace.pythonText, blockAt: {} }
       : generateWithLines(this.workspace.workspace, this.workspace.targetId)
-    this._ran = { code, blockAt, text: textMode }
+    this._ran = { code, blockAt, text: textMode, importsEnd: importsEnd(code) }
+    this._runOn = 0
+    // a new run clears a Step still pending; Step at rest's own run is one
+    this._stepPending = stepFirst
     if (!(await this._copyCompanions(code))) return
     // The mission drawer gets out of the way of the simulator and the terminal; the rail brings it back.
     this.learn.collapse()
@@ -523,17 +530,34 @@ export class App {
 
   // Mark the line a paused program is at (null: none): typed Python's line in
   // the editor, while it still holds the program that runs; else on its block.
+  // A program from blocks is stepped by block: a line no block made (the
+  // import, a forever loop's own line) runs on to the next, so a step stops
+  // on a block, as the status line's "Paused at line" and the lit block
+  // agree. Typed Python is stepped by line, but its opening imports run on
+  // too: stepping an import shows nothing. A loop with no block in it (an empty forever) would run on without
+  // end: after RUN_ON lines in a row it stays paused where it is.
   _showLine(line) {
     const ws = this.workspace.workspace
-    const id = line && this._ran?.blockAt[line]
-    ws.highlightBlock?.(id && ws.getBlockById(id) ? id : null)
-    if (this._ran?.text) {
-      const editor = this.pythonEditor
-      editor.showLine(line && editor.value === this._ran.code ? line : null)
+    const ran = this._ran
+    const plumbing = ran && (ran.text ? line <= ran.importsEnd : !ran.blockAt[line] && ran.blockAt.some(Boolean))
+    if (line && plumbing && (this._runOn ?? 0) < RUN_ON) {
+      this._runOn = (this._runOn ?? 0) + 1
+      this.device.sim.stepLine()
+      return
     }
+    if (line) this._runOn = 0
+    const id = line && ran?.blockAt[line]
+    ws.highlightBlock?.(id && ws.getBlockById(id) ? id : null)
+    if (ran?.text) {
+      const editor = this.pythonEditor
+      editor.showLine(line && editor.value === ran.code ? line : null)
+    }
+    if (line) this._stepLanded()
   }
 
   async _stop() {
+    // a Step stopped before it landed is not met
+    this._stepPending = false
     await this.device.stop()
   }
 
@@ -547,10 +571,23 @@ export class App {
     else sim.pause()
   }
 
+  // At rest, Step starts the program paused at its first line (Step at
+  // rest). A journey's `stepped` is met once the step has landed (paused on
+  // the next block or line, or the program over), not at the press: a step
+  // that says "press Step, then look" is met with the change there to see.
   async _step() {
     if (!this.device.simulating || !this.device.isConnected) return
-    if (this.device.state === State.RUNNING) this.device.sim.stepLine()
-    else if (this.device.state !== State.READY || !(await this._run({ stepFirst: true }))) return
+    if (this.device.state === State.RUNNING) {
+      this._stepPending = true
+      this.device.sim.stepLine()
+    } else if (this.device.state === State.READY && !(await this._run({ stepFirst: true }))) {
+      this._stepPending = false
+    }
+  }
+
+  _stepLanded() {
+    if (!this._stepPending) return
+    this._stepPending = false
     this.learn.event('stepped')
   }
 
@@ -3021,4 +3058,21 @@ const KNOWN_ERRORS = ['NameError', 'SyntaxError', 'TypeError', 'ValueError', 'Ze
 
 function friendlyErrorTitle(name) {
   return KNOWN_ERRORS.includes(name) ? t(`pyerr.${name}`) : t('pyerr.other', { name })
+}
+
+/**
+ * The last line of a program's opening imports (with the blank lines and
+ * comments among them), 0 for none, or none with code after them.
+ */
+export function importsEnd(code) {
+  let end = 0, open = 0
+  const lines = code.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const text = lines[i].trim()
+    if (open > 0 || /^(import|from)\s/.test(text)) {
+      open = Math.max(0, open + (text.match(/\(/g)?.length ?? 0) - (text.match(/\)/g)?.length ?? 0))
+      end = i + 1
+    } else if (text && !text.startsWith('#')) return end
+  }
+  return 0
 }
