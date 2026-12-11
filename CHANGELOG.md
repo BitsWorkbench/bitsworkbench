@@ -7,11 +7,6 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
-- A guided step can point at a block's second value, or third, not only its
-  first: `field:2:pixels.set(...)` rings a CodeX light's brightness, in blocks
-  and in Python alike. Values count left to right as the student sees them,
-  so a plain `field:` on a light now rings its number in blocks too, as it
-  did in Python (format 3, docs/mission-packs.md).
 - A mission pack can have a **🧰 toolbox**: a short guide to each idea a
   mission introduces, opened from a word in the mission and kept by the
   student, with the mission bar's 🧰 listing every tool found. In blocks a
