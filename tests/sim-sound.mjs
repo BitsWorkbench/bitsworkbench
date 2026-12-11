@@ -5,7 +5,9 @@
  *
  *   - a program's pitch shows "Playing a sound" while it sounds, and the note
  *     goes once it stops, and once the program stops;
- *   - with the speaker muted in the settings, the note says so.
+ *   - with the speaker muted in the settings, the note says so;
+ *   - paused, while the sound stands still, the note goes, and comes back on
+ *     resuming.
  *
  * Run it after `npm run build`.
  */
@@ -85,6 +87,13 @@ await page.click('#btn-run')
 await page.waitForFunction(() => /sounding/.test(window.openCodeBot.terminal.text().split('quiet').pop()), null, { timeout: 20000 })
 at = await noteSays('muted')
 check(at.shown && /muted/.test(at.text), `muted, the note says the speaker is muted (${said(at)})`)
+// Paused while it sounds, the sound stands still: the note goes, and comes back on resuming.
+await page.evaluate(() => window.openCodeBot.device.sim.pause())
+at = await noteSays('')
+check(!at.shown, `paused while it sounds, the note goes (${said(at)})`)
+await page.evaluate(() => window.openCodeBot.device.sim.resume())
+at = await noteSays('muted')
+check(at.shown, `resumed, it is back (${said(at)})`)
 // Stopped while it sounds: the note goes.
 await page.evaluate(() => window.openCodeBot._stop())
 at = await noteSays('')

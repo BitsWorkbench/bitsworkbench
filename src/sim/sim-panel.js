@@ -68,7 +68,7 @@ export class SimPanel {
           </div>`
     host.innerHTML = `
       <div class="sim-stage" data-off="true">
-        <p class="sim-sound" role="status" hidden></p>
+        <p class="sim-sound" aria-hidden="true" hidden></p>
         <div class="sim-view">
         <div class="sim-ovs" data-for="codex" hidden>
         <div class="sim-ov sim-ov-rotate" data-ov="rotate" role="group" aria-label="${tHtml('sim.rotate.label')}" hidden>
@@ -243,15 +243,21 @@ export class SimPanel {
 
     // While the board's speaker sounds, a note says so: a sound the student can't hear (the
     // speaker's slider at 0, a laptop's volume down) is still seen to play (Micro Musician's review).
+    // A sight only, not read out: it comes and goes with each beep, and the sound itself is heard.
     this.soundNote = q('.sim-sound')
+    const playing = () => this.showSound(this.soundOn && !sim.paused ? (settings.gain('speaker') > 0 ? 'on' : 'muted') : '')
     sim.addEventListener('frame', (e) => {
       const d = e.detail?.devices?.[0]
-      const on = sim.state === 'running' && !!d && (!!d.tone || !!d.clips?.length || !!d.sound?.some((v) => v.level > 0))
-      this.showSound(on ? (settings.gain('speaker') > 0 ? 'on' : 'muted') : '')
+      // A recording counts while the speaker plays it (one played to its end stays listed until the program asks).
+      const clips = !!d?.clips?.length && (sim.speaker ? sim.speaker.clipSounding() : d.clips.some((c) => c.level > 0))
+      this.soundOn = sim.state === 'running' && !!d && (!!d.tone || clips || !!d.sound?.some((v) => v.level > 0))
+      playing()
     })
     sim.addEventListener('state', () => {
-      if (sim.state !== 'running') this.showSound('')
+      if (sim.state !== 'running') this.soundOn = false
+      playing()
     })
+    settings.addEventListener('change', playing)
     sim.addEventListener('state', () => this.refresh())
     sim.addEventListener('device', () => {
       this.newBoard()

@@ -112,10 +112,18 @@ export class Speaker {
         source.buffer = buffer
         source.loop = c.loop
         source.connect(gain)
+        // Played to its end, it is silent though the board may still list it (until the program asks).
+        source.onended = () => { entry.ended = true }
         source.start()
         entry.source = source
       })
     }
+  }
+
+  // Whether a recording on the speaker is sounding now: one started, not ended, at a level.
+  clipSounding() {
+    for (const on of this.clipsOn?.values() ?? []) if (!on.ended && on.gain.gain.value > 0) return true
+    return false
   }
 
   // A recording from the CodeX's sounds/ folder, decoded once; null when the
