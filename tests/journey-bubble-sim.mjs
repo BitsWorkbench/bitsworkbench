@@ -67,7 +67,8 @@ const CASES = [
   {
     name: 'a small heart after a wait the program lacks',
     code: `${HEADER}display.show(pics.HEART)\n`,
-    step: { id: 'B_nowait', goal: 'Then a small heart', say: 'Now drag another **show** from **Screen** under the **wait**, drop a picture on it, and pick **small heart**.', point: 'palette-item:display.show(...)', palette: 'screen', to: 'after:time.sleep(...)', do: { order: ['display.show(pics.HEART)', 'time.sleep(1)', 'display.show(...)'] } },
+    // Words as long as Heartbeat's, with its tip: a bubble too tall for the room above the block.
+    step: { id: 'B_nowait', goal: 'Then a small heart', say: 'Now drag another **show** from **Screen** under the **wait**, drop a picture on it, and pick **small heart** from its list. Then press **Run** and watch the heart beat: big, then small, again and again.', point: 'palette-item:display.show(...)', palette: 'screen', to: 'after:time.sleep(...)', do: { order: ['display.show(pics.HEART)', 'time.sleep(1)', 'display.show(...)'] } },
   },
   {
     name: 'a wait after a block the program lacks',
@@ -85,12 +86,13 @@ journey.chapters = CASES.map((c, i) => ({ ...journey.chapters[0], id: `B_C${i}`,
 const text = JSON.stringify(pack)
 
 const SIZES = [
-  ['Chromebook 1366x768', { viewport: { width: 1366, height: 768 } }],
-  ['Pixel 7', devices['Pixel 7']],
+  ['Chromebook 1366x768', { viewport: { width: 1366, height: 768 } }, false],
+  ['Pixel 7', devices['Pixel 7'], true],
 ]
 
 const browser = await chromium.launch()
-for (const [size, device] of SIZES) {
+for (const [size, device, phone] of SIZES) {
+  let overSim = 0
   console.log(size)
   const context = await browser.newContext({ ...device, serviceWorkers: 'block' })
   const page = await context.newPage()
@@ -167,16 +169,19 @@ for (const [size, device] of SIZES) {
     })
     const label = `${size}, ${c.name}`
     check(at.id === c.step.id, `${label}: the step is on show (${at.id})`)
-    check(!!at.place && !!at.drop, `${label}: the block in the palette (${show(at.place)}) and the drop point (${show(at.drop)}) are on screen`)
+    const onScreen = (b) => !!b && b.x >= 0 && b.y >= 0 && b.x + b.w <= at.win.w && b.y + b.h <= at.win.h
+    check(onScreen(at.place) && onScreen(at.drop), `${label}: the block in the palette (${show(at.place)}) and the drop point (${show(at.drop)}) are on screen`)
     check(!!at.bubble && !meet(at.bubble, at.place), `${label}: the bubble (${show(at.bubble)}) is clear of the block it rings (${show(at.place)})`)
     check(!!at.bubble && !meet(at.bubble, at.drop), `${label}: the bubble (${show(at.bubble)}) is clear of the drop point (${show(at.drop)})`)
-    const inside = at.bubble && at.bubble.x >= 0 && at.bubble.y >= 0 && at.bubble.x + at.bubble.w <= at.win.w && at.bubble.y + at.bubble.h <= at.win.h
-    check(!!inside, `${label}: the bubble is inside the window`)
+    check(onScreen(at.bubble), `${label}: the bubble is inside the window`)
     if (at.side === 'none') {
       const over = at.bubble && at.sim && at.bubble.x >= at.sim.x && at.bubble.y >= at.sim.y && at.bubble.x + at.bubble.w <= at.sim.x + at.sim.w && at.bubble.y + at.bubble.h <= at.sim.y + at.sim.h
       check(!!over, `${label}: not beside the block, the bubble (${show(at.bubble)}) is over the simulator (${show(at.sim)})`)
+      if (over) overSim++
     }
   }
+  // On the phone some step has no room beside its block: the bubble went over the simulator.
+  if (phone) check(overSim > 0, `${size}: some step's bubble went over the simulator (${overSim})`)
   await context.close()
 }
 await browser.close()
