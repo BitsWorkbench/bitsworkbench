@@ -27,6 +27,9 @@ const DEBUG_UNMUTE_MS = 3000
 const BOOT_NUDGE_MS = 1000
 const BOOT_WAIT_MS = 2200
 const PROGRAM_FILENAME = 'main.py'
+/** CodeBot's motors off, as one line typed at its prompt (see parkActuators). */
+const PARK_ANSWER_MS = 2000
+const PARK_CODEBOT ='exec("try:\\n from botcore import motors\\n motors.enable(False)\\nexcept Exception:\\n pass")\r'
 
 const decodeLatin1 = (bytes) => {
   let out = ''
@@ -63,6 +66,8 @@ export class DeviceManager extends EventTarget {
     this._flavorKnown = false
     this._raw = null
     this._sending = null
+    // A park sent to the prompt and not yet answered by the next one.
+    this._parking = false
 
     this.link.onData = (bytes) => this._onBytes(bytes)
     this.link.onConnect = (targetId) => this._onConnected(targetId)
@@ -155,6 +160,7 @@ export class DeviceManager extends EventTarget {
     this.targetId = targetId
     this.firmware = null
     this._sawPrompt = false
+    this._parking = false
     this._bannerBuf = ''
     this._askedBanner = false
     this._flavorKnown = false
@@ -267,7 +273,8 @@ export class DeviceManager extends EventTarget {
 
   /** Watch the stream for the things that change what the UI should say. */
   _sniff(text) {
-    if (text.includes('>>> ')) {
+    const prompt = text.includes('>>> ')
+    if (prompt) {
       this._sawPrompt = true
       this._clearBootTimers()
       if (!this.busy && this.state !== State.READY) {
@@ -314,6 +321,9 @@ export class DeviceManager extends EventTarget {
     }
 
     this._checkTraceback(text)
+    // The prompt that answers a park ends it; a traceback before it (read
+    // just above) was the park's.
+    if (prompt) this._parking = false
   }
 
   _checkTraceback(text) {
@@ -328,6 +338,9 @@ export class DeviceManager extends EventTarget {
 
     const [, frames, errorLine] = m
     if (/KeyboardInterrupt/.test(errorLine)) return // that was the Stop button
+    // The app's own park, not the student's program: never an error to show,
+    // and never a reason to park again.
+    if (this._parking) return
 
     const lineMatch = [...frames.matchAll(/line (\d+)/g)].pop()
     const [name, ...rest] = errorLine.split(':')
@@ -472,11 +485,17 @@ export class DeviceManager extends EventTarget {
 
   /**
    * Leave nothing moving. Only CodeBot has anything to park, and this is only
-   * ever sent at a REPL prompt, where it is a harmless one-liner.
+   * ever sent at a REPL prompt. That prompt's namespace is fresh (CircuitPython
+   * starts the REPL clean after a program), so the line imports `motors`
+   * itself, inside a try: it cannot raise, whatever the firmware holds.
    */
   parkActuators() {
-    if (this.targetId === 'codebot' && this.isConnected) {
-      this.link.send('motors.enable(False)\r')
+    if (this.targetId === 'codebot' && this.isConnected && !this._parking) {
+      this._parking = true
+      this.link.send(PARK_CODEBOT)
+      // A prompt that never comes must not hide the next program's errors.
+      clearTimeout(this._parkTimer)
+      this._parkTimer = setTimeout(() => (this._parking = false), PARK_ANSWER_MS)
     }
   }
 

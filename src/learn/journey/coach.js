@@ -61,7 +61,10 @@ export class Coach extends EventTarget {
         this.dispatchEvent(new CustomEvent('action', { detail: { action: 'fold' } }))
       }
     })
-    this._resize = () => this.follow()
+    this._resize = () => {
+      this.follow()
+      this._centreFit?.()
+    }
     addEventListener('resize', this._resize)
     this._watchDrags()
   }
@@ -228,10 +231,28 @@ export class Coach extends EventTarget {
     const c = this.$('.journey-centre')
     c.hidden = false
     c.innerHTML = html
-    const w = Math.min(360, innerWidth - 24)
-    c.style.width = `${w}px`
-    c.style.left = `${Math.max(12, Math.min(over ? over.x + over.w / 2 - w / 2 : innerWidth / 2 - w / 2, innerWidth - w - 12))}px`
-    c.style.top = `${over ? over.y + Math.min(48, over.h / 6) : 80}px`
+    // Never taller than the window, and moved up as far as it must be, so its
+    // buttons are always on screen; what does not fit scrolls inside it, the
+    // buttons staying in sight (app.css). Fitted again when the window changes
+    // (a phone turned, a zoom) and when a picture in it loads.
+    // `over` is the area it goes over, or a function that measures it, so a resize fits it to the area as it is now.
+    const fit = () => {
+      if (this._centreFit !== fit || c.hidden) return
+      const at = typeof over === 'function' ? over() : over
+      const want = at ? at.y + Math.min(48, at.h / 6) : 80
+      // Inside the area it is over (the simulator), so it leaves the mission bar beside it clear,
+      // unless that is too narrow for it: then inside the window.
+      let [from, to] = [Math.max(0, at?.x ?? 0), Math.min(innerWidth, at ? at.x + at.w : innerWidth)]
+      if (to - from < 244) [from, to] = [0, innerWidth]
+      const w = Math.min(360, to - from - 24)
+      c.style.width = `${w}px`
+      c.style.left = `${Math.max(from + 12, Math.min((from + to) / 2 - w / 2, to - w - 12))}px`
+      c.style.maxHeight = `${Math.max(120, innerHeight - 24)}px`
+      c.style.top = `${Math.max(12, Math.min(want, innerHeight - c.offsetHeight - 12))}px`
+    }
+    this._centreFit = fit
+    fit()
+    for (const img of c.querySelectorAll('img')) if (!img.complete) img.addEventListener('load', fit, { once: true })
     clearInterval(this.timer)
     if (focus) (c.querySelector('h2') || c.querySelector('button'))?.focus({ preventScroll: true })
   }
