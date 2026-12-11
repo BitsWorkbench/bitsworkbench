@@ -1346,6 +1346,10 @@ kbd {
 /* A phone: the top bar's buttons on one line (Exit tutorial included). */
 @media (max-width: 600px) {
   .topbar .btn { padding: 0 11px; gap: 5px; }
+  /* Step beside Run at rest is its arrow alone, so Run, Step and ⋯ still fit; in a
+     guided mission (Exit tutorial is wider) only while a step is about it. */
+  .btn-step[data-rest] .btn-text { display: none; }
+  .topbar:has(#btn-learn[data-open='true']) .btn-step[data-rest]:not([data-wanted]) { display: none; }
   .topbar-actions { gap: 6px; }
   .palette-size { width: 36px; height: 36px; font-size: 17px; left: 6px; bottom: 8px; }
 }

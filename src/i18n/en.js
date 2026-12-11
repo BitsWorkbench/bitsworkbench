@@ -27,6 +27,7 @@ export default {
   'btn.resume': 'Resume',
   'btn.step': 'Step',
   'btn.stepTitle': 'Run your program to its next line, and pause there',
+  'btn.stepStartTitle': 'Start your program paused at its first line, to run it one line at a time',
   'run.controlsLabel': 'Run your program',
   'btn.more': 'More',
   'project.default': 'My project',
@@ -366,7 +367,7 @@ export default {
     <ul>
       <li>No device? <strong>▶ Run</strong> uses the simulator.</li>
       <li>Drag the view to look around.</li>
-      <li><strong>⏸ Pause</strong>, then <strong>⤵ Step</strong>: one line at a time.</li>
+      <li><strong>⤵ Step</strong> (or <strong>⏸ Pause</strong>, then <strong>⤵ Step</strong>): one line at a time.</li>
       <li><strong>↺ Back to start</strong> puts it back where it began.</li>
       <li>Click <strong>Terminal</strong> to see what your program prints.</li>
     </ul>`,
