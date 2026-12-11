@@ -28,20 +28,22 @@ once a pack is in use.
   "board": "codebot",
   "avatar": "pack.png",
   "assets": { "pack.png": "data:image/png;base64,..." },
+  "toolbox": [],
   "missions": []
 }
 ```
 
 | Field | Required | What it is |
 |---|---|---|
-| `format` | yes | `1`, or `2` for a pack that uses `palette` (below). A pack with a higher number than the app reads is refused with "needs a newer BitsWorkbench", so a pack written for this version says so plainly in an older one instead of failing on a field it does not know. |
+| `format` | yes | `1`, `2` for a pack that uses `palette` (below), or `3` for one with a `toolbox` or an SVG picture. A pack with a higher number than the app reads is refused with "needs a newer BitsWorkbench", so a pack written for this version says so plainly in an older one instead of failing on a field it does not know. |
 | `id`, `title`, `brief` | yes | Text. |
 | `overview`, `complete` | no | Markdown. |
 | `board` | yes | `codebot`, `codex` or `codeair`: the board an objective runs on unless it names its own. The student runs it in the simulator or on a board over USB. |
 | `licence` | no | Text: who owns the pack and on what terms it may be shared. Shown, small, under the pack's missions. |
 | `runs` | no | `sim` or `usb`: a pack made for one way of running, so a guided pack does not ask (the demo is `sim`). Left out, the student chooses. |
 | `avatar` | no | The name of an image in `assets`. |
-| `assets` | no | Images the Markdown and avatars use, by name: `data:` URLs of PNG, JPEG, GIF or WebP. A pack is one file, so its pictures travel inside it. |
+| `assets` | no | Images the Markdown and avatars use, by name: base64 `data:` URLs of PNG, JPEG, GIF, WebP or SVG. A pack is one file, so its pictures travel inside it. An SVG suits a diagram (below, "Images"), and needs `"format": 3`. |
+| `toolbox` | no | The tools its words name (below, "The toolbox"). Needs `format` 3. |
 | `missions` | yes | The missions, in order. |
 
 Any other field is an error, so a misspelt field name is caught rather than ignored.
@@ -251,7 +253,7 @@ Each step is either something to do or a question:
 | `palette` | For a `palette-item`: its category's id, opened for the student when the step starts. |
 | `to` | For a block to drag: where it goes, as a place (`after:display.show(...)`). |
 | `pyTo` | In Python, where the card goes, if not the line `to` names: a place, such as `end` (under the program's last line). A `ghost` step marks it with a drop line and an arrow. |
-| `do` | What meets the step: any check (above), including two events for journeys: `orbit` (the student turned the simulator's camera 45 degrees, by dragging or with the arrow keys) and `palette` (opened a category; `"name"` its id). In blocks, a step's checks see only the blocks snapped into the program (hanging from its start, a function or an event): a block still being dragged, or dropped loose beside the program, does not meet it. Left out, the step is one to read: its bubble has Next at once. |
+| `do` | What meets the step: any check (above), including events for journeys: `orbit` (the student turned the simulator's camera 45 degrees, by dragging or with the arrow keys), `palette` (opened a category; `"name"` its id), `goals` (folded or unfolded the goals over the simulator), `toolbox` (opened the toolbox from the mission bar), `tool` (opened a tool from its link, in a bubble or in the toolbox; `"name"` its id) and `sim-tool` (turned on one of the simulator's tools; `"name"` as for the place). In blocks, a step's checks see only the blocks snapped into the program (hanging from its start, a function or an event): a block still being dragged, or dropped loose beside the program, does not meet it. Left out, the step is one to read: its bubble has Next at once. |
 | `ask`, `answers` | Instead of `say`, `point` and `do`: a question in the bubble, as in a quiz. |
 | `goal` | Markdown, a few words: the step as a goal in the goals HUD over the simulator ("Run your program"). Left out, the first sentence of `say`. |
 | `cheer` | Markdown: a few words when it is met. |
@@ -270,10 +272,18 @@ in Python); `palette:lights`, a category by its id (`basics`, `screen`,
 `lights`, `sound`, `sensors`, `radio`, `move`, `logic`, `loops`, `math`, `text`, `lists`,
 `variables`, `functions`, `python`); `palette-item:` and a pattern, the block in the open
 category whose code matches; `block:` and a pattern, the student's block whose statement
-matches, `field:` its text field and `after:` the place just under it; `part:` and a regular
-expression, the simulated board's parts by the names `pick` uses.
+matches, `field:` its text field and `after:` the place just under it; `start`, the top of the
+program, just under its start block, where a block goes in above the rest (blocks only; a block
+dragged off the end of a program goes alone, so a step that trashes a to do block afterwards
+puts the new block at `start`); `part:` and a regular
+expression, the simulated board's parts by the names `pick` uses; `connect` (the connection
+button), `files` (the open file's button, which opens the files list); `toolbox` (the toolbox
+button at the foot of the mission bar), `rail` (the mission bar's objectives), `goals` (the goals
+over the simulator); `sim-tool:` and `rotate`, `light`, `buttons` or `screen`, one of the
+simulator's own tools.
 
-A journey plays in the mode the student starts it in. The program is the same in both, but
+A journey plays in the mode the student starts it in: the mode on show when they press Begin,
+so a switch at the opening card is theirs to make. The program is the same in both, but
 each step's words and places belong to its mode, so switching mid-journey pauses the coach
 until the student switches back.
 
@@ -366,13 +376,63 @@ Instructions, goals, hints and the rest are Markdown. On top of plain Markdown:
   your own way), `Run` (run the program now), `Debug`, `Touch` (try it on the board),
   `ConsoleData` (read what the program prints) and `CheckTheTrek` (the CodeTrek has the code).
   `--File title={blink.py}/--` asks the student to make a new file of that name.
-- **Images**: `![what it shows](name.png)` with a name from `assets`.
+- **Tools**: `==term==` links the toolbox's tool for the term (above): a chip that opens it.
+  A term no tool answers to shows marked, as plain text.
+- **Images**: `![what it shows](name.png)` with a name from `assets`. The words in the brackets
+  are the picture's text for a screen reader. A diagram (a hue wheel, a camera's field of view)
+  is best an SVG: sharp at any size and small. It is shown as a picture, like any image, so
+  nothing in it runs and it loads nothing from elsewhere; an SVG with a `<script>`, an event
+  handler (`onload=`) or `<foreignObject>` is refused. Give the `<svg>` a `width` and `height`
+  (its size in CSS pixels) with its `viewBox`: without them it is drawn at a default size. It
+  is never wider than the pane.
+- **Videos** have no place in a pack: link to one (`[watch the kernel slide](https://...)`).
 - **The app's name**: write `{app}`, never the name itself ("{app} saves your work as you
   go"), here and in any of a pack's words: titles, briefs, CodeTrek captions, quiz answers,
   `index.json`. It shows as the name in `src/brand.js`, so a pack reads right when the name
   changes. Code, solutions and checks keep `{app}` as written (it is Python's, there).
 - **No HTML.** HTML in a pack shows as the text it is, and links go only to `http` and
   `https` addresses, opening in a new tab.
+
+## The toolbox
+
+A pack's **toolbox** is its reference: one short guide per idea a mission introduces (an API,
+a block, a part of the board, a habit such as commenting), written once and kept by the
+student as they meet it. A pack's words link a tool with `==term==` (Markdown, below); clicked,
+the tool opens in the toolbox panel beside the simulator and is the student's to keep. The 🧰
+button at the foot of the mission bar opens the panel any time, the count on it the tools
+collected: the mission's own first, then every tool collected, by kind.
+
+```json
+"toolbox": [
+  {
+    "id": "codex-display",
+    "name": "Display",
+    "brief": "CodeX's color screen",
+    "kind": "board",
+    "board": "codex",
+    "matches": ["display", "screen", "show"],
+    "md": "CodeX's **display** is a color screen...\n\n```python\ndisplay.show(pics.HEART)\n```"
+  }
+]
+```
+
+| Field | Required | What it is |
+|---|---|---|
+| `id` | yes | Unique among the tools. Collection is kept by it. |
+| `name` | yes | Text: the tool's title, and the term that links it. |
+| `brief` | no | A line under the title. |
+| `kind` | yes | `python` (the language), `board` (the board and its API), `computing` (ideas such as debugging) or `app` (BitsWorkbench itself). The list groups by it. |
+| `board` | no | For a `board` tool: `codebot`, `codex` or `codeair`. |
+| `matches` | no | More terms that link it, besides its `id` and `name`. Any case; a plural finds the singular. |
+| `md` | yes | Markdown, with `--Blocks--`/`--Python--` where the modes differ. A tool may link other tools. |
+
+In blocks, each `python` code fence in a tool shows as a picture of the blocks that make it,
+with its Python folded under it; in Python, the code itself. So a tool's example is written once,
+in Python, and reads natively in both. A tool's words follow the pack's rules: in Python, never
+a word about blocks.
+
+The toolbox is a pack's, never a mission's: a mission's tools are the ones its words link, and
+a pack in two files (below) carries in each the tools that file's words link.
 
 ## Checks
 

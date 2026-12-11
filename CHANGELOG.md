@@ -7,6 +7,18 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A mission pack can have a **🧰 toolbox**: a short guide to each idea a
+  mission introduces, opened from a word in the mission and kept by the
+  student, with the mission bar's 🧰 listing every tool found. In blocks a
+  tool's examples show as blocks, with their Python folded under them; in
+  Python, as Python. A student who switches to Python at a mission's opening
+  card now plays it in Python instead of finding the guide paused. The coach
+  keeps clear of the files list it has just opened, and puts the toolbox away
+  when it moves on, so the simulator is in sight again. Coding with CodeX
+  (until now Python with CodeX) has its first two missions as guided steps,
+  in blocks and in Python; it stays Coming soon on the site.
+- Mission packs can carry diagrams as SVG pictures, sharp at any size and
+  shown as pictures only, so nothing in them runs (docs/mission-packs.md).
 - In a class, a paid mission's seat is shared fairly: a student holds one
   only while working on that pack's paid missions. Leaving the pack, or the
   page, gives it back at once, so the next class finds the seats free; a tab

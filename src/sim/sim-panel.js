@@ -157,7 +157,16 @@ export class SimPanel {
     q('.sim-reset').addEventListener('click', () => sim.reset())
 
     // CodeX's overlays over the view, each shown and hidden by its button in the bar
-    for (const b of host.querySelectorAll('.sim-tog')) b.addEventListener('click', () => this.showOverlay(b.dataset.ov, b.getAttribute('aria-pressed') !== 'true'))
+    // Shown by the student's hand, it is a mission's `sim-tool` event (the screen's button is `screen`).
+    const used = (name) => host.dispatchEvent(new CustomEvent('sim-tool', { detail: name }))
+    for (const b of host.querySelectorAll('.sim-tog')) {
+      b.addEventListener('click', () => {
+        const on = b.getAttribute('aria-pressed') !== 'true'
+        this.showOverlay(b.dataset.ov, on)
+        if (on) used(b.dataset.ov)
+      })
+    }
+    q('.sim-full').addEventListener('click', () => used('screen'))
     for (const name of OVERLAYS_SHOWN) this.showOverlay(name, true)
 
     // The ambient light: what the sensor reads, and the scene lit to match.
