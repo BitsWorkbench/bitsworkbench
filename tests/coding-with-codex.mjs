@@ -500,6 +500,8 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
   }
 
   // ------------------------------------------------------------- the toolbox
+  await pause(1500)
+  await snap('after-the-last-mission')
   const toolbox = await page.evaluate(() => [...window.openCodeBot.learn.tutorial.collected])
   check(['toolbox', 'codex-display'].every((id) => toolbox.includes(id)), `the tools whose chips were clicked are collected (${toolbox.join(', ')})`)
   check((await page.innerText('#learn-rail .rail-toolbox-count')).trim() === String(toolbox.length), 'the rail counts them')
