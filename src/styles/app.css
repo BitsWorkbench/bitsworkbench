@@ -980,6 +980,28 @@ kbd {
 }
 .python-editor-box:focus { outline: none; box-shadow: inset 0 0 0 2px var(--green); }
 .python-editor .cm-editor.cm-focused { outline: none; }
+/* Outdent and Indent over the program, on a touch screen (python-editor.js indentPanel). */
+.python-editor .cm-indent-panel {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 4px 8px;
+  background: var(--surface);
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.python-editor .cm-indent-button {
+  min-height: 40px;
+  min-width: 44px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  touch-action: manipulation;
+}
+.python-editor .cm-indent-button:active { background: color-mix(in srgb, var(--green) 20%, var(--paper)); }
 .python-editor .cm-editor:focus-within { box-shadow: inset 0 0 0 2px var(--green); }
 .python-editor .cm-scroller {
   font-family: var(--font-mono);
