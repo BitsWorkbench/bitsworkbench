@@ -323,6 +323,8 @@ export class Journey extends EventTarget {
     // (Not in Python: its palette's cards cover the code a step may ask to click first; the ring is on the category instead.)
     if (s.palette && !this.places.resolve(s.point) && !this.places.python?.()) {
       this.places.openPalette(s.palette)
+      // Its block, up from under the category's fold (on a phone most of a category is under it).
+      this.places.reveal?.(s.point)
       // Where its block goes, again: clear of the category's blocks now they are open.
       if (s.to) this.places.reveal?.(s.to)
     }
@@ -460,6 +462,13 @@ export class Journey extends EventTarget {
       this._staged = Date.now()
       this.stage?.(s)
       this.places.reveal?.(s.point)
+      // Its category, scrolled under the palette's fold on a phone.
+      if (s.palette) this.places.reveal?.(`palette:${s.palette}`)
+    }
+    // Its block in the open category, under that category's fold (the ring went to the category): scrolled up.
+    if (!own && !dropped && kind === 'palette-item' && found && !this.coach?.good && !this.coach?.passing && Date.now() - (this._revealedItem ?? 0) > 1500) {
+      this._revealedItem = Date.now()
+      this.places.reveal?.(s.point)
     }
     // Where its block goes, gone (a category opened over it): back in sight, now and then, never mid-drag.
     if (found && s.to && !slot && !this.places.resolve(s.to) && !this.coach?.good && !this.coach?.passing && Date.now() - (this._revealedTo ?? 0) > 1500) {
@@ -582,6 +591,7 @@ export class Journey extends EventTarget {
         // The ghost flies from the block in its category: open it first (a drop elsewhere closed it).
         if (s.palette && !this.places.resolve(s.point)) {
           this.places.openPalette(s.palette)
+          this.places.reveal?.(s.point)
           await new Promise((r) => setTimeout(r, 350))
         }
         return this.effects?.waiting?.(s, { again: true })

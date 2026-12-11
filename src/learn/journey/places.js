@@ -80,6 +80,24 @@ function within(box, area, x = box.x + box.w / 2) {
   return x >= area.x && x <= area.x + area.w && y >= area.y && y <= area.y + area.h
 }
 
+/** Is a box whole inside an area, to a pixel (a palette's row half under its fold is not)? */
+function inside(box, area) {
+  return !!area && box.y >= area.y - 1 && box.y + box.h <= area.y + area.h + 1
+}
+
+/**
+ * Scroll the pane an element scrolls in (the palette's categories, Python's
+ * cards) just enough that the element is whole in sight, with a margin.
+ */
+function scrollInto(el) {
+  let pane = el?.parentElement
+  while (pane && !(pane.scrollHeight > pane.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(pane).overflowY))) pane = pane.parentElement
+  if (!pane) return
+  const r = el.getBoundingClientRect(), p = pane.getBoundingClientRect()
+  if (r.top < p.top) pane.scrollTop -= p.top - r.top + 8
+  else if (r.bottom > p.bottom) pane.scrollTop += Math.min(r.bottom - p.bottom + 8, r.top - p.top - 8)
+}
+
 /** The smallest box holding every box (null for none). */
 function union(boxes) {
   if (!boxes.length) return null
@@ -147,13 +165,16 @@ export class Places {
         const item = this.workspace.getToolbox()?.getToolboxItemById(arg)
         const el = item?.getDiv?.()?.querySelector('.blocklyToolboxCategory, .blocklyTreeRow') || item?.getDiv?.()
         const box = item?.isVisible?.() !== false ? boxOf(el) : null
+        // On a phone the categories scroll: one under their fold is not on screen (reveal scrolls it up).
+        const shown = box && inside(box, boxOf(this.workspace.getToolbox().HtmlDiv))
         // To its right, pointing in, so the categories under it stay in sight.
-        return box && { box, el, side: 'right' }
+        return shown ? { box, el, side: 'right' } : null
       }
       case 'palette-item': {
         const block = this.flyoutBlock(arg)
         const box = block && boxOf(block.getSvgRoot())
-        return box && { box, el: block.getSvgRoot(), block }
+        // Below the open category's fold (on a phone, most of Loops) it is not on screen: reveal scrolls it up.
+        return box && within(box, this.flyoutBox()) ? { box, el: block.getSvgRoot(), block } : null
       }
       case 'start': {
         // Under the start block's own row: a block dropped there goes in above the program's first.
@@ -282,11 +303,16 @@ export class Places {
     return node ? { from: node.from, to: node.to } : null
   }
 
-  /** Bring a place into view where the controller can: the student's block, scrolled to the middle of the blocks area. */
+  /**
+   * Bring a place into view where the controller can: the student's block,
+   * scrolled to the middle of the blocks area; a palette's category or a block
+   * in its open category, scrolled up from under the fold.
+   */
   reveal(place) {
     const { kind, arg } = placeParts(place)
-    if (!['block', 'field', 'after'].includes(kind) || this.resolve(place)) return
+    if (!['block', 'field', 'after', 'palette', 'palette-item'].includes(kind) || this.resolve(place)) return
     const py = this.python()
+    if (kind === 'palette' || kind === 'palette-item') return this._revealPalette(py, kind, arg)
     if (py) {
       // The editor scrolls the line to its middle.
       const view = py.editor.view
@@ -308,6 +334,26 @@ export class Places {
       const under = area && clear ? (clear.x - area.x) / (ws.scale || 1) : 0
       ws.scrollBoundsIntoView(new Blockly.utils.Rect(r.top, Math.min(r.bottom, r.top + block.height) + room, r.left - under, Math.min(r.right, r.left + 240)), 16)
     } else ws.centerOnBlock?.(block.id)
+  }
+
+  /** A category, or a block or card in the open one, scrolled into sight within the palette. */
+  _revealPalette(py, kind, arg) {
+    if (py) {
+      const { palette } = py
+      if (kind === 'palette') return scrollInto(palette.root?.querySelector(`.py-cat[data-id="${CSS.escape(arg)}"]`))
+      const j = palette.categories?.[palette.open]?.snippets?.findIndex((s) => find(s.code, arg).length) ?? -1
+      return j >= 0 && scrollInto(palette.root?.querySelector(`.py-snippets .snippet[data-j="${j}"]`))
+    }
+    if (kind === 'palette') {
+      const item = this.workspace.getToolbox()?.getToolboxItemById(arg)
+      return scrollInto(item?.getDiv?.()?.querySelector('.blocklyToolboxCategory, .blocklyTreeRow') || item?.getDiv?.())
+    }
+    // Blockly scrolls a category's blocks by its own scrollbar, in pixels: the block's top a little under the top.
+    const block = this.flyoutBlock(arg)
+    const fw = this.workspace.getFlyout?.()?.getWorkspace?.()
+    const box = block && boxOf(block.getSvgRoot()), area = this.flyoutBox()
+    if (!box || !area || !fw?.scrollbar) return
+    fw.scrollbar.set(0, -fw.scrollY + box.y - area.y - 16)
   }
 
   /** The part of the blocks area the student can see and reach: right of the palette's categories. */
