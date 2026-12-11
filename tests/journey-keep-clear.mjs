@@ -8,11 +8,12 @@
  *   - a step pointing at a category with nowhere named (make a variable): the
  *     bubble is off the program, where the block will go;
  *   - a step pointing at a block of the program, its new block from the
- *     palette (a wait after it): the bubble is off the program.
+ *     palette (a wait after it): the bubble is off the room under that block,
+ *     and still points at it.
  *
- * Played in blocks at a Chromebook's size and on a phone (a Pixel 7), in a
- * copy of the CodeBot mission in tests/fixtures/square-dance.json. Run after
- * `npm run build`.
+ * Played in blocks, and the first in Python too, at a Chromebook's size and
+ * on a phone (a Pixel 7), in a copy of the CodeBot mission in
+ * tests/fixtures/square-dance.json. Run after `npm run build`.
  */
 import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -113,8 +114,9 @@ for (const [size, device] of SIZES) {
     const j = window.openCodeBot.learn.journey
     const b = document.querySelector('.journey-bubble')
     const folded = b.classList.contains('folded')
-    const flyout = j.places.workspace.getFlyout?.()?.isVisible?.() ? box(document.querySelector('.blocklyToolboxFlyout, .blocklyFlyout')) : null
-    return { bubble: box(folded ? b.querySelector('.journey-chip') : b), flyout, program: j.places.boxes('program')[0] ?? null }
+    const flyout = j.places.workspace.getFlyout?.()?.isVisible?.() ? box(document.querySelector('.blocklyToolboxFlyout')) : null
+    const place = j._locate(j.steps[j.index])?.box ?? null
+    return { bubble: box(folded ? b.querySelector('.journey-chip') : b), flyout, program: j.places.boxes('program')[0] ?? null, place, side: b.dataset.side }
   })
   // The coach looks again four times a second: past two of those, the bubble is where it stays.
   const settle = () => page.waitForTimeout(800)
@@ -144,11 +146,31 @@ for (const [size, device] of SIZES) {
   at = await boxes()
   check(at.bubble && !meet(at.bubble, at.program), `${size}: making a variable, the bubble (${show(at.bubble)}) is off the program (${show(at.program)})`)
 
-  // 3. A wait after a block of the program: the bubble off the program.
+  // 3. A wait after a block of the program: the bubble beside that block, pointing at it, off the room under it.
   await page.evaluate(() => window.openCodeBot.learn.journey._go(2))
   await settle()
   at = await boxes()
-  check(at.bubble && !meet(at.bubble, at.program), `${size}: a wait after a block, the bubble (${show(at.bubble)}) is off the program (${show(at.program)})`)
+  const under = at.place && { x: at.place.x, y: at.place.y + at.place.h, w: at.place.w, h: 56 }
+  check(at.bubble && !meet(at.bubble, under), `${size}: a wait after a block, the bubble (${show(at.bubble)}) is off the room under it (${show(under)})`)
+  check(at.side && at.side !== 'none', `${size}: and points at the block (on its ${at.side})`)
+  // 4. In Python, Drive's cards open: the bubble off them.
+  await page.evaluate(() => document.getElementById('btn-view').click())
+  await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'text')
+  await page.waitForTimeout(500)
+  await choose()
+  await page.evaluate(() => {
+    const j = window.openCodeBot.learn.journey
+    j._go(0)
+    j.places.openPalette('move')
+  })
+  await settle()
+  const py = await page.evaluate(() => {
+    const r = document.getElementById('py-flyout')?.getBoundingClientRect()
+    return r && r.width ? { x: r.left, y: r.top, w: r.width, h: r.height } : null
+  })
+  at = await boxes()
+  check(!!py, `${size}: in Python, Drive's cards are open (${show(py)})`)
+  check(at.bubble && !meet(at.bubble, py), `${size}: in Python, the bubble (${show(at.bubble)}) is off Drive's cards (${show(py)})`)
   await context.close()
 }
 await browser.close()

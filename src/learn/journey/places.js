@@ -349,13 +349,12 @@ export class Places {
     if (item && toolbox.getSelectedItem() !== item) toolbox.setSelectedItem(item)
   }
 
-  /** The palette's open flyout (a category's blocks), on screen; null while closed. */
+  /** The palette's open flyout (a category's blocks, or in Python its cards), on screen; null while closed. */
   flyoutBox() {
-    const flyout = this.workspace.getFlyout?.()
-    if (!flyout?.isVisible?.()) return null
-    const el = this.workspace.getParentSvg?.()?.parentNode?.querySelector('.blocklyToolboxFlyout, .blocklyFlyout')
-    const box = boxOf(el)
-    return box && box.w && box.h ? box : null
+    if (this.python()) return boxOf(document.getElementById('py-flyout'))
+    if (!this.workspace.getFlyout?.()?.isVisible?.()) return null
+    // The toolbox's own flyout, not the trashcan's
+    return boxOf(this.workspace.getParentSvg?.()?.parentNode?.querySelector('.blocklyToolboxFlyout'))
   }
 
   /** The block in the palette's open flyout whose code matches a pattern. */

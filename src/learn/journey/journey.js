@@ -285,9 +285,10 @@ export class Journey extends EventTarget {
 
   /**
    * What the bubble must not cover besides the step's place: where its block
-   * goes (`to`); for a block from the palette with nowhere named (the step
-   * points at it, its category, or the block it goes by), the program, where
-   * it will be dropped, or with no program yet, the open blocks area;
+   * goes (`to`); for a block from the palette with nowhere named, the room
+   * under the block the step points at (it goes by that one), else the
+   * program, where it will be dropped, or with no program yet, the open
+   * blocks area;
    * and for a category of the palette, its blocks once it is open.
    */
   _keepClear(s) {
@@ -308,6 +309,9 @@ export class Journey extends EventTarget {
     }
     // A block from the palette, wherever the step points (a category, the block itself, the block it goes by).
     if (category || s.palette || s.point?.startsWith('palette-item:')) {
+      // Pointing at the block it goes by: the room under that block, so the bubble stays beside it, pointing.
+      const by = !category && !s.point?.startsWith('palette-item:') && this.places.resolve(s.point)?.box
+      if (by) return [{ x: by.x, y: by.y + by.h, w: by.w, h: DROP_ROOM }]
       const program = this.places.boxes('program')
       if (program.length) return with_(program)
       // No program yet: the block goes into the open blocks area, about a third of the way in.
