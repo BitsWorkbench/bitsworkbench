@@ -227,6 +227,8 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     }
     if (d.runs || d.all?.some((c) => c.runs)) {
       if (PROGRAMS[id]) await load(PROGRAMS[id])
+      // A step that also wants an edit (a comment of the student's own) gets one first.
+      else if (d.all?.some((c) => c.event === 'edited')) await load((await program()) + '\n# A note.\n')
       await page.waitForSelector('#btn-run:not([hidden]):not([disabled])', { timeout: 20000 })
       await tap('#btn-run')
       // A program that runs on: its buttons pressed while it runs, then stopped.
