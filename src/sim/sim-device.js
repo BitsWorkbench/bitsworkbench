@@ -330,6 +330,8 @@ export class SimDevice extends EventTarget {
         if (this._moved) { this._moved = false; this.view?.setCamera?.(this.cameraMode, this.cameraOpts) }
         this.describer?.frame(m.snapshot, this._roomName())
         this.lastFrame = m.snapshot
+        // For a mission's checks of what the board shows (`pixel`).
+        this.dispatchEvent(new CustomEvent('frame', { detail: m.snapshot }))
         this.speaker?.frame(m.snapshot.devices[0])
         this._measurePace(m.snapshot.t)
         break
