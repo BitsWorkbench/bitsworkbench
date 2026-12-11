@@ -7,6 +7,9 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- In the simulator, sleeping for less than no time is an error, as on the
+  board: CodeX says "sleep length must be non-negative" and CodeAIR "seconds
+  must be >= 0", at the student's line. It used to return quietly.
 - A CodeBot on USB connects cleanly again. Connecting stopped the robot's own
   program and then turned its motors off with a line its fresh prompt did not
   understand, which raised an error, which turned the motors off again, over
