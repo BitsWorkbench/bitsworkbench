@@ -197,7 +197,10 @@ export class Coach extends EventTarget {
     this.locate = () => over && { box: { x: over.x + over.w / 2 - 1, y: over.y + 40, w: 2, h: 2 } }
     this.also = null
     this.avoid = null
-    solved ??= answers.some((a, i) => a.correct === true && picked.has(i))
+    // Solved once every right answer is picked: with several, the student finds them all.
+    solved ??= answers.some((a) => a.correct === true) && answers.every((a, i) => a.correct !== true || picked.has(i))
+    // What the last pick says, while it is not solved: try again, or right and there are more.
+    const last = answers[[...picked].at(-1)]
     this.good = solved
     const b = this._open(index, count)
     b.classList.toggle('good', solved)
@@ -205,7 +208,8 @@ export class Coach extends EventTarget {
     b.querySelector('.journey-body').innerHTML = `<p class="journey-n">${esc(t('journey.stepOf', { n: index + 1, m: count }))}</p>
       <div class="journey-say">${html}</div>
       <div class="journey-answers">${answers.map((a, i) => `<button type="button" data-journey="answer" data-value="${i}" ${picked.has(i) ? mark(a) : ''} ${solved ? 'disabled' : ''}>${a.html}</button>`).join('')}</div>
-      ${!solved && [...picked].some((i) => answers[i]?.correct === false) ? `<p class="journey-again" role="status">${esc(t('journey.wrong'))}</p>` : ''}
+      ${!solved && last?.correct === false ? `<p class="journey-again" role="status">${esc(t('journey.wrong'))}</p>` : ''}
+      ${!solved && last?.correct === true ? `<p class="journey-more" role="status">${esc(t('journey.more'))}</p>` : ''}
       ${solved ? `<div class="journey-say">${cheer || ''}</div><div class="journey-row"><button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>` : ''}`
     this.$('.journey-ring').hidden = true
     this.$('.journey-centre').hidden = true

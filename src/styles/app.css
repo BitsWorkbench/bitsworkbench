@@ -1515,6 +1515,7 @@ kbd {
 .journey-answers button[data-right] { border-color: var(--green-strong); background: var(--green-soft); }
 .journey-answers button[data-waiting] { border-style: dashed; cursor: progress; }
 .journey-again { margin: 6px 0 0; color: #b3261e; font-weight: 700; }
+.journey-more { margin: 6px 0 0; color: var(--green-deep); font-weight: 700; }
 .journey-card {
   position: absolute; background: var(--paper); border-radius: 14px; box-shadow: var(--shadow-lg); padding: 12px 14px; font-size: 14px; line-height: 1.45;
   animation: journey-pop 300ms ease;

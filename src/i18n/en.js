@@ -706,6 +706,7 @@ export default {
   'journey.done': "Done",
   'journey.next': "Next ›",
   'journey.wrong': "Not quite. Try again.",
+  'journey.more': "Right! There's more than one right answer. Find the others.",
   'journey.hide': "Fold the guide away",
   'journey.unhide': "Show",
   'journey.panTip': "✋ Tip: drag an empty spot in the blocks area to slide all your blocks (one finger on a touch screen). Press − to fold this guide away.",
