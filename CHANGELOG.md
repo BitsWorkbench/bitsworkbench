@@ -12,6 +12,9 @@ adds a line under **Unreleased**.
   blink (four colors on one light, two messages on the screen) can be watched
   one line at a time. Until now Step appeared only once a running program was
   paused, which a program with no waits never gave the chance to do.
+- In the simulator, sleeping for less than no time is an error, as on the
+  board: CodeX says "sleep length must be non-negative" and CodeAIR "seconds
+  must be >= 0", at the student's line. It used to return quietly.
 - A mission pack can have a **🧰 toolbox**: a short guide to each idea a
   mission introduces, opened from a word in the mission and kept by the
   student, with the mission bar's 🧰 listing every tool found. In blocks a
