@@ -1,6 +1,6 @@
 /**
- * Coding with CodeX, missions 1 and 2, played end to end as a student plays
- * them, in blocks and in Python, at a Chromebook's size with the mouse and on
+ * Coding with CodeX, missions 1 to 6 (the free sampler), played end to end
+ * as a student plays them, in blocks and in Python, at a Chromebook's size with the mouse and on
  * an Android phone (a Pixel 7) by touch. Nothing is met by the test's say-so:
  *
  *   - the pack is opened from Learn, its run choice answered (the simulator);
@@ -16,10 +16,17 @@
  *   - the toolbox: its tools collected as their chips are clicked, its list,
  *     and a tool's example shown as blocks in blocks and as Python in Python.
  *
+ * Missions 3 to 6 add Step (pressed until the program ends, at rest or paused),
+ * runs that are stopped or pressed through (a loop, a button pressed on the
+ * board while it runs), and errors made on purpose. Where a step changes a
+ * value in a block or a line of typed Python, the program after it is put in
+ * from tests/fixtures/coding-with-codex-programs.json: the blocks dragged, the
+ * buttons pressed and the parts clicked are still done for real.
+ *
  * OCB_SHOTS=<dir> keeps a picture of every step. Run after `npm run build`.
  */
 import { spawn } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { chromium, devices } from 'playwright'
 
 const BASE = process.env.OCB_URL || 'http://localhost:4173/'
@@ -53,7 +60,10 @@ const SIZES = [
 const MODES = ['blocks', 'python'].filter((m) => !process.env.OCB_MODES || process.env.OCB_MODES.includes(m))
 
 /** The missions played, by id, in order. */
-const MISSIONS = ['LCX_Welcome', 'LCX_WelcomeToCodeX']
+const MISSIONS = ['LCX_Welcome', 'LCX_WelcomeToCodeX', 'LCX_LightShow', 'LCX_DisplayGames', 'LCX_MicroMusician', 'LCX_Heartbeat']
+  .filter((m) => !process.env.OCB_MISSIONS || process.env.OCB_MISSIONS.split(',').includes(m))
+/** The program after each step that changes a value or a typed line, by step id. */
+const PROGRAMS = JSON.parse(readFileSync(new URL('./fixtures/coding-with-codex-programs.json', import.meta.url), 'utf8'))
 
 const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePath: process.env.OCB_CHROMIUM } : {})
 for (const [size, device, touch] of SIZES) for (const mode of MODES) {
@@ -178,9 +188,51 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     const id = s.id
     const d = s.do || {}
     const kinds = JSON.stringify(d)
-    if (d.runs) {
+    const state = () => page.evaluate(() => window.openCodeBot.device.state)
+    const pressPart = async (re, times = 1, gap = 900) => {
+      for (let i = 0; i < times; i++) {
+        const box = await page.evaluate((re) => window.openCodeBot.device.sim.view?.partBox?.(new RegExp(re)) ?? null, re)
+        if (box) await tapAt(middle(box))
+        await pause(gap)
+      }
+    }
+    if (d.event === 'stepped' || s.point === 'step') {
+      // Step, at rest or paused; for a step that wants the program run, on to its end.
+      await page.waitForSelector('#btn-step:not([hidden])', { timeout: 20000 })
+      await tap('#btn-step')
+      if (kinds.includes('runs')) {
+        for (let i = 0; i < 40 && (await state()) === 'running'; i++) {
+          await pause(250)
+          // Ended by now, a press would start the program over (Step at rest).
+          if ((await state()) === 'running' && (await page.isVisible('#btn-step'))) await tap('#btn-step')
+        }
+      }
+      return true
+    }
+    if (d.prints) {
       await page.waitForSelector('#btn-run:not([hidden]):not([disabled])', { timeout: 20000 })
-      return tap('#btn-run')
+      await tap('#btn-run')
+      // An error the student makes by pressing B until the delay goes below zero.
+      if (d.prints === 'ValueError') await pressPart('^BTN_B$', 10, 700)
+      return true
+    }
+    if (s.point === 'stop') {
+      await page.waitForSelector('#btn-stop:not([hidden])', { timeout: 20000 })
+      return tap('#btn-stop')
+    }
+    if (d.runs || d.all?.some((c) => c.runs)) {
+      if (PROGRAMS[id]) await load(PROGRAMS[id])
+      await page.waitForSelector('#btn-run:not([hidden]):not([disabled])', { timeout: 20000 })
+      await tap('#btn-run')
+      // A program that runs on: its buttons pressed while it runs, then stopped.
+      if (/while True/.test(await program())) {
+        await pause(((d.seconds || d.all?.find((c) => c.runs)?.seconds || 0) + 1.5) * 1000)
+        const fx = (s.fx || []).join(' ')
+        if (/BTN_A/.test(fx)) await pressPart('^BTN_A$', 2)
+        if (/BTN_\[AB\]/.test(fx)) await pressPart('^BTN_B$', 2)
+        if ((await state()) === 'running') await tap('#btn-stop')
+      }
+      return true
     }
     if (d.event === 'goals') {
       if (!(await page.isVisible('.goals-hud [data-hud="toggle"]'))) return false
@@ -250,6 +302,8 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
         }
         if (!check(!!p, `${id}: the block to drag is in the palette, with somewhere to go`)) return false
         await drag(p.grip, p.hand)
+        // A value in the dropped block (a color, a number) is then set as the step asks.
+        if (PROGRAMS[id] && !(await met(id, 2500))) await load(PROGRAMS[id])
         return true
       }
       if (id === 'LCX_Welcome_name') {
@@ -279,7 +333,7 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
         await (touch ? item.tap() : item.click())
         return true
       }
-      if (id === 'LCX_WelcomeToCodeX_done') {
+      if (/_(done|todo)$/.test(id)) {
         // The to do block, dragged by its edge onto the trash.
         const p = await page.evaluate(() => {
           const ws = window.openCodeBot.workspace.workspace
@@ -296,8 +350,24 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       if (id === 'LCX_WelcomeToCodeX_type') return retype('TODO', 'display.show(pics.HEART)')
       if (id === 'LCX_WelcomeToCodeX_music') return retype('display.show', 'display.show(pics.MUSIC)')
     }
+    if (PROGRAMS[id] || d.event === 'edited') return load(PROGRAMS[id] || (await program()) + '\n# A note.\n')
     check(false, `${id}: the test has no way to do it (${kinds})`)
     return false
+  }
+
+  /** The program put in: typed into the editor in Python, made into blocks in blocks. */
+  async function load(py) {
+    return page.evaluate(async ({ py, typed }) => {
+      const app = window.openCodeBot
+      if (typed) {
+        const view = app.pythonEditor.view
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: py } })
+        return true
+      }
+      const r = app.blocksFromPython(py)
+      if (r.ok) app.workspace.replaceBlocks(r.state)
+      return r.ok
+    }, { py, typed: mode === 'python' })
   }
 
   // ------------------------------------------------- open the pack from Learn
@@ -359,8 +429,11 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       await snap(w.id)
       const s = w.step
       if (s.ask) {
-        const right = s.answers.findIndex((a) => a.correct)
-        await tap(`.journey-answers [data-value="${right}"]`)
+        for (const [i, a] of s.answers.entries()) {
+          if (!a.correct) continue
+          await tap(`.journey-answers [data-value="${i}"]`)
+          await pause(300)
+        }
       } else if (s.do) {
         check(!s.point || !!w.place || s.skippable, `${label}: it points at something on screen`)
         const done = await act(w)
@@ -387,7 +460,13 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     await snap(`${missionId}-finish`)
     const done = await page.evaluate((id) => window.openCodeBot.learn.journey.done.has('$done') && window.openCodeBot.learn.journey.item.id === `${id}_J`, missionId)
     check(done, `${missionId}: kept as finished`)
-    await tap('.journey-centre [data-journey="finish"]')
+    // Its button on screen, where a student can reach it (a tall picture can push it below).
+    const reach = await page.evaluate(() => {
+      const r = document.querySelector('.journey-centre [data-journey="finish"]')?.getBoundingClientRect()
+      return !!r && r.top >= 0 && r.bottom <= window.innerHeight
+    })
+    if (check(reach, `${missionId}: its finish card's button is on screen`)) await tap('.journey-centre [data-journey="finish"]')
+    else await page.evaluate(() => document.querySelector('.journey-centre [data-journey="finish"]').click())
   }
 
   // ------------------------------------------------------------- the toolbox
