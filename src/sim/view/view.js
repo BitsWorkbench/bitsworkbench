@@ -725,6 +725,12 @@ export class SimView {
    * behind it, and each Step's change shows at once.
    */
   hold(on) {
+    // Let go, it plays on from the newest: the frames before the pause would
+    // steer it back behind, and pace it by the wall time the pause took.
+    if (this._held && !on && this._snaps.length) {
+      this._snaps = this._snaps.slice(-1)
+      this._play = this._snaps[0].t
+    }
     this._held = !!on
     this._touch()
   }

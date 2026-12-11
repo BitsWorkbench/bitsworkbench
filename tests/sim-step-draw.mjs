@@ -93,6 +93,21 @@ for (const [size, opts] of [['desktop', { viewport: { width: 1366, height: 768 }
     const s = await seen()
     if (s.drawn !== want[i]) problems.push(`${size}, Step ${i + 1} (paused at line ${s.line}): the view draws pixel 0 ${s.drawn}, the board holds ${s.holds}`)
   }
+  // Resumed, the picture plays on from there: never back to a color before.
+  const resumed = await page.evaluate(() => new Promise((done) => {
+    const sim = window.openCodeBot.device.sim
+    const p0 = [...sim.view.figures.values()][0].pixels[0]
+    const drawn = new Set()
+    const t0 = performance.now()
+    const look = () => {
+      drawn.add(p0.level > 0 ? p0.color.getHexString() : 'off')
+      if (performance.now() - t0 < 600) requestAnimationFrame(look)
+      else done([...drawn])
+    }
+    sim.resume()
+    requestAnimationFrame(look)
+  }))
+  if (resumed.join() !== '0000ff') problems.push(`${size}, resumed: the view drew pixel 0 ${resumed.join(', then ')}, not blue alone`)
   await page.evaluate(() => window.openCodeBot.device.stop())
   await page.close()
 }
@@ -103,5 +118,5 @@ if (problems.length) {
   for (const p of problems) console.error('  ' + p)
   process.exit(1)
 }
-console.log('sim-step-draw: each Step drew pixel 0 at once, as the board holds it, on desktop and phone')
+console.log('sim-step-draw: each Step drew pixel 0 at once, as the board holds it, and Resume played on from there, on desktop and phone')
 process.exit(0)
