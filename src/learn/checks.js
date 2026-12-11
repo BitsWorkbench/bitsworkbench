@@ -89,8 +89,7 @@ function commented(pattern, source) {
 /**
  * The comments a matched node's statement has: the one at the end of its
  * first line, then the comment lines just above it, nearest first (where a
- * block's comment is written). Comments with no words in them are skipped
- * over, as an empty one (`#`) is in the run above.
+ * block's comment is written), empty ones (`#`) among them.
  */
 function commentsOf(source, node) {
   programOf(source)
