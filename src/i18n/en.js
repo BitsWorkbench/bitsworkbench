@@ -704,6 +704,7 @@ export default {
   'journey.hint': "Hint",
   'journey.skip': "Skip",
   'journey.done': "Done",
+  'journey.readMore': "Read more",
   'journey.next': "Next ›",
   'journey.wrong': "Not quite. Try again.",
   'journey.more': "Right! There's more than one right answer. Find the others.",
