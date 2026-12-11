@@ -7,6 +7,7 @@ import { toolboxFor, cuteTheme, generatePython } from '../blocks/index.js'
 import { t } from '../i18n/index.js'
 import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
 import { docstringUnwritten } from '../blocks/comments.js'
+import { MIN_CLEAR } from '../learn/journey/places.js'
 
 const STORAGE_KEY = 'opencodebot.project.v1'
 /**
@@ -56,7 +57,9 @@ class ClearOfFlyout extends Blockly.MetricsManager {
   getPaddedContent_(view, content) {
     const padded = super.getPaddedContent_(view, content)
     const flyout = this.workspace_.getFlyout?.()
-    const under = flyout?.isVisible?.() ? flyout.getWidth() : 0
+    const width = flyout?.isVisible?.() ? flyout.getWidth() : 0
+    // only where the category leaves room beside it (not a phone): as clearArea in places.js
+    const under = width && view.width - width >= MIN_CLEAR ? width : 0
     const left = Math.min(padded.left, under ? content.left - under - 32 : Infinity, view.left)
     return left < padded.left ? { ...padded, left } : padded
   }

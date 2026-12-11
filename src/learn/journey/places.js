@@ -47,10 +47,10 @@ const CONTROLS = {
   rail: '#learn-rail .rail-steps',
   goals: '.goals-hud',
 }
-/** The simulator's own tools, by the name a `sim-tool:` place gives them. */
 // The least room an open category may leave for a place to count as clear of it (clearArea), in pixels.
-const MIN_CLEAR = 160
+export const MIN_CLEAR = 160
 
+/** The simulator's own tools, by the name a `sim-tool:` place gives them. */
 const SIM_TOOLS = { rotate: '.sim-tog[data-ov="rotate"]', light: '.sim-tog[data-ov="light"]', buttons: '.sim-tog[data-ov="buttons"]', screen: '.sim-full' }
 
 /** A DOMRect-like box, or null when the element is missing or hidden. */

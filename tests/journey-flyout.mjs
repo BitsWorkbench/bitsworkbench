@@ -122,6 +122,39 @@ if (after.box) {
   }
 }
 
+// Through a journey, as a mission plays it: a step dragging a block from the
+// category to under the wait. The category opens after the step shows, and
+// the spot where the block goes is brought out from under it.
+{
+  const jp = await open({ viewport: { width: 1366, height: 768 } })
+  const got = await jp.evaluate(async (id) => {
+    const app = window.openCodeBot
+    const j = app.learn.journey
+    const code = 'from codex import *\nimport time\npixels.set(0, RED)\ntime.sleep(1)\n'
+    const item = {
+      id: 'flyout_test', title: 'Flyout test',
+      chapters: [{ title: 'Under the wait', code, steps: [
+        { id: 'flyout_test_drag', say: 'Drag **show** under the wait.', point: 'palette-item:display.show(...)', palette: id, to: 'after:time.sleep(...)', do: { order: ['time.sleep(1)', 'display.show('] } },
+      ] }],
+    }
+    const pack = { id: 'flyout-test', title: 'Flyout test', board: 'codex', items: [item] }
+    const ok = await j.start(pack, item, 'blocks', { now: true })
+    const places = j.places
+    let box = null
+    for (let i = 0; i < 40 && !box; i++) {
+      await new Promise((r) => setTimeout(r, 250))
+      box = places.resolve('after:time.sleep(...)')?.box ?? null
+    }
+    const r = document.querySelector('.blocklyFlyout:not([style*="display: none"])')?.getBoundingClientRect()
+    return { ok, open: !!places.workspace.getFlyout()?.isVisible(), box, flyoutRight: r && r.width ? r.right : null }
+  }, opened.id)
+  if (!got.ok || !got.open) problems.push(`journey: the step did not open the ${opened.id} category: ${JSON.stringify(got)}`)
+  else if (!got.box) problems.push(`journey: where the block goes is not in sight with ${opened.id} open: ${JSON.stringify(got)}`)
+  else if (got.box.x < got.flyoutRight) problems.push(`journey: where the block goes is under the open ${opened.id} category: ${JSON.stringify(got)}`)
+  else console.log(`journey-flyout: in a journey, the spot under the wait is brought clear of the open ${opened.id} category`)
+  await jp.close()
+}
+
 // A phone: the open category leaves no room beside it, so the place stays
 // where it is (the category closes as the drag starts) and is not lost.
 {
