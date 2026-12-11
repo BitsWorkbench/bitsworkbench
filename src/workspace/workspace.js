@@ -46,15 +46,19 @@ class NewerProjectError extends Error {}
  * Blockly lets the program scroll until its edge reaches the middle of the
  * view. An open category's blocks lie over the program and can cover more
  * than that (Screen's, most of a Chromebook's blocks area), so while one is
- * open the program may scroll right by its width too: a mission can bring the
- * block it points at out from under them (journey/places.js reveal).
+ * open the program may scroll right until it sits just clear of them: a
+ * mission can bring the block it points at out from under them
+ * (journey/places.js reveal). The room the view is in now always stays, so a
+ * category closing does not snap the program back; the student's own
+ * scrolling gives it up. Blockly measures these in pixels.
  */
 class ClearOfFlyout extends Blockly.MetricsManager {
   getPaddedContent_(view, content) {
     const padded = super.getPaddedContent_(view, content)
     const flyout = this.workspace_.getFlyout?.()
-    const under = flyout?.isVisible?.() ? flyout.getWidth() / (this.workspace_.scale || 1) : 0
-    return under ? { ...padded, left: padded.left - under } : padded
+    const under = flyout?.isVisible?.() ? flyout.getWidth() : 0
+    const left = Math.min(padded.left, under ? content.left - under - 32 : Infinity, view.left)
+    return left < padded.left ? { ...padded, left } : padded
   }
 }
 

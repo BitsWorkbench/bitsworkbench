@@ -7,7 +7,7 @@
  * `npm run build`.
  */
 import { spawn } from 'node:child_process'
-import { chromium } from 'playwright'
+import { chromium, devices } from 'playwright'
 
 // Its own port, so it never meets another test's (or someone's) server.
 const PORT = '4188'
@@ -34,23 +34,27 @@ process.on('exit', () => server?.kill())
 
 const problems = []
 const browser = await chromium.launch()
-const page = await browser.newPage({ viewport: { width: 1366, height: 768 } })
-page.on('pageerror', (err) => problems.push(`page error: ${err.message}`))
-await page.goto(URL)
-await page.waitForFunction(() => window.openCodeBot?.learn?.journey?.places, null, { timeout: 30000 })
-await page.keyboard.press('Escape')
-await page.evaluate(() => { window.openCodeBot._pickTarget('codex') })
-await page.waitForFunction(() => window.openCodeBot.device.targetId === 'codex', null, { timeout: 30000 })
 
-// Heartbeat's program, made blocks: the wait is the block to drop under.
-await page.click('#btn-view')
-await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'text', null, { timeout: 15000 })
-await page.evaluate(() => {
-  window.openCodeBot.pythonEditor.value = 'from codex import *\nimport time\npixels.set(0, RED)\ntime.sleep(1)\n'
-})
-await page.click('#btn-view')
-await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'blocks', null, { timeout: 15000 })
-await page.waitForTimeout(500)
+// CodeX, with Heartbeat's program made blocks: the wait is the block to drop under.
+async function open(opts) {
+  const page = await browser.newPage(opts)
+  page.on('pageerror', (err) => problems.push(`page error: ${err.message}`))
+  await page.goto(URL)
+  await page.waitForFunction(() => window.openCodeBot?.learn?.journey?.places, null, { timeout: 30000 })
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => { window.openCodeBot._pickTarget('codex') })
+  await page.waitForFunction(() => window.openCodeBot.device.targetId === 'codex', null, { timeout: 30000 })
+  await page.click('#btn-view')
+  await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'text', null, { timeout: 15000 })
+  await page.evaluate(() => {
+    window.openCodeBot.pythonEditor.value = 'from codex import *\nimport time\npixels.set(0, RED)\ntime.sleep(1)\n'
+  })
+  await page.click('#btn-view')
+  await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'blocks', null, { timeout: 15000 })
+  await page.waitForTimeout(500)
+  return page
+}
+const page = await open({ viewport: { width: 1366, height: 768 } })
 
 // The widest category, opened: its blocks over the program.
 const opened = await page.evaluate(() => {
@@ -78,6 +82,8 @@ const where = () => page.evaluate((place) => {
 }, place)
 
 const before = await where()
+// The program's start still has its place (seen through the open category, as before): a step dragging a block to the start.
+if (!(await page.evaluate(() => !!window.openCodeBot.learn.journey.places.resolve('start')))) problems.push(`start lost its place with ${opened.id} open`)
 if (!before.open || !before.flyoutRight) problems.push(`no category open to test with: ${JSON.stringify({ opened, before })}`)
 // Under the open category, the place is not where a student can drop.
 if (before.box && before.box.x < before.flyoutRight) problems.push(`${place} resolved under the open ${opened.id} category: ${JSON.stringify(before)}`)
@@ -106,7 +112,31 @@ if (after.box) {
     const code = await page.evaluate(() => window.openCodeBot.learn.journey.places.programText())
     if (Math.abs((during.box?.x ?? -1) - after.box.x) > 2) problems.push(`the program moved as the drag started: ${JSON.stringify({ after: after.box, during })}`)
     if (!/time\.sleep\(1\)\ndisplay\.show\(/.test(code)) problems.push(`the block did not go in under the wait: ${JSON.stringify(code)}`)
+    // The student scrolls a little: the program moves with it, and does not snap back left.
+    const x0 = await page.evaluate(() => window.openCodeBot.learn.journey.places.programBlock('time.sleep(...)').getSvgRoot().getBoundingClientRect().x)
+    await page.mouse.move(after.box.x + 100, after.box.y + 120)
+    await page.mouse.wheel(0, 60)
+    await page.waitForTimeout(400)
+    const x1 = await page.evaluate(() => window.openCodeBot.learn.journey.places.programBlock('time.sleep(...)').getSvgRoot().getBoundingClientRect().x)
+    if (Math.abs(x1 - x0) > 4) problems.push(`a scroll after the drop moved the program sideways by ${Math.round(x1 - x0)} px`)
   }
+}
+
+// A phone: the open category leaves no room beside it, so the place stays
+// where it is (the category closes as the drag starts) and is not lost.
+{
+  const phone = await open({ ...devices['Pixel 7'] })
+  const shown = await phone.evaluate(async ({ place, id }) => {
+    const places = window.openCodeBot.learn.journey.places
+    places.openPalette(id)
+    places.reveal(place)
+    await new Promise((r) => setTimeout(r, 400))
+    return { open: !!places.workspace.getFlyout()?.isVisible(), box: places.resolve(place)?.box ?? null, sleep: !!places.programBlock('time.sleep(...)') }
+  }, { place, id: opened.id })
+  if (!shown.sleep || !shown.open) problems.push(`phone: no program or no open category to test with: ${JSON.stringify(shown)}`)
+  else if (!shown.box) problems.push(`phone: ${place} has no place with ${opened.id} open: ${JSON.stringify(shown)}`)
+  else console.log(`journey-flyout: on a phone, ${place} keeps its place with ${opened.id} open`)
+  await phone.close()
 }
 
 await browser.close()
