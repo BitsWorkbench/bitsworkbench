@@ -236,7 +236,7 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       await page.waitForSelector('#btn-run:not([hidden]):not([disabled])', { timeout: 20000 })
       await tap('#btn-run')
       // An error the student makes by pressing B until the delay goes below zero.
-      if (d.prints === 'ValueError') await pressPart('^BTN_B$', 10, 700)
+      if (d.prints === 'ValueError') await pressPart('^BTN_B$', 20, 700)
       return true
     }
     if (s.point === 'stop') {
