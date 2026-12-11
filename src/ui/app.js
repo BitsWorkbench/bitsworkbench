@@ -431,7 +431,8 @@ export class App {
     else await this._ensureConnection()
   }
 
-  async _run() {
+  // stepFirst: in the simulator, the program starts paused at its first line (Step at rest).
+  async _run({ stepFirst = false } = {}) {
     // Not from a page that could not open the saved program: it would put another program on the board.
     if (this.workspace.unopened && !this._canWrite()) return
     // A run is to be watched: the side comes back if it was hidden.
@@ -466,13 +467,14 @@ export class App {
       : generateWithLines(this.workspace.workspace, this.workspace.targetId)
     this._ran = { code, blockAt, text: textMode }
     this._runOn = 0
-    this._stepPending = false
+    // a new run clears a Step still pending; Step at rest's own run is one
+    this._stepPending = stepFirst
     if (!(await this._copyCompanions(code))) return
     // The mission drawer gets out of the way of the simulator and the terminal; the rail brings it back.
     this.learn.collapse()
     // Run sends class work on: saved now, not after the usual pause.
     if (this.classroom && this.openFile?.store === 'class') this._save(false).then(() => this.classroom.flush())
-    await this.device.run(code)
+    return this.device.run(code, stepFirst && this.device.simulating ? { stepFirst: true } : undefined)
   }
 
   /**
@@ -558,7 +560,8 @@ export class App {
   }
 
   // Pause and Step are the simulator's: a real board cannot hold a program
-  // still. Step runs the program on to its next line and pauses there.
+  // still. Step runs the program on to its next line and pauses there; at
+  // rest, it starts the program paused at its first line.
   _togglePause() {
     const sim = this.device.sim
     if (!this.device.simulating || this.device.state !== State.RUNNING) return
@@ -566,13 +569,17 @@ export class App {
     else sim.pause()
   }
 
-  // A journey's `stepped` is met once the step has landed (paused on the
-  // next block or line, or the program over), not at the press: a step that
-  // says "press Step, then look" is met with the change there to see.
-  _step() {
-    if (this.device.simulating && this.device.state === State.RUNNING) {
+  // At rest, Step starts the program paused at its first line (Step at
+  // rest). A journey's `stepped` is met once the step has landed (paused on
+  // the next block or line, or the program over), not at the press: a step
+  // that says "press Step, then look" is met with the change there to see.
+  async _step() {
+    if (!this.device.simulating || !this.device.isConnected) return
+    if (this.device.state === State.RUNNING) {
       this._stepPending = true
       this.device.sim.stepLine()
+    } else if (this.device.state === State.READY && !(await this._run({ stepFirst: true }))) {
+      this._stepPending = false
     }
   }
 
@@ -766,6 +773,8 @@ export class App {
     const kind = (step?.point || 'sim').split(':')[0]
     if (['sim', 'part', 'terminal'].includes(kind)) this._roomForSide(kind)
     if (kind === 'terminal' && !this.termOpen) this._setTermOpen(true)
+    // On a phone Step at rest shows only when a step is about it (styles: .btn-step[data-wanted]).
+    $('btn-step').toggleAttribute('data-wanted', kind === 'step')
   }
 
   _togglePopover(button, panel, force) {
@@ -1200,16 +1209,18 @@ export class App {
   }
 
   /**
-   * At rest only Run shows. Running: Stop, and in the simulator Pause. Once
+   * At rest Run shows, and in the simulator Step, which starts the program
+   * paused at its first line. Running: Stop, and in the simulator Pause. Once
    * paused, Pause says Resume and Step shows too; both stay until the
-   * program stops, then it is Run alone again. A button that hides while it
-   * has the keyboard hands it to the one now in its place.
+   * program stops. A button that hides while it has the keyboard hands it to
+   * the one now in its place.
    */
   _refreshButtons() {
     const connected = this.device.isConnected
     const running = connected && this.device.state === State.RUNNING
     const sim = running && this.device.simulating
     const paused = sim && this.device.sim.paused
+    const restSim = connected && this.device.simulating && this.device.state === State.READY
     if (paused) this._stepping = true
     if (!running) this._stepping = false
 
@@ -1222,7 +1233,11 @@ export class App {
     run.disabled = !connected || this.device.state === State.LOADING
     stop.hidden = !running
     pause.hidden = !sim
-    step.hidden = !(sim && this._stepping)
+    step.hidden = !((sim && this._stepping) || restSim)
+    step.title = t(restSim ? 'btn.stepStartTitle' : 'btn.stepTitle')
+    // At rest on a phone it shows its arrow alone: its name stays for a screen reader.
+    step.toggleAttribute('data-rest', restSim)
+    step.setAttribute('aria-label', t('btn.step'))
     pause.querySelector('.btn-emoji').textContent = paused ? '▶' : '⏸'
     pause.querySelector('.btn-text').textContent = t(paused ? 'btn.resume' : 'btn.pause')
 
@@ -2481,7 +2496,9 @@ export class App {
     })
     c.addEventListener('left', (e) => this._leftClass(e.detail))
     // A class pack's paid missions: judged by the class, and each one coming as it opens to the student.
-    this.learn.paid = { judge: (pack, mission, body) => c.judge(pack, mission, body), open: (pack, mission) => c.openMission(pack, mission) }
+    this.learn.paid = { judge: (pack, mission, body) => c.judge(pack, mission, body), open: (pack, mission) => c.openMission(pack, mission), on: (pack, mission) => c.onMission(pack, mission) }
+    // A paid mission already on show when the class came: its seat is kept from now.
+    this.learn.seat()
     c.addEventListener('judged', (e) => this.learn.judged(e.detail).catch((err) => console.warn('classroom: judged', err)))
     c.addEventListener('checkDelayed', () => this.learn.checkDelayed())
     c.addEventListener('missions', (e) => this.learn.missionsCame(e.detail.pack).catch((err) => console.warn('classroom: missions', err)))
@@ -3022,3 +3039,4 @@ const KNOWN_ERRORS = ['NameError', 'SyntaxError', 'TypeError', 'ValueError', 'Ze
 function friendlyErrorTitle(name) {
   return KNOWN_ERRORS.includes(name) ? t(`pyerr.${name}`) : t('pyerr.other', { name })
 }
+

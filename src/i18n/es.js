@@ -22,6 +22,7 @@ export default {
   'btn.resume': 'Continuar',
   'btn.step': 'Paso',
   'btn.stepTitle': 'Ejecuta tu programa hasta la siguiente línea y pausa ahí',
+  'btn.stepStartTitle': 'Inicia tu programa en pausa en su primera línea, para ejecutarlo línea por línea',
   'run.controlsLabel': 'Ejecutar tu programa',
   'btn.more': 'Más',
   'project.default': 'Mi proyecto',
@@ -356,7 +357,7 @@ export default {
     <ul>
       <li>¿Sin dispositivo? <strong>▶ Ejecutar</strong> usa el simulador.</li>
       <li>Arrastra la vista para mirar alrededor.</li>
-      <li><strong>⏸ Pausa</strong> y luego <strong>⤵ Paso</strong>: una línea cada vez.</li>
+      <li><strong>⤵ Paso</strong> (o <strong>⏸ Pausa</strong> y luego <strong>⤵ Paso</strong>): una línea cada vez.</li>
       <li><strong>↺ Volver al inicio</strong> lo devuelve a donde empezó.</li>
       <li>Haz clic en <strong>Terminal</strong> para ver lo que escribe tu programa.</li>
     </ul>`,
@@ -1184,7 +1185,7 @@ Le acabas de decir a una máquina qué hacer, y te hizo caso. ¡Sigue así!`,
   'block.codex_tone.message0': '🎵 tocar %1 Hz por %2 segundos',
   'block.codex_tone.tooltip': 'Toca el tono que quieras. Los números más altos suenan más agudos.',
   'block.codex_mp3.message0': '🎵 reproducir archivo de sonido %1',
-  'block.codex_mp3.tooltip': 'Reproduce hasta el final uno de los archivos de sonido de CodeX, como sounds/welcome. El CodeX simulado aún no tiene archivos de sonido.',
+  'block.codex_mp3.tooltip': 'Reproduce hasta el final uno de los archivos de sonido de CodeX, como sounds/welcome. El CodeX simulado tiene los mismos archivos de sonido.',
   'block.codex_song.message0': '🎼 tocar canción %1',
   'block.codex_song.tooltip': 'Toca una melodía. Cada nota es duración + nombre + octava, como 4C5.',
   'block.codex_sound_off.message0': '🔇 detener el sonido',

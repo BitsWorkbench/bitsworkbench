@@ -1346,6 +1346,10 @@ kbd {
 /* A phone: the top bar's buttons on one line (Exit tutorial included). */
 @media (max-width: 600px) {
   .topbar .btn { padding: 0 11px; gap: 5px; }
+  /* Step beside Run at rest is its arrow alone, so Run, Step and ⋯ still fit; in a
+     guided mission (Exit tutorial is wider) only while a step is about it. */
+  .btn-step[data-rest] .btn-text { display: none; }
+  .topbar:has(#btn-learn[data-open='true']) .btn-step[data-rest]:not([data-wanted]) { display: none; }
   .topbar-actions { gap: 6px; }
   .palette-size { width: 36px; height: 36px; font-size: 17px; left: 6px; bottom: 8px; }
 }
@@ -1521,9 +1525,15 @@ kbd {
 .journey-centre {
   position: absolute; background: var(--paper); border: 3px solid var(--gold-dark); border-radius: 18px; padding: 16px 18px;
   box-shadow: var(--shadow-lg); text-align: center; animation: journey-pop 340ms cubic-bezier(0.2, 1.4, 0.4, 1);
+  /* coach.js sets max-height to the window; what does not fit scrolls, so the buttons stay reachable. */
+  overflow-y: auto; overscroll-behavior: contain;
 }
+/* A tall (portrait) picture is cut to a share of the window, so the words and buttons under it show too. */
+.journey-centre img { max-width: 100%; max-height: 38vh; width: auto; height: auto; object-fit: contain; }
 .journey-centre h2 { margin: 0 0 6px; font-size: 21px; }
 .journey-centre .journey-row { justify-content: center; }
+/* Its buttons stay in sight at the card's foot while the rest scrolls under them. */
+.journey-centre > .journey-row:last-child { position: sticky; bottom: -16px; margin-bottom: -16px; padding: 8px 0 16px; background: var(--paper); }
 .journey-centre p { margin: 0 0 8px; }
 :root[data-motion='reduce'] .journey-layer *, :root[data-motion='reduce'] .journey-layer *::before { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
