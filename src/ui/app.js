@@ -2264,6 +2264,24 @@ export class App {
   async _createEntry(storeKind, path, kind) {
     if (!this._canWrite()) return t('tabs.elsewhereTitle')
     const store = this.stores[storeKind]
+    // A file the running mission works in is made in the mission's folder, wherever it was asked for,
+    // so its chapter takes the student's file (and the one already there is opened, not made again).
+    const mission = kind === 'file' ? this.learn.journey.fileFor?.(baseName(path)) : null
+    if (mission && mission !== path) {
+      if (!(await this._leaveFile())) return t('files.notLeft')
+      try {
+        if (!(await store.exists(mission))) {
+          const folder = mission.slice(0, mission.lastIndexOf('/'))
+          if (!(await store.exists(folder))) await store.mkdir(folder)
+          await store.write(mission, '')
+        }
+      } catch (err) {
+        return err.message
+      }
+      await this._openRef({ store: storeKind, path: mission }, { left: true })
+      this.learn.event('file-created', baseName(mission))
+      return null
+    }
     if (await store.exists(path)) return t('files.exists', { name: baseName(path) })
     // A new file opens at once: the open one is saved first (or left by choice).
     if (kind === 'file' && !(await this._leaveFile())) return t('files.notLeft')

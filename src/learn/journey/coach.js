@@ -20,10 +20,18 @@
  *
  * Keyboard and screen readers: the bubble is a labelled region whose words are
  * announced when a step opens and when it is met; when it is met, focus moves
- * to Next. Nothing moves on its own; Escape folds the bubble, as − does.
+ * to Next, unless the student is typing (in the code, a block's comment or
+ * field): a space typed there would press Next and lose the rest. Nothing
+ * moves on its own; Escape folds the bubble, as − does.
  */
 import { t } from '../../i18n/index.js'
 import { esc } from '../esc.js'
+
+/** Whether the student is typing: focus in a text box or editable text (the code, a block's comment or field). */
+const typing = () => {
+  const el = document.activeElement
+  return !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(button|checkbox|radio|range|submit|reset|file|color)$/i.test(el.type)) || el.tagName === 'SELECT')
+}
 
 const FOLLOW_MS = 250
 const DRAG_PX = 6 // a press that moves this far is a drag: the bubble lets it through
@@ -171,7 +179,7 @@ export class Coach extends EventTarget {
     this._following()
   }
 
-  /** The step is met: the bubble turns green with the cheer, and Next takes the focus. */
+  /** The step is met: the bubble turns green with the cheer, and Next takes the focus (not from typing). */
   met({ html }) {
     this.good = true
     const b = this.$('.journey-bubble')
@@ -185,7 +193,7 @@ export class Coach extends EventTarget {
     this.$('.journey-ring').hidden = true
     this.$('.journey-ring').classList.remove('dim')
     this.follow()
-    b.querySelector('.journey-next').focus({ preventScroll: true })
+    if (!typing()) b.querySelector('.journey-next').focus({ preventScroll: true })
   }
 
   /**
@@ -215,7 +223,7 @@ export class Coach extends EventTarget {
     this.$('.journey-ring').hidden = true
     this.$('.journey-centre').hidden = true
     this.follow()
-    if (solved) b.querySelector('.journey-next').focus({ preventScroll: true })
+    if (solved && !typing()) b.querySelector('.journey-next').focus({ preventScroll: true })
   }
 
   /**
