@@ -156,7 +156,10 @@ export class Journey extends EventTarget {
     this.running = false
   }
 
-  /** The student switched mode: pause the journey until they switch back. */
+  /**
+   * The student switched mode: pause the journey, which carries on when they
+   * switch back, or in the new mode when they choose to.
+   */
   setMode(mode) {
     if (!this.running) return
     // At the opening, nothing begun: the journey is the student's in the mode they pick.
@@ -167,17 +170,34 @@ export class Journey extends EventTarget {
     }
     if (mode !== this.mode && !this.paused) {
       this.paused = true
+      this.pausedIn = mode
       this.watcher.stop()
       this.effects?.clear()
       this.coach.card(null)
-      const other = t(mode === 'python' ? 'journey.modeBlocks' : 'journey.modePython')
-      this.coach.centre(`<h2 tabindex="-1">${esc(t('journey.pausedTitle'))}</h2><p>${esc(t('journey.paused', { mode: other }))}</p>
-        <div class="journey-row"><button type="button" class="btn btn-small" data-journey="switch-back">${esc(t('journey.switchBack', { mode: other }))}</button>
+      const name = (m) => t(m === 'python' ? 'journey.modePython' : 'journey.modeBlocks')
+      this.coach.centre(`<h2 tabindex="-1">${esc(t('journey.pausedTitle'))}</h2><p>${esc(t('journey.paused', { mode: name(this.mode) }))}</p>
+        <div class="journey-row"><button type="button" class="btn btn-small" data-journey="switch-back">${esc(t('journey.switchBack', { mode: name(this.mode) }))}</button>
+        <button type="button" class="btn btn-small" data-journey="carry-on">${esc(t('journey.carryOnIn', { mode: name(mode) }))}</button>
         <button type="button" class="btn-plain journey-link" data-journey="exit">${esc(t('journey.exit'))}</button></div>`, () => this.side().sim)
     } else if (mode === this.mode && this.paused) {
       this.paused = false
       this._go(this.index, { fresh: false })
     }
+  }
+
+  /**
+   * Paused in the other mode, the student carries on in it: the journey's
+   * steps become that mode's, from the first in the same chapter not yet done
+   * (the program is the same either way, so the file stays as it is).
+   */
+  _carryOn() {
+    if (!this.paused) return
+    const chapter = this.chapter
+    this.mode = this.pausedIn
+    this.steps = stepsIn(this.item, this.mode)
+    this.paused = false
+    const next = this.steps.findIndex((s) => s.chapter >= chapter && !this.done.has(s.id))
+    this._go(next === -1 ? this.steps.length : next)
   }
 
   /** The chapter the step on show belongs to (0 at the opening, the last at the finish). */
@@ -512,6 +532,8 @@ export class Journey extends EventTarget {
         return this.coach.fold(false)
       case 'switch-back':
         return this.dispatchEvent(new CustomEvent('switch-mode', { detail: this.mode }))
+      case 'carry-on':
+        return this._carryOn()
       case 'exit':
         this.stop()
         return this.dispatchEvent(new CustomEvent('exit'))

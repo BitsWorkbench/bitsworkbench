@@ -696,8 +696,9 @@ Eso fue todo obra tuya. ¡Imagina lo que harás después!
 ¡Misión aplastada! Los ingenieros de todo el mundo te aplauden.
 Le acabas de decir a una máquina qué hacer, y te hizo caso. ¡Sigue así!`,
   'journey.pausedTitle': "Guía en pausa",
-  'journey.paused': "Esta misión es en {mode}. Tu programa es el mismo en ambos; vuelve para continuar.",
+  'journey.paused': "Esta misión es en {mode}. Tu programa es el mismo en ambos: vuelve, o sigue desde aquí en el otro.",
   'journey.switchBack': "Volver a {mode}",
+  'journey.carryOnIn': "Seguir en {mode}",
   'journey.exit': "Salir de la guía",
   'journey.modeBlocks': "Bloques",
   'journey.modePython': "Python",
