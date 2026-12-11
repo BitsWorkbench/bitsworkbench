@@ -48,10 +48,14 @@ const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(
 const grow = (b, m) => ({ x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m })
 
 export class Coach extends EventTarget {
-  /** `md(text)`: Markdown to HTML, in the student's mode. */
-  constructor({ md }) {
+  /**
+   * `md(text)`: Markdown to HTML, in the student's mode; `menuOpen()`: is a
+   * menu of the blocks area open (one the bubble then makes way for)?
+   */
+  constructor({ md, menuOpen = () => false }) {
     super()
     this.md = md
+    this.menuOpen = menuOpen
     this.layer = document.createElement('div')
     this.layer.className = 'journey-layer'
     this.layer.innerHTML = `<div class="journey-ring" aria-hidden="true"></div><div class="journey-also" aria-hidden="true"></div>
@@ -82,6 +86,24 @@ export class Coach extends EventTarget {
     }
     addEventListener('resize', this._resize)
     this._watchDrags()
+    this._watchMenus()
+  }
+
+  /**
+   * While one of the blocks area's menus is open (a field's dropdown, a
+   * right-click menu), the bubble makes way: Blockly draws its menus inside
+   * the blocks area, under the layer the bubble is in, so the bubble would
+   * cover them. Looked at as the student presses, taps or types, and with
+   * the bubble's own following (a menu that closes by itself).
+   */
+  _watchMenus() {
+    const look = () => setTimeout(() => this._menus(), 30)
+    this._menuEvents = { pointerup: look, contextmenu: look, keyup: look }
+    for (const [type, fn] of Object.entries(this._menuEvents)) document.addEventListener(type, fn, true)
+  }
+
+  _menus() {
+    this.layer.classList.toggle('menu-open', !!this.menuOpen())
   }
 
   /**
@@ -340,6 +362,7 @@ export class Coach extends EventTarget {
 
   /** Put the ring on the place and the bubble beside it, where there is room. */
   follow() {
+    this._menus()
     if (!this.locate) return
     const b = this.$('.journey-bubble')
     const ring = this.$('.journey-ring')
@@ -432,6 +455,7 @@ export class Coach extends EventTarget {
     clearInterval(this.timer)
     removeEventListener('resize', this._resize)
     for (const [type, fn] of Object.entries(this._drags)) document.removeEventListener(type, fn, true)
+    for (const [type, fn] of Object.entries(this._menuEvents)) document.removeEventListener(type, fn, true)
     this.layer.remove()
   }
 }

@@ -114,7 +114,7 @@ export class Journey extends EventTarget {
     this.mode = mode
     this.paused = false
     this._shownChapter = null
-    this.coach = new Coach({ md: (text) => this.md(text, this.mode) })
+    this.coach = new Coach({ md: (text) => this.md(text, this.mode), menuOpen: () => !!this.places?.menuOpen?.() })
     this.coach.addEventListener('action', (e) => this._action(e.detail))
     this.steps = stepsIn(item, mode)
     this.done = new Set(await this.library.goals(pack.id, item.id))
