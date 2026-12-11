@@ -146,6 +146,14 @@ export class App {
     this._classReady = CLASSROOM_URL ? this._bindClassroom().catch((err) => console.warn('classroom', err)) : Promise.resolve()
     // What the demo leaves in its file, so the next demo replaces it without asking when the student has not changed it since.
     this.learn.journey.addEventListener('progress', () => this._keepGuideLeft())
+    // A program held paused (stepping) belongs to the chapter it was run in: a new chapter starts with
+    // Run to hand, not Resume, Step and Stop over a program that is no longer the one on show. Its
+    // stop is not a run of the new chapter's: it meets no step there.
+    this.learn.journey.addEventListener('chapter', () => {
+      if (!this.device.simulating || !this.device.sim.paused) return
+      this.learn.journey.watcher.forgetRun()
+      this._stop()
+    })
     // The open objective's CodeTrek, in the block palette (and the Python one, below).
     this.trek = null
     this.codeTrek = installCodeTrek(this.workspace, { used: () => this.learn.event('trek-used') })

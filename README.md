@@ -179,8 +179,11 @@ npm run preview  # serve dist/ locally
   after a reload, and a slow regex stopped without hanging the page.
 
 The suite's list is in `tests/run.mjs`, which runs it; a new test goes there.
-`npm test -- --shard 2/3` runs one of three parts of about the same length,
+`npm test -- --shard 2/6` runs one of six parts of about the same length,
 as CI runs them side by side, and the run ends with how long each test took.
+`npm test -- --plan 6` prints each part's planned minutes; a part may plan no
+more than 22, so a test that takes more than a few minutes gives its time in
+`tests/run.mjs`.
 
 ### Deploying your own copy
 
