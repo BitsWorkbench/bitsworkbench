@@ -59,6 +59,7 @@ async function stepThrough(mode, code) {
     await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'blocks', null, { timeout: 15000 })
     await page.waitForTimeout(300)
   }
+  await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 30000 })
   await page.evaluate(() => { window.__paused = [] })
   for (let i = 0; i < 30; i++) {
     const before = await page.evaluate(() => window.__paused.length)
@@ -117,6 +118,24 @@ const forRange = await stepThrough('python', FOR)
 const after4 = forRange.paused[forRange.paused.indexOf(4) + 1]
 if (after4 === 6 || forRange.paused.filter((l) => l === 6).length !== 1) problems.push(`Python, a for loop ending with an if/else: after line 4 paused on ${after4}, or the else (line 6) other than once: ${JSON.stringify(forRange)}`)
 else console.log(`step-branch: Python, a for loop: paused on ${forRange.paused.join(', ')}`)
+
+// Inside a try/finally: on from the if's branch to the finally, not its else.
+const TRY = 'from codex import *\nx = 1\ntry:\n    if x == 1:\n        pixels.set(0, GREEN)\n    else:\n        pixels.set(0, RED)\nfinally:\n    pixels.set(1, BLUE)\n'
+const tryFin = await stepThrough('python', TRY)
+if (tryFin.paused.includes(7) || !tryFin.paused.includes(9)) problems.push(`Python, an if/else in a try/finally: paused on the else (line 7), or not on the finally (line 9): ${JSON.stringify(tryFin)}`)
+else console.log(`step-branch: Python, in a try/finally: paused on ${tryFin.paused.join(', ')}`)
+
+// A line that runs and is only a jump (continue) or a pop (a bare except) still pauses.
+const JUMPS = 'from codex import *\nfor i in range(3):\n    if i == 1:\n        continue\n    pixels.set(i, GREEN)\ntry:\n    1 / 0\nexcept:\n    pixels.set(0, RED)\n'
+const jumps = await stepThrough('python', JUMPS)
+if (jumps.paused.filter((l) => l === 4).length !== 1 || !jumps.paused.includes(8)) problems.push(`Python, a continue line and a bare except line: not paused on once each (lines 4 and 8): ${JSON.stringify(jumps)}`)
+else console.log(`step-branch: Python, continue and a bare except pause: ${jumps.paused.join(', ')}`)
+
+// A break from inside a try: out of the loop, not on to its last line; and a line starting with two Nones pauses.
+const BRK = 'from codex import *\nfor i in range(3):\n    try:\n        if i == 1:\n            break\n    except ValueError:\n        pass\n    pixels.set(i, GREEN)\nrow = [None, None]\npixels.set(2, BLUE)\n'
+const brk = await stepThrough('python', BRK)
+if (brk.paused.filter((l) => l === 8).length !== 1 || !brk.paused.includes(9)) problems.push(`Python, a break from inside a try: line 8 not paused on once, or line 9 (two Nones) not at all: ${JSON.stringify(brk)}`)
+else console.log(`step-branch: Python, a break from inside a try: paused on ${brk.paused.join(', ')}`)
 
 // Blocks: the same program as the mission's, its else block never lit.
 const blocks = await stepThrough('blocks', END)

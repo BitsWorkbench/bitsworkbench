@@ -1,5 +1,5 @@
 diff --git a/py/compile.c b/py/compile.c
-index 90704eaea..59bab5121 100644
+index 90704eaea..d29b6aca5 100644
 --- a/py/compile.c
 +++ b/py/compile.c
 @@ -1397,14 +1397,17 @@ static void compile_while_stmt(compiler_t *comp, mp_parse_node_struct_t *pns) {
@@ -74,83 +74,99 @@ index 90704eaea..59bab5121 100644
  
      // break/continue apply to outer loop (if any) in the else block
      END_BREAK_CONTINUE_BLOCK
-@@ -3082,6 +3088,8 @@ static bool compile_scope(compiler_t *comp, scope_t *scope, pass_kind_t pass) {
-             check_for_doc_string(comp, scope->pn);
-         }
-         compile_node(comp, scope->pn);
-+        // The return no statement wrote has no line of the source (MP_NO_SOURCE_LINE), not the last line compiled.
-+        EMIT_ARG(set_source_line, MP_NO_SOURCE_LINE);
-         EMIT_ARG(load_const_tok, MP_TOKEN_KW_NONE);
-         EMIT(return_value);
-     } else if (scope->kind == SCOPE_FUNCTION) {
-@@ -3104,6 +3112,7 @@ static bool compile_scope(compiler_t *comp, scope_t *scope, pass_kind_t pass) {
-         }
- 
-         compile_node(comp, pns->nodes[3]); // 3 is function body
-+        EMIT_ARG(set_source_line, MP_NO_SOURCE_LINE);
-         EMIT_ARG(load_const_tok, MP_TOKEN_KW_NONE);
-         EMIT(return_value);
-     } else if (scope->kind == SCOPE_LAMBDA) {
-@@ -3203,6 +3212,7 @@ static bool compile_scope(compiler_t *comp, scope_t *scope, pass_kind_t pass) {
- 
-         id_info_t *id = scope_find(scope, MP_QSTR___class__);
-         assert(id != NULL);
-+        EMIT_ARG(set_source_line, MP_NO_SOURCE_LINE);
-         if (id->kind == ID_INFO_KIND_LOCAL) {
-             EMIT_ARG(load_const_tok, MP_TOKEN_KW_NONE);
-         } else {
-diff --git a/py/emit.h b/py/emit.h
-index 033ac9c76..498c88f0d 100644
---- a/py/emit.h
-+++ b/py/emit.h
-@@ -29,6 +29,12 @@
- #include "py/lexer.h"
- #include "py/scope.h"
- 
-+// For set_source_line: code no line of the source wrote (a function's own
-+// return at its end), given a line past the end of the source, so a trace
-+// (stepping by line) can tell it from the last line compiled.
-+#define MP_NO_SOURCE_LINE (0)
-+#define MP_NO_SOURCE_LINE_SKIP (0x7ff)
-+
- /* Notes on passes:
-  * We don't know exactly the opcodes in pass 1 because they depend on the
-  * closing over of variables (LOAD_CLOSURE, BUILD_TUPLE, MAKE_CLOSURE), which
-diff --git a/py/emitbc.c b/py/emitbc.c
-index 723641bf9..901946a96 100644
---- a/py/emitbc.c
-+++ b/py/emitbc.c
-@@ -439,6 +439,9 @@ void mp_emit_bc_set_source_line(emit_t *emit, mp_uint_t source_line) {
-         return;
-     }
-     #endif
-+    if (source_line == MP_NO_SOURCE_LINE) {
-+        source_line = emit->last_source_line + MP_NO_SOURCE_LINE_SKIP;
-+    }
-     if (source_line > emit->last_source_line) {
-         mp_uint_t bytes_to_skip = emit->bytecode_offset - emit->last_source_line_offset;
-         mp_uint_t lines_to_skip = source_line - emit->last_source_line;
 diff --git a/py/profile.c b/py/profile.c
-index 0523a1806..5e10fef52 100644
+index 0523a1806..ec8112223 100644
 --- a/py/profile.c
 +++ b/py/profile.c
-@@ -280,7 +280,18 @@ mp_obj_t mp_prof_instr_tick(mp_code_state_t *code_state, bool is_exception) {
+@@ -249,6 +249,73 @@ mp_obj_t mp_prof_frame_update(const mp_code_state_t *code_state) {
+     return MP_OBJ_FROM_PTR(o);
+ }
+ 
++// For stepping by line: whether the instruction at `at` is code no statement
++// starts with, reached from the instruction at `prev`. Such code carries the
++// line compiled before it (the last line of a loop's or a block's body), so a
++// line event there would seem to run a line that does not: an if's branch
++// running on into its else. It is a loop's or a block's own code: its jump back
++// or its pops when a jump lands there (a `continue`, `break` or bare `except`
++// line, run into, starts with them), a cleanup, the None that starts one, or
++// the function's own return at its end.
++static bool sim_jumped(const byte *ops, size_t prev, size_t at) {
++    const byte *ip = ops + prev;
++    byte op = *ip++;
++    // A break or continue leaving a with or a finally arrives from its cleanup.
++    if (op == MP_BC_END_FINALLY || op == MP_BC_WITH_CLEANUP) {
++        return true;
++    }
++    bool sign = op == MP_BC_JUMP || op == MP_BC_POP_JUMP_IF_TRUE || op == MP_BC_POP_JUMP_IF_FALSE || op == MP_BC_UNWIND_JUMP;
++    if (!sign && op != MP_BC_FOR_ITER && op != MP_BC_POP_EXCEPT_JUMP) {
++        return false;
++    }
++    size_t lab;
++    if (ip[0] & 0x80) {
++        lab = (ip[0] & 0x7f) | (ip[1] << 7);
++        ip += 2;
++        if (sign) {
++            lab -= 0x4000;
++        }
++    } else {
++        lab = ip[0];
++        ip += 1;
++        if (sign) {
++            lab -= 0x40;
++        }
++    }
++    // (UNWIND_JUMP's depth byte follows its label, not counted in it.)
++    return (size_t)(ip - ops) + lab == at;
++}
++
++static bool sim_no_line(const mp_raw_code_t *rc, const byte *ops, size_t prev, size_t at) {
++    byte op = ops[at];
++    if (op == MP_BC_POP_EXCEPT_JUMP || op == MP_BC_WITH_CLEANUP || op == MP_BC_END_FINALLY) {
++        return true;
++    }
++    if (op == MP_BC_JUMP || op == MP_BC_POP_TOP) {
++        return sim_jumped(ops, prev, at);
++    }
++    if (op == MP_BC_LOAD_CONST_NONE) {
++        const byte *end = (const byte *)rc->fun_data + rc->fun_data_len;
++        if (ops + at + 2 > end) {
++            return false;
++        }
++        byte next = ops[at + 1];
++        // The return no statement wrote, at the very end of the code (an explicit `return` has it after it).
++        if (next == MP_BC_RETURN_VALUE) {
++            return ops + at + 2 == end;
++        }
++        // A with's or a finally's cleanup, or an `except ... as` name's (None stored in the name),
++        // starts with None. `x = None`, `a.b = None` and `[None, None]` do too, but go on in its line.
++        if (next == MP_BC_LOAD_CONST_NONE && ops + at + 3 <= end) {
++            byte store = ops[at + 2];
++            return store == MP_BC_STORE_NAME || store == MP_BC_STORE_DEREF || store == MP_BC_STORE_GLOBAL
++                   || store == MP_BC_STORE_FAST_N || (store >= MP_BC_STORE_FAST_MULTI && store < MP_BC_STORE_FAST_MULTI + MP_BC_STORE_FAST_MULTI_NUM);
++        }
++        return next == MP_BC_WITH_CLEANUP || mp_prof_bytecode_lineno(rc, at + 1) != mp_prof_bytecode_lineno(rc, at);
++    }
++    return false;
++}
++
+ mp_obj_t mp_prof_instr_tick(mp_code_state_t *code_state, bool is_exception) {
+     // Detect execution recursion
+     assert(!mp_prof_is_executing);
+@@ -280,7 +347,16 @@ mp_obj_t mp_prof_instr_tick(mp_code_state_t *code_state, bool is_exception) {
      const mp_bytecode_prelude_t *prelude = &rc->prelude;
      size_t prev_line_no = args->frame->lineno;
      size_t current_line_no = mp_prof_bytecode_lineno(rc, code_state->ip - prelude->opcodes);
 -    if (prev_line_no != current_line_no) {
 +    // A jump back starts the line again (the next turn of a loop), as in CPython.
 +    size_t at = code_state->ip - prelude->opcodes;
-+    bool back = at < args->frame->lasti;
++    size_t prev = args->frame->lasti;
++    bool back = at < prev;
 +    args->frame->lasti = at;
-+    // No statement starts with a bare jump, a pop or a cleanup: they are a
-+    // loop's or a block's own code (its jump back, its pops at its end), and
-+    // carry the line compiled before them, the last line of its body, where an
-+    // if's branch would otherwise seem to run on into its else.
-+    byte op = *code_state->ip;
-+    bool own = op == MP_BC_JUMP || op == MP_BC_POP_TOP || op == MP_BC_POP_EXCEPT_JUMP
-+        || op == MP_BC_WITH_CLEANUP || op == MP_BC_END_FINALLY;
-+    if ((prev_line_no != current_line_no || back) && !own) {
++    if ((prev_line_no != current_line_no || back) && sim_no_line(rc, prelude->opcodes, prev, at)) {
++        // Code no statement starts with, carrying the line compiled before it:
++        // its line is taken without a line event.
++        args->frame->lineno = current_line_no;
++    } else if (prev_line_no != current_line_no || back) {
          args->frame->lineno = current_line_no;
          args->event = MP_OBJ_NEW_QSTR(MP_QSTR_line);
          top = mp_prof_callback_invoke(callback, args);

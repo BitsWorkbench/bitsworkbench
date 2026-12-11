@@ -274,8 +274,6 @@ export class Engine {
       // A new line of main.py (with `trace`): 1 pauses there.
       line: (n) => {
         if (!live()) return 0
-        // Past main.py's end: code no line wrote (a function's own return at its end; sim/runtime/py.patch).
-        if (n > this._lineCount) return 0
         this.line = n
         if (!this.lineStepPending) return 0
         this.lineStepPending = false
@@ -325,7 +323,6 @@ export class Engine {
     this.stepPending = false
     this.lineStepPending = !!stepFirst
     this.line = null
-    this._lineCount = source.split('\n').length
     this._interrupts = 0
     this._stopAgain = false
     this.replVM = null
