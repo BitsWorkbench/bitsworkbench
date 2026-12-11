@@ -1442,6 +1442,8 @@ kbd {
 /* Over the header (80) and Blockly (70s), which a phone's narrow layout puts under the bubble; under the toasts (200) and the drawer (400). */
 .journey-layer { position: fixed; inset: 0; pointer-events: none; z-index: 150; }
 .journey-layer [hidden] { display: none !important; }
+/* A menu of the blocks area open (coach.js _watchMenus): the bubble makes way. */
+.journey-layer.menu-open .journey-bubble { visibility: hidden; }
 .journey-bubble, .journey-card, .journey-centre { pointer-events: auto; }
 .journey-ring {
   position: absolute; border-radius: 12px;
