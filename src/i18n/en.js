@@ -260,6 +260,9 @@ export default {
   'editor.foldedCode': 'folded code',
   'editor.unfold': 'unfold',
   'editor.to': 'to',
+  // On a touch screen, over the program: a phone's keyboard has no Tab
+  'editor.indent': 'Indent',
+  'editor.outdent': 'Outdent',
   'editor.noBlock': 'No block for this line yet: it becomes a gray Python block.',
   'editor.selectionDeleted': 'Selection deleted',
   'editor.controlCharacter': 'Control character',
