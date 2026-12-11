@@ -141,7 +141,11 @@ export class SimView {
     this._turnedBy = 0
     canvas.addEventListener('keydown', key)
     canvas.addEventListener('keyup', key)
-    canvas.addEventListener('blur', () => { this._releaseAll(); this.rig.held.clear() })
+    canvas.addEventListener('blur', () => {
+      this._releaseAll()
+      this.rig.held.clear()
+      this.keysInUse(false)
+    })
     if (buttons) this._bindPointer(canvas)
     // registered after the keys' and the camera's, but on the host, so a press on a handle comes to it first
     this.handles = hand ? new Handles(this, hand) : null
@@ -184,6 +188,14 @@ export class SimView {
   // What a screen reader names and describes (sim/describe.js).
   get focusEl() {
     return this.renderer.domElement
+  }
+
+  // Whether the student is at the board's keys (CodeX's A and B): from a
+  // key of the board's pressed, or the keyboard handed to the board for a
+  // run, until the board loses the focus. A journey's met step leaves the
+  // focus with them then (journey/coach.js), as it does with someone typing.
+  keysInUse(on) {
+    this.renderer.domElement.toggleAttribute('data-keys-in-use', on)
   }
 
   async loadRoom(id) {
@@ -558,6 +570,7 @@ export class SimView {
     const n = this.buttons.keys[e.key]
     if (n === undefined) return false
     e.preventDefault()
+    if (e.type === 'keydown') this.keysInUse(true)
     if (!(e.type === 'keydown' && e.repeat)) this._press(n, e.type === 'keydown')
     return true
   }

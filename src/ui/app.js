@@ -169,6 +169,8 @@ export class App {
     this.device.sim.addEventListener('line', (e) => this._showLine(e.detail.line))
     // A click on a part of the simulated board, for a mission's `pick` goal.
     this.device.sim.addEventListener('pick', (e) => this.learn.pick(e.detail))
+    // A press of one of its buttons while the program runs, for a mission's `runs` check with `pressed`.
+    this.device.sim.addEventListener('button', (e) => this.learn.pressed(e.detail))
     // Turning the simulator's camera, and opening a palette category: a journey's `orbit` and `palette` events.
     this.device.sim.addEventListener('orbit', () => this.learn.event('orbit'))
     // One of the simulator's own tools shown (CodeX's rotate, light and buttons, its screen alone): the `sim-tool` event.
@@ -271,6 +273,11 @@ export class App {
       }
       // A Step that ran the program to its end has landed too.
       if (state !== State.RUNNING) this._stepLanded()
+      // The run is over once the board is ready again: an error after that (a
+      // line typed at the prompt, the board's own main.py) is not its error.
+      // A moment's grace, for a board whose traceback comes after its prompt.
+      clearTimeout(this._ranEnds)
+      if (state === State.READY && this._ran?.live) this._ranEnds = setTimeout(() => this._ran && (this._ran.live = false), 1000)
       keepPanels({ sim: this.device.simulating })
       this._refreshButtons()
       this._refreshDeviceChip()
@@ -301,6 +308,7 @@ export class App {
         detail: [message, line ? t('error.atLine', { line }) : ''].filter(Boolean).join(' '),
       })
       this._setStatus('error', t('status.programError', { name, message }))
+      this._showError(line)
     })
 
     device.addEventListener('progress', (e) => {
@@ -473,7 +481,11 @@ export class App {
     const { code, blockAt } = textMode
       ? { code: this.workspace.pythonText, blockAt: {} }
       : generateWithLines(this.workspace.workspace, this.workspace.targetId)
-    this._ran = { code, blockAt, text: textMode, importsEnd: importsEnd(code) }
+    // `live` until the run is over (the 'state' listener): its error is shown where it is (_showError).
+    this._ran = { code, blockAt, text: textMode, importsEnd: importsEnd(code), live: true }
+    // The last run's error (_showError) is lit no longer.
+    this.workspace.workspace.highlightBlock?.(null)
+    this.pythonEditor.showLine(null)
     this._runOn = 0
     // a new run clears a Step still pending; Step at rest's own run is one
     this._stepPending = stepFirst
@@ -563,6 +575,23 @@ export class App {
     if (line) this._stepLanded()
   }
 
+  /**
+   * The program stopped with an error at `line` (the program's line that
+   * ran, or null): the terminal opens on its traceback, and the line's block
+   * lights, or in typed Python the line is marked, until the next run.
+   */
+  _showError(line) {
+    if (!this.termOpen && !$('btn-term-toggle').hidden) this._setTermOpen(true)
+    const ran = this._ran
+    if (!ran?.live || !line) return
+    ran.live = false
+    // The Python on show is the program that ran: typed, or the blocks' own.
+    if (this.pythonEditor.value === ran.code) this.pythonEditor.showLine(line, { select: false })
+    const ws = this.workspace.workspace
+    const id = !ran.text && ran.blockAt[line]
+    if (id && ws.getBlockById(id)) ws.highlightBlock(id)
+  }
+
   async _stop() {
     // a Step stopped before it landed is not met
     this._stepPending = false
@@ -591,6 +620,17 @@ export class App {
     } else if (this.device.state === State.READY && !(await this._run({ stepFirst: true }))) {
       this._stepPending = false
     }
+  }
+
+  // A click on Run, Step or Resume hands the keyboard to the simulated board,
+  // so its keys (CodeX's A and B) work at once, not on the button. Pressed
+  // from the keyboard (a click with no detail) the focus stays on the button:
+  // Enter again steps again, and a screen reader stays where it was.
+  _boardFocus(e) {
+    const view = this.device.simulating && this.device.sim.view
+    if (!e.detail || !view) return
+    view.focusEl.focus({ preventScroll: true })
+    if (document.activeElement === view.focusEl) view.keysInUse(true)
   }
 
   _stepLanded() {
@@ -629,10 +669,13 @@ export class App {
       this._togglePopover(conn, connMenu, false)
       this._useSim()
     })
-    $('btn-run').addEventListener('click', () => this._run())
+    $('btn-run').addEventListener('click', (e) => { this._boardFocus(e); this._run() })
     $('btn-stop').addEventListener('click', () => this._stop())
-    $('btn-pause').addEventListener('click', () => this._togglePause())
-    $('btn-step').addEventListener('click', () => this._step())
+    $('btn-pause').addEventListener('click', (e) => {
+      if (this.device.sim.paused) this._boardFocus(e)
+      this._togglePause()
+    })
+    $('btn-step').addEventListener('click', (e) => { this._boardFocus(e); this._step() })
     $('btn-clear-term').addEventListener('click', () => {
       if (this._dataOnly()) this.data.clear()
       else this.terminal.clear()
