@@ -54,6 +54,13 @@ export const CHECK = '$check'
 /** The service allows 300 checks a session in ten minutes; this leaves room. */
 export const CHECKS_A_WINDOW = 280
 const CHECK_WINDOW_MS = 600_000
+/**
+ * Seats float: a seat of a pack is a student on its paid missions now, held
+ * for five minutes after each read of one or check on one. While a paid
+ * mission is on show and the page is visible, it is read again this often
+ * (a 304 that reads nothing) so the student keeps their seat.
+ */
+export const KEEP_SEAT_MS = 120_000
 /** A check the service fails on (not offline, not too many) waits this long before each try again, the last for every try after. */
 const CHECK_RETRY_MS = [5_000, 15_000, 60_000]
 
@@ -93,7 +100,19 @@ export class Classroom extends EventTarget {
       this.flush()
     })
     // The app saves the open file and flushes as the page is hidden; this is the last chance.
-    win.addEventListener?.('pagehide', () => this.flush({ keepalive: true }))
+    win.addEventListener?.('pagehide', () => {
+      this.flush({ keepalive: true })
+      this._giveSeat({ beacon: true })
+    })
+    // The seat: kept again at once when the page is back (a hidden page lets it run out), and taken
+    // again when a page given back on pagehide comes back from the back-forward cache.
+    win.document?.addEventListener?.('visibilitychange', () => this._keepSeat())
+    win.addEventListener?.('pageshow', (e) => e.persisted && this._keepSeat())
+    this._on = null // { pack, mission, token }: the paid mission on show
+    // Joined (or joined again) with a paid mission on show: its seat is taken at once.
+    this.addEventListener('change', () => this._on && !this._on.token && this._keepSeat())
+    this.keepSeatMs = KEEP_SEAT_MS // shorter in tests
+    this._keeping = null
     if (this.joined) this._later(1000)
   }
 
@@ -184,6 +203,8 @@ export class Classroom extends EventTarget {
     if (unsent && !force) return { unsent }
     const { token, key, packs = [] } = this.session
     const shared = this.shared
+    // Signing out gives back the student's seats; nothing more to keep.
+    this.onMission(null, null, { quiet: true })
     this.session = null
     this._packList = null
     this.store?.removeItem(SESSION)
@@ -696,6 +717,57 @@ export class Classroom extends EventTarget {
       if (ended(err)) this._lapse(this.session?.token)
       return false
     }
+  }
+
+  // ------------------------------------------------------------ the seat
+
+  /**
+   * The paid mission the student has on show (`pack`, `mission`), or none:
+   * while there is one, its seat is kept by reading it again every
+   * KEEP_SEAT_MS while the page is visible. Moving off a pack gives its seat
+   * back at once, so the class after this one finds it free; another
+   * mission of the same pack keeps it. `quiet`: give nothing back (signing
+   * out does that).
+   */
+  onMission(pack, mission, { quiet = false } = {}) {
+    const was = this._on
+    const same = !!was && was.pack === pack
+    if (same && was.mission === mission) return
+    if (was && !same && !quiet) this._giveSeat()
+    // `token`: the session that holds the seat, once a read has taken it.
+    this._on = pack && mission ? { pack, mission, token: same ? was.token : null } : null
+    // Another mission of the same pack: the seat and its timer go on as they were.
+    if (same) return
+    clearInterval(this._keeping)
+    this._keeping = this._on ? setInterval(() => this._keepSeat(), this.keepSeatMs) : null
+    // A pack newly on show takes its seat now, not a timer's turn later.
+    if (this._on) this._keepSeat()
+  }
+
+  /** Read the paid mission on show again (a 304), so the student keeps their seat of its pack. */
+  async _keepSeat() {
+    const on = this._on
+    if (!on || !this.joined || !this.scopeOf(on.pack) || this.win.document?.hidden) return
+    const token = this.session.token
+    try {
+      const held = (await this.library.paid(on.pack)).missions.get(on.mission)?.sha
+      if (!held || this.session?.token !== token) return
+      // A file that came (a new release) is the index's to take in, as it is fetched again.
+      await this.client.mission(token, on.pack, on.mission, `"${held}"`)
+      this._used(token)
+      on.token = token
+    } catch (err) {
+      if (ended(err)) this._lapse(token)
+    }
+  }
+
+  /** Give back the seat of the pack on show; as the page goes away, by beacon. */
+  _giveSeat({ beacon = false } = {}) {
+    const on = this._on
+    // Only the seat this session took: a classmate who joined on this tab since keeps theirs.
+    if (!on?.token || on.token !== this.session?.token || !this.joined) return
+    this.client.leave(on.token, on.pack, { beacon }).catch(() => {})
+    on.token = null
   }
 
   // ------------------------------------------------------------ paid goals, judged by the class
