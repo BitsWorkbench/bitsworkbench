@@ -526,9 +526,14 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     check((await page.$$('#toolbox-pane .toolbox-blocks')).length === 0 && (await page.isVisible('#toolbox-pane .toolbox-md pre')), 'in Python, the Display tool shows its examples as Python')
     check(!/\bblocks?\b/i.test(await page.innerText('#toolbox-pane .toolbox-md')), 'and says nothing of blocks')
   }
-  await tap('#toolbox-pane .toolbox-close')
+  // ✕, unless the last mission's finish card sits over it (on a phone): then 🧰 on the mission bar, as a student would.
+  const covered = await page.evaluate(() => {
+    const x = document.querySelector('#toolbox-pane .toolbox-close'), r = x?.getBoundingClientRect()
+    return !r || !x.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+  })
+  await tap(covered ? '#learn-rail .rail-toolbox' : '#toolbox-pane .toolbox-close')
   await pause(300)
-  check(await page.isHidden('#toolbox-pane'), '✕ closes the toolbox')
+  check(await page.isHidden('#toolbox-pane'), `${covered ? '🧰' : '✕'} closes the toolbox`)
 
   // ------------------------------------------------------------- the end of the pack
   await finish(await page.evaluate(() => {
