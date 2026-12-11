@@ -22,6 +22,9 @@ const check = (name, condition, detail = '') => {
 }
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo='
+const svgUrl = (text) => `data:image/svg+xml;base64,${Buffer.from(text).toString('base64')}`
+// A diagram as Fly with Code draws them: its words in <text>, one of which reads like an attribute.
+const DIAGRAM = svgUrl('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 172" role="img" aria-label="A hue wheel"><rect x="0.5" y="0.5" width="299" height="171" rx="10" fill="#f7f8fa"/><text x="20" y="24">hue one = 120</text></svg>')
 
 const objective = (id, more = {}) => ({
   type: 'objective',
@@ -121,7 +124,11 @@ const mistakes = [
   ['a missing field', 'title: missing', (p) => ({ ...p, title: undefined })],
   ['a field not in the format', 'colour: not a field', (p) => ({ ...p, colour: 'red' })],
   ['an unknown board', 'board: should be one of', (p) => ({ ...p, board: 'microbit' })],
-  ['a script in assets', 'assets.x.svg', (p) => ({ ...p, assets: { ...p.assets, 'x.svg': 'data:image/svg+xml;base64,PHN2Zz4=' } })],
+  ['an SVG with a script in assets', 'assets.x.svg: is an SVG with a script', (p) => ({ ...p, assets: { ...p.assets, 'x.svg': svgUrl('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>') } })],
+  ['an SVG with an event handler in assets', 'assets.x.svg: is an SVG with a script', (p) => ({ ...p, assets: { ...p.assets, 'x.svg': svgUrl('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>') } })],
+  ['an SVG with HTML in it', 'assets.x.svg: is an SVG with a script', (p) => ({ ...p, assets: { ...p.assets, 'x.svg': svgUrl('<svg><foreignObject><div>hi</div></foreignObject></svg>') } })],
+  ['an SVG URL that holds no SVG', 'assets.x.svg: is not an SVG picture', (p) => ({ ...p, assets: { ...p.assets, 'x.svg': svgUrl('<html></html>') } })],
+  ['an image of a kind the format does not take', 'should be a data: URL of a PNG, JPEG, GIF, WebP or SVG image', (p) => ({ ...p, assets: { ...p.assets, 'x.bmp': 'data:image/bmp;base64,Qk0=' } })],
   ['an image not in assets', 'no image gone.png', (p) => ({ ...p, avatar: 'gone.png' })],
   ['an id used twice', 'id T_A_1 is also at missions[0].flow[0]', (p) => (p.missions[1].flow.push(objective('T_A_1')), p)],
   ['starter code that does not parse', 'flow[0].code: Python does not parse at line 3', (p) => ((p.missions[0].flow[0].code = 'from botcore import *\n\nleds.user(\n'), p)],
@@ -215,6 +222,17 @@ console.log('A pack in two files')
   const both = joinRest(readPack(JSON.stringify(sampler)), readRest(JSON.stringify(own)))
   check('joined, the pack has both parts\' images', both.assets['motor.gif'] === GIF && both.assets['leds.png'] === PNG)
   check('a rest\'s images are checked', has(problemsOf({ ...rest, assets: { 'x.svg': 'data:image/svg+xml;base64,AA==' } }, readRest), 'assets'))
+}
+{
+  const p = good()
+  p.assets['hue.svg'] = DIAGRAM
+  p.missions[0].flow[0].instructions += '\n![A hue wheel](hue.svg)'
+  check('an SVG diagram reads as a picture', problemsOf(p).length === 0, JSON.stringify(problemsOf(p)))
+  const html = renderMarkdown('![A hue wheel](hue.svg)', { mode: 'blocks', assets: { 'hue.svg': DIAGRAM } })
+  const started = Date.now()
+  problemsOf({ ...good(), assets: { 'x.svg': svgUrl('<svg>' + '<'.repeat(100000)) } })
+  check('a hostile SVG of many < is checked at once, not over seconds', Date.now() - started < 500, `${Date.now() - started} ms`)
+  check('and is shown as an image, never as the SVG itself', html === `<p><img src="${DIAGRAM}" alt="A hue wheel"></p>\n`, html)
 }
 
 console.log('The packs that come with the app')
@@ -320,7 +338,9 @@ console.log('A palette: libraries, drawers, only')
 }
 {
   const old = { ...good(), format: 1 }
-  check('format 2 is this build\'s', FORMAT === 2)
+  check('format 3 is this build\'s', FORMAT === 3)
+  check('an SVG picture needs format 3: a pack that says 2 is told so', has(problemsOf({ ...good(), format: 2, assets: { ...good().assets, 'hue.svg': DIAGRAM } }), 'assets.hue.svg: an SVG picture needs format 3 or later (the pack says 2)'))
+  check('a format 2 pack of PNGs still reads', problemsOf({ ...good(), format: 2 }).length === 0)
   check('a format 1 pack with no palette still reads', problemsOf(old).length === 0, JSON.stringify(problemsOf(old)))
   check('a palette needs format 2: a pack that says 1 is told so', has(problemsOf({ ...old, palette: { libraries: ['random'] } }), 'palette: needs format 2 or later (the pack says 1)'))
   const objective1 = { ...old, missions: [{ ...old.missions[0], flow: [{ ...old.missions[0].flow[0], palette: { libraries: ['random'] } }] }] }

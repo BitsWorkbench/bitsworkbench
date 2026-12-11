@@ -13,11 +13,12 @@ import { judgedThere } from './checks.js'
 /**
  * The newest format this build reads. A pack says the format it is written
  * in, and a pack in a newer one is refused with "needs a newer" by builds
- * before it, rather than with a field they do not know. 2 added `palette`.
+ * before it, rather than with a field they do not know. 2 added `palette`,
+ * 3 SVG pictures in `assets`.
  */
-export const FORMAT = 2
+export const FORMAT = 3
 /** The format each later field needs, for a pack that says an older one. */
-const SINCE = { palette: 2 }
+const SINCE = { palette: 2, svg: 3 }
 export const BOARDS = ['codebot', 'codex', 'codeair']
 export const SECTIONS = ['Blocks', 'Python', 'Concept', 'Caution', 'Peek', 'Remix', 'Run', 'Debug', 'Touch', 'ConsoleData', 'CheckTheTrek']
 export const EVENTS = ['edited', 'file-created', 'trek-used', 'stepped', 'switched', 'orbit', 'palette']
@@ -180,7 +181,27 @@ function parse(text) {
 }
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
-const IMAGE = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/
+const IMAGE = /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*$/
+// A pack's pictures are only ever shown as <img>, where an SVG's scripts never
+// run and it loads nothing from elsewhere. Even so an SVG that carries a
+// script or an event handler is refused, so a pack that does is caught here
+// rather than trusted to that one rule everywhere it is shown.
+// Within one tag only ([^<>]): a scan from each `<` stops at the next one, so
+// an SVG of many `<` and no `>` is checked in linear time, not quadratic.
+const SVG_ACTIVE = /<script|<foreignObject|<[^<>]*\son[a-z]+\s*=|<[^<>]*href\s*=\s*["']?\s*javascript:/i
+
+function svgProblem(url) {
+  if (!url.startsWith('data:image/svg+xml;')) return null
+  let text
+  try {
+    text = atob(url.slice(url.indexOf(',') + 1))
+  } catch {
+    return 'is not base64 an SVG can be read from'
+  }
+  if (!/<svg[\s>/]/.test(text)) return 'is not an SVG picture (an <svg> element, written in UTF-8)'
+  if (SVG_ACTIVE.test(text)) return 'is an SVG with a script, an event handler or embedded HTML, which a pack may not carry'
+  return null
+}
 
 class Checker {
   /**
@@ -305,7 +326,14 @@ class Checker {
   assets(v, at) {
     if (!isObject(v)) return this.problem(at, 'should be an object of images by name')
     for (const [name, url] of Object.entries(v)) {
-      if (typeof url !== 'string' || !IMAGE.test(url)) this.problem(`${at}.${name}`, 'should be a data: URL of a PNG, JPEG, GIF or WebP image')
+      if (typeof url !== 'string' || !IMAGE.test(url)) this.problem(`${at}.${name}`, 'should be a data: URL of a PNG, JPEG, GIF, WebP or SVG image')
+      else {
+        const svg = svgProblem(url)
+        if (svg) this.problem(`${at}.${name}`, svg)
+        else if (url.startsWith('data:image/svg+xml;') && Number.isInteger(this.version) && this.version < SINCE.svg) {
+          this.problem(`${at}.${name}`, `an SVG picture needs format ${SINCE.svg} or later (the pack says ${this.version})`)
+        }
+      }
     }
   }
 
