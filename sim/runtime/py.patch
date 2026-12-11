@@ -171,10 +171,10 @@ index 0523a1806..dd667a038 100644
          args->event = MP_OBJ_NEW_QSTR(MP_QSTR_line);
          top = mp_prof_callback_invoke(callback, args);
 diff --git a/py/vm.c b/py/vm.c
-index ed0ddd693..b02a20054 100644
+index ed0ddd693..1ed9d26d1 100644
 --- a/py/vm.c
 +++ b/py/vm.c
-@@ -36,6 +36,31 @@
+@@ -36,6 +36,34 @@
  #include "py/bc0.h"
  #include "py/profile.h"
  
@@ -185,8 +185,9 @@ index ed0ddd693..b02a20054 100644
 +// round, and simulated time is charged by the branch (MICROPY_VM_HOOK_LOOP):
 +// so a conditional jump not taken is free when its target follows the jump
 +// back to or before it, which is a loop's test at its top. ip is just after
-+// its label, and slab is the label.
-+static bool sim_loop_stays(const byte *ip, size_t slab) {
++// its label, slab is the label, and code the start of the function's bytecode
++// (the jump back must land in it).
++static bool sim_loop_stays(const byte *code, const byte *ip, size_t slab) {
 +    if ((mp_int_t)slab <= 0) {
 +        return false;
 +    }
@@ -199,31 +200,33 @@ index ed0ddd693..b02a20054 100644
 +    } else {
 +        return false;
 +    }
-+    return back < 0 && t + back < ip;
++    // where the jump back lands, from ip: at or before the conditional, within the code
++    mp_int_t land = (mp_int_t)slab + back;
++    return land <= -2 && -land <= ip - code;
 +}
 +#endif
 +
  // *FORMAT-OFF*
  
  #if 0
-@@ -580,6 +605,11 @@ dispatch_loop:
+@@ -580,6 +608,11 @@ dispatch_loop:
                      if (mp_obj_is_true(POP())) {
                          ip += slab;
                      }
 +                    #if MICROPY_SIM
-+                    else if (sim_loop_stays(ip, slab)) {
++                    else if (sim_loop_stays(code_state->fun_bc->bytecode, ip, slab)) {
 +                        DISPATCH();
 +                    }
 +                    #endif
                      DISPATCH_WITH_PEND_EXC_CHECK();
                  }
  
-@@ -588,6 +618,11 @@ dispatch_loop:
+@@ -588,6 +621,11 @@ dispatch_loop:
                      if (!mp_obj_is_true(POP())) {
                          ip += slab;
                      }
 +                    #if MICROPY_SIM
-+                    else if (sim_loop_stays(ip, slab)) {
++                    else if (sim_loop_stays(code_state->fun_bc->bytecode, ip, slab)) {
 +                        DISPATCH();
 +                    }
 +                    #endif
