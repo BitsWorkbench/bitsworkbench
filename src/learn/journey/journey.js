@@ -66,7 +66,8 @@ export class Journey extends EventTarget {
    * null: an opening, a question, the finish); the mission controller is in
    * charge of the screen while a step is up.
    * Fires `finished` when the student leaves the finish card, `exit` when they
-   * stop, and `place` whenever the step on show changes.
+   * stop, `place` whenever the step on show changes, and `chapter` (its
+   * index) when that step is in another chapter than the last one shown.
    * `judge(pack, body)`: for a paid mission's step (`"do": { "server": 0 }`,
    * or a question that says `"correct": "server"`), send the class what the
    * student did or picked (classroom.js `judge`); its answer comes back
@@ -102,6 +103,7 @@ export class Journey extends EventTarget {
     this.item = item
     this.mode = mode
     this.paused = false
+    this._shownChapter = null
     this.coach = new Coach({ md: (text) => this.md(text, this.mode) })
     this.coach.addEventListener('action', (e) => this._action(e.detail))
     this.steps = stepsIn(item, mode)
@@ -229,6 +231,11 @@ export class Journey extends EventTarget {
     const s = this.steps[i]
     if (!s) return this._finish()
     this.dispatchEvent(new CustomEvent('place'))
+    // Into another chapter (or the journey's first): a program held paused from before is not this chapter's.
+    if (s.chapter !== this._shownChapter) {
+      this._shownChapter = s.chapter
+      this.dispatchEvent(new CustomEvent('chapter', { detail: s.chapter }))
+    }
     // What the step points at, on screen first: the controller, not the student, has the screen now.
     this.stage?.(s.ask ? null : s)
     if (!s.ask) this.places.reveal?.(s.point)
