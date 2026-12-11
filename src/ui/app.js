@@ -465,7 +465,7 @@ export class App {
     const { code, blockAt } = textMode
       ? { code: this.workspace.pythonText, blockAt: {} }
       : generateWithLines(this.workspace.workspace, this.workspace.targetId)
-    this._ran = { code, blockAt, text: textMode }
+    this._ran = { code, blockAt, text: textMode, importsEnd: importsEnd(code) }
     this._runOn = 0
     // a new run clears a Step still pending; Step at rest's own run is one
     this._stepPending = stepFirst
@@ -533,12 +533,14 @@ export class App {
   // A program from blocks is stepped by block: a line no block made (the
   // import, a forever loop's own line) runs on to the next, so a step stops
   // on a block, as the status line's "Paused at line" and the lit block
-  // agree. A loop with no block in it (an empty forever) would run on without
+  // agree. Typed Python is stepped by line, but its opening imports run on
+  // too: stepping an import shows nothing. A loop with no block in it (an empty forever) would run on without
   // end: after RUN_ON lines in a row it stays paused where it is.
   _showLine(line) {
     const ws = this.workspace.workspace
     const ran = this._ran
-    if (line && ran && !ran.text && !ran.blockAt[line] && ran.blockAt.some(Boolean) && (this._runOn ?? 0) < RUN_ON) {
+    const plumbing = ran && (ran.text ? line <= ran.importsEnd : !ran.blockAt[line] && ran.blockAt.some(Boolean))
+    if (line && plumbing && (this._runOn ?? 0) < RUN_ON) {
       this._runOn = (this._runOn ?? 0) + 1
       this.device.sim.stepLine()
       return
@@ -3040,3 +3042,19 @@ function friendlyErrorTitle(name) {
   return KNOWN_ERRORS.includes(name) ? t(`pyerr.${name}`) : t('pyerr.other', { name })
 }
 
+/**
+ * The last line of a program's opening imports (with the blank lines and
+ * comments among them), 0 for none, or none with code after them.
+ */
+export function importsEnd(code) {
+  let end = 0, open = 0
+  const lines = code.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const text = lines[i].trim()
+    if (open > 0 || /^(import|from)\s/.test(text)) {
+      open = Math.max(0, open + (text.match(/\(/g)?.length ?? 0) - (text.match(/\)/g)?.length ?? 0))
+      end = i + 1
+    } else if (text && !text.startsWith('#')) return end
+  }
+  return 0
+}

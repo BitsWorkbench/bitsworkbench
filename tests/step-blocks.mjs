@@ -1,7 +1,8 @@
 /**
- * Stepping a program made of blocks, in the simulator: it pauses on blocks,
- * never on a line no block made (the import), and a journey's `stepped` is
- * met once a Step has landed, not at the press. Run it after `npm run build`.
+ * Stepping a program in the simulator: one made of blocks pauses on blocks,
+ * never on a line no block made (the import); typed Python starts past its
+ * imports; and a journey's `stepped` is met once a Step has landed, not at
+ * the press. Run it after `npm run build`.
  */
 import { spawn } from 'node:child_process'
 import { chromium } from 'playwright'
@@ -72,34 +73,53 @@ await page.evaluate(() => {
     if (name === 'stepped') window.__stepped.push(window.__shown())
     return event(name, ...rest)
   }
-  // Run starts the program paused at its first line, as Step at rest does.
-  const run = app.device.run.bind(app.device)
-  app.device.run = (code, opts) => run(code, { ...opts, stepFirst: true })
 })
-await page.click('#btn-run')
-await page.waitForFunction(() => window.openCodeBot.device.sim.paused && window.__line, null, { timeout: 15000 })
-// paused on a block, given the time the import takes (else as it was, after a while)
-await page.waitForFunction(() => window.__shown().lit.length, null, { timeout: 8000 }).catch(() => {})
-const first = await page.evaluate(() => window.__shown())
-if (first.lit.join() !== '0' || first.pixel0 !== '[0,0,0]') {
-  problems.push(`started paused, not on the first block (red) with pixel 0 still off: ${JSON.stringify(first)}`)
-} else console.log(`step-blocks: started paused on the first block (line ${first.line}), pixel 0 off`)
+
+// Step at rest: the program starts paused, on its first block (the import
+// runs on), and the journey hears the step once it is there.
+await page.click('#btn-step')
+await page.waitForFunction(() => window.__stepped.length > 0, null, { timeout: 15000 }).catch(() => {})
+const first = await page.evaluate(() => window.__stepped[0] ?? window.__shown())
+if (!first.paused || first.lit.join() !== '0' || first.pixel0 !== '[0,0,0]') {
+  problems.push(`Step at rest: not met paused on the first block (red) with pixel 0 still off: ${JSON.stringify(first)}`)
+} else console.log(`step-blocks: Step at rest met paused on the first block (line ${first.line}), pixel 0 off`)
 
 // Each Step: met once landed, on the next block, with the color just run there to see.
-for (let i = 0; i < 4; i++) {
+for (let i = 1; i <= 4; i++) {
   await page.click('#btn-step')
   await page.waitForFunction((n) => window.__stepped.length > n, i, { timeout: 10000 }).catch(() => {})
   const s = await page.evaluate((n) => window.__stepped[n] ?? null, i)
   if (!s) { problems.push(`Step ${i + 1}: never met`); break }
-  if (i < 3) {
-    if (!s.paused || s.lit.join() !== String(i + 1) || s.pixel0 === '[0,0,0]') {
-      problems.push(`Step ${i + 1}: met before it landed on block ${i + 2} with a color shown: ${JSON.stringify(s)}`)
+  if (i < 4) {
+    if (!s.paused || s.lit.join() !== String(i) || s.pixel0 === '[0,0,0]') {
+      problems.push(`Step ${i + 1}: met before it landed on block ${i + 1} with a color shown: ${JSON.stringify(s)}`)
     }
   } else if (s.state === 'running') {
     problems.push(`the last Step: met before the program was over: ${JSON.stringify(s)}`)
   }
 }
 if (!problems.length) console.log('step-blocks: each Step met once it landed on the next block, and the last once the program was over')
+
+// Typed Python steps by line, but from rest it starts after the imports:
+// stepping an import shows nothing.
+await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 15000 })
+await page.click('#btn-view')
+await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'text', null, { timeout: 15000 })
+await page.evaluate(() => {
+  window.openCodeBot.pythonEditor.value = '# Light Show\nfrom codex import *\n\nimport time\npixels.set(0, RED)\npixels.set(0, GREEN)\n'
+  window.__stepped = []
+})
+await page.click('#btn-step')
+await page.waitForFunction(() => window.__stepped.length > 0, null, { timeout: 15000 }).catch(() => {})
+const typed = await page.evaluate(() => ({ ...(window.__stepped[0] ?? window.__shown()), marked: window.openCodeBot.pythonEditor.selectedText }))
+if (!typed.paused || typed.line !== 5 || typed.pixel0 !== '[0,0,0]') {
+  problems.push(`typed Python, Step at rest: not met paused at line 5, the first after the imports: ${JSON.stringify(typed)}`)
+} else console.log(`step-blocks: typed Python, Step at rest paused at line 5 (${typed.marked}), past the imports`)
+await page.click('#btn-step')
+await page.waitForFunction(() => window.__stepped.length > 1, null, { timeout: 10000 }).catch(() => {})
+const red = await page.evaluate(() => window.__stepped[1] ?? null)
+if (!red || red.line !== 6 || red.pixel0 === '[0,0,0]') problems.push(`typed Python, the next Step: not met at line 6 with red shown: ${JSON.stringify(red)}`)
+await page.evaluate(() => window.openCodeBot.device.stop())
 
 await browser.close()
 if (problems.length) {
