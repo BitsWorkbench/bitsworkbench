@@ -259,6 +259,8 @@ export class App {
         this._usbOn = state !== State.OFFLINE
         if (was && !this._usbOn && !this._leavingSim) this._ensureConnection()
       }
+      // A Step that ran the program to its end has landed too.
+      if (state !== State.RUNNING) this._stepLanded()
       keepPanels({ sim: this.device.simulating })
       this._refreshButtons()
       this._refreshDeviceChip()
@@ -522,14 +524,23 @@ export class App {
 
   // Mark the line a paused program is at (null: none): typed Python's line in
   // the editor, while it still holds the program that runs; else on its block.
+  // A program from blocks is stepped by block: a line no block made (the
+  // import, a blank between) runs on to the next, so a step always stops on
+  // a block, as the status line's "Paused at line" and the lit block agree.
   _showLine(line) {
     const ws = this.workspace.workspace
-    const id = line && this._ran?.blockAt[line]
-    ws.highlightBlock?.(id && ws.getBlockById(id) ? id : null)
-    if (this._ran?.text) {
-      const editor = this.pythonEditor
-      editor.showLine(line && editor.value === this._ran.code ? line : null)
+    const ran = this._ran
+    if (line && ran && !ran.text && !ran.blockAt[line] && ran.blockAt.some(Boolean)) {
+      this.device.sim.stepLine()
+      return
     }
+    const id = line && ran?.blockAt[line]
+    ws.highlightBlock?.(id && ws.getBlockById(id) ? id : null)
+    if (ran?.text) {
+      const editor = this.pythonEditor
+      editor.showLine(line && editor.value === ran.code ? line : null)
+    }
+    if (line) this._stepLanded()
   }
 
   async _stop() {
@@ -545,11 +556,20 @@ export class App {
     else sim.pause()
   }
 
+  // A journey's `stepped` is met once the step has landed (paused on the
+  // next block or line, or the program over), not at the press: a step that
+  // says "press Step, then look" is met with the change there to see.
   _step() {
     if (this.device.simulating && this.device.state === State.RUNNING) {
+      this._stepPending = true
       this.device.sim.stepLine()
-      this.learn.event('stepped')
     }
+  }
+
+  _stepLanded() {
+    if (!this._stepPending) return
+    this._stepPending = false
+    this.learn.event('stepped')
   }
 
   // ------------------------------------------------------------ chrome
