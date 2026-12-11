@@ -58,6 +58,7 @@ const SUITE = [
   ['help', 11],
   ['learn-journey', 187],
   ['learn-guided', 63],
+  ['journey-compare', 60],
   ['journey-card', 60],
   ['learn-demo', 243],
   ['round-trip', 7],
@@ -72,6 +73,7 @@ const SUITE = [
   ['coming-soon', 50],
   ['coding-with-codex', 300],
   ['sim-ui', 492],
+  ['sim-step-draw', 60],
   ['sim-browser', 4],
   ['data-panel', 33],
 ]
