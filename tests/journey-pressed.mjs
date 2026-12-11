@@ -110,6 +110,9 @@ check(await met(), 'a run with BTN 1 pressed meets it')
 await browser.close()
 if (problems.length) {
   console.log(`\njourney-pressed: ${problems.length} problem(s)`)
+  for (const p of problems) console.log(`  - ${p}`)
   process.exit(1)
 }
 console.log('\njourney-pressed: all good')
+// Its preview server is a child of this process: exiting stops it (the 'exit' handler above).
+process.exit(0)
