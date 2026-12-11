@@ -680,6 +680,7 @@ export default {
   'journey.hint': "Pista",
   'journey.skip': "Saltar",
   'journey.done': "Hecho",
+  'journey.readMore': "Leer más",
   'journey.next': "Siguiente ›",
   'journey.wrong': "Casi. Inténtalo otra vez.",
   'journey.more': "¡Bien! Hay más de una respuesta correcta. Encuentra las otras.",
@@ -688,7 +689,7 @@ export default {
   'journey.panTip': "✋ Consejo: arrastra un espacio vacío del área de bloques para mover todos tus bloques (con un dedo en una pantalla táctil). Pulsa − para plegar esta guía.",
   'journey.begin': "¡Vamos!",
   'journey.finished': "¡Misión cumplida!",
-  'journey.cheers': `¡Lo lograste! Tu robot, tus reglas.
+  'journey.cheers': `¡Lo lograste! Tu {board}, tus reglas.
 ¡Mírate! Tu código hizo que eso pasara.
 ¡Bum! Código real, resultados reales.
 Eso fue todo obra tuya. ¡Imagina lo que harás después!

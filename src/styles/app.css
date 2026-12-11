@@ -1505,6 +1505,10 @@ kbd {
 .journey-bubble.good .journey-n { color: var(--green-strong); }
 .journey-say p { margin: 0 0 0.4em; }
 .journey-say p:last-child { margin-bottom: 0; }
+.journey-read-cheer { margin-top: 0.4em; font-weight: 600; }
+.journey-more-read { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); font-size: 14px; }
+.journey-more-read summary { cursor: pointer; font-weight: 700; text-decoration: underline; min-height: 32px; }
+.journey-more-read[open] summary { margin-bottom: 4px; }
 .journey-row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 8px; }
 .journey-before { color: var(--green-deep); font-weight: 700; font-size: 14px; margin-left: auto; }
 .journey-link { text-decoration: underline; font-weight: 700; padding: 6px 2px; min-height: 32px; }

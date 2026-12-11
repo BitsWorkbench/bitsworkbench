@@ -704,6 +704,7 @@ export default {
   'journey.hint': "Hint",
   'journey.skip': "Skip",
   'journey.done': "Done",
+  'journey.readMore': "Read more",
   'journey.next': "Next ›",
   'journey.wrong': "Not quite. Try again.",
   'journey.more': "Right! There's more than one right answer. Find the others.",
@@ -713,7 +714,7 @@ export default {
   'journey.begin': "Let's go",
   'journey.finished': "Mission complete!",
   // One line, picked at random, under Mission complete! A line each; keep them short and loud.
-  'journey.cheers': `Nailed it! Your robot, your rules.
+  'journey.cheers': `Nailed it! Your {board}, your rules.
 Look at you go! Your code made that happen.
 Boom! Real code, real results.
 That was all you. Imagine what you'll make next!

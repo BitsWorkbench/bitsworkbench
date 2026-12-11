@@ -9,6 +9,7 @@
  * the student switches back.
  */
 import { t } from '../../i18n/index.js'
+import { getTarget } from '../../device/targets.js'
 import { esc } from '../esc.js'
 import { Coach } from './coach.js'
 
@@ -153,6 +154,7 @@ export class Journey extends EventTarget {
       this.paused = true
       this.watcher.stop()
       this.effects?.clear()
+      this.coach.card(null)
       const other = t(mode === 'python' ? 'journey.modeBlocks' : 'journey.modePython')
       this.coach.centre(`<h2 tabindex="-1">${esc(t('journey.pausedTitle'))}</h2><p>${esc(t('journey.paused', { mode: other }))}</p>
         <div class="journey-row"><button type="button" class="btn btn-small" data-journey="switch-back">${esc(t('journey.switchBack', { mode: other }))}</button>
@@ -218,9 +220,14 @@ export class Journey extends EventTarget {
     // And where its block goes, so the student can reach it (on a phone the categories can cover it).
     if (!s.ask && s.to) this.places.reveal?.(s.to)
     this._strip()
+    // Its card shows with the bubble (a picture is often the help the step needs), all but
+    // a compare on a step to do, which shows the program the student made once it is met.
+    if (s.show && (!s.do || s.show.card !== 'compare')) this.coach.card(this._card(s.show), this.side().terminal)
     if (s.ask) return this._ask()
     this.coach.step({ ...this._view(s), tip: this._panTip(s), fresh })
-    if (fresh) this.coach.announce(`${t('journey.stepOf', { n: i + 1, m: this.steps.length })}. ${this._plain(s.say)}`)
+    // A step to read plays its effects with it: there is nothing to meet first.
+    if (!s.do) this.effects?.met?.(s)
+    if (fresh) this.coach.announce(`${t('journey.stepOf', { n: i + 1, m: this.steps.length })}. ${this._plain(s.say)}${!s.do && s.cheer ? ` ${this._plain(s.cheer)}` : ''}`)
     // A block in a category: open it, so the ring lands on the block itself.
     // (Not in Python: its palette's cards cover the code a step may ask to click first; the ring is on the category instead.)
     if (s.palette && !this.places.resolve(s.point) && !this.places.python?.()) this.places.openPalette(s.palette)
@@ -263,7 +270,8 @@ export class Journey extends EventTarget {
       doneBefore: this.done.has(s.id),
       index: this.index,
       count: this.steps.length,
-      html: this.md(s.say, this.mode),
+      // A step to read has its cheer with it (no meeting to wait for), and any step its `more`, folded.
+      html: this.md(s.say, this.mode) + (!s.do && s.cheer ? `<div class="journey-read-cheer">${this.md(s.cheer, this.mode)}</div>` : '') + this._more(s),
       locate: () => this._locate(s),
       also: () => (s.also ?? []).map((p) => this.places.resolve(p)?.box).filter(Boolean),
       avoid: () => this._keepClear(s),
@@ -357,7 +365,7 @@ export class Journey extends EventTarget {
     this.coach.ask({
       index: this.index,
       count: this.steps.length,
-      html: this.md(s.ask, this.mode),
+      html: this.md(s.ask, this.mode) + this._more(s),
       answers: s.answers.map((a, i) => ({ ...a, correct: paid ? this.right.get(i) : !!a.correct, html: this.md(a.a, this.mode) })),
       solved: paid ? this.done.has(s.id) : undefined,
       picked: this.picked,
@@ -375,10 +383,15 @@ export class Journey extends EventTarget {
     // A step that only opens the way to the next: on to it, no Next to press.
     if (s.onward && this.index + 1 < this.steps.length) return this._action({ action: 'next' })
     this._strip()
-    this.coach.met({ html: s.cheer && this.md(s.cheer, this.mode) })
+    this.coach.met({ html: (s.cheer ? this.md(s.cheer, this.mode) : '') + this._more(s) })
     this.coach.announce(`${t('journey.done')}. ${this._plain(s.cheer || '')}`)
     this.effects?.met?.(s)
     if (s.show) this.coach.card(this._card(s.show), this.side().terminal)
+  }
+
+  /** A step's `more`: Markdown to read, folded until the student opens it. */
+  _more(s) {
+    return s.more ? `<details class="journey-more-read"><summary>${esc(t('journey.readMore'))}</summary>${this.md(s.more, this.mode)}</details>` : ''
   }
 
   _card(show) {
@@ -396,7 +409,9 @@ export class Journey extends EventTarget {
     this.stage?.(null)
     this.dispatchEvent(new CustomEvent('place'))
     this._strip()
-    const cheers = t('journey.cheers').split('\n')
+    // A line naming the board ({board}) is left out for a pack with none.
+    const board = getTarget(this.item.board || this.pack.board)?.name
+    const cheers = t('journey.cheers', { board }).split('\n').filter((c) => board || !c.includes('{board}'))
     const cheer = cheers[Math.floor(Math.random() * cheers.length)]
     this.coach.centre(`<h2 tabindex="-1">🎉 ${esc(t('journey.finished'))}</h2><p class="journey-cheer"><strong>${esc(cheer)}</strong></p>${this.md(this.item.complete || '', this.mode)}
       <div class="journey-row"><button type="button" class="btn" data-journey="finish">${esc(t('journey.next'))}</button></div>`, () => this.side().sim)
