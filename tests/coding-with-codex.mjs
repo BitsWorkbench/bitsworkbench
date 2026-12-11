@@ -352,7 +352,17 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
           const fb = from.block
           const grip = { x: from.box.x + Math.min(12, from.box.w / 4), y: from.box.y + Math.min(14, from.box.h / 2) }
           const own = screen(fb.workspace, fb.outputConnection || fb.previousConnection)
-          const drop = screen(ws, target)
+          let drop = screen(ws, target)
+          // WORKAROUND, as in plan(): out when blocksArea() allows for the open flyout (core-gaps).
+          const flyout = ws.getFlyout?.()
+          const right = flyout?.isVisible?.() && ws.getInjectionDiv().getBoundingClientRect().left + (ws.getToolbox?.()?.getWidth?.() ?? 0) + flyout.getWidth()
+          if (right && drop.x < right + 24) {
+            const dx = right + 60 - drop.x
+            const x0 = ws.scrollX
+            ws.scroll(x0 + dx, ws.scrollY)
+            drop = screen(ws, target)
+            if (drop.x < right + 24) { ws.scroll(x0 - dx, ws.scrollY); drop = screen(ws, target) }
+          }
           return { grip, hand: { x: drop.x + grip.x - own.x, y: drop.y + grip.y - own.y } }
         }, { palette, item, input })
         for (const [palette, item, input] of [['sensors', 'buttons.was_pressed(...)', 'IF0'], ['loops', 'break', 'DO0']]) {
