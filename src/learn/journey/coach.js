@@ -231,7 +231,14 @@ export class Coach extends EventTarget {
     const w = Math.min(360, innerWidth - 24)
     c.style.width = `${w}px`
     c.style.left = `${Math.max(12, Math.min(over ? over.x + over.w / 2 - w / 2 : innerWidth / 2 - w / 2, innerWidth - w - 12))}px`
-    c.style.top = `${over ? over.y + Math.min(48, over.h / 6) : 80}px`
+    // Never taller than the window, and moved up as far as it must be, so its
+    // buttons are always on screen; what does not fit scrolls inside it.
+    c.style.maxHeight = `${Math.max(120, innerHeight - 24)}px`
+    const want = over ? over.y + Math.min(48, over.h / 6) : 80
+    const place = () => { c.style.top = `${Math.max(12, Math.min(want, innerHeight - c.offsetHeight - 12))}px` }
+    place()
+    // A picture makes the card taller once it has loaded: place it again then.
+    for (const img of c.querySelectorAll('img')) if (!img.complete) img.addEventListener('load', place, { once: true })
     clearInterval(this.timer)
     if (focus) (c.querySelector('h2') || c.querySelector('button'))?.focus({ preventScroll: true })
   }

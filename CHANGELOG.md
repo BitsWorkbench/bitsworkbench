@@ -7,6 +7,10 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A mission's opening and finishing cards always fit the window: a tall
+  picture is shown smaller, and what does not fit scrolls inside the card, so
+  its button is always on screen (a portrait picture had pushed Next off a
+  Chromebook's screen).
 - A CodeBot on USB connects cleanly again. Connecting stopped the robot's own
   program and then turned its motors off with a line its fresh prompt did not
   understand, which raised an error, which turned the motors off again, over
