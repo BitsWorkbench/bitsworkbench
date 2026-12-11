@@ -5,6 +5,7 @@
  * question opened eight times:
  *
  *   - every answer is there, once, in a new order each time it opens;
+ *   - switching to Python and back keeps the order;
  *   - a wrong pick keeps the order and is marked on its own answer;
  *   - the right answer, wherever it is, solves it.
  *
@@ -77,6 +78,15 @@ check(orders.some((o) => o !== ANSWERS.join(',')), `the answers are shuffled (${
 check(new Set(orders).size > 1, `in a new order each time the question opens (${new Set(orders).size} orders in 8)`)
 
 const answer = (text) => page.locator('.journey-answers button').filter({ hasText: new RegExp(`^\\s*${text}\\s*$`) })
+
+// Switching to Python and back draws the question again, in the same order.
+const order = () => page.$$eval('.journey-answers button', (bs) => bs.map((b) => b.textContent.trim()).join(','))
+const kept = await order()
+await page.click('#btn-view')
+await page.waitForTimeout(500)
+await page.click('.journey-centre [data-journey="switch-back"]')
+await page.waitForTimeout(600)
+check((await order()) === kept, `back from Python, the order is as it was (${kept} / ${await order()})`)
 
 // A wrong pick keeps the order; the right one, wherever it is, is right.
 const before = (await page.$$eval('.journey-answers button', (bs) => bs.map((b) => b.textContent.trim()))).join(',')
