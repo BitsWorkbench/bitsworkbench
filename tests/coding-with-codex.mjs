@@ -23,6 +23,11 @@
  * from tests/fixtures/coding-with-codex-programs.json: the blocks dragged, the
  * buttons pressed and the parts clicked are still done for real.
  *
+ * The six missions are two parts, for CI's time limit: this file plays
+ * missions 1 to 3, and tests/coding-with-codex-later.mjs missions 4 to 6,
+ * from mission 4's opening card. OCB_MISSIONS=all plays all six, or a list of
+ * ids plays those, from the first named.
+ *
  * OCB_SHOTS=<dir> keeps a picture of every step. Run after `npm run build`.
  */
 import { spawn } from 'node:child_process'
@@ -59,9 +64,13 @@ const SIZES = [
 ].filter(([size]) => !process.env.OCB_SIZES || size.includes(process.env.OCB_SIZES))
 const MODES = ['blocks', 'python'].filter((m) => !process.env.OCB_MODES || process.env.OCB_MODES.includes(m))
 
-/** The missions played, by id, in order. */
-const MISSIONS = ['LCX_Welcome', 'LCX_WelcomeToCodeX', 'LCX_LightShow', 'LCX_DisplayGames', 'LCX_MicroMusician', 'LCX_Heartbeat']
-  .filter((m) => !process.env.OCB_MISSIONS || process.env.OCB_MISSIONS.split(',').includes(m))
+/** The pack's missions, and the ones played, by id, in order. */
+const ALL = ['LCX_Welcome', 'LCX_WelcomeToCodeX', 'LCX_LightShow', 'LCX_DisplayGames', 'LCX_MicroMusician', 'LCX_Heartbeat']
+const ASKED = process.env.OCB_MISSIONS ?? 'LCX_Welcome,LCX_WelcomeToCodeX,LCX_LightShow'
+const MISSIONS = ASKED === 'all' ? ALL : ALL.filter((m) => ASKED.split(',').includes(m))
+/** The first part's chips are clicked in missions 1 and 2; the pack's closing card follows its last mission. */
+const CHIPS = MISSIONS.includes('LCX_Welcome')
+const ENDS = MISSIONS.at(-1) === ALL.at(-1)
 /** The program after each step that changes a value or a typed line, by step id. */
 const PROGRAMS = JSON.parse(readFileSync(new URL('./fixtures/coding-with-codex-programs.json', import.meta.url), 'utf8'))
 
@@ -460,6 +469,13 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'text')
   }
 
+  // A later part: its first mission begun as the missions before it would leave it (they unlock it).
+  if (MISSIONS[0] !== ALL[0]) {
+    await page.waitForSelector('.journey-centre:not([hidden]) [data-journey="begin"]', { timeout: 30000 })
+    await page.evaluate((i) => window.openCodeBot.learn._beginMission(i), ALL.indexOf(MISSIONS[0]))
+    await pause(1500)
+  }
+
   /** A mission's finish pressed: by tap where a student can reach it, else by script so the run goes on. */
   const finish = async (reach) => {
     if (reach) await tap('.journey-centre [data-journey="finish"]')
@@ -541,10 +557,11 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     })
     check(reach, `${missionId}: its finish card's button is on screen`)
     // The last mission's finish ends the pack, and its closing card covers the rail: the toolbox is seen first.
-    if (missionId !== MISSIONS.at(-1)) await finish(reach)
+    if (missionId !== MISSIONS.at(-1) || !ENDS) await finish(reach)
   }
 
   // ------------------------------------------------------------- the toolbox
+  if (CHIPS) {
   const toolbox = await page.evaluate(() => [...window.openCodeBot.learn.tutorial.collected])
   check(['toolbox', 'codex-display'].every((id) => toolbox.includes(id)), `the tools whose chips were clicked are collected (${toolbox.join(', ')})`)
   check((await page.innerText('#learn-rail .rail-toolbox-count')).trim() === String(toolbox.length), 'the rail counts them')
@@ -573,8 +590,10 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
   await tap(covered ? '#learn-rail .rail-toolbox' : '#toolbox-pane .toolbox-close')
   await pause(300)
   check(await page.isHidden('#toolbox-pane'), `${covered ? '🧰' : '✕'} closes the toolbox`)
+  }
 
   // ------------------------------------------------------------- the end of the pack
+  if (ENDS) {
   await finish(await page.evaluate(() => {
     const r = document.querySelector('.journey-centre [data-journey="finish"]')?.getBoundingClientRect()
     return !!r && r.top >= 0 && r.bottom <= window.innerHeight
@@ -583,6 +602,7 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
   check(!!closing && /You finished/.test(await closing.innerText()), 'the last mission ends on the pack\'s closing card')
   await snap('pack-done')
   if (closing) await tap('#modal[open] button[value="choice:exit"]')
+  }
   await context.close()
 }
 await browser.close()
