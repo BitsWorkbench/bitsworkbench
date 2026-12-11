@@ -398,7 +398,7 @@ export class Journey extends EventTarget {
     this.dispatchEvent(new CustomEvent('place'))
     this._strip()
     // A line naming the board ({board}) is left out for a pack with none.
-    const board = getTarget(this.pack.board)?.name
+    const board = getTarget(this.item.board || this.pack.board)?.name
     const cheers = t('journey.cheers', { board }).split('\n').filter((c) => board || !c.includes('{board}'))
     const cheer = cheers[Math.floor(Math.random() * cheers.length)]
     this.coach.centre(`<h2 tabindex="-1">🎉 ${esc(t('journey.finished'))}</h2><p class="journey-cheer"><strong>${esc(cheer)}</strong></p>${this.md(this.item.complete || '', this.mode)}
