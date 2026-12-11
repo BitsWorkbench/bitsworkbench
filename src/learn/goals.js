@@ -15,7 +15,7 @@ import { met, regexesOf, judgedThere } from './checks.js'
 const SETTLE_MS = 300 // a program still being typed is checked once it pauses
 /** How long after the last thing done a paid goal's check waits for more: one check per pause. */
 export const REMOTE_PAUSE_MS = 1500
-/** The most lines printed, parts picked and things done a check carries: the latest. */
+/** The most lines printed, parts picked, things done and pixel colors shown a check carries: the latest. */
 const KEPT = 200
 /** The class service takes a check of at most 256 KB; this leaves room. */
 const MOST_BYTES = 240_000
@@ -63,9 +63,10 @@ export class GoalWatcher extends EventTarget {
     this.stop()
     this.goals = goals
     this.done = goals.map((_, i) => !!done[i])
-    this.seen = { program: this.program(), runs: [], events: [], printed: new Set(), picked: new Set(), lines: [], parts: [] }
+    this.seen = { program: this.program(), runs: [], events: [], printed: new Set(), picked: new Set(), shown: new Set(), lines: [], parts: [] }
     // Already running when the watch begins (Run pressed during the step before): it has started.
     if (this.run && !this.run.forgotten) this.seen.events.push({ name: 'started' })
+    if (this.run && !this.run.forgotten && this.run.pressed === null) this.seen.shown.add('*')
     this.remote = goals.some((g) => judgedThere(g.check)) ? remote : null
     this.sent = null
     this._check()
@@ -127,6 +128,30 @@ export class GoalWatcher extends EventTarget {
     this.run?.pressed?.add(n)
   }
 
+  /**
+   * A frame of the simulated board: each NeoPixel's color while a program
+   * runs, as it shows (brightness applied), kept for `pixel` checks. Each new
+   * color is checked as it comes, so only the latest few hundred are kept.
+   */
+  frame(snapshot) {
+    if (!this.goals || !this.run || this.run.forgotten) return
+    const shown = this.seen.shown
+    let fresh = false
+    snapshot?.devices?.[0]?.pixels?.forEach((p, n) => {
+      const key = `${n}:${p.join(',')}`
+      if (shown.has(key)) return
+      shown.add(key)
+      fresh = true
+    })
+    if (!fresh) return
+    // Oldest first, as a Set keeps them; never the over-USB '*' (it is added only where no frames come).
+    for (const key of shown) {
+      if (shown.size <= KEPT) break
+      shown.delete(key)
+    }
+    this._check()
+  }
+
   /** The student clicked a part of the simulated board. */
   async pick(part) {
     if (this.remote && this.seen) {
@@ -155,6 +180,8 @@ export class GoalWatcher extends EventTarget {
       // On a board over USB its buttons can't be seen: null, a run that meets any `pressed`.
       this.run = { started: performance.now(), failed: false, pressed: this.device.simulating === false ? null : new Set() }
       // `started`: the program is running, met at once, so a step can say "watch it" before "press Stop".
+      // Nor its pixels: a run there meets any `pixel`.
+      if (this.run.pressed === null && this.seen) this.seen.shown.add('*')
       this.event('started')
     }
     else if (state !== State.RUNNING && this.run) {

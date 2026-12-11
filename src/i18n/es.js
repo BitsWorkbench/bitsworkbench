@@ -80,6 +80,7 @@ export default {
   'status.ready': 'Listo',
   'status.loading': 'Enviando',
   'status.running': 'En ejecución',
+  'status.paused': 'En pausa',
   'status.error': '¡Ups!',
   'status.start': 'Tus programas corren en el simulador. Para un dispositivo real, conéctalo y elige USB en el botón Simulación.',
   'status.sendingPct': 'Enviando tu programa… {pct}%',

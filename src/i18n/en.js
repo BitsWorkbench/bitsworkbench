@@ -85,6 +85,7 @@ export default {
   'status.ready': 'Ready',
   'status.loading': 'Sending',
   'status.running': 'Running',
+  'status.paused': 'Paused',
   'status.error': 'Oops',
   'status.start': 'Your programs run in the simulator. For a real device, plug it in and pick USB from the Simulation button.',
   'status.sendingPct': 'Sending your program… {pct}%',

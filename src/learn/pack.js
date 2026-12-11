@@ -8,7 +8,7 @@ import { riskyRegex } from './regex.js'
 import { BRAND } from '../brand.js'
 import { CAMERA_MODES } from '../sim/kinds.js'
 import { libraryOf } from '../blocks/libraries.js'
-import { judgedThere } from './checks.js'
+import { judgedThere, COLORS } from './checks.js'
 
 /**
  * The newest format this build reads. A pack says the format it is written
@@ -620,6 +620,20 @@ const CHECKS = {
     name: [c.text, false],
   }),
   pick: (c) => ({ pick: c.regex }),
+  pixel: (c) => ({
+    // CodeX has pixels 0 to 3, CodeAIR 0 to 7.
+    pixel: (v, at) => {
+      c.whole(v, at)
+      if (v > 7) c.problem(at, 'no board has a pixel past 7')
+    },
+    color: (v, at) => {
+      const rgb = typeof v === 'string' ? COLORS[v] : v
+      if (typeof v === 'string' && !rgb) return c.oneOf(v, at, Object.keys(COLORS))
+      if (!Array.isArray(rgb) || rgb.length !== 3 || !rgb.every((x) => Number.isInteger(x) && x >= 0 && x <= 255)) return c.problem(at, 'should be a color name or [r, g, b]')
+      // Every board's pixels start off, so every run would meet it.
+      return Math.max(...rgb) ? null : c.problem(at, 'black (off) cannot be checked: a board\'s pixels start off')
+    },
+  }),
 }
 
 // --------------------------------------------------------------- the result

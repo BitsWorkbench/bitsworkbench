@@ -1041,6 +1041,7 @@ kbd {
 .status-chip[data-state='ready'] { background: var(--green-soft); color: var(--green-deep); }
 .status-chip[data-state='busy'] { background: var(--gold-soft); color: #8a6d00; }
 .status-chip[data-state='running'] { background: var(--sky-soft); color: #0a6d93; }
+.status-chip[data-state='paused'] { background: var(--gold-soft); color: #8a6d00; }
 .status-chip[data-state='error'] { background: var(--coral-soft); color: #a63b28; }
 .status-note { color: var(--mango); font-weight: 800; }
 
@@ -1441,6 +1442,8 @@ kbd {
 /* Over the header (80) and Blockly (70s), which a phone's narrow layout puts under the bubble; under the toasts (200) and the drawer (400). */
 .journey-layer { position: fixed; inset: 0; pointer-events: none; z-index: 150; }
 .journey-layer [hidden] { display: none !important; }
+/* A menu of the blocks area open (coach.js _watchMenus): the bubble makes way. */
+.journey-layer.menu-open .journey-bubble { visibility: hidden; }
 .journey-bubble, .journey-card, .journey-centre { pointer-events: auto; }
 .journey-ring {
   position: absolute; border-radius: 12px;

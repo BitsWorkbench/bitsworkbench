@@ -163,6 +163,8 @@ export class SimDevice extends EventTarget {
     this.setMusic(null)
     this.targetId = null
     this.busy = false
+    // A program held when the simulator closed is gone with it.
+    this._held = false
     this.dispatchEvent(new CustomEvent('device', { detail: { targetId: null, target: null } }))
     this._setState(State.OFFLINE, t('sim.closed'))
   }
@@ -179,6 +181,8 @@ export class SimDevice extends EventTarget {
     this._atPrompt = false
     this._pipe.reset()                // a record the last program left part way is gone with it
     this._post({ t: 'run', source, stepFirst })
+    // A new program starts running, not held, until the engine says otherwise.
+    this._held = false
     this._setState(State.RUNNING, t('sim.running'))
     return true
   }
@@ -330,6 +334,8 @@ export class SimDevice extends EventTarget {
         if (this._moved) { this._moved = false; this.view?.setCamera?.(this.cameraMode, this.cameraOpts) }
         this.describer?.frame(m.snapshot, this._roomName())
         this.lastFrame = m.snapshot
+        // For a mission's checks of what the board shows (`pixel`).
+        this.dispatchEvent(new CustomEvent('frame', { detail: m.snapshot }))
         this.speaker?.frame(m.snapshot.devices[0])
         this._measurePace(m.snapshot.t)
         break

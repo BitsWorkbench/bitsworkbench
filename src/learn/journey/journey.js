@@ -114,7 +114,7 @@ export class Journey extends EventTarget {
     this.mode = mode
     this.paused = false
     this._shownChapter = null
-    this.coach = new Coach({ md: (text) => this.md(text, this.mode) })
+    this.coach = new Coach({ md: (text) => this.md(text, this.mode), menuOpen: () => !!this.places?.menuOpen?.() })
     this.coach.addEventListener('action', (e) => this._action(e.detail))
     this.steps = stepsIn(item, mode)
     this.done = new Set(await this.library.goals(pack.id, item.id))
@@ -307,7 +307,8 @@ export class Journey extends EventTarget {
     }
     // What the step points at, on screen first: the controller, not the student, has the screen now.
     this.stage?.(s.ask ? null : s)
-    if (!s.ask) this.places.reveal?.(s.point)
+    // (A block in a category: once that category is open, below; before, another category's block could match.)
+    if (!s.ask && !s.point?.startsWith('palette-item:')) this.places.reveal?.(s.point)
     // And where its block goes, so the student can reach it (on a phone the categories can cover it).
     if (!s.ask && s.to) this.places.reveal?.(s.to)
     this._strip()
@@ -323,6 +324,8 @@ export class Journey extends EventTarget {
     // (Not in Python: its palette's cards cover the code a step may ask to click first; the ring is on the category instead.)
     if (s.palette && !this.places.resolve(s.point) && !this.places.python?.()) {
       this.places.openPalette(s.palette)
+      // Its block, up from under the category's fold (on a phone most of a category is under it).
+      this.places.reveal?.(s.point)
       // Where its block goes, again: clear of the category's blocks now they are open.
       if (s.to) this.places.reveal?.(s.to)
     }
@@ -458,7 +461,15 @@ export class Journey extends EventTarget {
     // Never while something is dragged: the blocks area must not slide under the student's hand.
     if (!found && s.point && !this.coach?.good && !this.coach?.passing && Date.now() - (this._staged ?? 0) > 1500) {
       this._staged = Date.now()
-      this.stage?.(s)
+      // Only the palette out of sight: scrolled, without closing the panels or menus the student has open.
+      if (kind !== 'palette' && kind !== 'palette-item') this.stage?.(s)
+      this.places.reveal?.(s.point)
+      // Its category, scrolled under the palette's fold on a phone.
+      if (s.palette) this.places.reveal?.(`palette:${s.palette}`)
+    }
+    // Its block in the open category, under that category's fold (the ring went to the category): scrolled up.
+    if (!own && !dropped && kind === 'palette-item' && found && !this.coach?.good && !this.coach?.passing && Date.now() - (this._revealedItem ?? 0) > 1500) {
+      this._revealedItem = Date.now()
       this.places.reveal?.(s.point)
     }
     // Where its block goes, gone (a category opened over it): back in sight, now and then, never mid-drag.
@@ -582,6 +593,7 @@ export class Journey extends EventTarget {
         // The ghost flies from the block in its category: open it first (a drop elsewhere closed it).
         if (s.palette && !this.places.resolve(s.point)) {
           this.places.openPalette(s.palette)
+          this.places.reveal?.(s.point)
           await new Promise((r) => setTimeout(r, 350))
         }
         return this.effects?.waiting?.(s, { again: true })

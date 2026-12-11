@@ -171,6 +171,8 @@ export class App {
     this.device.sim.addEventListener('pick', (e) => this.learn.pick(e.detail))
     // A press of one of its buttons while the program runs, for a mission's `runs` check with `pressed`.
     this.device.sim.addEventListener('button', (e) => this.learn.pressed(e.detail))
+    // What it shows (its NeoPixels' colors), for a mission's `pixel` check.
+    this.device.sim.addEventListener('frame', (e) => this.learn.frame(e.detail))
     // Turning the simulator's camera, and opening a palette category: a journey's `orbit` and `palette` events.
     this.device.sim.addEventListener('orbit', () => this.learn.event('orbit'))
     // One of the simulator's own tools shown (CodeX's rotate, light and buttons, its screen alone): the `sim-tool` event.
@@ -1301,12 +1303,13 @@ export class App {
 
   _setStatus(state, message) {
     const chip = $('status-chip')
+    // A program the simulator holds (paused, or stepping) is running, but stands still: the chip says so.
+    const paused = state === State.RUNNING && !!this.device.active?.paused
     const known = [State.OFFLINE, State.CONNECTING, State.READY, State.LOADING, State.RUNNING, 'error']
-    chip.textContent = t(`status.${known.includes(state) ? state : State.READY}`)
-    chip.dataset.state =
-      { [State.READY]: 'ready', [State.LOADING]: 'busy', [State.RUNNING]: 'running', error: 'error' }[
-        state
-      ] || 'idle'
+    chip.textContent = paused ? t('status.paused') : t(`status.${known.includes(state) ? state : State.READY}`)
+    chip.dataset.state = paused
+      ? 'paused'
+      : { [State.READY]: 'ready', [State.LOADING]: 'busy', [State.RUNNING]: 'running', error: 'error' }[state] || 'idle'
     $('status-msg').textContent = message || ''
   }
 
