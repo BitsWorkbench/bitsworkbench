@@ -505,14 +505,15 @@ __run()
 // The same, with main.py's lines reported (the trace is on for its frames only).
 const RUN_MAIN_TRACED = RUN_MAIN.replace("    exec(", "    import _simtrace\n    _simtrace.on()\n    exec(")
 
+// Python standing in for what is C on the board (time.sleep's checks), so a
+// board's traceback has no frame of it.
+const BOARD_C = /^\s+File "\/lib\/(time|_sleep_rules)\.py"/
+
 // The traceback as the device would print it: without the frames of the
-// runner above.
+// runner above, nor of the simulator's stand-ins for the firmware's C.
 export function cleanTraceback(text) {
   const lines = text.replace(/\r/g, '').split('\n')
-  const kept = lines.filter((l, i) => {
-    if (!/^\s+File "<stdin>"/.test(l)) return true
-    return false
-  })
+  const kept = lines.filter((l) => !/^\s+File "<stdin>"/.test(l) && !BOARD_C.test(l))
   let s = kept.join('\n')
   if (!s.endsWith('\n')) s += '\n'
   return s.replace(/\n/g, '\r\n')
