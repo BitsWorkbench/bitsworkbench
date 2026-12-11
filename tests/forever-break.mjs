@@ -53,7 +53,8 @@ const ids = await page.evaluate(() => {
   const brk = Blockly.serialization.blocks.append({ type: 'controls_flow_statements', x: 400, y: 300, fields: { FLOW: 'BREAK' } }, ws)
   return { forever: forever.id, brk: brk.id }
 })
-await page.waitForTimeout(300)
+// Blockly checks a break's place on the change events, after this turn
+await page.waitForFunction(({ brk }) => !window.openCodeBot.workspace.workspace.getBlockById(brk).isEnabled(), ids, { timeout: 5000 }).catch(() => {})
 const loose = await page.evaluate(({ brk }) => window.openCodeBot.workspace.workspace.getBlockById(brk).isEnabled(), ids)
 if (loose) problems.push('a break loose on the workspace is not greyed out')
 
@@ -62,7 +63,7 @@ await page.evaluate(({ forever, brk }) => {
   const ifBlock = ws.getBlockById(forever).getInputTargetBlock('DO')
   ifBlock.getInput('DO0').connection.connect(ws.getBlockById(brk).previousConnection)
 }, ids)
-await page.waitForTimeout(300)
+await page.waitForFunction(({ brk }) => window.openCodeBot.workspace.workspace.getBlockById(brk).isEnabled(), ids, { timeout: 5000 }).catch(() => {})
 const inside = await page.evaluate(({ brk }) => {
   const { generatePython } = window.openCodeBotInternals
   const ws = window.openCodeBot.workspace.workspace
@@ -78,7 +79,7 @@ await page.click('#btn-view')
 await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'text', null, { timeout: 15000 })
 await page.click('#btn-view')
 await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'blocks', null, { timeout: 15000 })
-await page.waitForTimeout(300)
+await page.waitForFunction(() => window.openCodeBot.workspace.workspace.getTopBlocks(false).length > 0, null, { timeout: 5000 }).catch(() => {})
 const back = await page.evaluate(() => {
   const ws = window.openCodeBot.workspace.workspace
   const forever = ws.getTopBlocks(false).find((b) => b.type === 'ocb_forever')
@@ -87,6 +88,18 @@ const back = await page.evaluate(() => {
 })
 if (!back.brk) problems.push(`back from Python, the break is not an allowed break in forever: ${JSON.stringify(back)}`)
 else console.log('forever-break: back from Python, it is forever with its break')
+
+// A while True with an else is not forever (which has no place for the else): its lines are kept.
+await page.click('#btn-view')
+await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'text', null, { timeout: 15000 })
+await page.evaluate(() => { window.openCodeBot.pythonEditor.value = 'from codex import *\nwhile True:\n    break\nelse:\n    pixels.set(0, GREEN)\n' })
+await page.click('#btn-view')
+await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'blocks', null, { timeout: 15000 })
+await page.click('#btn-view')
+await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'text', null, { timeout: 15000 })
+const kept = await page.evaluate(() => window.openCodeBot.pythonEditor.value)
+if (!/else:\n {4}pixels\.set\(0, GREEN\)/.test(kept)) problems.push(`a while True with an else lost its else: ${JSON.stringify(kept)}`)
+else console.log('forever-break: a while True with an else keeps it')
 
 await browser.close()
 if (problems.length) {

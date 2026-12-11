@@ -414,9 +414,13 @@ function listNames(node, names = new Set()) {
   return names
 }
 
-/** `while True:` (a `break` in it breaks out of forever, as in the blocks). */
+/**
+ * `while True:` (a `break` in it breaks out of forever, as in the blocks),
+ * with no `else:`, which forever has no place for.
+ */
 function isForever(s) {
   if (s.name !== 'WhileStatement') return false
+  if (s.children.some((c) => c.name === 'else')) return false
   const cond = s.children.find((c) => c.name !== 'while' && c.name !== 'Body')
   return !!cond && cond.name === 'Boolean' && cond.text === 'True'
 }
