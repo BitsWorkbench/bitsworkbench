@@ -78,6 +78,9 @@ function build(kind, seed) {
   for (const part of [device.radio, device.infrared]) if (part) air.add(part)
   // CodeAIR's camera: the page draws each frame asked for (world/camera.js)
   if (device.camera) device.camera.onRequest = ({ id, w, h, gray, snapshot }) => post({ t: 'camera', id, w, h, gray, snapshot })
+  // The files saved on the board's drive stay on it through a move or a reset:
+  // the page sends a file again only when it changes.
+  const saved = engine?.userFiles
   engine = new Engine({
     loadMicroPython: vm.loadMicroPython, wasmUrl: vm.wasmUrl, world, files: pythonFiles(kind), drive: driveFiles(kind, CODEX_SOUNDS),
     bridge: device.bridge,
@@ -89,7 +92,30 @@ function build(kind, seed) {
     onFrame: () => frame(true),
     onState: (state, line) => post({ t: 'state', state, line: line ?? null }),
   })
+  if (saved) engine.userFiles = saved
 }
+
+// A room or course message: the board at its start there.
+async function place(m) {
+  if (m.t === 'room') env = await loadEnv(m.env, assetsBase)
+  else course = m.course ?? null
+  spawn = layCourse(env, course) ?? env.spawns[0]
+  build(device.kind, m.seed ?? 1)
+  screenVersion = -1
+  post({ t: 'course', course: courseShape(course, env) })
+  frame(true)
+}
+// Runs, moves and resets take turns, in the order they came: each builds
+// the world or runs on it, so none starts while another is part way (a run
+// sent while a room loads waits for it; a move sent while a program runs
+// waits for it to stop). A turn that fails says so and the next goes on.
+let turns = Promise.resolve()
+function inTurn(fn) {
+  turns = turns.then(fn).catch((err) => post({ t: 'error', message: String(err?.stack || err) }))
+}
+// Runs waiting their turn, and whether a stop came for them before they started.
+let waitingRuns = 0
+let stopWaiting = false
 
 let screenVersion = -1
 function frame(force) {
@@ -137,28 +163,48 @@ self.onmessage = async (e) => {
         break
       case 'room':
       case 'course':
-        // A new room or course puts the robot back at its start.
-        if (engine.running) return
-        if (m.t === 'room') env = await loadEnv(m.env, assetsBase)
-        else course = m.course ?? null
-        spawn = layCourse(env, course) ?? env.spawns[0]
-        build(device.kind, m.seed ?? 1)
-        screenVersion = -1
-        post({ t: 'course', course: courseShape(course, env) })
-        frame(true)
-        break
-      case 'run': {
-        if (engine.running) return
-        idle(false)
-        const result = await engine.run(m.source, { seed: m.seed ?? (Math.random() * 2 ** 32) >>> 0, stepFirst: !!m.stepFirst })
-        device.programEnded()         // what the device does when a program ends
-        frame(true)
-        idle(true)
-        post({ t: 'done', result })
-        break
-      }
-      case 'stdin':
+        // A new room or course puts the robot back at its start, so a
+        // program running where it was is cut off at once, as a reset does
+        // (a mission's `sim` can arrive while one runs); the move follows
+        // when it has ended.
         if (engine.running) {
+          engine.stop()
+          engine.stop()
+        }
+        if (waitingRuns) stopWaiting = true   // a program still on its way would start in the old place
+        inTurn(() => place(m))
+        break
+      case 'run':
+        waitingRuns++
+        inTurn(async () => {
+          waitingRuns--
+          // Stopped before it could start (a room still loading ahead of it).
+          if (stopWaiting) {
+            if (!waitingRuns) stopWaiting = false
+            post({ t: 'done', result: { stopped: true } })
+            return
+          }
+          idle(false)
+          let result
+          try {
+            result = await engine.run(m.source, { seed: m.seed ?? (Math.random() * 2 ** 32) >>> 0, stepFirst: !!m.stepFirst })
+            device.programEnded()     // what the device does when a program ends
+          } catch (err) {
+            // It could not start: the page hears it ended, or its Stop and Run wait for good.
+            post({ t: 'error', message: String(err?.stack || err) })
+            result = { ok: false, stopped: false, error: { name: 'Error', message: String(err?.message || err), line: null } }
+          } finally {
+            frame(true)
+            idle(true)
+          }
+          post({ t: 'done', result })
+        })
+        break
+      case 'stdin':
+        if (waitingRuns) {
+          // A program on its way, not yet started: Ctrl-C stops it, and the REPL is not there to type to.
+          if (m.text.includes('\x03')) stopWaiting = true
+        } else if (engine.running) {
           if (m.text.includes('\x03')) engine.stop()
           else engine.typed(m.text)   // a line for the program's input()
         } else {
@@ -173,6 +219,7 @@ self.onmessage = async (e) => {
         post({ t: 'saved', name: m.name })
         break
       case 'stop':
+        if (waitingRuns) stopWaiting = true
         engine.stop()
         if (m.hard) engine.stop()     // at once: no time to clean up (a reset)
         break
@@ -193,9 +240,12 @@ self.onmessage = async (e) => {
         break
       case 'reset':
         if (engine.running) return
-        build(device.kind, m.seed ?? 1)
-        screenVersion = -1
-        frame(true)
+        inTurn(() => {
+          if (engine.running) return
+          build(device.kind, m.seed ?? 1)
+          screenVersion = -1
+          frame(true)
+        })
         break
     }
   } catch (err) {

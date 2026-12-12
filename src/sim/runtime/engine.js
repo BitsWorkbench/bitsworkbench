@@ -331,10 +331,15 @@ export class Engine {
     this._serialIn = []          // bytes for sys.stdin
     this._ping = 0
     this._typing = ''            // the line being typed
-    this.mp = await this._newVM()
-    this._enterRealm()
-    this.mp.FS.writeFile('/main.py', source)
-    this.mp.runPython(`import random\nrandom.seed(${(seed ?? 0) >>> 0})\ndel random`)
+    try {
+      this.mp = await this._newVM()
+      this._enterRealm()
+      this.mp.FS.writeFile('/main.py', source)
+      this.mp.runPython(`import random\nrandom.seed(${(seed ?? 0) >>> 0})\ndel random`)
+    } catch (e) {
+      this.running = false       // it never started: the next run may
+      throw e
+    }
     this._rebase()
     this._lastYieldWall = this.now()
     this._lastYieldSim = this.world.timeUs
