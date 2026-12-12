@@ -64,6 +64,15 @@ const newDeploy = async () => {
   await lookAgain()
 }
 const blocks = () => page.evaluate(() => window.openCodeBot.workspace.workspace.getAllBlocks(false).length)
+// The app saves the work a moment after a change, the project and then its file:
+// until both hold what is on the canvas (that moment runs long on a busy runner).
+const saved = () => page.waitForFunction(() => {
+  const app = window.openCodeBot
+  const kind = 'ocb_seconds_since_start'
+  const onCanvas = app.workspace.workspace.getAllBlocks(false).filter((b) => b.type === kind).length
+  const inProject = (localStorage.getItem('opencodebot.project.v1') || '').split(`"${kind}"`).length - 1
+  return inProject === onCanvas && (!app.openFile || app.openFile.saved === app._currentPython())
+}, null, { timeout: 15000 })
 const open = async (query) => {
   await page.goto(`${BASE}${query}`, { waitUntil: 'networkidle' })
   await page.waitForFunction(() => !!window.openCodeBot)
@@ -81,7 +90,7 @@ console.log('A new version, while the app is open')
 await open('?board=codebot')
 await page.evaluate(() => window.openCodeBot.workspace.workspace.newBlock('ocb_seconds_since_start').initSvg())
 const before = await blocks()
-await page.waitForTimeout(600)   // the app saves the work a moment after a change
+await saved()
 await newDeploy()
 const shown = await notice.waitFor({ timeout: 20000 }).then(() => true, () => false)
 check(shown, 'coming back to the tab finds the new version, and a notice says so')
@@ -161,7 +170,7 @@ await open('?board=codebot')
 await controlled()
 await page.evaluate(() => window.openCodeBot.workspace.workspace.newBlock('ocb_seconds_since_start').initSvg())
 const kept = await blocks()
-await page.waitForTimeout(600)   // the app saves the work a moment after a change
+await saved()
 rebuilt++
 deploy++
 let loads = 0
