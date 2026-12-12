@@ -22,6 +22,7 @@ const TYPES = {
 }
 
 let deploy = 1
+let rebuilt = 0    // a deploy whose app page differs too (its entry script), as a real build's does
 let down = false   // offline: the site does not answer (the service worker's own requests too)
 const server = http.createServer((req, res) => {
   if (down) return req.socket.destroy()
@@ -32,6 +33,10 @@ const server = http.createServer((req, res) => {
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) return res.writeHead(404).end()
   let body = fs.readFileSync(file)
   if (url.pathname === '/sw.js') body = Buffer.concat([body, Buffer.from(`\n// deploy ${deploy}\n`)])
+  if (rebuilt && url.pathname === '/sw.js') body = Buffer.from(body.toString().replace(/(\{url:"index\.html",revision:")[^"]*"/, `$1rebuilt-${rebuilt}"`))
+  if (rebuilt && path.basename(file) === 'index.html' && file === path.join(DIST, 'index.html')) {
+    body = Buffer.from(body.toString().replace(/(<script type="module"[^>]*src="[^"]+\.js)"/, `$1?rebuilt=${rebuilt}"`))
+  }
   res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' })
   res.end(body)
 })
@@ -148,6 +153,44 @@ await page.keyboard.press('Escape')
 check(await page.evaluate(() => !navigator.serviceWorker.controller), 'a page from the server, not the service worker')
 await newDeploy()
 check(await notice.waitFor({ timeout: 20000 }).then(() => true, () => false), 'a version deployed later is still offered')
+
+console.log('A plain reload after a deploy')
+// The old build serves the reload while the new one installs; the student
+// has not touched the page yet, so it goes onto the new build by itself.
+await open('?board=codebot')
+await controlled()
+await page.evaluate(() => window.openCodeBot.workspace.workspace.newBlock('ocb_seconds_since_start').initSvg())
+const kept = await blocks()
+await page.waitForTimeout(600)   // the app saves the work a moment after a change
+rebuilt++
+deploy++
+let loads = 0
+const countLoad = () => loads++
+page.on('load', countLoad)
+await page.goto(`${BASE}?board=codebot`)
+// The browser looks for the new worker on the navigation; so does the app
+// whenever the tab is looked at again, which is not a touch.
+for (let i = 0; i < 60 && loads < 2; i++) {
+  if (i % 6 === 2) await lookAgain().catch(() => {})
+  await page.waitForTimeout(500)
+}
+await page.waitForTimeout(4000)   // and only once
+page.off('load', countLoad)
+check(loads === 2, `the page reloads onto the new build by itself, once (${loads} loads)`)
+await page.waitForFunction(() => !!window.openCodeBot)
+await page.waitForTimeout(800)
+check(await notice.count() === 0, 'and asks nothing')
+check(await blocks() === kept, `the work is still there (${await blocks()} blocks of ${kept})`)
+
+console.log('A new build while the page is in use')
+await open('?board=codebot')   // a key pressed: the student is using it
+await controlled()
+await page.evaluate(() => { window.__sameLoad = true })
+rebuilt++
+await newDeploy()
+check(await notice.waitFor({ timeout: 20000 }).then(() => true, () => false), 'it is offered the update')
+check(await page.evaluate(() => window.__sameLoad === true), 'and not reloaded under the student')
+await notice.getByRole('button', { name: 'Later' }).click().catch(() => {})
 
 console.log('Offline')
 await open('?board=codebot')
