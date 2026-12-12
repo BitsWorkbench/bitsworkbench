@@ -112,10 +112,18 @@ export class Speaker {
         source.buffer = buffer
         source.loop = c.loop
         source.connect(gain)
+        // Played to its end, it is silent though the board may still list it (until the program asks).
+        source.onended = () => { entry.ended = true }
         source.start()
         entry.source = source
       })
     }
+  }
+
+  // Whether a recording on the speaker is sounding now: one started, not ended, at a level.
+  clipSounding() {
+    for (const on of this.clipsOn?.values() ?? []) if (!on.ended && on.gain.gain.value > 0) return true
+    return false
   }
 
   // A recording from the CodeX's sounds/ folder, decoded once; null when the
@@ -317,8 +325,9 @@ export class Speaker {
   // Paused: the sound stops where it is, and goes on when the program does.
   hold(on) {
     if (!this.ctx) return
-    if (on) this.ctx.suspend()
-    else if (this.ctx.state === 'suspended') this.ctx.resume()
+    // Either can be refused once the simulator has closed the sound (a board picked while paused): no matter.
+    if (on) this.ctx.suspend().catch(() => {})
+    else if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {})
   }
 
   close() {

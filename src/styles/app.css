@@ -497,6 +497,60 @@ kbd {
 .learn-rail .rail-step[data-rail-chapter][data-locked='true'] { color: #9aa0a6; font-size: 14px; }
 /* A guided pack has no drawer: the coach and the rail lead. */
 .workarea[data-guided='true'] .learn-pane { display: none; }
+
+/* The toolbox (learn/toolbox.js): its button at the foot of the rail, its panel beside the rail. */
+.rail-toolbox {
+  position: relative; width: 44px; height: 44px; border: 2px solid var(--line-strong); border-radius: var(--r-sm);
+  background: var(--surface); font-size: 21px; line-height: 1;
+}
+.rail-toolbox[aria-expanded='true'] { background: var(--gold-soft); border-color: var(--gold-dark); }
+.rail-toolbox-count {
+  position: absolute; right: -6px; top: -6px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: var(--r-pill);
+  background: var(--green-strong); color: #fff; font-size: 11px; font-weight: 800; line-height: 18px;
+}
+.toolbox-pane {
+  position: absolute; top: 0; bottom: 0; z-index: 405; /* over Blockly, CodeMirror's gutter and the dividers */
+  right: var(--rail-w); width: min(26rem, calc(100% - var(--rail-w)));
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--surface); border-left: 1px solid var(--line-strong); box-shadow: -10px 0 28px rgba(40, 40, 40, 0.2);
+}
+.toolbox-pane[hidden] { display: none; }
+.toolbox-head {
+  display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px 16px;
+  border-bottom: 1px solid var(--line); background: var(--paper-2);
+}
+.toolbox-head h2 { margin: 0; flex: 1; font: 700 19px/1.2 var(--font-display); color: var(--ink); }
+.toolbox-back { flex: 1; text-align: left; font-weight: 800; color: var(--green-deep); }
+.toolbox-close { width: 36px; height: 36px; font-size: 18px; color: var(--ink-soft); }
+.toolbox-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px 24px; font-size: 15px; line-height: 1.5; color: var(--ink); }
+.toolbox-intro { margin: 0 0 12px; color: var(--ink-soft); }
+.toolbox-group h3 { margin: 14px 0 8px; font: 700 13px/1.2 var(--font-body); text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-soft); }
+.toolbox-items { display: grid; gap: 8px; }
+.toolbox-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 9px 12px; text-align: left;
+  border: 1px solid var(--line-strong); border-radius: var(--r-xs); background: var(--paper); cursor: pointer; font: inherit; color: inherit;
+}
+.toolbox-item:hover, .toolbox-item:focus-visible { border-color: var(--green); background: var(--green-mist); }
+.toolbox-item-name { font-weight: 800; }
+.toolbox-item-brief { font-size: 13px; color: var(--ink-soft); }
+.toolbox-tofind { margin: 6px 0 0; font-size: 13px; color: var(--ink-soft); }
+.toolbox-kind { margin: 0; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--green-deep); }
+.toolbox-title { margin: 2px 0 4px; font: 700 24px/1.2 var(--font-display); color: var(--ink); }
+.toolbox-brief { margin: 0 0 10px; font-weight: 700; color: var(--ink-soft); }
+.toolbox-md img { max-width: 100%; height: auto; border-radius: var(--r-xs); }
+.toolbox-md pre { overflow-x: auto; padding: 10px 12px; border-radius: var(--r-xs); background: var(--term-bg); color: var(--term-fg); font: 14px/1.45 var(--font-mono); }
+.toolbox-blocks { width: 100%; margin: 8px 0 2px; border: 1px solid var(--line); border-radius: var(--r-xs); background: var(--paper-2); overflow: hidden; }
+.toolbox-python { margin: 0 0 10px; font-size: 13px; }
+.toolbox-python summary { cursor: pointer; color: var(--ink-soft); font-weight: 700; }
+/* A tool's name in a pack's words: a chip that opens it (green once the student has it). */
+.tool-chip {
+  display: inline-flex; align-items: center; gap: 3px; padding: 0 7px; margin: 0 1px; vertical-align: baseline;
+  border: 1px solid var(--sky-strong); border-radius: var(--r-pill); background: var(--sky-soft);
+  font: inherit; font-weight: 800; color: var(--sky-strong-dark); cursor: pointer; line-height: 1.5;
+}
+.tool-chip[data-have='true'] { border-color: var(--green-strong); background: var(--green-soft); color: var(--green-strong-dark); }
+.tool-chip:hover, .tool-chip:focus-visible { filter: brightness(0.96); text-decoration: underline; }
+.tool-chip-icon { font-size: 0.85em; }
 .rail-spacer { flex: 1 1 auto; }
 .rail-chevron {
   width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface);
@@ -926,6 +980,28 @@ kbd {
 }
 .python-editor-box:focus { outline: none; box-shadow: inset 0 0 0 2px var(--green); }
 .python-editor .cm-editor.cm-focused { outline: none; }
+/* Outdent and Indent over the program, on a touch screen (python-editor.js indentPanel). */
+.python-editor .cm-indent-panel {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 4px 8px;
+  background: var(--surface);
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.python-editor .cm-indent-button {
+  min-height: 40px;
+  min-width: 44px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  touch-action: manipulation;
+}
+.python-editor .cm-indent-button:active { background: color-mix(in srgb, var(--green) 20%, var(--paper)); }
 .python-editor .cm-editor:focus-within { box-shadow: inset 0 0 0 2px var(--green); }
 .python-editor .cm-scroller {
   font-family: var(--font-mono);
@@ -987,6 +1063,7 @@ kbd {
 .status-chip[data-state='ready'] { background: var(--green-soft); color: var(--green-deep); }
 .status-chip[data-state='busy'] { background: var(--gold-soft); color: #8a6d00; }
 .status-chip[data-state='running'] { background: var(--sky-soft); color: #0a6d93; }
+.status-chip[data-state='paused'] { background: var(--gold-soft); color: #8a6d00; }
 .status-chip[data-state='error'] { background: var(--coral-soft); color: #a63b28; }
 .status-note { color: var(--mango); font-weight: 800; }
 
@@ -1286,11 +1363,16 @@ kbd {
   .workarea[data-learn='open'] > .side-pane { grid-column: 1; }
   .learn-rail { grid-column: 2; }
   .learn-pane { left: 0; }
+  .toolbox-pane { left: 0; width: auto; }
 }
 
 /* A phone: the top bar's buttons on one line (Exit tutorial included). */
 @media (max-width: 600px) {
   .topbar .btn { padding: 0 11px; gap: 5px; }
+  /* Step beside Run at rest is its arrow alone, so Run, Step and ⋯ still fit; in a
+     guided mission (Exit tutorial is wider) only while a step is about it. */
+  .btn-step[data-rest] .btn-text { display: none; }
+  .topbar:has(#btn-learn[data-open='true']) .btn-step[data-rest]:not([data-wanted]) { display: none; }
   .topbar-actions { gap: 6px; }
   .palette-size { width: 36px; height: 36px; font-size: 17px; left: 6px; bottom: 8px; }
 }
@@ -1382,6 +1464,8 @@ kbd {
 /* Over the header (80) and Blockly (70s), which a phone's narrow layout puts under the bubble; under the toasts (200) and the drawer (400). */
 .journey-layer { position: fixed; inset: 0; pointer-events: none; z-index: 150; }
 .journey-layer [hidden] { display: none !important; }
+/* A menu of the blocks area open (coach.js _watchMenus): the bubble makes way. */
+.journey-layer.menu-open .journey-bubble { visibility: hidden; }
 .journey-bubble, .journey-card, .journey-centre { pointer-events: auto; }
 .journey-ring {
   position: absolute; border-radius: 12px;
@@ -1414,6 +1498,8 @@ kbd {
   z-index: 2; /* over the card beside the simulator, when nowhere else fits */
   transition: opacity 150ms ease;
 }
+/* Focused to hold the focus once unfolded (coach.js fold): a ring only when unfolded from the keyboard. */
+.journey-bubble:focus:not(:focus-visible) { outline: none; }
 /* While anything is dragged: faint, and the pointer goes through to what is under it. */
 .journey-layer.passing .journey-bubble, .journey-layer.passing .journey-card,
 .journey-layer.passing .journey-centre { opacity: 0.15; pointer-events: none; }
@@ -1446,6 +1532,10 @@ kbd {
 .journey-bubble.good .journey-n { color: var(--green-strong); }
 .journey-say p { margin: 0 0 0.4em; }
 .journey-say p:last-child { margin-bottom: 0; }
+.journey-read-cheer { margin-top: 0.4em; font-weight: 600; }
+.journey-more-read { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); font-size: 14px; }
+.journey-more-read summary { cursor: pointer; font-weight: 700; text-decoration: underline; min-height: 32px; }
+.journey-more-read[open] summary { margin-bottom: 4px; }
 .journey-row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 8px; }
 .journey-before { color: var(--green-deep); font-weight: 700; font-size: 14px; margin-left: auto; }
 .journey-link { text-decoration: underline; font-weight: 700; padding: 6px 2px; min-height: 32px; }
@@ -1456,9 +1546,12 @@ kbd {
 .journey-answers button[data-right] { border-color: var(--green-strong); background: var(--green-soft); }
 .journey-answers button[data-waiting] { border-style: dashed; cursor: progress; }
 .journey-again { margin: 6px 0 0; color: #b3261e; font-weight: 700; }
+.journey-more { margin: 6px 0 0; color: var(--green-deep); font-weight: 700; }
 .journey-card {
   position: absolute; background: var(--paper); border-radius: 14px; box-shadow: var(--shadow-lg); padding: 12px 14px; font-size: 14px; line-height: 1.45;
   animation: journey-pop 300ms ease;
+  /* coach.js caps it at the window; a long program scrolls inside it. */
+  overflow-y: auto; overscroll-behavior: contain;
 }
 .journey-card-row { display: flex; gap: 12px; align-items: center; }
 .journey-card-row img { width: 72px; height: auto; flex: none; }
@@ -1466,9 +1559,15 @@ kbd {
 .journey-centre {
   position: absolute; background: var(--paper); border: 3px solid var(--gold-dark); border-radius: 18px; padding: 16px 18px;
   box-shadow: var(--shadow-lg); text-align: center; animation: journey-pop 340ms cubic-bezier(0.2, 1.4, 0.4, 1);
+  /* coach.js sets max-height to the window; what does not fit scrolls, so the buttons stay reachable. */
+  overflow-y: auto; overscroll-behavior: contain;
 }
+/* A tall (portrait) picture is cut to a share of the window, so the words and buttons under it show too. */
+.journey-centre img { max-width: 100%; max-height: 38vh; width: auto; height: auto; object-fit: contain; }
 .journey-centre h2 { margin: 0 0 6px; font-size: 21px; }
 .journey-centre .journey-row { justify-content: center; }
+/* Its buttons stay in sight at the card's foot while the rest scrolls under them. */
+.journey-centre > .journey-row:last-child { position: sticky; bottom: -16px; margin-bottom: -16px; padding: 8px 0 16px; background: var(--paper); }
 .journey-centre p { margin: 0 0 8px; }
 :root[data-motion='reduce'] .journey-layer *, :root[data-motion='reduce'] .journey-layer *::before { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) {

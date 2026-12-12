@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "test": "node tests/run.mjs",
     "test:protocol": "node tests/protocol.mjs",
-    "test:learn": "node tests/learn-pack.mjs && node tests/learn-checks.mjs && node tests/learn-ui.mjs && node tests/learn-drawer.mjs && node tests/learn-journey.mjs && node tests/learn-guided.mjs && node tests/learn-demo.mjs && node tests/learn-bubble.mjs && node tests/free-missions.mjs && node tests/learn-packs-ui.mjs && node tests/coming-soon.mjs",
+    "test:learn": "node tests/learn-pack.mjs && node tests/learn-checks.mjs && node tests/learn-ui.mjs && node tests/learn-drawer.mjs && node tests/learn-journey.mjs && node tests/learn-guided.mjs && node tests/learn-demo.mjs && node tests/learn-bubble.mjs && node tests/free-missions.mjs && node tests/learn-packs-ui.mjs && node tests/coming-soon.mjs && node tests/coding-with-codex.mjs && node tests/coding-with-robots.mjs",
     "test:bubble": "node tests/learn-bubble.mjs",
     "test:i18n": "node tests/i18n.mjs",
     "test:brand": "node tests/brand.mjs",

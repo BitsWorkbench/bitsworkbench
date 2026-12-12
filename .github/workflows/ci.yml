@@ -11,18 +11,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The suite in three parts side by side (tests/run.mjs, balanced by each
-  # test's time on this runner): some 12 minutes each, where the whole took
-  # 35 to 38 and brushed its limit. A hung browser should not hold a runner
-  # for hours.
+  # The suite in six parts side by side (tests/run.mjs, balanced by each
+  # test's time on this runner): under 22 minutes each, which run.mjs
+  # checks before it starts, where the whole takes well over an hour. A hung
+  # browser should not hold a runner for hours.
   tests:
-    name: tests (${{ matrix.shard }}/3)
+    name: tests (${{ matrix.shard }}/6)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
     # CodeAIR flight: the build fetches the flight library (sim/flight-library.json)
     # and the tests fly it.
     env:
@@ -57,7 +57,7 @@ jobs:
 
       - run: npm run build
 
-      - run: npm test -- --shard ${{ matrix.shard }}/3
+      - run: npm test -- --shard ${{ matrix.shard }}/6
 
       # The budget for a school Chromebook (tests/perf.mjs). A report only: a
       # runner's speed is not a Chromebook's, and it varies from run to run.
@@ -212,9 +212,12 @@ jobs:
       contents: read
       checks: write
       pull-requests: write
-    # The same build as the suite's and the deploy workflow's.
+    # The same build as the suite's and the deploy workflow's, except that every
+    # mission pack opens, so a pack still Coming soon on the site can be played
+    # here before it opens there (src/learn/open-packs.js).
     env:
       SIM_FLIGHT: 1
+      VITE_ALL_PACKS: 1
     steps:
       - uses: actions/checkout@v4
 

@@ -43,6 +43,8 @@ const GUIDE_LEFT = 'opencodebot.guideLeft.v1' // { 'store:path': the program the
 const WELCOME = 'opencodebot.welcome.v1' // 'off': no welcome (tests, kiosks)
 const DEMO_ASKED = 'opencodebot.demoAsked' // this tab chose Try a Demo! and the demo has not opened yet (a reload on the way keeps the choice)
 const DEMO_ASKED_MS = 120_000
+// Stepping blocks: lines with no block run on, at most this many in a row (_showLine).
+const RUN_ON = 50
 const PICKED_DEVICE = 'opencodebot.device.v1'
 const TERMINAL_PANEL = 'opencodebot.terminalPanel.v1'
 const DATA_SPLIT = 'opencodebot.dataSplit.v1' // 'on': the terminal and the data side by side, when there is room
@@ -144,6 +146,14 @@ export class App {
     this._classReady = CLASSROOM_URL ? this._bindClassroom().catch((err) => console.warn('classroom', err)) : Promise.resolve()
     // What the demo leaves in its file, so the next demo replaces it without asking when the student has not changed it since.
     this.learn.journey.addEventListener('progress', () => this._keepGuideLeft())
+    // A program held paused (stepping) belongs to the chapter it was run in: a new chapter starts with
+    // Run to hand, not Resume, Step and Stop over a program that is no longer the one on show. Its
+    // stop is not a run of the new chapter's: it meets no step there.
+    this.learn.journey.addEventListener('chapter', () => {
+      if (!this.device.simulating || !this.device.sim.paused) return
+      this.learn.journey.watcher.forgetRun()
+      this._stop()
+    })
     // The open objective's CodeTrek, in the block palette (and the Python one, below).
     this.trek = null
     this.codeTrek = installCodeTrek(this.workspace, { used: () => this.learn.event('trek-used') })
@@ -159,8 +169,14 @@ export class App {
     this.device.sim.addEventListener('line', (e) => this._showLine(e.detail.line))
     // A click on a part of the simulated board, for a mission's `pick` goal.
     this.device.sim.addEventListener('pick', (e) => this.learn.pick(e.detail))
+    // A press of one of its buttons while the program runs, for a mission's `runs` check with `pressed`.
+    this.device.sim.addEventListener('button', (e) => this.learn.pressed(e.detail))
+    // What it shows (its NeoPixels' colors), for a mission's `pixel` check.
+    this.device.sim.addEventListener('frame', (e) => this.learn.frame(e.detail))
     // Turning the simulator's camera, and opening a palette category: a journey's `orbit` and `palette` events.
     this.device.sim.addEventListener('orbit', () => this.learn.event('orbit'))
+    // One of the simulator's own tools shown (CodeX's rotate, light and buttons, its screen alone): the `sim-tool` event.
+    $('sim-host').addEventListener('sim-tool', (e) => this.learn.event('sim-tool', e.detail))
     this.workspace.workspace.addChangeListener((e) => {
       if (e.type !== Blockly.Events.TOOLBOX_ITEM_SELECT || !e.newItem) return
       // The event names the category by its words; a journey names it by its id (`lights`).
@@ -257,6 +273,14 @@ export class App {
         this._usbOn = state !== State.OFFLINE
         if (was && !this._usbOn && !this._leavingSim) this._ensureConnection()
       }
+      // A Step that ran the program to its end has landed too; the next Step only says so (below).
+      if (state === State.READY && this._stepPending) this._steppedToEnd = true
+      if (state !== State.RUNNING) this._stepLanded()
+      // The run is over once the board is ready again: an error after that (a
+      // line typed at the prompt, the board's own main.py) is not its error.
+      // A moment's grace, for a board whose traceback comes after its prompt.
+      clearTimeout(this._ranEnds)
+      if (state === State.READY && this._ran?.live) this._ranEnds = setTimeout(() => this._ran && (this._ran.live = false), 1000)
       keepPanels({ sim: this.device.simulating })
       this._refreshButtons()
       this._refreshDeviceChip()
@@ -266,6 +290,8 @@ export class App {
     device.addEventListener('device', (e) => {
       // Another board, or a new simulator: what was copied before may not be there.
       this.copiedFiles = new CopiedFiles()
+      // Nor is a program stepped to its end there: Step starts one.
+      this._steppedToEnd = false
       const { targetId, target, firmware } = e.detail
       if (targetId && target?.supported) {
         this._adoptConnectedTarget(targetId)
@@ -287,6 +313,7 @@ export class App {
         detail: [message, line ? t('error.atLine', { line }) : ''].filter(Boolean).join(' '),
       })
       this._setStatus('error', t('status.programError', { name, message }))
+      this._showError(line)
     })
 
     device.addEventListener('progress', (e) => {
@@ -425,7 +452,9 @@ export class App {
     else await this._ensureConnection()
   }
 
-  async _run() {
+  // stepFirst: in the simulator, the program starts paused at its first line (Step at rest).
+  async _run({ stepFirst = false } = {}) {
+    this._steppedToEnd = false
     // Not from a page that could not open the saved program: it would put another program on the board.
     if (this.workspace.unopened && !this._canWrite()) return
     // A run is to be watched: the side comes back if it was hidden.
@@ -458,13 +487,20 @@ export class App {
     const { code, blockAt } = textMode
       ? { code: this.workspace.pythonText, blockAt: {} }
       : generateWithLines(this.workspace.workspace, this.workspace.targetId)
-    this._ran = { code, blockAt, text: textMode }
+    // `live` until the run is over (the 'state' listener): its error is shown where it is (_showError).
+    this._ran = { code, blockAt, text: textMode, importsEnd: importsEnd(code), live: true }
+    // The last run's error (_showError) is lit no longer.
+    this.workspace.workspace.highlightBlock?.(null)
+    this.pythonEditor.showLine(null)
+    this._runOn = 0
+    // a new run clears a Step still pending; Step at rest's own run is one
+    this._stepPending = stepFirst
     if (!(await this._copyCompanions(code))) return
     // The mission drawer gets out of the way of the simulator and the terminal; the rail brings it back.
     this.learn.collapse()
     // Run sends class work on: saved now, not after the usual pause.
     if (this.classroom && this.openFile?.store === 'class') this._save(false).then(() => this.classroom.flush())
-    await this.device.run(code)
+    return this.device.run(code, stepFirst && this.device.simulating ? { stepFirst: true } : undefined)
   }
 
   /**
@@ -520,22 +556,57 @@ export class App {
 
   // Mark the line a paused program is at (null: none): typed Python's line in
   // the editor, while it still holds the program that runs; else on its block.
+  // A program from blocks is stepped by block: a line no block made (the
+  // import, a forever loop's own line) runs on to the next, so a step stops
+  // on a block, as the status line's "Paused at line" and the lit block
+  // agree. Typed Python is stepped by line, but its opening imports run on
+  // too: stepping an import shows nothing. A loop with no block in it (an empty forever) would run on without
+  // end: after RUN_ON lines in a row it stays paused where it is.
   _showLine(line) {
     const ws = this.workspace.workspace
-    const id = line && this._ran?.blockAt[line]
-    ws.highlightBlock?.(id && ws.getBlockById(id) ? id : null)
-    if (this._ran?.text) {
-      const editor = this.pythonEditor
-      editor.showLine(line && editor.value === this._ran.code ? line : null)
+    const ran = this._ran
+    const plumbing = ran && (ran.text ? line <= ran.importsEnd : !ran.blockAt[line] && ran.blockAt.some(Boolean))
+    if (line && plumbing && (this._runOn ?? 0) < RUN_ON) {
+      this._runOn = (this._runOn ?? 0) + 1
+      this.device.sim.stepLine()
+      return
     }
+    if (line) this._runOn = 0
+    const id = line && ran?.blockAt[line]
+    ws.highlightBlock?.(id && ws.getBlockById(id) ? id : null)
+    if (ran?.text) {
+      const editor = this.pythonEditor
+      editor.showLine(line && editor.value === ran.code ? line : null)
+    }
+    if (line) this._stepLanded()
+  }
+
+  /**
+   * The program stopped with an error at `line` (the program's line that
+   * ran, or null): the terminal opens on its traceback, and the line's block
+   * lights, or in typed Python the line is marked, until the next run.
+   */
+  _showError(line) {
+    if (!this.termOpen && !$('btn-term-toggle').hidden) this._setTermOpen(true)
+    const ran = this._ran
+    if (!ran?.live || !line) return
+    ran.live = false
+    // The Python on show is the program that ran: typed, or the blocks' own.
+    if (this.pythonEditor.value === ran.code) this.pythonEditor.showLine(line, { select: false })
+    const ws = this.workspace.workspace
+    const id = !ran.text && ran.blockAt[line]
+    if (id && ws.getBlockById(id)) ws.highlightBlock(id)
   }
 
   async _stop() {
+    // a Step stopped before it landed is not met
+    this._stepPending = false
     await this.device.stop()
   }
 
   // Pause and Step are the simulator's: a real board cannot hold a program
-  // still. Step runs the program on to its next line and pauses there.
+  // still. Step runs the program on to its next line and pauses there; at
+  // rest, it starts the program paused at its first line.
   _togglePause() {
     const sim = this.device.sim
     if (!this.device.simulating || this.device.state !== State.RUNNING) return
@@ -543,11 +614,40 @@ export class App {
     else sim.pause()
   }
 
-  _step() {
-    if (this.device.simulating && this.device.state === State.RUNNING) {
+  // At rest, Step starts the program paused at its first line (Step at
+  // rest). A journey's `stepped` is met once the step has landed (paused on
+  // the next block or line, or the program over), not at the press: a step
+  // that says "press Step, then look" is met with the change there to see.
+  async _step() {
+    if (!this.device.simulating || !this.device.isConnected) return
+    if (this.device.state === State.RUNNING) {
+      this._stepPending = true
       this.device.sim.stepLine()
-      this.learn.event('stepped')
+    } else if (this.device.state === State.READY && this._steppedToEnd) {
+      // The program a Step ran to its end: one Step more says it is over, not starts it again at
+      // the top (Light Show's review: a student stepping along found the program back at its start).
+      this._steppedToEnd = false
+      this._setStatus(State.READY, t('status.stepAgain'))
+    } else if (this.device.state === State.READY && !(await this._run({ stepFirst: true }))) {
+      this._stepPending = false
     }
+  }
+
+  // A click on Run, Step or Resume hands the keyboard to the simulated board,
+  // so its keys (CodeX's A and B) work at once, not on the button. Pressed
+  // from the keyboard (a click with no detail) the focus stays on the button:
+  // Enter again steps again, and a screen reader stays where it was.
+  _boardFocus(e) {
+    const view = this.device.simulating && this.device.sim.view
+    if (!e.detail || !view) return
+    view.focusEl.focus({ preventScroll: true })
+    if (document.activeElement === view.focusEl) view.keysInUse(true)
+  }
+
+  _stepLanded() {
+    if (!this._stepPending) return
+    this._stepPending = false
+    this.learn.event('stepped')
   }
 
   // ------------------------------------------------------------ chrome
@@ -580,10 +680,13 @@ export class App {
       this._togglePopover(conn, connMenu, false)
       this._useSim()
     })
-    $('btn-run').addEventListener('click', () => this._run())
+    $('btn-run').addEventListener('click', (e) => { this._boardFocus(e); this._run() })
     $('btn-stop').addEventListener('click', () => this._stop())
-    $('btn-pause').addEventListener('click', () => this._togglePause())
-    $('btn-step').addEventListener('click', () => this._step())
+    $('btn-pause').addEventListener('click', (e) => {
+      if (this.device.sim.paused) this._boardFocus(e)
+      this._togglePause()
+    })
+    $('btn-step').addEventListener('click', (e) => { this._boardFocus(e); this._step() })
     $('btn-clear-term').addEventListener('click', () => {
       if (this._dataOnly()) this.data.clear()
       else this.terminal.clear()
@@ -734,6 +837,8 @@ export class App {
     const kind = (step?.point || 'sim').split(':')[0]
     if (['sim', 'part', 'terminal'].includes(kind)) this._roomForSide(kind)
     if (kind === 'terminal' && !this.termOpen) this._setTermOpen(true)
+    // On a phone Step at rest shows only when a step is about it (styles: .btn-step[data-wanted]).
+    $('btn-step').toggleAttribute('data-wanted', kind === 'step')
   }
 
   _togglePopover(button, panel, force) {
@@ -1168,16 +1273,18 @@ export class App {
   }
 
   /**
-   * At rest only Run shows. Running: Stop, and in the simulator Pause. Once
+   * At rest Run shows, and in the simulator Step, which starts the program
+   * paused at its first line. Running: Stop, and in the simulator Pause. Once
    * paused, Pause says Resume and Step shows too; both stay until the
-   * program stops, then it is Run alone again. A button that hides while it
-   * has the keyboard hands it to the one now in its place.
+   * program stops. A button that hides while it has the keyboard hands it to
+   * the one now in its place.
    */
   _refreshButtons() {
     const connected = this.device.isConnected
     const running = connected && this.device.state === State.RUNNING
     const sim = running && this.device.simulating
     const paused = sim && this.device.sim.paused
+    const restSim = connected && this.device.simulating && this.device.state === State.READY
     if (paused) this._stepping = true
     if (!running) this._stepping = false
 
@@ -1190,7 +1297,11 @@ export class App {
     run.disabled = !connected || this.device.state === State.LOADING
     stop.hidden = !running
     pause.hidden = !sim
-    step.hidden = !(sim && this._stepping)
+    step.hidden = !((sim && this._stepping) || restSim)
+    step.title = t(restSim ? 'btn.stepStartTitle' : 'btn.stepTitle')
+    // At rest on a phone it shows its arrow alone: its name stays for a screen reader.
+    step.toggleAttribute('data-rest', restSim)
+    step.setAttribute('aria-label', t('btn.step'))
     pause.querySelector('.btn-emoji').textContent = paused ? '▶' : '⏸'
     pause.querySelector('.btn-text').textContent = t(paused ? 'btn.resume' : 'btn.pause')
 
@@ -1201,12 +1312,13 @@ export class App {
 
   _setStatus(state, message) {
     const chip = $('status-chip')
+    // A program the simulator holds (paused, or stepping) is running, but stands still: the chip says so.
+    const paused = state === State.RUNNING && !!this.device.active?.paused
     const known = [State.OFFLINE, State.CONNECTING, State.READY, State.LOADING, State.RUNNING, 'error']
-    chip.textContent = t(`status.${known.includes(state) ? state : State.READY}`)
-    chip.dataset.state =
-      { [State.READY]: 'ready', [State.LOADING]: 'busy', [State.RUNNING]: 'running', error: 'error' }[
-        state
-      ] || 'idle'
+    chip.textContent = paused ? t('status.paused') : t(`status.${known.includes(state) ? state : State.READY}`)
+    chip.dataset.state = paused
+      ? 'paused'
+      : { [State.READY]: 'ready', [State.LOADING]: 'busy', [State.RUNNING]: 'running', error: 'error' }[state] || 'idle'
     $('status-msg').textContent = message || ''
   }
 
@@ -1217,6 +1329,8 @@ export class App {
     // The MicroPython / CircuitPython board opens any serial port; the others only theirs.
     this.device.board.setPick?.(this.workspace.targetId)
     this.workspace.addEventListener('change', () => {
+      // A program changed is not the one a Step ran to its end: Step starts it.
+      this._steppedToEnd = false
       this.device.board.setPick?.(this.workspace.targetId)
       this._refreshHint()
       // Another board, another palette (rebuilt only when the board changed).
@@ -1386,10 +1500,11 @@ export class App {
     if (code === null || sameProgram(text, code)) return open || this._openFile(kind, path, text)
 
     // A file of that name holds something else: the student's choice, unless it is only what the demo left
-    // there, or the chapter's own program as it starts in the other mode (nothing of theirs to lose).
+    // there, the chapter's own program as it starts in the other mode, or nothing at all (a file the
+    // mission had the student make for it): nothing of theirs to lose.
     const other = await this._freeName(store, folder, file)
     const left = this.learn.journey.pack?.id === DEMO_PACK ? guideLeft()[this._guideKey(kind, path)] : null
-    const theirs = !(left != null && sameProgram(text, left)) && !ours.some((p) => sameProgram(text, p))
+    const theirs = !!text.trim() && !(left != null && sameProgram(text, left)) && !ours.some((p) => sameProgram(text, p))
     const how = !theirs ? 'replace' : await choose({
       title: t('missionFile.title', { name: file }),
       bodyHtml: `${t('missionFile.bodyHtml', { name: esc(file) })}
@@ -2214,6 +2329,24 @@ export class App {
   async _createEntry(storeKind, path, kind) {
     if (!this._canWrite()) return t('tabs.elsewhereTitle')
     const store = this.stores[storeKind]
+    // A file the running mission works in is made in the mission's folder, wherever it was asked for,
+    // so its chapter takes the student's file (and the one already there is opened, not made again).
+    const mission = kind === 'file' ? this.learn.journey.fileFor?.(baseName(path)) : null
+    if (mission && mission !== path) {
+      if (!(await this._leaveFile())) return t('files.notLeft')
+      try {
+        if (!(await store.exists(mission))) {
+          const folder = mission.slice(0, mission.lastIndexOf('/'))
+          if (!(await store.exists(folder))) await store.mkdir(folder)
+          await store.write(mission, '')
+        }
+      } catch (err) {
+        return err.message
+      }
+      await this._openRef({ store: storeKind, path: mission }, { left: true })
+      this.learn.event('file-created', baseName(mission))
+      return null
+    }
     if (await store.exists(path)) return t('files.exists', { name: baseName(path) })
     // A new file opens at once: the open one is saved first (or left by choice).
     if (kind === 'file' && !(await this._leaveFile())) return t('files.notLeft')
@@ -2448,7 +2581,9 @@ export class App {
     })
     c.addEventListener('left', (e) => this._leftClass(e.detail))
     // A class pack's paid missions: judged by the class, and each one coming as it opens to the student.
-    this.learn.paid = { judge: (pack, mission, body) => c.judge(pack, mission, body), open: (pack, mission) => c.openMission(pack, mission) }
+    this.learn.paid = { judge: (pack, mission, body) => c.judge(pack, mission, body), open: (pack, mission) => c.openMission(pack, mission), on: (pack, mission) => c.onMission(pack, mission) }
+    // A paid mission already on show when the class came: its seat is kept from now.
+    this.learn.seat()
     c.addEventListener('judged', (e) => this.learn.judged(e.detail).catch((err) => console.warn('classroom: judged', err)))
     c.addEventListener('checkDelayed', () => this.learn.checkDelayed())
     c.addEventListener('missions', (e) => this.learn.missionsCame(e.detail.pack).catch((err) => console.warn('classroom: missions', err)))
@@ -2988,4 +3123,21 @@ const KNOWN_ERRORS = ['NameError', 'SyntaxError', 'TypeError', 'ValueError', 'Ze
 
 function friendlyErrorTitle(name) {
   return KNOWN_ERRORS.includes(name) ? t(`pyerr.${name}`) : t('pyerr.other', { name })
+}
+
+/**
+ * The last line of a program's opening imports (with the blank lines and
+ * comments among them), 0 for none, or none with code after them.
+ */
+export function importsEnd(code) {
+  let end = 0, open = 0
+  const lines = code.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const text = lines[i].trim()
+    if (open > 0 || /^(import|from)\s/.test(text)) {
+      open = Math.max(0, open + (text.match(/\(/g)?.length ?? 0) - (text.match(/\)/g)?.length ?? 0))
+      end = i + 1
+    } else if (text && !text.startsWith('#')) return end
+  }
+  return 0
 }

@@ -9,6 +9,7 @@ import { paletteWarnings as warningsWith } from '../src/learn/palette-warnings.j
 import { categoriesOf } from '../src/blocks/toolbox.js'
 const paletteWarnings = (pack) => warningsWith(pack, categoriesOf)
 import { renderMarkdown } from '../src/learn/markdown.js'
+import { Tools, missionTools } from '../src/learn/tools.js'
 import { BRAND } from '../src/brand.js'
 import { offersBlocks, greyShare, codeLines, MOST_GREY } from '../src/learn/offer.js'
 
@@ -22,6 +23,9 @@ const check = (name, condition, detail = '') => {
 }
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo='
+const svgUrl = (text) => `data:image/svg+xml;base64,${Buffer.from(text).toString('base64')}`
+// A diagram as Fly with Code draws them: its words in <text>, one of which reads like an attribute.
+const DIAGRAM = svgUrl('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 172" role="img" aria-label="A hue wheel"><rect x="0.5" y="0.5" width="299" height="171" rx="10" fill="#f7f8fa"/><text x="20" y="24">hue one = 120</text></svg>')
 
 const objective = (id, more = {}) => ({
   type: 'objective',
@@ -37,6 +41,8 @@ const objective = (id, more = {}) => ({
     { md: 'In order', check: { order: ['motors.enable(True)', 'motors.run(LEFT, ...)'] } },
     { md: 'Both', check: { all: [{ prints: '^hello' }, { any: [{ runs: true, seconds: 2 }, { pick: 'LED' }] }] } },
     { md: 'Saved', check: { event: 'file-created', name: 'lights.py' } },
+    { md: 'Green', check: { any: [{ pixel: 0, color: 'GREEN' }, { pixel: 1, color: [255, 20, 147] }] } },
+    { md: 'Noted', check: { comment: 'leds.user(...)' } },
   ],
   hints: ['Look at the CodeTrek.'],
   complete: '## Bright idea!',
@@ -121,12 +127,21 @@ const mistakes = [
   ['a missing field', 'title: missing', (p) => ({ ...p, title: undefined })],
   ['a field not in the format', 'colour: not a field', (p) => ({ ...p, colour: 'red' })],
   ['an unknown board', 'board: should be one of', (p) => ({ ...p, board: 'microbit' })],
-  ['a script in assets', 'assets.x.svg', (p) => ({ ...p, assets: { ...p.assets, 'x.svg': 'data:image/svg+xml;base64,PHN2Zz4=' } })],
+  ['an SVG with a script in assets', 'assets.x.svg: is an SVG with a script', (p) => ({ ...p, assets: { ...p.assets, 'x.svg': svgUrl('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>') } })],
+  ['an SVG with an event handler in assets', 'assets.x.svg: is an SVG with a script', (p) => ({ ...p, assets: { ...p.assets, 'x.svg': svgUrl('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>') } })],
+  ['an SVG with HTML in it', 'assets.x.svg: is an SVG with a script', (p) => ({ ...p, assets: { ...p.assets, 'x.svg': svgUrl('<svg><foreignObject><div>hi</div></foreignObject></svg>') } })],
+  ['an SVG URL that holds no SVG', 'assets.x.svg: is not an SVG picture', (p) => ({ ...p, assets: { ...p.assets, 'x.svg': svgUrl('<html></html>') } })],
+  ['an image of a kind the format does not take', 'should be a data: URL of a PNG, JPEG, GIF, WebP or SVG image', (p) => ({ ...p, assets: { ...p.assets, 'x.bmp': 'data:image/bmp;base64,Qk0=' } })],
   ['an image not in assets', 'no image gone.png', (p) => ({ ...p, avatar: 'gone.png' })],
   ['an id used twice', 'id T_A_1 is also at missions[0].flow[0]', (p) => (p.missions[1].flow.push(objective('T_A_1')), p)],
   ['starter code that does not parse', 'flow[0].code: Python does not parse at line 3', (p) => ((p.missions[0].flow[0].code = 'from botcore import *\n\nleds.user(\n'), p)],
   ['a pattern that does not parse', 'goals[0].check.has: Python does not parse', (p) => ((p.missions[0].flow[0].goals[0].check = { has: 'leds.user(' }), p)],
   ['two kinds in one check', 'should be one check of', (p) => ((p.missions[0].flow[0].goals[0].check = { has: 'x', prints: 'y' }), p)],
+  ['a comment check on a pattern that does not parse', 'goals[0].check.comment: Python does not parse', (p) => ((p.missions[0].flow[0].goals[0].check = { comment: 'leds.user(' }), p)],
+  ['a pixel check with a color no board names', 'goals[0].check.color: should be one of', (p) => ((p.missions[0].flow[0].goals[0].check = { pixel: 0, color: 'TEAL' }), p)],
+  ['a pixel check for black', 'goals[0].check.color: black (off) cannot be checked', (p) => ((p.missions[0].flow[0].goals[0].check = { pixel: 0, color: 'BLACK' }), p)],
+  ['a pixel no board has', 'goals[0].check.pixel: no board has a pixel past 7', (p) => ((p.missions[0].flow[0].goals[0].check = { pixel: 9, color: 'RED' }), p)],
+  ['a pixel check with a color out of range', 'goals[0].check.color: should be a color name or [r, g, b]', (p) => ((p.missions[0].flow[0].goals[0].check = { pixel: 0, color: [0, 300, 0] }), p)],
   ['a field of another check kind', 'goals[0].check.seconds: not a field', (p) => ((p.missions[0].flow[0].goals[0].check = { has: 'x', seconds: 1 }), p)],
   ['a bad regular expression', 'is not a regular expression', (p) => ((p.missions[0].flow[0].goals[0].check = { prints: '(' }), p)],
   ['a regular expression that can backtrack without end', 'could take forever to match: it has a repeat inside a repeat', (p) => ((p.missions[0].flow[0].goals[0].check = { prints: '(a+)+$' }), p)],
@@ -163,7 +178,30 @@ const mistakes = [
   bad.missions[0].flow.push(journey({ pyTo: 'banana' }))
   check('a pyTo that is no place is a problem', problemsOf(bad).some((p) => /pyTo/.test(p)), JSON.stringify(problemsOf(bad)))
 }
+// field:2:pattern points at a block's second value (an LED's brightness), from format 3.
+{
+  const at = (place, format = FORMAT) => {
+    const raw = { ...good(), format }
+    raw.missions[0].flow.push(journey({ point: place }))
+    return problemsOf(raw)
+  }
+  check('field:2: reads in a format 3 pack', at('field:2:pixels.set(...)').length === 0, JSON.stringify(at('field:2:pixels.set(...)')))
+  check('field: with no count still reads in format 1', at('field:pixels.set(...)', 1).length === 0, JSON.stringify(at('field:pixels.set(...)', 1)))
+  check('field:2: in a format 2 pack is told it needs format 3', has(at('field:2:pixels.set(...)', 2), 'field:2: needs format 3 or later (the pack says 2)'), JSON.stringify(at('field:2:pixels.set(...)', 2)))
+  check('field:0: is a problem: values count from 1', has(at('field:0:pixels.set(...)'), 'field: counts its values from 1'), JSON.stringify(at('field:0:pixels.set(...)')))
+  check('field:2: still needs a pattern after it', has(at('field:2:'), 'field needs what it names'), JSON.stringify(at('field:2:')))
+  check('and its pattern is checked', has(at('field:2:pixels.set('), 'steps[0].point'), JSON.stringify(at('field:2:pixels.set(')))
+}
 
+// `started`: an event a step can wait on, met while the program runs.
+{
+  const raw = good()
+  raw.missions[0].flow.push(journey({ do: { event: 'started' } }))
+  check('a step can wait for the program to start', problemsOf(raw).length === 0, JSON.stringify(problemsOf(raw)))
+  const bad = good()
+  bad.missions[0].flow.push(journey({ do: { event: 'started', name: 'x' } }))
+  check('started takes no name', has(problemsOf(bad), 'started takes no name'), JSON.stringify(problemsOf(bad)))
+}
 for (const [label, expected, change, rawText] of mistakes) {
   let problems
   if (rawText) {
@@ -215,6 +253,17 @@ console.log('A pack in two files')
   const both = joinRest(readPack(JSON.stringify(sampler)), readRest(JSON.stringify(own)))
   check('joined, the pack has both parts\' images', both.assets['motor.gif'] === GIF && both.assets['leds.png'] === PNG)
   check('a rest\'s images are checked', has(problemsOf({ ...rest, assets: { 'x.svg': 'data:image/svg+xml;base64,AA==' } }, readRest), 'assets'))
+}
+{
+  const p = good()
+  p.assets['hue.svg'] = DIAGRAM
+  p.missions[0].flow[0].instructions += '\n![A hue wheel](hue.svg)'
+  check('an SVG diagram reads as a picture', problemsOf(p).length === 0, JSON.stringify(problemsOf(p)))
+  const html = renderMarkdown('![A hue wheel](hue.svg)', { mode: 'blocks', assets: { 'hue.svg': DIAGRAM } })
+  const started = Date.now()
+  problemsOf({ ...good(), assets: { 'x.svg': svgUrl('<svg>' + '<'.repeat(100000)) } })
+  check('a hostile SVG of many < is checked at once, not over seconds', Date.now() - started < 500, `${Date.now() - started} ms`)
+  check('and is shown as an image, never as the SVG itself', html === `<p><img src="${DIAGRAM}" alt="A hue wheel"></p>\n`, html)
 }
 
 console.log('The packs that come with the app')
@@ -320,7 +369,9 @@ console.log('A palette: libraries, drawers, only')
 }
 {
   const old = { ...good(), format: 1 }
-  check('format 2 is this build\'s', FORMAT === 2)
+  check('format 3 is this build\'s', FORMAT === 3)
+  check('an SVG picture needs format 3: a pack that says 2 is told so', has(problemsOf({ ...good(), format: 2, assets: { ...good().assets, 'hue.svg': DIAGRAM } }), 'assets.hue.svg: an SVG picture needs format 3 or later (the pack says 2)'))
+  check('a format 2 pack of PNGs still reads', problemsOf({ ...good(), format: 2 }).length === 0)
   check('a format 1 pack with no palette still reads', problemsOf(old).length === 0, JSON.stringify(problemsOf(old)))
   check('a palette needs format 2: a pack that says 1 is told so', has(problemsOf({ ...old, palette: { libraries: ['random'] } }), 'palette: needs format 2 or later (the pack says 1)'))
   const objective1 = { ...old, missions: [{ ...old.missions[0], flow: [{ ...old.missions[0].flow[0], palette: { libraries: ['random'] } }] }] }
@@ -333,6 +384,27 @@ console.log('A palette: libraries, drawers, only')
   check('a name is text', has(bad({ libraries: [3] }), 'palette.libraries[0]: should be text'))
   check('only names at least one category', has(bad({ only: [] }), 'palette.only: should have at least 1'))
   check('a misspelt field is caught', has(bad({ library: ['random'] }), 'palette.library: not a field'))
+}
+
+console.log('A toolbox')
+{
+  const tool = (id, more = {}) => ({ id, name: id[0].toUpperCase() + id.slice(1), kind: 'board', board: 'codex', md: 'About ' + id + '.', ...more })
+  const raw = { ...good(), format: FORMAT, toolbox: [tool('display', { matches: ['screen'], md: 'Uses ==pixels==.' }), tool('pixels'), tool('comments', { kind: 'python', board: undefined })] }
+  raw.toolbox[2] = { id: 'comments', name: 'Comments', kind: 'python', md: 'A # note.' }
+  raw.missions[0].overview = 'Meet the ==screen==.'
+  check('a pack with a toolbox reads', problemsOf(raw).length === 0, JSON.stringify(problemsOf(raw)))
+  const pack = readPack(JSON.stringify(raw))
+  const tools = new Tools(pack.toolbox)
+  check('a tool answers to its name, its id and its matches, in any case and as a plural', tools.find('Display')?.id === 'display' && tools.find('screens')?.id === 'display' && tools.find('PIXELS')?.id === 'pixels' && tools.find('nothing') === null)
+  check("a mission's tools are those its words link, and those they link", JSON.stringify(missionTools(tools, pack.missions[0]).map((t) => t.id).sort()) === '["display","pixels"]', JSON.stringify(missionTools(tools, pack.missions[0]).map((t) => t.id)))
+  const html = renderMarkdown('Show it on the ==screen==, with ==glitter==.', { mode: 'blocks', tools, collected: new Set(['display']) })
+  check('==term== is a chip that opens its tool, marked once collected', /<button[^>]*class="tool-chip"[^>]*data-tool="display"[^>]*data-have/.test(html), html)
+  check('a term no tool answers to is plain marked text', html.includes('<mark>glitter</mark>'), html)
+  const bad = (toolbox, format = FORMAT) => problemsOf({ ...good(), format, toolbox })
+  check('a toolbox needs format 3', has(bad([tool('display')], 2), 'toolbox: needs format 3'), JSON.stringify(bad([tool('display')], 2)))
+  check('two tools with one id are caught', has(bad([tool('display'), tool('display')]), 'tool display is also at'))
+  check('a kind is one of the four', has(bad([tool('display', { kind: 'gadget' })]), 'toolbox[0].kind'))
+  check('a misspelt field is caught', has(bad([tool('display', { mdd: 'x' })]), 'toolbox[0].mdd: not a field'))
 }
 
 if (failures) {

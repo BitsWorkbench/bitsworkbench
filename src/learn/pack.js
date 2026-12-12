@@ -8,22 +8,27 @@ import { riskyRegex } from './regex.js'
 import { BRAND } from '../brand.js'
 import { CAMERA_MODES } from '../sim/kinds.js'
 import { libraryOf } from '../blocks/libraries.js'
-import { judgedThere } from './checks.js'
+import { judgedThere, COLORS } from './checks.js'
 
 /**
  * The newest format this build reads. A pack says the format it is written
  * in, and a pack in a newer one is refused with "needs a newer" by builds
- * before it, rather than with a field they do not know. 2 added `palette`.
+ * before it, rather than with a field they do not know. 2 added `palette`,
+ * 3 the `toolbox`, SVG pictures in `assets` and a place's `field:2:`.
  */
-export const FORMAT = 2
+export const FORMAT = 3
 /** The format each later field needs, for a pack that says an older one. */
-const SINCE = { palette: 2 }
+const SINCE = { palette: 2, toolbox: 3, svg: 3, fieldNth: 3 }
 export const BOARDS = ['codebot', 'codex', 'codeair']
 export const SECTIONS = ['Blocks', 'Python', 'Concept', 'Caution', 'Peek', 'Remix', 'Run', 'Debug', 'Touch', 'ConsoleData', 'CheckTheTrek']
-export const EVENTS = ['edited', 'file-created', 'trek-used', 'stepped', 'switched', 'orbit', 'palette']
+export const EVENTS = ['edited', 'file-created', 'trek-used', 'stepped', 'switched', 'orbit', 'palette', 'toolbox', 'tool', 'goals', 'sim-tool', 'started']
+/** Events that may name what they are about (`"name"`); file-created must. */
+const NAMED_EVENTS = ['file-created', 'palette', 'tool', 'sim-tool']
+/** A toolbox entry's kinds, each a heading of the toolbox (docs/mission-packs.md, "The toolbox"). */
+export const TOOL_KINDS = ['python', 'board', 'computing', 'app']
 
 /** A journey step's named places (docs/mission-packs.md, "Journeys"): the kind, before any `:`. */
-export const PLACES = ['run', 'stop', 'pause', 'step', 'switch', 'sim', 'terminal', 'program', 'palette', 'palette-item', 'block', 'field', 'after', 'part', 'end']
+export const PLACES = ['run', 'stop', 'pause', 'step', 'switch', 'sim', 'terminal', 'program', 'palette', 'palette-item', 'block', 'field', 'after', 'start', 'part', 'end', 'toolbox', 'rail', 'goals', 'connect', 'files', 'sim-tool']
 /** Effects a journey step can ask for, by name. */
 export const EFFECTS = ['ghost', 'beam', 'zoom', 'pulse', 'morph']
 /** Explainer cards a journey step can show. */
@@ -55,6 +60,7 @@ export function readPack(text) {
     avatar: [c.asset, false],
     assets: [c.assets, false],
     palette: [c.palette, false],
+    toolbox: [c.toolbox, false],
     missions: (v, at) => c.list(v, at, c.mission),
   })
   // Images are checked once every asset name is known.
@@ -72,6 +78,7 @@ export function readRest(text) {
     id: c.text,
     continues: c.text,
     assets: [c.assets, false],
+    toolbox: [c.toolbox, false],
     missions: (v, at) => c.list(v, at, c.mission),
   })
   c.finish()
@@ -89,7 +96,8 @@ export function joinRest(pack, rest) {
   const last = pack.missions.at(-1)?.id
   if (rest.continues !== last) problems.push(`continues: the rest follows ${rest.continues}, but this pack ends with ${last}`)
   const assets = { ...pack.assets, ...rest.assets }
-  const joined = { ...pack, missions: [...pack.missions, ...rest.missions], ...(Object.keys(assets).length ? { assets } : {}) }
+  const toolbox = joinTools(pack.toolbox, rest.toolbox)
+  const joined = { ...pack, missions: [...pack.missions, ...rest.missions], ...(Object.keys(assets).length ? { assets } : {}), ...(toolbox ? { toolbox } : {}) }
   const seen = new Map()
   allIds(joined).forEach(([id, at]) => (seen.has(id) ? problems.push(`${at}: id ${id} is also at ${seen.get(id)}`) : seen.set(id, at)))
   if (problems.length) throw new PackError(problems)
@@ -136,7 +144,7 @@ export function readIndex(text) {
 export function readMission(text, images = null) {
   const raw = parse(text)
   const c = new Checker(raw?.format, { paid: true })
-  c.fields(raw, '', { format: c.format, id: c.text, mission: c.mission, assets: [c.assets, false] })
+  c.fields(raw, '', { format: c.format, id: c.text, mission: c.mission, assets: [c.assets, false], toolbox: [c.toolbox, false] })
   if (images) c.assetNames = new Set([...images, ...Object.keys(isObject(raw?.assets) ? raw.assets : {})])
   c.finish()
   return raw
@@ -156,13 +164,15 @@ export function joinPaid(pack, index, files) {
   const last = pack.missions.at(-1)?.id
   if (index.continues !== last) problems.push(`continues: the paid missions follow ${index.continues}, but this pack ends with ${last}`)
   const assets = { ...pack.assets }
+  let toolbox = pack.toolbox
   const paid = index.missions.map((e) => {
     const file = files.get(e.id)
     if (!file || file.id !== pack.id || file.mission.id !== e.id) return { id: e.id, title: e.title, ...(e.brief ? { brief: e.brief } : {}), flow: [], paid: true, locked: true }
     Object.assign(assets, file.assets)
+    toolbox = joinTools(toolbox, file.toolbox)
     return { ...file.mission, paid: true }
   })
-  const joined = { ...pack, missions: [...pack.missions, ...paid], ...(Object.keys(assets).length ? { assets } : {}) }
+  const joined = { ...pack, missions: [...pack.missions, ...paid], ...(Object.keys(assets).length ? { assets } : {}), ...(toolbox ? { toolbox } : {}) }
   const seen = new Map()
   allIds(joined).forEach(([id, at]) => (seen.has(id) ? problems.push(`${at}: id ${id} is also at ${seen.get(id)}`) : seen.set(id, at)))
   if (problems.length) throw new PackError(problems)
@@ -180,7 +190,27 @@ function parse(text) {
 }
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
-const IMAGE = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/
+const IMAGE = /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*$/
+// A pack's pictures are only ever shown as <img>, where an SVG's scripts never
+// run and it loads nothing from elsewhere. Even so an SVG that carries a
+// script or an event handler is refused, so a pack that does is caught here
+// rather than trusted to that one rule everywhere it is shown.
+// Within one tag only ([^<>]): a scan from each `<` stops at the next one, so
+// an SVG of many `<` and no `>` is checked in linear time, not quadratic.
+const SVG_ACTIVE = /<script|<foreignObject|<[^<>]*\son[a-z]+\s*=|<[^<>]*href\s*=\s*["']?\s*javascript:/i
+
+function svgProblem(url) {
+  if (!url.startsWith('data:image/svg+xml;')) return null
+  let text
+  try {
+    text = atob(url.slice(url.indexOf(',') + 1))
+  } catch {
+    return 'is not base64 an SVG can be read from'
+  }
+  if (!/<svg[\s>/]/.test(text)) return 'is not an SVG picture (an <svg> element, written in UTF-8)'
+  if (SVG_ACTIVE.test(text)) return 'is an SVG with a script, an event handler or embedded HTML, which a pack may not carry'
+  return null
+}
 
 class Checker {
   /**
@@ -305,7 +335,14 @@ class Checker {
   assets(v, at) {
     if (!isObject(v)) return this.problem(at, 'should be an object of images by name')
     for (const [name, url] of Object.entries(v)) {
-      if (typeof url !== 'string' || !IMAGE.test(url)) this.problem(`${at}.${name}`, 'should be a data: URL of a PNG, JPEG, GIF or WebP image')
+      if (typeof url !== 'string' || !IMAGE.test(url)) this.problem(`${at}.${name}`, 'should be a data: URL of a PNG, JPEG, GIF, WebP or SVG image')
+      else {
+        const svg = svgProblem(url)
+        if (svg) this.problem(`${at}.${name}`, svg)
+        else if (url.startsWith('data:image/svg+xml;') && Number.isInteger(this.version) && this.version < SINCE.svg) {
+          this.problem(`${at}.${name}`, `an SVG picture needs format ${SINCE.svg} or later (the pack says ${this.version})`)
+        }
+      }
     }
   }
 
@@ -361,6 +398,30 @@ class Checker {
       more: [ids(0), false],
       only: [(o, where) => o === null || ids(1)(o, where), false],
     })
+  }
+
+  /**
+   * The toolbox: entries a pack's words name as ==a term==, each a short
+   * reference the student collects (docs/mission-packs.md, "The toolbox").
+   */
+  toolbox(v, at) {
+    if (Number.isInteger(this.version) && this.version < SINCE.toolbox) this.problem(at, `needs format ${SINCE.toolbox} or later (the pack says ${this.version})`)
+    const seen = new Map()
+    this.list(v, at, (tool, w) => {
+      this.fields(tool, w, {
+        id: (id, where) => {
+          this.text(id, where)
+          if (typeof id === 'string' && seen.has(id)) this.problem(where, `tool ${id} is also at ${seen.get(id)}`)
+          else if (typeof id === 'string') seen.set(id, where)
+        },
+        name: this.text,
+        brief: [this.text, false],
+        kind: (k, where) => this.oneOf(k, where, TOOL_KINDS),
+        board: [(b, where) => this.oneOf(b, where, BOARDS), false],
+        matches: [(m, where) => this.list(m, where, this.text, { min: 0 }), false],
+        md: this.md,
+      })
+    }, { min: 0 })
   }
 
   step(v, at) {
@@ -483,9 +544,16 @@ class Checker {
   /** A named place on screen: `run`, `palette:lights`, `block:display.show(...)`, `part:^Neo_0$`... */
   place(v, at) {
     if (typeof v !== 'string') return this.problem(at, 'should be a place')
-    const [kind, arg] = v.split(/:(.*)/s)
+    let [kind, arg] = v.split(/:(.*)/s)
     if (!PLACES.includes(kind)) return this.problem(at, `should start with one of ${PLACES.join(', ')}`)
-    if (['palette', 'palette-item', 'block', 'field', 'after', 'part'].includes(kind) && !arg) return this.problem(at, `${kind} needs what it names, after a colon`)
+    // field:2:pattern, the block's second value (src/learn/journey/places.js placeParts).
+    const nth = kind === 'field' && /^(\d+):(.*)$/s.exec(arg ?? '')
+    if (nth) {
+      if (Number(nth[1]) < 1) this.problem(at, 'field: counts its values from 1')
+      if (Number.isInteger(this.version) && this.version < SINCE.fieldNth) this.problem(at, `field:${nth[1]}: needs format ${SINCE.fieldNth} or later (the pack says ${this.version})`)
+      arg = nth[2]
+    }
+    if (['palette', 'palette-item', 'block', 'field', 'after', 'part', 'sim-tool'].includes(kind) && !arg) return this.problem(at, `${kind} needs what it names, after a colon`)
     if (['palette-item', 'block', 'field', 'after'].includes(kind)) this.pattern(arg, at)
     if (kind === 'part') this.regex(arg, at)
   }
@@ -535,7 +603,7 @@ class Checker {
     this.fields(v, at, CHECKS[kinds[0]](this))
     if (v.min !== undefined && v.max !== undefined && v.max < v.min) this.problem(at, 'max is less than min')
     if (v.event === 'file-created' && v.name === undefined) this.problem(at, 'file-created needs the file\'s name')
-    if (v.event !== undefined && !['file-created', 'palette'].includes(v.event) && v.name !== undefined) this.problem(`${at}.name`, `${v.event} takes no name`)
+    if (v.event !== undefined && !NAMED_EVENTS.includes(v.event) && v.name !== undefined) this.problem(`${at}.name`, `${v.event} takes no name`)
   }
 }
 
@@ -546,12 +614,27 @@ const CHECKS = {
   all: (c) => ({ all: (v, at) => c.list(v, at, c.check) }),
   any: (c) => ({ any: (v, at) => c.list(v, at, c.check) }),
   prints: (c) => ({ prints: c.regex }),
-  runs: (c) => ({ runs: (v, at) => (v === true ? null : c.problem(at, 'should be true')), seconds: [c.number, false] }),
+  runs: (c) => ({ runs: (v, at) => (v === true ? null : c.problem(at, 'should be true')), seconds: [c.number, false], pressed: [c.whole, false] }),
   event: (c) => ({
     event: (v, at) => c.oneOf(v, at, EVENTS),
     name: [c.text, false],
   }),
   pick: (c) => ({ pick: c.regex }),
+  comment: (c) => ({ comment: c.pattern }),
+  pixel: (c) => ({
+    // CodeX has pixels 0 to 3, CodeAIR 0 to 7.
+    pixel: (v, at) => {
+      c.whole(v, at)
+      if (v > 7) c.problem(at, 'no board has a pixel past 7')
+    },
+    color: (v, at) => {
+      const rgb = typeof v === 'string' ? COLORS[v] : v
+      if (typeof v === 'string' && !rgb) return c.oneOf(v, at, Object.keys(COLORS))
+      if (!Array.isArray(rgb) || rgb.length !== 3 || !rgb.every((x) => Number.isInteger(x) && x >= 0 && x <= 255)) return c.problem(at, 'should be a color name or [r, g, b]')
+      // Every board's pixels start off, so every run would meet it.
+      return Math.max(...rgb) ? null : c.problem(at, 'black (off) cannot be checked: a board\'s pixels start off')
+    },
+  }),
 }
 
 // --------------------------------------------------------------- the result
@@ -573,7 +656,15 @@ function allIds(pack) {
 }
 
 /** Fields that hold code, checks or names of things, where `{app}` is left as written. */
-const NOT_WORDS = new Set(['id', 'board', 'code', 'pyCode', 'solution', 'python', 'check', 'assets', 'avatar', 'sim', 'format', 'continues', 'do', 'point', 'also', 'palette', 'to', 'pyTo', 'fx', 'mode', 'card', 'part'])
+const NOT_WORDS = new Set(['id', 'board', 'code', 'pyCode', 'solution', 'python', 'check', 'assets', 'avatar', 'sim', 'format', 'continues', 'do', 'point', 'also', 'palette', 'to', 'pyTo', 'fx', 'mode', 'card', 'part', 'kind', 'matches'])
+
+/** Two toolboxes as one: a later part's entry of the same id is the newer word on it. */
+function joinTools(a, b) {
+  if (!a?.length && !b?.length) return a || b
+  const byId = new Map((a || []).map((tool) => [tool.id, tool]))
+  for (const tool of b || []) byId.set(tool.id, tool)
+  return [...byId.values()]
+}
 
 /**
  * The pack's words with `{app}` as the product's name (src/brand.js): titles,

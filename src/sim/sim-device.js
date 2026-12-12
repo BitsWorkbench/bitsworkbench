@@ -97,8 +97,9 @@ export class SimDevice extends EventTarget {
     this.speaker = new Speaker()
     this._roomMusic(room)
 
-    // A click on the board names a part: the `pick` event, { detail: name }.
-    const onPick = (name) => this.dispatchEvent(new CustomEvent('pick', { detail: name }))
+    // A click on the board names parts: the `pick` event, { detail: names },
+    // the part under it first (view.js partsAt).
+    const onPick = (names) => this.dispatchEvent(new CustomEvent('pick', { detail: names }))
     try {
       await this._openView(kind, room, assetsBase, onPick)
     } catch (err) {
@@ -163,6 +164,8 @@ export class SimDevice extends EventTarget {
     this.setMusic(null)
     this.targetId = null
     this.busy = false
+    // A program held when the simulator closed is gone with it.
+    this._held = false
     this.dispatchEvent(new CustomEvent('device', { detail: { targetId: null, target: null } }))
     this._setState(State.OFFLINE, t('sim.closed'))
   }
@@ -179,6 +182,8 @@ export class SimDevice extends EventTarget {
     this._atPrompt = false
     this._pipe.reset()                // a record the last program left part way is gone with it
     this._post({ t: 'run', source, stepFirst })
+    // A new program starts running, not held, until the engine says otherwise.
+    this._held = false
     this._setState(State.RUNNING, t('sim.running'))
     return true
   }
@@ -215,6 +220,8 @@ export class SimDevice extends EventTarget {
   }
   press(n, down) {
     if (n === 'reset') return this._reset(down)
+    // Which button, for a mission's `runs` check with `pressed`.
+    if (down) this.dispatchEvent(new CustomEvent('button', { detail: n }))
     this._post({ t: 'input', what: 'button', n, down })
   }
 
@@ -252,12 +259,15 @@ export class SimDevice extends EventTarget {
   setCourse(id) {
     this.course = id || null
     this._post({ t: 'course', course: this.course })
+    this.dispatchEvent(new CustomEvent('place'))
   }
   // Move a 3D board to another room (an id from kinds.js ROOMS); it starts
   // again at the room's start, on the course if one is laid.
+  // Either fires `place`, for the panel's room and course to follow (a mission's `sim` sets them).
   setRoom(id) {
     if (!ROOMS[id]) return
     this.room = id
+    this.dispatchEvent(new CustomEvent('place'))
     if (!this.worker || KINDS[this.targetId]?.view !== '3d') return
     this._post({ t: 'room', env: id })
     this.view?.loadRoom(id).catch((err) => console.warn('room', err))
@@ -328,6 +338,8 @@ export class SimDevice extends EventTarget {
         if (this._moved) { this._moved = false; this.view?.setCamera?.(this.cameraMode, this.cameraOpts) }
         this.describer?.frame(m.snapshot, this._roomName())
         this.lastFrame = m.snapshot
+        // For a mission's checks of what the board shows (`pixel`).
+        this.dispatchEvent(new CustomEvent('frame', { detail: m.snapshot }))
         this.speaker?.frame(m.snapshot.devices[0])
         this._measurePace(m.snapshot.t)
         break
@@ -353,6 +365,7 @@ export class SimDevice extends EventTarget {
         this._pace = null
         this.slow = false
         this._held = m.state === 'paused'
+        this.view?.hold?.(this._held)
         if (m.state === 'paused') this._setState(State.RUNNING, m.line ? t('sim.pausedAt', { line: m.line }) : t('sim.paused'))
         else if (m.state === 'running') this._setState(State.RUNNING, t('sim.running'))
         this._line(m.state === 'paused' ? m.line : null)
@@ -361,6 +374,7 @@ export class SimDevice extends EventTarget {
         const r = m.result
         this.speaker?.hold(false)
         this._held = false
+        this.view?.hold?.(false)
         this.slow = false
         this._line(null)
         this._stopped?.()

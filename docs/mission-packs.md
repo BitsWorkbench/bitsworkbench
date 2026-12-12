@@ -28,20 +28,22 @@ once a pack is in use.
   "board": "codebot",
   "avatar": "pack.png",
   "assets": { "pack.png": "data:image/png;base64,..." },
+  "toolbox": [],
   "missions": []
 }
 ```
 
 | Field | Required | What it is |
 |---|---|---|
-| `format` | yes | `1`, or `2` for a pack that uses `palette` (below). A pack with a higher number than the app reads is refused with "needs a newer BitsWorkbench", so a pack written for this version says so plainly in an older one instead of failing on a field it does not know. |
+| `format` | yes | `1`, `2` for a pack that uses `palette` (below), or `3` for one with a `toolbox` or an SVG picture. A pack with a higher number than the app reads is refused with "needs a newer BitsWorkbench", so a pack written for this version says so plainly in an older one instead of failing on a field it does not know. |
 | `id`, `title`, `brief` | yes | Text. |
 | `overview`, `complete` | no | Markdown. |
 | `board` | yes | `codebot`, `codex` or `codeair`: the board an objective runs on unless it names its own. The student runs it in the simulator or on a board over USB. |
 | `licence` | no | Text: who owns the pack and on what terms it may be shared. Shown, small, under the pack's missions. |
 | `runs` | no | `sim` or `usb`: a pack made for one way of running, so a guided pack does not ask (the demo is `sim`). Left out, the student chooses. |
 | `avatar` | no | The name of an image in `assets`. |
-| `assets` | no | Images the Markdown and avatars use, by name: `data:` URLs of PNG, JPEG, GIF or WebP. A pack is one file, so its pictures travel inside it. |
+| `assets` | no | Images the Markdown and avatars use, by name: base64 `data:` URLs of PNG, JPEG, GIF, WebP or SVG. A pack is one file, so its pictures travel inside it. An SVG suits a diagram (below, "Images"), and needs `"format": 3`. |
+| `toolbox` | no | The tools its words name (below, "The toolbox"). Needs `format` 3. |
 | `missions` | yes | The missions, in order. |
 
 Any other field is an error, so a misspelt field name is caught rather than ignored.
@@ -251,16 +253,16 @@ Each step is either something to do or a question:
 | `palette` | For a `palette-item`: its category's id, opened for the student when the step starts. |
 | `to` | For a block to drag: where it goes, as a place (`after:display.show(...)`). |
 | `pyTo` | In Python, where the card goes, if not the line `to` names: a place, such as `end` (under the program's last line). A `ghost` step marks it with a drop line and an arrow. |
-| `do` | What meets the step: any check (above), including two events for journeys: `orbit` (the student turned the simulator's camera 45 degrees, by dragging or with the arrow keys) and `palette` (opened a category; `"name"` its id). In blocks, a step's checks see only the blocks snapped into the program (hanging from its start, a function or an event): a block still being dragged, or dropped loose beside the program, does not meet it. Left out, the step is one to read: its bubble has Next at once. |
+| `do` | What meets the step: any check (above), including events for journeys: `orbit` (the student turned the simulator's camera 45 degrees, by dragging or with the arrow keys), `palette` (opened a category; `"name"` its id), `goals` (folded or unfolded the goals over the simulator), `toolbox` (opened the toolbox from the mission bar), `tool` (opened a tool from its link, in a bubble or in the toolbox; `"name"` its id) and `sim-tool` (turned on one of the simulator's tools; `"name"` as for the place). In blocks, a step's checks see only the blocks snapped into the program (hanging from its start, a function or an event): a block still being dragged, or dropped loose beside the program, does not meet it. Left out, the step is one to read: its bubble has Next at once, with its `cheer` and its effects. |
 | `ask`, `answers` | Instead of `say`, `point` and `do`: a question in the bubble, as in a quiz. |
 | `goal` | Markdown, a few words: the step as a goal in the goals HUD over the simulator ("Run your program"). Left out, the first sentence of `say`. |
-| `cheer` | Markdown: a few words when it is met. |
+| `cheer` | Markdown: a few words when it is met (a step to read: with it). |
 | `hints` | Up to three, Markdown, one at a time on request. |
 | `more` | Markdown: more to read, folded. |
 | `skippable` | `true`: the student may skip it (any step that needs sight, such as turning the camera). |
-| `onward` | `true`: once met, straight on to the next step, with no Next to press (a step that only opens the way to the next, such as opening a category of the palette). Its `cheer` is not shown. |
-| `show` | A card beside the simulator once met: `{ "card": "picture", "asset": "...", "caption": "..." }`, `compare` (the program as Python) or `callout`. |
-| `fx` | Effects: `ghost` (while the step waits, the `point` block flies to `to`, with a hand; "Show me" plays it again), and once met `beam <place> > <place>` (a line of light, to each part of a `part:`), `zoom <place>` (a magnifier on the board's screen), `pulse <place>` (each part glows), `morph` (each of the student's blocks lights in turn). Under reduced motion they stand still. |
+| `onward` | `true`: once met, straight on to the next step, with no Next to press (a step that only opens the way to the next, such as opening a category of the palette). Its `cheer` is not shown. A step to read is not met: `onward` means nothing there. |
+| `show` | A card beside the simulator, shown with the step's bubble or question (a `compare` on a step to do: once met, with the program the student made): `{ "card": "picture", "asset": "...", "caption": "..." }`, `compare` (the program as Python) or `callout`. |
+| `fx` | Effects: `ghost` (while the step waits, the `point` block flies to `to`, with a hand; "Show me" plays it again), and once met (a step to read: with it) `beam <place> > <place>` (a line of light, to each part of a `part:`), `zoom <place>` (a magnifier on the board's screen), `pulse <place>` (each part glows), `morph` (each of the student's blocks lights in turn). Under reduced motion they stand still. |
 | `mode` | `blocks` or `python`: a step only that mode plays. |
 
 **Places** name things on screen, never selectors: `run`, `stop`, `pause`, `step` (shown once a
@@ -269,17 +271,28 @@ Python), `sim`, `terminal`; `program`, the student's whole program (every block,
 in Python); `palette:lights`, a category by its id (`basics`, `screen`,
 `lights`, `sound`, `sensors`, `radio`, `move`, `logic`, `loops`, `math`, `text`, `lists`,
 `variables`, `functions`, `python`); `palette-item:` and a pattern, the block in the open
-category whose code matches; `block:` and a pattern, the student's block whose statement
-matches, `field:` its text field and `after:` the place just under it; `part:` and a regular
-expression, the simulated board's parts by the names `pick` uses.
+category whose code matches (where several do, the closest fit: the one with the least code beyond the match); `block:` and a pattern, the student's block whose statement
+matches, `field:` its first text or number field (`field:2:pixels.set(...)` its second, counted
+left to right from 1, so a step can point at an LED's brightness; format 3) and `after:` the
+place just under it; `start`, the top of the
+program, just under its start block, where a block goes in above the rest (blocks only; a block
+dragged off the end of a program goes alone, so a step that trashes a to do block afterwards
+puts the new block at `start`); `part:` and a regular
+expression, the simulated board's parts by the names `pick` uses; `connect` (the connection
+button), `files` (the open file's button, which opens the files list); `toolbox` (the toolbox
+button at the foot of the mission bar), `rail` (the mission bar's objectives), `goals` (the goals
+over the simulator); `sim-tool:` and `rotate`, `light`, `buttons` or `screen`, one of the
+simulator's own tools.
 
-A journey plays in the mode the student starts it in. The program is the same in both, but
+A journey plays in the mode the student starts it in: the mode on show when they press Begin,
+so a switch at the opening card is theirs to make. The program is the same in both, but
 each step's words and places belong to its mode, so switching mid-journey pauses the coach
-until the student switches back.
+until the student switches back, or chooses to carry on in the new mode: the journey then
+takes that mode's steps, from the first one in the same chapter not yet done.
 
 **In Python** the same places point into the Python view, so a step is written once:
 `palette:` is the Python palette's category and `palette-item:` its card; `block:` is the
-editor's line whose statement matches, `field:` the first string or number in it, and `after:`
+editor's line whose statement matches, `field:` the first string or number in it (`field:2:` the second), and `after:`
 the line under it. The bubble sits to the right of the code it points at, and the Python
 palette is not opened for the student (its cards would cover the code a step may ask them to
 click first): the ring is on the category until they open it. Effects made of blocks
@@ -366,13 +379,63 @@ Instructions, goals, hints and the rest are Markdown. On top of plain Markdown:
   your own way), `Run` (run the program now), `Debug`, `Touch` (try it on the board),
   `ConsoleData` (read what the program prints) and `CheckTheTrek` (the CodeTrek has the code).
   `--File title={blink.py}/--` asks the student to make a new file of that name.
-- **Images**: `![what it shows](name.png)` with a name from `assets`.
+- **Tools**: `==term==` links the toolbox's tool for the term (above): a chip that opens it.
+  A term no tool answers to shows marked, as plain text.
+- **Images**: `![what it shows](name.png)` with a name from `assets`. The words in the brackets
+  are the picture's text for a screen reader. A diagram (a hue wheel, a camera's field of view)
+  is best an SVG: sharp at any size and small. It is shown as a picture, like any image, so
+  nothing in it runs and it loads nothing from elsewhere; an SVG with a `<script>`, an event
+  handler (`onload=`) or `<foreignObject>` is refused. Give the `<svg>` a `width` and `height`
+  (its size in CSS pixels) with its `viewBox`: without them it is drawn at a default size. It
+  is never wider than the pane.
+- **Videos** have no place in a pack: link to one (`[watch the kernel slide](https://...)`).
 - **The app's name**: write `{app}`, never the name itself ("{app} saves your work as you
   go"), here and in any of a pack's words: titles, briefs, CodeTrek captions, quiz answers,
   `index.json`. It shows as the name in `src/brand.js`, so a pack reads right when the name
   changes. Code, solutions and checks keep `{app}` as written (it is Python's, there).
 - **No HTML.** HTML in a pack shows as the text it is, and links go only to `http` and
   `https` addresses, opening in a new tab.
+
+## The toolbox
+
+A pack's **toolbox** is its reference: one short guide per idea a mission introduces (an API,
+a block, a part of the board, a habit such as commenting), written once and kept by the
+student as they meet it. A pack's words link a tool with `==term==` (Markdown, below); clicked,
+the tool opens in the toolbox panel beside the simulator and is the student's to keep. The 🧰
+button at the foot of the mission bar opens the panel any time, the count on it the tools
+collected: the mission's own first, then every tool collected, by kind.
+
+```json
+"toolbox": [
+  {
+    "id": "codex-display",
+    "name": "Display",
+    "brief": "CodeX's color screen",
+    "kind": "board",
+    "board": "codex",
+    "matches": ["display", "screen", "show"],
+    "md": "CodeX's **display** is a color screen...\n\n```python\ndisplay.show(pics.HEART)\n```"
+  }
+]
+```
+
+| Field | Required | What it is |
+|---|---|---|
+| `id` | yes | Unique among the tools. Collection is kept by it. |
+| `name` | yes | Text: the tool's title, and the term that links it. |
+| `brief` | no | A line under the title. |
+| `kind` | yes | `python` (the language), `board` (the board and its API), `computing` (ideas such as debugging) or `app` (BitsWorkbench itself). The list groups by it. |
+| `board` | no | For a `board` tool: `codebot`, `codex` or `codeair`. |
+| `matches` | no | More terms that link it, besides its `id` and `name`. Any case; a plural finds the singular. |
+| `md` | yes | Markdown, with `--Blocks--`/`--Python--` where the modes differ. A tool may link other tools. |
+
+In blocks, each `python` code fence in a tool shows as a picture of the blocks that make it,
+with its Python folded under it; in Python, the code itself. So a tool's example is written once,
+in Python, and reads natively in both. A tool's words follow the pack's rules: in Python, never
+a word about blocks.
+
+The toolbox is a pack's, never a mission's: a mission's tools are the ones its words link, and
+a pack in two files (below) carries in each the tools that file's words link.
 
 ## Checks
 
@@ -389,6 +452,11 @@ make Python. A **pattern** is one Python statement or expression:
 - A body matches when the pattern's statements are in it in that order, with others between
   them or not.
 - `if a: ...` matches an `if` with `elif` and `else` branches too.
+- A comment at the end of the pattern's line asks for that comment: `pass  # TODO: Motors off` matches
+  only a statement whose line ends with a comment holding those words, or with a comment line just
+  above it (where a block's comment goes), in any case or spacing. A step can so point at one of two
+  alike lines (`block:pass  # TODO: Motors off`). Only the pattern's first line counts: a comment on
+  a later line of it, or in an `in` pattern, is ignored. Without one, comments do not matter.
 - An expression matches wherever it is in the program; a statement matches any statement.
 - The spellings blocks write match the ones a person types: `sleep(1)` matches
   `time.sleep(1)` in a program that has `import time` (a wait block writes that),
@@ -403,9 +471,11 @@ make Python. A **pattern** is one Python statement or expression:
 | `{ "order": ["pattern", ...] }` | Code matching each pattern appears, each after the one before. |
 | `{ "all": [check, ...] }`, `{ "any": [check, ...] }` | Every check, or any one, is met. |
 | `{ "prints": "regex" }` | A run prints a line matching the regular expression. |
-| `{ "runs": true }` | The program runs to its end, or is stopped, without an error. Add `"seconds": n` for at least n seconds of running. |
-| `{ "event": "name" }` | The student does something in BitsWorkbench: `edited` (changes the program), `file-created` (with `"name"`, a new file of that name), `trek-used` (drags a CodeTrek chunk in), `stepped` (steps through the program), `switched` (changes between blocks and Python). |
-| `{ "pick": "regex" }` | The student clicks a part of the simulated board whose name matches: the name the board's CAD model gives it, as listed in the built model's `public/sim-assets/models/<model>.parts.json` (made from `sim/assets/` by `sim/tools/build-models.mjs`). These are the names Firia Labs' packs use, such as `Cylinder.015` for CodeBot's wheel encoder or `BTN_A` on CodeX. A click is a press and release in place; a drag that turns the camera is not one. |
+| `{ "runs": true }` | The program runs to its end, or is stopped, without an error. Add `"seconds": n` for at least n seconds of running, and `"pressed": n` for a run in which the simulated board's button n was pressed: CodeBot's BTN 0 and BTN 1 are 0 and 1, CodeX's keys 0 to 5 are up, right, down, left, A and B. On a board over USB the buttons can't be seen, so there any run meets it. |
+| `{ "event": "name" }` | The student does something in BitsWorkbench: `edited` (changes the program), `file-created` (with `"name"`, a new file of that name), `trek-used` (drags a CodeTrek chunk in), `stepped` (steps through the program), `switched` (changes between blocks and Python), `started` (a program starts running, in the simulator or on the device: met while it runs, where `runs` waits for it to end or be stopped, so a step can say "watch it loop" before one that says "press Stop"). |
+| `{ "pick": "regex" }` | The student clicks a part of the simulated board whose name matches: the name the board's CAD model gives it, as listed in the built model's `public/sim-assets/models/<model>.parts.json` (made from `sim/assets/` by `sim/tools/build-models.mjs`). These are the names Firia Labs' packs use, such as `Cylinder.015` for CodeBot's wheel encoder or `BTN_A` on CodeX. A click is a press and release in place; a drag that turns the camera is not one. A part smaller on screen than a fingertip (44 pixels for a touch, 24 for a mouse), such as a NeoPixel on a phone, is met by a click within that square around it, on the board's side that shows it: the nearest such part, and only for a click that lands on no other small part (a click on a button never meets its neighbour's check). |
+| `{ "pixel": n, "color": "GREEN" }` | While a program runs, the simulated board's NeoPixel n shows that color: a name from the boards' colors (`RED`, `GREEN`, `BLUE`, `YELLOW`, `CYAN`, `MAGENTA`, `WHITE`, `BLACK`, `ORANGE`, `PINK`, `PURPLE`, `BROWN`, `GRAY`, `LIGHT_GRAY`, `DARK_GREEN`, `DARK_BLUE`) or `[r, g, b]`. A color made dimmer is still that color, so a check can't tell `WHITE`, `LIGHT_GRAY` and `GRAY` apart, nor `BLUE` and `DARK_BLUE`; a pixel nearly off (below about 5% of full) shows no color. `BLACK` (off) can't be checked: every board's pixels start off. CodeX's pixels are 0 to 3, CodeAIR's 0 to 7; CodeBot's simulator shows none. What a pixel showed before the run counts while it still shows it, and so do colors the board's own libraries set (CodeAIR's flight library lights its pixels at takeoff). On a board over USB the pixels can't be seen, so there any run meets it. The class service does not judge it yet: not for a paid mission's `server` checks. |
+| `{ "comment": "display.show(...)" }` | A statement matching the pattern has a comment with words in it: at the end of its first line, or among the comment lines just above it, where a block's comment is written. An empty comment (Add Comment with nothing typed), or one without a word of two letters, is none, and so is any comment in a program that doesn't parse. |
 
 A goal once met stays met, and BitsWorkbench keeps which goals each objective has met. Code checks
 are checked as the student edits, a moment after they pause.
@@ -466,6 +536,16 @@ waits the same way and is tried again, after a minute or a few seconds more each
 or answer stays waiting, never judged wrong here, and the student is told once that the class is
 busy and their work is kept. The service keeps the student's progress in paid missions and records it for the
 teacher, so the app writes none of it; when a mission is done, the next one comes.
+
+A class's license counts floating seats: a pack with 30 seats can have any 30 students on its
+paid missions at the same time. A student holds a seat of a pack for five minutes after each read
+of one of its paid missions or check on one. So while a paid mission is on show and the page is
+visible, the app reads it again every 2 minutes by its ETag (a 304 that reads nothing); a hidden
+page reads nothing and lets the seat run out. Moving off the pack's paid missions (to a free
+mission, another pack, or out of Learn) gives the seat back at once
+(`POST /client/v1/packs/{pack}/leave`), and so does the page going away, by `sendBeacon` with the
+token as a `text/plain` body; leaving the class ends the session, which gives back every seat. Past
+the seats nothing stops: the teacher is told and Firia Labs gets a flag.
 
 The paid missions are kept in the browser for the student who opened them, and join the pack only
 while that student is in a class session: with none, the pack is its free missions only. Leaving a

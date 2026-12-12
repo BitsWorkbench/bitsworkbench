@@ -250,12 +250,54 @@ await test('a tight loop costs simulated time', async () => {
   assert.ok(n > 5000 && n < 500000, `${n} iterations in a simulated second`)
 })
 
+// A loop's test is compiled at its top (sim/runtime/py.patch), for stepping by
+// line, and the device tests at the bottom: a round of it costs one branch all
+// the same (5 us; the VM charges 1000 at a time), so 10000 rounds about 50 ms,
+// not twice that.
+await test('a round of a while or range loop costs one branch, as on the device', async () => {
+  const r = await runHeadless({ source: `import time
+def took(t):
+    return (time.monotonic_ns() - t) // 1000000
+t = time.monotonic_ns()
+i = 0
+while i < 10000:
+    i += 1
+a = took(t)
+t = time.monotonic_ns()
+for j in range(10000):
+    pass
+b = took(t)
+print(a, b)` })
+  assert.equal(r.error, undefined, r.output)
+  const [w, f] = r.output.trim().split(/\s+/).map(Number)
+  assert.ok(w >= 45 && w <= 60, `${w} ms for 10000 rounds of a while loop`)
+  assert.ok(f >= 45 && f <= 60, `${f} ms for 10000 rounds of a range loop`)
+})
+
 await test('an error gives the device traceback, with the line', async () => {
   const r = await runHeadless({ source: 'print("hi")\nx = [1]\nprint(x[3])' })
   assert.equal(r.ok, false)
   assert.deepEqual(r.error, { name: 'IndexError', message: 'list index out of range', line: 3 })
   assert.match(r.output, /Traceback \(most recent call last\):\r\n  File "main.py", line 3, in <module>\r\nIndexError/)
   assert.doesNotMatch(r.output, /<stdin>/)
+})
+
+await test('a negative sleep is the board\'s own ValueError, at the student\'s line', async () => {
+  const codex = await runHeadless({ kind: 'codex', source: 'import time\ndelay = 0.2\ndelay = delay - 0.4\ntime.sleep(delay)' })
+  assert.deepEqual(codex.error, { name: 'ValueError', message: 'sleep length must be non-negative', line: 4 }, codex.output)
+  assert.match(codex.output, /File "main.py", line 4, in <module>\r\nValueError: sleep length must be non-negative/, 'only the student\'s frame, as the board prints it')
+  const ms = await runHeadless({ kind: 'codex', source: 'from time import sleep_ms\nsleep_ms(-5)' })
+  assert.deepEqual(ms.error, { name: 'ValueError', message: 'sleep_ms length must be non-negative', line: 2 }, ms.output)
+  const air = await runHeadless({ kind: 'codeair', source: 'import time\ntime.sleep(-0.2)' })
+  assert.deepEqual(air.error, { name: 'ValueError', message: 'seconds must be >= 0', line: 2 }, air.output)
+  const nearZero = await runHeadless({ kind: 'codeair', source: 'import time\ntime.sleep(-0.0009)\nprint("ok")' })
+  assert.equal(nearZero.error, undefined, nearZero.output)
+  const past = await runHeadless({ kind: 'codeair', source: 'import time\ntime.sleep(-0.0015)' })
+  assert.equal(past.error?.message, 'seconds must be >= 0', past.output)
+  const fine = await runHeadless({ kind: 'codex', source: 'import time\ntime.sleep(0)\ntime.sleep(0.1)\nprint("ok")' })
+  assert.equal(fine.error, undefined, fine.output)
+  const text = await runHeadless({ kind: 'codex', source: 'import time\ntime.sleep("1")' })
+  assert.equal(text.error?.name, 'TypeError', text.output)
 })
 
 await test('a program that never ends is stopped at its deadline', async () => {

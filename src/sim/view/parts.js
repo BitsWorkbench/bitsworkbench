@@ -48,6 +48,33 @@ export class Parts {
     }
     return best
   }
+
+  /** Every part's box, in the coordinates of `space` (the model): [{ name, box, space }]. */
+  pickables() {
+    return this.boxes.map(({ name, box }) => ({ name, box, space: this.model }))
+  }
+}
+
+/**
+ * The parts too small on the page to tap whose target holds a tap at (x, y),
+ * nearest first. A part narrower or shorter than `size` page pixels is tapped
+ * anywhere in a `size` square around its centre (or its own box, where wider):
+ * a NeoPixel on a phone is a few pixels across, smaller than a fingertip.
+ * `boxes`: [{ name, x, y, w, h }] on the page.
+ */
+export function withinReach(boxes, x, y, size) {
+  const near = []
+  for (const b of boxes) {
+    if (b.w >= size && b.h >= size) continue
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2
+    const x0 = Math.min(b.x, cx - size / 2), x1 = Math.max(b.x + b.w, cx + size / 2)
+    const y0 = Math.min(b.y, cy - size / 2), y1 = Math.max(b.y + b.h, cy + size / 2)
+    if (x < x0 || x > x1 || y < y0 || y > y1) continue
+    // How far the tap is from the part itself, then from its centre.
+    const off = Math.hypot(Math.max(b.x - x, 0, x - b.x - b.w), Math.max(b.y - y, 0, y - b.y - b.h))
+    near.push({ name: b.name, off, centre: Math.hypot(x - cx, y - cy) })
+  }
+  return near.sort((a, b) => a.off - b.off || a.centre - b.centre).map((n) => n.name)
 }
 
 /** A model's parts file, or [] when there is none (a click then names no part). */

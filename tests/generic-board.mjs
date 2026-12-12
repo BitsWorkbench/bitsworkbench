@@ -123,6 +123,12 @@ class FakeBoard {
       this.mode = 'running'
       return
     }
+    // A call into a library that raises there: its frame is the innermost.
+    if (/helper\.boom\(\)/.test(code)) {
+      const line = code.split('\n').findIndex((l) => l.includes('helper.boom()')) + 1
+      this.say(`OK\x04Traceback (most recent call last):\r\n  File "<stdin>", line ${line}, in <module>\r\n  File "/lib/helper.py", line 42, in boom\r\nValueError: deep\r\n\x04>`)
+      return
+    }
     const raised = /raise (\w+)\("([^"]*)"\)/.exec(code)
     const out = [...code.matchAll(/print\("([^"]*)"\)/g)].map((m) => `${m[1]}\r\n`).join('')
     if (raised) {
@@ -177,11 +183,17 @@ for (const flavor of ['micropython', 'circuitpython']) {
   check('an error is reported with its line', await until(() => b.errors.length === 1) && b.errors[0].name === 'ValueError' && b.errors[0].line === 2, JSON.stringify(b.errors))
   await until(() => b.board.mode === 'friendly')
 
+  // Raised inside a library the program called: the line is the program's call, not the library's.
+  await b.manager.run('import helper\nx = 1\nhelper.boom()\n')
+  check('an error raised in a library is reported at the program\'s line', await until(() => b.errors.length === 2) && b.errors[1].line === 3, JSON.stringify(b.errors))
+  await until(() => b.board.mode === 'friendly')
+
+  const errorsBefore = b.errors.length
   await b.manager.run('while True:\n    pass\n')
   check('a forever program is running', await until(() => b.manager.state === 'running'), b.manager.state)
   const stopped = await b.manager.stop()
   check('Stop gets back to the prompt', stopped && b.board.mode === 'friendly' && b.manager.state === 'ready', `${stopped} ${b.board.mode} ${b.manager.state}`)
-  check('and the Stop is not an error', b.errors.length === 1)
+  check('and the Stop is not an error', b.errors.length === errorsBefore)
 
   const long = Array.from({ length: 120 }, (_, i) => `print("line ${i} of a long program")`).join('\n') + '\n'
   await b.manager.run(long)

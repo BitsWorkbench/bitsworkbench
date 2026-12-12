@@ -9,6 +9,7 @@
  * the student switches back.
  */
 import { t } from '../../i18n/index.js'
+import { getTarget } from '../../device/targets.js'
 import { esc } from '../esc.js'
 import { Coach } from './coach.js'
 
@@ -42,6 +43,19 @@ export function codeOf(chapter, mode) {
   return (mode === 'python' && chapter?.pyCode) || chapter?.code || null
 }
 
+/** 0 to n - 1 in a random order. */
+function shuffled(n) {
+  const order = [...Array(n).keys()]
+  for (let i = n - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[order[i], order[j]] = [order[j], order[i]]
+  }
+  return order
+}
+
+/** A journey's steps in a mode, each knowing its chapter. */
+const stepsIn = (item, mode) => item.chapters.flatMap((c, ci) => c.steps.filter((s) => !s.mode || s.mode === mode).map((s) => ({ ...s, chapter: ci })))
+
 /** A chapter's programs in both modes: a file holding one is the pack's, replaced without asking. */
 function startsOf(chapter) {
   return [chapter?.code, chapter?.pyCode].filter(Boolean)
@@ -62,7 +76,8 @@ export class Journey extends EventTarget {
    * null: an opening, a question, the finish); the mission controller is in
    * charge of the screen while a step is up.
    * Fires `finished` when the student leaves the finish card, `exit` when they
-   * stop, and `place` whenever the step on show changes.
+   * stop, `place` whenever the step on show changes, and `chapter` (its
+   * index) when that step is in another chapter than the last one shown.
    * `judge(pack, body)`: for a paid mission's step (`"do": { "server": 0 }`,
    * or a question that says `"correct": "server"`), send the class what the
    * student did or picked (classroom.js `judge`); its answer comes back
@@ -98,14 +113,16 @@ export class Journey extends EventTarget {
     this.item = item
     this.mode = mode
     this.paused = false
-    this.coach = new Coach({ md: (text) => this.md(text, this.mode) })
+    this._shownChapter = null
+    this.coach = new Coach({ md: (text) => this.md(text, this.mode), menuOpen: () => !!this.places?.menuOpen?.() })
     this.coach.addEventListener('action', (e) => this._action(e.detail))
-    this.steps = item.chapters.flatMap((c, ci) => c.steps.filter((s) => !s.mode || s.mode === mode).map((s) => ({ ...s, chapter: ci })))
+    this.steps = stepsIn(item, mode)
     this.done = new Set(await this.library.goals(pack.id, item.id))
     this.running = true
     if (chapter !== null) {
       const first = this.steps.findIndex((s) => s.chapter === chapter)
-      this.steps.filter((s) => s.chapter >= chapter).forEach((s) => this.done.delete(s.id))
+      // In both modes: a student who carried on in the other has its steps done too.
+      item.chapters.slice(chapter).forEach((c) => c.steps.forEach((s) => this.done.delete(s.id)))
       this.done.delete(FINISHED)
       await this._save()
       this._go(first)
@@ -119,6 +136,21 @@ export class Journey extends EventTarget {
     else if (next === 0) this._opening()
     else this._go(next)
     return true
+  }
+
+  /**
+   * Where the student makes a file named `name` while the step on show asks
+   * them to make it (a `file-created` of that name): the journey's folder,
+   * when one of its chapters works in a file of that name, so that chapter
+   * takes the student's file wherever they asked for it. Else null.
+   */
+  fileFor(name) {
+    const s = this.running && !this.paused ? this.steps[this.index] : null
+    const same = (a, b) => typeof a === 'string' && a.split('/').pop().toLowerCase() === b.toLowerCase()
+    const asks = (d) => !!d && (d.event === 'file-created' ? same(d.name, name) : [...(d.all ?? []), ...(d.any ?? [])].some(asks))
+    if (!s || !asks(s.do)) return null
+    const at = this.item.chapters.map((c, i) => fileOf(this.item, i)).find((w) => same(w.file, name))
+    return at ? `${at.folder}/${at.file}` : null
   }
 
   /** The journey starts in its file, from its first chapter's program. */
@@ -137,21 +169,79 @@ export class Journey extends EventTarget {
     this.running = false
   }
 
-  /** The student switched mode: pause the journey until they switch back. */
+  /**
+   * The student switched mode: pause the journey, which carries on when they
+   * switch back, or in the new mode when they choose to.
+   */
   setMode(mode) {
     if (!this.running) return
+    // At the opening, nothing begun: the journey is the student's in the mode they pick.
+    if (this.index === -1 && mode !== this.mode && !this.paused) {
+      this.mode = mode
+      this.steps = stepsIn(this.item, mode)
+      return
+    }
     if (mode !== this.mode && !this.paused) {
       this.paused = true
+      this.pausedIn = mode
       this.watcher.stop()
       this.effects?.clear()
-      const other = t(mode === 'python' ? 'journey.modeBlocks' : 'journey.modePython')
-      this.coach.centre(`<h2 tabindex="-1">${esc(t('journey.pausedTitle'))}</h2><p>${esc(t('journey.paused', { mode: other }))}</p>
-        <div class="journey-row"><button type="button" class="btn btn-small" data-journey="switch-back">${esc(t('journey.switchBack', { mode: other }))}</button>
-        <button type="button" class="btn-plain journey-link" data-journey="exit">${esc(t('journey.exit'))}</button></div>`, this.side().sim)
+      this.coach.card(null)
+      const name = (m) => t(m === 'python' ? 'journey.modePython' : 'journey.modeBlocks')
+      this.coach.centre(`<h2 tabindex="-1">${esc(t('journey.pausedTitle'))}</h2><p>${esc(t('journey.paused', { mode: name(this.mode) }))}</p>
+        <div class="journey-row"><button type="button" class="btn btn-small" data-journey="switch-back">${esc(t('journey.switchBack', { mode: name(this.mode) }))}</button>
+        <button type="button" class="btn btn-small" data-journey="carry-on">${esc(t('journey.carryOnIn', { mode: name(mode) }))}</button>
+        <button type="button" class="btn-plain journey-link" data-journey="exit">${esc(t('journey.exit'))}</button></div>`, () => this.side().sim)
     } else if (mode === this.mode && this.paused) {
       this.paused = false
       this._go(this.index, { fresh: false })
     }
+  }
+
+  /**
+   * Paused in the other mode, the student carries on in it: the journey's
+   * steps become that mode's, from the first in the same chapter not yet done
+   * (the program is the same either way). At the finish it stays there. A
+   * chapter the student finished in the old mode counts as finished in this
+   * one too (its steps of this mode only are marked done), so the journey
+   * carries on here when it opens again.
+   */
+  async _carryOn() {
+    if (!this.paused) return
+    const finished = this.index >= this.steps.length
+    const chapter = this.chapter
+    const was = { mode: this.mode, steps: this.steps }
+    this.mode = this.pausedIn
+    this.steps = stepsIn(this.item, this.mode)
+    const next = finished ? -1 : this.steps.findIndex((s) => s.chapter >= chapter && !this.done.has(s.id))
+    const to = next === -1 ? this.steps.length : next
+    // Into a later chapter: its own file or program, as Next takes the student there.
+    if (to < this.steps.length && this.steps[to].chapter !== chapter && !(await this._enterChapter(this.steps[to].chapter, chapter))) {
+      // The student chose neither: still paused, as before.
+      Object.assign(this, was)
+      return
+    }
+    const finishedIn = (c) => was.steps.every((s) => s.chapter !== c || this.done.has(s.id))
+    this.steps.filter((s) => s.mode === this.mode && (finished || s.chapter < chapter) && finishedIn(s.chapter)).forEach((s) => this.done.add(s.id))
+    await this._save()
+    this.paused = false
+    this._go(to)
+  }
+
+  /**
+   * Into chapter `i` from chapter `from` (the one before, as Next goes): a
+   * chapter with a file of its own, or a `fresh` one, starts from its own
+   * program there (the student's file as they left it, when reached before),
+   * and one in another file than `from`'s opens it. False when the student,
+   * asked about the file, chose neither.
+   */
+  async _enterChapter(i, from = i - 1) {
+    const c = this.item.chapters[i]
+    const same = (a, b) => a.folder === b.folder && a.file === b.file
+    if (!c.file && !c.fresh && same(fileOf(this.item, i), fileOf(this.item, from))) return true
+    const reached = this.steps.some((x) => x.chapter === i && this.done.has(x.id))
+    const code = c.fresh && !reached ? codeOf(c, this.mode) : null
+    return this.useFile({ ...fileOf(this.item, i), code, ours: startsOf(c), carry: true })
   }
 
   /** The chapter the step on show belongs to (0 at the opening, the last at the finish). */
@@ -189,7 +279,7 @@ export class Journey extends EventTarget {
     this.dispatchEvent(new CustomEvent('place'))
     this._strip()
     this.coach.centre(`<h2 tabindex="-1">${esc(this.item.title)}</h2>${this.md(this.item.promise, this.mode)}
-      <div class="journey-row"><button type="button" class="btn" data-journey="begin">${esc(t('journey.begin'))}</button></div>`, this.side().sim)
+      <div class="journey-row"><button type="button" class="btn" data-journey="begin">${esc(t('journey.begin'))}</button></div>`, () => this.side().sim)
     this.effects?.opening?.()
   }
 
@@ -198,23 +288,47 @@ export class Journey extends EventTarget {
     this.hint = false
     this.picked = new Set()
     this.right = new Map() // a paid question's answers the class has judged: place: right?
+    // A question's answers in an order of their own, kept while the step is on show (as a quiz's are),
+    // and when it is drawn again (back from the other mode).
+    const id = this.steps[i]?.id
+    if (fresh || this.orderOf !== id) {
+      this.order = shuffled(this.steps[i]?.answers?.length ?? 0)
+      this.orderOf = id
+    }
     this.effects?.clear()
     this.coach.card(null)
     const s = this.steps[i]
     if (!s) return this._finish()
     this.dispatchEvent(new CustomEvent('place'))
+    // Into another chapter (or the journey's first): a program held paused from before is not this chapter's.
+    if (s.chapter !== this._shownChapter) {
+      this._shownChapter = s.chapter
+      this.dispatchEvent(new CustomEvent('chapter', { detail: s.chapter }))
+    }
     // What the step points at, on screen first: the controller, not the student, has the screen now.
     this.stage?.(s.ask ? null : s)
-    if (!s.ask) this.places.reveal?.(s.point)
+    // (A block in a category: once that category is open, below; before, another category's block could match.)
+    if (!s.ask && !s.point?.startsWith('palette-item:')) this.places.reveal?.(s.point)
     // And where its block goes, so the student can reach it (on a phone the categories can cover it).
     if (!s.ask && s.to) this.places.reveal?.(s.to)
     this._strip()
+    // Its card shows with the bubble (a picture is often the help the step needs), all but
+    // a compare on a step to do, which shows the program the student made once it is met.
+    if (s.show && (!s.do || s.show.card !== 'compare')) this.coach.card(this._card(s.show), this.side().terminal)
     if (s.ask) return this._ask()
     this.coach.step({ ...this._view(s), tip: this._panTip(s), fresh })
-    if (fresh) this.coach.announce(`${t('journey.stepOf', { n: i + 1, m: this.steps.length })}. ${this._plain(s.say)}`)
+    // A step to read plays its effects with it: there is nothing to meet first.
+    if (!s.do) this.effects?.met?.(s)
+    if (fresh) this.coach.announce(`${t('journey.stepOf', { n: i + 1, m: this.steps.length })}. ${this._plain(s.say)}${!s.do && s.cheer ? ` ${this._plain(s.cheer)}` : ''}`)
     // A block in a category: open it, so the ring lands on the block itself.
     // (Not in Python: its palette's cards cover the code a step may ask to click first; the ring is on the category instead.)
-    if (s.palette && !this.places.resolve(s.point) && !this.places.python?.()) this.places.openPalette(s.palette)
+    if (s.palette && !this.places.resolve(s.point) && !this.places.python?.()) {
+      this.places.openPalette(s.palette)
+      // Its block, up from under the category's fold (on a phone most of a category is under it).
+      this.places.reveal?.(s.point)
+      // Where its block goes, again: clear of the category's blocks now they are open.
+      if (s.to) this.places.reveal?.(s.to)
+    }
     if (!s.do) return
     this.effects?.waiting?.(s)
     this.places.sim?.()?.resetTurn?.()
@@ -254,10 +368,12 @@ export class Journey extends EventTarget {
       doneBefore: this.done.has(s.id),
       index: this.index,
       count: this.steps.length,
-      html: this.md(s.say, this.mode),
+      // A step to read has its cheer with it (no meeting to wait for), and any step its `more`, folded.
+      html: this.md(s.say, this.mode) + (!s.do && s.cheer ? `<div class="journey-read-cheer">${this.md(s.cheer, this.mode)}</div>` : '') + this._more(s),
       locate: () => this._locate(s),
       also: () => (s.also ?? []).map((p) => this.places.resolve(p)?.box).filter(Boolean),
       avoid: () => this._keepClear(s),
+      over: () => this.side().sim,
       hints: s.hints?.length ?? 0,
       skippable: !!s.skippable,
       showMe: !!this.effects?.hasHelp?.(s),
@@ -268,20 +384,48 @@ export class Journey extends EventTarget {
 
   /**
    * What the bubble must not cover besides the step's place: where its block
-   * goes (`to`); for a block from the palette with nowhere named, the program,
-   * where it will be dropped, or with no program yet, the open blocks area.
+   * goes (`to`), or while that is out of sight, the room under the program's
+   * last block; for a block from the palette with nowhere named, the room
+   * under the block the step points at (it goes by that one), else the
+   * program, where it will be dropped, or with no program yet, the open
+   * blocks area;
+   * and for a category of the palette, its blocks once it is open.
    */
   _keepClear(s) {
     // Pointing at where the block goes (after a drop elsewhere): that is the place itself, not one to shy from.
     if (this._atSlot) return []
+    // A category opened: the block the student takes is in its flyout, beside the category, where the bubble sits.
+    // So too on a step that names its category and points elsewhere (the block it goes in): the block to take is
+    // one of the open category's, and on a phone the bubble sat over it (Heartbeat's "button A was pressed").
+    // A step on the block itself keeps clear of that block, its own place, and leaves the rest of the category.
+    const category = s.point?.startsWith('palette:')
+    const flyout = (category || (s.palette && !s.point?.startsWith('palette-item:'))) && this.places.flyoutBox?.()
+    const with_ = (boxes) => (flyout ? [...boxes, flyout] : boxes)
     // Where the block goes, and the room it takes under that spot as the hand lets it go.
-    if (s.to) return this.places.boxes(s.to).map((b) => ({ ...b, h: b.h + DROP_ROOM }))
-    if (s.point?.startsWith('palette-item:')) {
+    const to = s.to ? this.places.boxes(s.to) : []
+    if (to.length) return with_(to.map((b) => ({ ...b, h: b.h + DROP_ROOM })))
+    // Named but out of sight (under the blocks area's edge, or a program not the one the step expects): a block
+    // from the palette goes under the program's last block, so the room there.
+    const fromPalette = category || s.palette || s.point?.startsWith('palette-item:')
+    const last = s.to && fromPalette && this.places.programBlocks().at(-1)?.getSvgRoot()?.getBoundingClientRect()
+    if (last?.width) return with_([{ x: last.left, y: last.bottom - 4, w: Math.max(last.width, 160), h: DROP_ROOM }])
+    // A button that opens a panel (the files list): once open, the panel is where the student goes next.
+    const control = s.point && this.places.resolve(s.point)?.el
+    const panel = control?.getAttribute?.('aria-expanded') === 'true' && document.getElementById(control.getAttribute('aria-controls'))
+    if (panel && !panel.hidden) {
+      const r = panel.getBoundingClientRect()
+      if (r.width && r.height) return [{ x: r.left, y: r.top, w: r.width, h: r.height }]
+    }
+    // A block from the palette, wherever the step points (a category, the block itself, the block it goes by).
+    if (fromPalette) {
+      // Pointing at the block it goes by: the room under that block, so the bubble stays beside it, pointing.
+      const by = !category && !s.point?.startsWith('palette-item:') && this.places.resolve(s.point)?.box
+      if (by) return with_([{ x: by.x, y: by.y + by.h, w: by.w, h: DROP_ROOM }])
       const program = this.places.boxes('program')
-      if (program.length) return program
+      if (program.length) return with_(program)
       // No program yet: the block goes into the open blocks area, about a third of the way in.
       const a = this.places.blocksArea()
-      return a ? [{ x: a.x + a.w / 3 - 48, y: a.y + a.h / 3 - 48, w: 96, h: 96 }] : []
+      return with_(a ? [{ x: a.x + a.w / 3 - 48, y: a.y + a.h / 3 - 48, w: 96, h: 96 }] : [])
     }
     return []
   }
@@ -320,8 +464,21 @@ export class Journey extends EventTarget {
     // Never while something is dragged: the blocks area must not slide under the student's hand.
     if (!found && s.point && !this.coach?.good && !this.coach?.passing && Date.now() - (this._staged ?? 0) > 1500) {
       this._staged = Date.now()
-      this.stage?.(s)
+      // Only the palette out of sight: scrolled, without closing the panels or menus the student has open.
+      if (kind !== 'palette' && kind !== 'palette-item') this.stage?.(s)
       this.places.reveal?.(s.point)
+      // Its category, scrolled under the palette's fold on a phone.
+      if (s.palette) this.places.reveal?.(`palette:${s.palette}`)
+    }
+    // Its block in the open category, under that category's fold (the ring went to the category): scrolled up.
+    if (!own && !dropped && kind === 'palette-item' && found && !this.coach?.good && !this.coach?.passing && Date.now() - (this._revealedItem ?? 0) > 1500) {
+      this._revealedItem = Date.now()
+      this.places.reveal?.(s.point)
+    }
+    // Where its block goes, gone (a category opened over it): back in sight, now and then, never mid-drag.
+    if (found && s.to && !slot && !this.places.resolve(s.to) && !this.coach?.good && !this.coach?.passing && Date.now() - (this._revealedTo ?? 0) > 1500) {
+      this._revealedTo = Date.now()
+      this.places.reveal?.(s.to)
     }
     return found
   }
@@ -341,10 +498,11 @@ export class Journey extends EventTarget {
     this.coach.ask({
       index: this.index,
       count: this.steps.length,
-      html: this.md(s.ask, this.mode),
+      html: this.md(s.ask, this.mode) + this._more(s),
       answers: s.answers.map((a, i) => ({ ...a, correct: paid ? this.right.get(i) : !!a.correct, html: this.md(a.a, this.mode) })),
       solved: paid ? this.done.has(s.id) : undefined,
       picked: this.picked,
+      order: this.order,
       over: this.side().sim,
       cheer: s.cheer && this.md(s.cheer, this.mode),
     })
@@ -359,10 +517,15 @@ export class Journey extends EventTarget {
     // A step that only opens the way to the next: on to it, no Next to press.
     if (s.onward && this.index + 1 < this.steps.length) return this._action({ action: 'next' })
     this._strip()
-    this.coach.met({ html: s.cheer && this.md(s.cheer, this.mode) })
+    this.coach.met({ html: (s.cheer ? this.md(s.cheer, this.mode) : '') + this._more(s) })
     this.coach.announce(`${t('journey.done')}. ${this._plain(s.cheer || '')}`)
     this.effects?.met?.(s)
     if (s.show) this.coach.card(this._card(s.show), this.side().terminal)
+  }
+
+  /** A step's `more`: Markdown to read, folded until the student opens it. */
+  _more(s) {
+    return s.more ? `<details class="journey-more-read"><summary>${esc(t('journey.readMore'))}</summary>${this.md(s.more, this.mode)}</details>` : ''
   }
 
   _card(show) {
@@ -380,10 +543,12 @@ export class Journey extends EventTarget {
     this.stage?.(null)
     this.dispatchEvent(new CustomEvent('place'))
     this._strip()
-    const cheers = t('journey.cheers').split('\n')
+    // A line naming the board ({board}) is left out for a pack with none.
+    const board = getTarget(this.item.board || this.pack.board)?.name
+    const cheers = t('journey.cheers', { board }).split('\n').filter((c) => board || !c.includes('{board}'))
     const cheer = cheers[Math.floor(Math.random() * cheers.length)]
     this.coach.centre(`<h2 tabindex="-1">🎉 ${esc(t('journey.finished'))}</h2><p class="journey-cheer"><strong>${esc(cheer)}</strong></p>${this.md(this.item.complete || '', this.mode)}
-      <div class="journey-row"><button type="button" class="btn" data-journey="finish">${esc(t('journey.next'))}</button></div>`, this.side().sim)
+      <div class="journey-row"><button type="button" class="btn" data-journey="finish">${esc(t('journey.next'))}</button></div>`, () => this.side().sim)
     this.coach.announce(t('journey.finished'))
     this.effects?.finish?.()
     this.dispatchEvent(new CustomEvent('progress'))
@@ -416,17 +581,8 @@ export class Journey extends EventTarget {
           this.done.add(read.id)
           await this._save()
         }
-        // Into a chapter with a file of its own, or a `fresh` one: it starts from its own program there.
         const s = this.steps[this.index + 1]
-        const from = this.steps[this.index]?.chapter
-        const c = s && s.chapter !== from && this.item.chapters[s.chapter]
-        if (c && (c.file || c.fresh)) {
-          const there = fileOf(this.item, s.chapter)
-          // Reached before (a student going over it again): their file as they left it.
-          const reached = this.steps.some((x) => x.chapter === s.chapter && this.done.has(x.id))
-          const code = c.fresh && !reached ? codeOf(c, this.mode) : null
-          if (!(await this.useFile({ ...there, code, ours: startsOf(c), carry: true }))) return
-        }
+        if (s && s.chapter !== this.steps[this.index]?.chapter && !(await this._enterChapter(s.chapter))) return
         return this._go(this.index + 1)
       }
       case 'skip':
@@ -440,6 +596,7 @@ export class Journey extends EventTarget {
         // The ghost flies from the block in its category: open it first (a drop elsewhere closed it).
         if (s.palette && !this.places.resolve(s.point)) {
           this.places.openPalette(s.palette)
+          this.places.reveal?.(s.point)
           await new Promise((r) => setTimeout(r, 350))
         }
         return this.effects?.waiting?.(s, { again: true })
@@ -452,7 +609,8 @@ export class Journey extends EventTarget {
           this.judge(this.pack, { item: s.id, answers: [i] })
           return this._ask()
         }
-        if (s.answers[i]?.correct) {
+        // Met once every correct answer is picked (docs/mission-packs.md: with several, the student finds them all).
+        if (s.answers.every((a, j) => !a.correct || this.picked.has(j))) {
           this.done.add(s.id)
           await this._save()
           this._strip()
@@ -465,6 +623,8 @@ export class Journey extends EventTarget {
         return this.coach.fold(false)
       case 'switch-back':
         return this.dispatchEvent(new CustomEvent('switch-mode', { detail: this.mode }))
+      case 'carry-on':
+        return this._carryOn()
       case 'exit':
         this.stop()
         return this.dispatchEvent(new CustomEvent('exit'))

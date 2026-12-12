@@ -29,7 +29,14 @@ const BOOT_WAIT_MS = 2200
 const PROGRAM_FILENAME = 'main.py'
 /** CodeBot's motors off, as one line typed at its prompt (see parkActuators). */
 const PARK_ANSWER_MS = 2000
-const PARK_CODEBOT ='exec("try:\\n from botcore import motors\\n motors.enable(False)\\nexcept Exception:\\n pass")\r'
+/** The park line as the board echoes it back. */
+const PARK_ECHO = 'exec("try:\\n from botcore import motors\\n motors.enable(False)\\nexcept Exception:\\n pass")'
+// Ctrl-C first: after a program ends CircuitPython says "Press any key to
+// enter the REPL" and takes the next key, which would be the line's first
+// letter; at a prompt, Ctrl-C only gives a fresh one.
+const PARK_CODEBOT = `\x03${PARK_ECHO}\r`
+
+const latin1Bytes = (text) => Uint8Array.from(text, (c) => c.charCodeAt(0))
 
 const decodeLatin1 = (bytes) => {
   let out = ''
@@ -56,6 +63,7 @@ export class DeviceManager extends EventTarget {
     this.busy = false
 
     this._traceBuf = ''
+    this._bootBuf = ''              // the tail of what it said, until its banner names its firmware
     this._bootTimers = []
     this._sawPrompt = false
     // A MicroPython / CircuitPython board (the generic target): the tail of
@@ -68,6 +76,19 @@ export class DeviceManager extends EventTarget {
     this._sending = null
     // A park sent to the prompt and not yet answered by the next one.
     this._parking = false
+    // What the terminal would show while a park is out, held back (_holdPark),
+    // and what the board said since the park went (_parkAnswered).
+    this._parkHeld = null
+    this._parkRaw = ''
+    // The end of what the terminal shows.
+    this._shownTail = ''
+    // What a quiet stop hid, until its prompt (_afterPrompt).
+    this._quietHeld = ''
+    // The board's own program being stopped on connecting, until its prompt.
+    this._quietStop = false
+    // The ends of the last reads: a prompt can come in two.
+    this._sniffTail = ''
+    this._hiddenTail = ''
 
     this.link.onData = (bytes) => this._onBytes(bytes)
     this.link.onConnect = (targetId) => this._onConnected(targetId)
@@ -161,6 +182,13 @@ export class DeviceManager extends EventTarget {
     this.firmware = null
     this._sawPrompt = false
     this._parking = false
+    this._parkHeld = null
+    this._parkRaw = ''
+    this._quietStop = false
+    this._quietHeld = ''
+    this._sniffTail = ''
+    this._hiddenTail = ''
+    this._bootBuf = ''
     this._bannerBuf = ''
     this._askedBanner = false
     this._flavorKnown = false
@@ -198,11 +226,20 @@ export class DeviceManager extends EventTarget {
   async _stopOwnProgram() {
     if (this._sawPrompt || this.busy || !this.isConnected) return
     this._setState(State.RUNNING, t('usb.alreadyRunning'))
+    // Stopping it is the app's doing, not the student's: its KeyboardInterrupt
+    // traceback is hidden, up to the prompt it leaves (_onBytes).
+    this._quietStop = true
+    this._quietHeld = ''
     const stopped = await this.stop({ quiet: true }).catch(() => false)
+    // No prompt came: what it said was its own, and shows after all.
+    if (this._quietStop && this._quietHeld) this._show(latin1Bytes(this._quietHeld))
+    this._quietStop = false
+    this._quietHeld = ''
     if (!stopped && this.isConnected) this._setState(State.RUNNING, t('usb.alreadyRunning'))
   }
 
   _onDisconnected() {
+    this._releasePark()
     this._clearBootTimers()
     this.repl.cancelPending()
     this.targetId = null
@@ -223,14 +260,85 @@ export class DeviceManager extends EventTarget {
   _onBytes(bytes) {
     const text = decodeLatin1(bytes)
     this.repl.feed(text)
+    const quietStop = this._quietStop
     this._sniff(text)
 
     // Only Firia Labs firmware brackets its debugger's chatter; on any other
     // board those bytes are the program's own.
-    const visible = this._generic ? this._genericVisible(bytes) : this.filter.push(bytes)
-    if (visible.length) {
-      this.dispatchEvent(new CustomEvent('data', { detail: visible }))
+    let visible = this._generic ? this._genericVisible(bytes) : this.filter.push(bytes)
+    if (quietStop) visible = this._afterPrompt(visible)
+    else this._hiddenTail = ''
+    if (this._parkHeld !== null) visible = this._holdPark(visible)
+    this._show(visible)
+  }
+
+  /** Bytes for the terminal. */
+  _show(bytes) {
+    if (!bytes.length) return
+    this._shownTail = (this._shownTail + decodeLatin1(bytes.subarray(-8))).slice(-8)
+    this.dispatchEvent(new CustomEvent('data', { detail: bytes }))
+  }
+
+  /**
+   * Stopping the board's own program on connecting is the app's doing, not
+   * the student's: its KeyboardInterrupt traceback is hidden, up to the
+   * prompt it leaves, which shows.
+   */
+  _afterPrompt(visible) {
+    // The prompt may have begun in the last read, hidden: look across it.
+    const seen = this._hiddenTail + decodeLatin1(visible)
+    const at = seen.indexOf('>>> ')
+    if (at < 0) {
+      this._quietHeld += decodeLatin1(visible)
+      this._hiddenTail = seen.slice(-3)
+      return visible.subarray(0, 0)
     }
+    this._hiddenTail = ''
+    this._quietHeld = ''
+    this._quietStop = false
+    return latin1Bytes(seen.slice(at))
+  }
+
+  /**
+   * The park line is the app's, not the student's: while one is out, what
+   * the terminal would show is held, and let go without the line's echo, its
+   * answer and the prompt after them, once that prompt is in (or when the
+   * park times out). Held, never dropped: the board's own words around it
+   * (a crash's traceback, the prompts before) all still show.
+   */
+  _holdPark(visible, { now = false } = {}) {
+    const held = this._parkHeld + decodeLatin1(visible)
+    const at = held.indexOf(PARK_ECHO)
+    const answer = at < 0 ? -1 : held.indexOf('>>> ', at + PARK_ECHO.length)
+    if (answer < 0 && !now) {
+      this._parkHeld = held
+      return visible.subarray(0, 0)
+    }
+    this._parkHeld = null
+    if (at < 0) return latin1Bytes(held)
+    // Timed out with no answer: only the echo goes.
+    if (answer < 0) return latin1Bytes(held.slice(0, at) + held.slice(at + PARK_ECHO.length))
+    // The prompt the Ctrl-C gave, just before the line, goes with it, and the
+    // one that answers it stands in for it, unless the terminal already ends
+    // at a prompt (the park came at one): then that is the prompt it shows.
+    const fresh = held.lastIndexOf('>>> ', at) === at - 4 && at >= 4
+    const lead = held.slice(0, fresh ? at - 4 : at)
+    const bare = lead.replace(/\r?\n$/, '')
+    if (fresh && (this._shownTail + bare).endsWith('>>> ')) return latin1Bytes(bare + held.slice(answer + 4))
+    return latin1Bytes(lead + held.slice(fresh ? answer : answer + 4))
+  }
+
+  /** The park's held text, let go now (it timed out, or the board went). */
+  _releasePark() {
+    if (this._parkHeld === null) return
+    this._show(this._holdPark(new Uint8Array(0), { now: true }))
+  }
+
+  /** The park ends at the prompt after its own echo: one before it (the Ctrl-C's, a crash's) does not. */
+  _parkAnswered(text) {
+    this._parkRaw = (this._parkRaw + text).slice(-2000)
+    const at = this._parkRaw.indexOf(PARK_ECHO)
+    return at >= 0 && this._parkRaw.indexOf('>>> ', at + PARK_ECHO.length) >= 0
   }
 
   /**
@@ -273,7 +381,9 @@ export class DeviceManager extends EventTarget {
 
   /** Watch the stream for the things that change what the UI should say. */
   _sniff(text) {
-    const prompt = text.includes('>>> ')
+    // A prompt can come in two reads: look across the last one's end.
+    const prompt = (this._sniffTail + text).includes('>>> ')
+    this._sniffTail = text.slice(-3)
     if (prompt) {
       this._sawPrompt = true
       this._clearBootTimers()
@@ -299,9 +409,12 @@ export class DeviceManager extends EventTarget {
     }
 
     if (!this.firmware) {
+      // The banner can come in more than one read: look at the tail of what was said.
+      this._bootBuf = (this._bootBuf + text).slice(-400)
       for (const target of Object.values(TARGETS)) {
-        const m = target.bootRegex.exec(text)
+        const m = target.bootRegex.exec(this._bootBuf)
         if (m) {
+          this._bootBuf = ''
           this.firmware = { version: m[1], date: m[2] }
           this._clearBootTimers()
           // Booted just now: its main.py runs next, unless a prompt comes first.
@@ -323,7 +436,7 @@ export class DeviceManager extends EventTarget {
     this._checkTraceback(text)
     // The prompt that answers a park ends it; a traceback before it (read
     // just above) was the park's.
-    if (prompt) this._parking = false
+    if (this._parking && this._parkAnswered(text)) this._parking = false
   }
 
   _checkTraceback(text) {
@@ -342,7 +455,12 @@ export class DeviceManager extends EventTarget {
     // and never a reason to park again.
     if (this._parking) return
 
-    const lineMatch = [...frames.matchAll(/line (\d+)/g)].pop()
+    // The line in the student's own program (main.py, or <stdin> when run
+    // through the raw REPL), never one in a library it called.
+    const lineMatch = [...frames.matchAll(/File "([^"]*)", line (\d+)/g)]
+      .filter(([, file]) => /(^|\/)(main|code)\.py$|^<stdin>$/.test(file))
+      .map(([, , n]) => [null, n])
+      .pop()
     const [name, ...rest] = errorLine.split(':')
     // A crashed CodeBot program leaves the wheels turning; park them.
     if (!this.busy) this.parkActuators()
@@ -492,10 +610,15 @@ export class DeviceManager extends EventTarget {
   parkActuators() {
     if (this.targetId === 'codebot' && this.isConnected && !this._parking) {
       this._parking = true
+      this._parkRaw = ''
+      this._parkHeld ??= ''
       this.link.send(PARK_CODEBOT)
       // A prompt that never comes must not hide the next program's errors.
       clearTimeout(this._parkTimer)
-      this._parkTimer = setTimeout(() => (this._parking = false), PARK_ANSWER_MS)
+      this._parkTimer = setTimeout(() => {
+        this._parking = false
+        this._releasePark()
+      }, PARK_ANSWER_MS)
     }
   }
 

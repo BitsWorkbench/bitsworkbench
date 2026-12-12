@@ -331,10 +331,15 @@ export class Engine {
     this._serialIn = []          // bytes for sys.stdin
     this._ping = 0
     this._typing = ''            // the line being typed
-    this.mp = await this._newVM()
-    this._enterRealm()
-    this.mp.FS.writeFile('/main.py', source)
-    this.mp.runPython(`import random\nrandom.seed(${(seed ?? 0) >>> 0})\ndel random`)
+    try {
+      this.mp = await this._newVM()
+      this._enterRealm()
+      this.mp.FS.writeFile('/main.py', source)
+      this.mp.runPython(`import random\nrandom.seed(${(seed ?? 0) >>> 0})\ndel random`)
+    } catch (e) {
+      this.running = false       // it never started: the next run may
+      throw e
+    }
     this._rebase()
     this._lastYieldWall = this.now()
     this._lastYieldSim = this.world.timeUs
@@ -505,14 +510,15 @@ __run()
 // The same, with main.py's lines reported (the trace is on for its frames only).
 const RUN_MAIN_TRACED = RUN_MAIN.replace("    exec(", "    import _simtrace\n    _simtrace.on()\n    exec(")
 
+// Python standing in for what is C on the board (time.sleep's checks), so a
+// board's traceback has no frame of it.
+const BOARD_C = /^\s+File "\/lib\/(time|_sleep_rules)\.py"/
+
 // The traceback as the device would print it: without the frames of the
-// runner above.
+// runner above, nor of the simulator's stand-ins for the firmware's C.
 export function cleanTraceback(text) {
   const lines = text.replace(/\r/g, '').split('\n')
-  const kept = lines.filter((l, i) => {
-    if (!/^\s+File "<stdin>"/.test(l)) return true
-    return false
-  })
+  const kept = lines.filter((l) => !/^\s+File "<stdin>"/.test(l) && !BOARD_C.test(l))
   let s = kept.join('\n')
   if (!s.endsWith('\n')) s += '\n'
   return s.replace(/\n/g, '\r\n')

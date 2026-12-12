@@ -7,6 +7,7 @@ import { toolboxFor, cuteTheme, generatePython } from '../blocks/index.js'
 import { t } from '../i18n/index.js'
 import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
 import { docstringUnwritten } from '../blocks/comments.js'
+import { MIN_CLEAR } from '../learn/journey/places.js'
 
 const STORAGE_KEY = 'opencodebot.project.v1'
 /**
@@ -42,6 +43,28 @@ export const PROJECT_FORMAT_VERSION = 7
 /** A project from a version newer than this one (loadProject). */
 class NewerProjectError extends Error {}
 
+/**
+ * Blockly lets the program scroll until its edge reaches the middle of the
+ * view. An open category's blocks lie over the program and can cover more
+ * than that (Screen's, most of a Chromebook's blocks area), so while one is
+ * open the program may scroll right until it sits just clear of them: a
+ * mission can bring the block it points at out from under them
+ * (journey/places.js reveal). The room the view is in now always stays, so a
+ * category closing does not snap the program back; the student's own
+ * scrolling gives it up. Blockly measures these in pixels.
+ */
+class ClearOfFlyout extends Blockly.MetricsManager {
+  getPaddedContent_(view, content) {
+    const padded = super.getPaddedContent_(view, content)
+    const flyout = this.workspace_.getFlyout?.()
+    const width = flyout?.isVisible?.() ? flyout.getWidth() : 0
+    // only where the category leaves room beside it (not a phone): as clearArea in places.js
+    const under = width && view.width - width >= MIN_CLEAR ? width : 0
+    const left = Math.min(padded.left, under ? content.left - under - 32 : Infinity, view.left)
+    return left < padded.left ? { ...padded, left } : padded
+  }
+}
+
 /** A load error from a newer version's save: a newer format, a block type or a slot this version does not have. */
 function fromNewerVersion(err) {
   return (
@@ -76,6 +99,50 @@ export function fileNameFor(name, extension) {
   return `${base || 'project'}.${extension}`
 }
 
+/**
+ * Add Comment opens the comment's note, ready to type in. Blockly's leaves it
+ * closed behind a "?" on the block, which a student new to comments does not
+ * know to press (Micro Musician's review: Add Comment seemed to add only a "?").
+ */
+let commentsOpen = false
+function openNewComments() {
+  if (commentsOpen) return
+  commentsOpen = true
+  watchCommentTyping()
+  const item = Blockly.ContextMenuRegistry.registry.getItem('blockComment')
+  if (!item) return
+  const COMMENT = Blockly.icons.IconType.COMMENT
+  const add = item.callback
+  item.callback = (scope, ...rest) => {
+    const block = scope.block
+    const adding = !!block && !block.hasIcon(COMMENT)
+    add(scope, ...rest)
+    if (!adding) return
+    const icon = block.getIcon(COMMENT)
+    Promise.resolve(icon?.setBubbleVisible(true)).then(() => {
+      // Its text box, to type in (on a phone the keyboard comes up).
+      const editor = icon?.getBubble?.()?.getEditor?.()
+      if (editor) Blockly.getFocusManager().focusNode(editor)
+    })
+  }
+}
+
+/**
+ * A comment's words reach its block as they are typed (a pause in typing),
+ * not only once its text box loses the focus: Blockly keeps them on the
+ * textarea's change, so a step on the comment waited for the student to tap
+ * elsewhere. The change, fired, leaves the caret be.
+ */
+function watchCommentTyping() {
+  let typed = null
+  document.addEventListener('input', (e) => {
+    const box = e.target
+    if (!box.matches?.('textarea.blocklyCommentText')) return
+    clearTimeout(typed)
+    typed = setTimeout(() => box.isConnected && box.dispatchEvent(new Event('change')), 400)
+  }, true)
+}
+
 export class BlockWorkspace extends EventTarget {
   /**
    * `palette(board)` says what the toolbox shows beyond the default
@@ -92,6 +159,7 @@ export class BlockWorkspace extends EventTarget {
     this.pythonText = ''
     const toolbox = this._toolbox()
     this._toolboxDrawn = JSON.stringify(toolbox)
+    openNewComments()
     this.workspace = Blockly.inject(container, {
       toolbox,
       theme: cuteTheme,
@@ -103,6 +171,7 @@ export class BlockWorkspace extends EventTarget {
       grid: { spacing: 28, length: 3, colour: '#ece9e1', snap: true },
       zoom: { controls: true, wheel: true, startScale: 0.85, minScale: 0.4, maxScale: 2, scaleSpeed: 1.1 },
       move: { scrollbars: true, drag: true, wheel: true },
+      plugins: { metricsManager: ClearOfFlyout },
     })
 
     this.workspace.addChangeListener((event) => {
