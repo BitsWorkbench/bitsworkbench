@@ -106,6 +106,16 @@ export function inUpdateMode(port) {
   return UPDATE_MODE_IDS.some((f) => f.usbVendorId === usbVendorId && f.usbProductId === usbProductId)
 }
 
+/**
+ * Whether a port can only be a board in update mode: the S2's own bootloader (303A:0002).
+ * 303A:1001 is also how some other ESP32-S3 boards run CircuitPython, so the any-board
+ * choice still opens it.
+ */
+export function onlyUpdateMode(port) {
+  const { usbVendorId, usbProductId } = port?.getInfo?.() ?? {}
+  return usbVendorId === 0x303a && usbProductId === 0x0002
+}
+
 /** Filters handed to navigator.serial.requestPort(). */
 export const ALL_USB_FILTERS = SUPPORTED_TARGETS.filter((t) => t.usbFilter).map((t) => t.usbFilter)
 

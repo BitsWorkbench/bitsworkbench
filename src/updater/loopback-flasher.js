@@ -107,6 +107,8 @@ export function loopbackFlasher(flash, { chip = 'ESP32-S2', fail = null, goneAt 
       const total = regions.reduce((n, r) => n + r.data.length, 0)
       let done = 0
       for (const r of regions) {
+        // As the chip does: every 4 KB sector the area touches is erased first.
+        flash.fill(0xff, r.address, r.address + Math.ceil(r.data.length / 0x1000) * 0x1000)
         for (let at = 0; at < r.data.length; at += 0x10000) {
           if (fail === 'gone' && done / total >= goneAt) {
             // Pulled mid-write: what was erased is gone, and the rest of this area with it.

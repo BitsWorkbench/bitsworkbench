@@ -105,6 +105,8 @@ export async function openUpdater({ boardId, firmware = null, link = null }) {
   const words = { board: boardName, hold: board.hold, press: board.press, label: board.label }
   let busy = false
   let updated = false
+  // The screen showing, so a board starting as itself is read only on the steps.
+  let screen = 'intro'
   const guard = (e) => {
     e.preventDefault()
     e.returnValue = ''
@@ -134,6 +136,7 @@ export async function openUpdater({ boardId, firmware = null, link = null }) {
   const close = { label: t('update.close'), close: true, id: 'close' }
 
   const intro = () => {
+    screen = 'intro'
     const newer = monthYear(entry.date)
     const older = isOlder(firmware, entry)
     const lines = []
@@ -156,6 +159,7 @@ export async function openUpdater({ boardId, firmware = null, link = null }) {
   }
 
   const ready = () => {
+    screen = 'ready'
     render(t('update.readyTitle', words), steps() + p(t('update.dark')) + p(t('update.listName', { ...words, listed: board.listed })), [
       { label: t('update.back'), id: 'back', on: intro },
       { label: t('update.connect'), primary: true, id: 'connect', on: connect },
@@ -163,6 +167,7 @@ export async function openUpdater({ boardId, firmware = null, link = null }) {
   }
 
   const nothing = () => {
+    screen = 'nothing'
     const items = [t('update.none.mode', words), t('update.none.cable'), t('update.none.tabs'), t('update.none.school', { ids: '303A:0002, 303A:1001' })]
     render(t('update.none.title'), `<ul>${items.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`, [
       { label: t('update.back'), id: 'back', on: ready },
@@ -171,10 +176,12 @@ export async function openUpdater({ boardId, firmware = null, link = null }) {
   }
 
   const startedNormally = () => {
+    screen = 'normal'
     render(t('update.normal.title', words), p(t('update.normal', words)), [close, { label: t('update.tryAgain'), primary: true, id: 'again', on: ready }])
   }
 
   const stopped = (code, other) => {
+    screen = 'stopped'
     const key = {
       'no-sync': 'update.stop.noSync',
       busy: 'update.stop.busy',
@@ -198,6 +205,7 @@ export async function openUpdater({ boardId, firmware = null, link = null }) {
 
   const working = (step, fraction = 0) => {
     const label = step === 'writing' ? t('update.writing', { percent: Math.round(fraction * 100) }) : step === 'connecting' ? t('update.connecting', words) : t('update.checking', words)
+    screen = 'working'
     if (!dialog.querySelector('.updater-progress')) {
       render(t('update.workingTitle', words), `<p class="updater-step" role="status"></p><progress class="updater-progress" max="100" value="0"></progress>${p(t('update.keep'))}`, [])
     }
@@ -206,6 +214,7 @@ export async function openUpdater({ boardId, firmware = null, link = null }) {
   }
 
   const done = () => {
+    screen = 'done'
     updatedThisSession++
     const lines = [t('update.done', words)]
     lines.push(boardId === 'codeair' ? t('update.done.codeair') : t('update.done.press', words))
@@ -231,46 +240,70 @@ export async function openUpdater({ boardId, firmware = null, link = null }) {
       return stopped(err?.code === 'busy' ? 'busy' : 'no-sync')
     }
     window.addEventListener('beforeunload', guard)
+    let outcome
     try {
       const image = await imageFor(boardId, entry)
-      store.set(UNFINISHED, boardId)
       await runUpdate({
         boardId,
         flasher,
         image,
-        onStep: (s) => s !== 'done' && working(s),
+        onStep: (s) => {
+          // Remembered from the first write: an update refused before it has nothing unfinished.
+          if (s === 'writing') store.set(UNFINISHED, boardId)
+          if (s !== 'done') working(s)
+        },
         onProgress: (f) => working('writing', f),
       })
       store.set(UNFINISHED, null)
       updated = true
-      done()
+      outcome = done
     } catch (err) {
       if (err instanceof UpdateStop || err instanceof FlashError || err?.code) {
-        // Refused before writing: nothing is unfinished.
-        if (err instanceof UpdateStop || ['fetch', 'hash'].includes(err.code)) store.set(UNFINISHED, null)
-        stopped(err.code, err.board)
+        outcome = () => stopped(err.code, err.board)
       } else {
         console.warn('updater', err)
-        stopped('write')
+        outcome = () => stopped('write')
       }
     } finally {
+      await flasher?.close()
       busy = false
       window.removeEventListener('beforeunload', guard)
-      await flasher?.close()
     }
+    // Shown once the board is let go, so Next board or Try again starts from a closed port.
+    outcome()
   }
 
   // A board that starts as itself while the steps show: the hold key was let go too soon.
+  // Only a board that went away (the reset button) and came back as itself within a few
+  // seconds, so plugging one in or a board on the done screen doesn't count.
+  const portOf = (e) => (e.target?.getInfo ? e.target : e.port)
+  const ours = (e) => portOf(e)?.getInfo?.().usbVendorId === 0x544d
+  let leftAt = 0
+  const onDisconnect = (e) => {
+    if (ours(e)) leftAt = Date.now()
+  }
   const onConnect = (e) => {
-    const info = e.target?.getInfo?.() ?? {}
-    if (!busy && info.usbVendorId === 0x544d && dialog.open) startedNormally()
+    if (!busy && screen === 'ready' && ours(e) && Date.now() - leftAt < 5000 && dialog.open) startedNormally()
   }
   navigator.serial?.addEventListener?.('connect', onConnect)
+  navigator.serial?.addEventListener?.('disconnect', onDisconnect)
 
   intro()
   dialog.showModal()
-  await new Promise((resolve) => dialog.addEventListener('close', resolve, { once: true }))
+  // Escape pressed twice can close a dialog whatever oncancel says: while it works, it opens
+  // again, and the serial link stays paused until the update is through.
+  await new Promise((resolve) => {
+    const closed = () => {
+      if (busy) dialog.showModal()
+      else {
+        dialog.removeEventListener('close', closed)
+        resolve()
+      }
+    }
+    dialog.addEventListener('close', closed)
+  })
   navigator.serial?.removeEventListener?.('connect', onConnect)
+  navigator.serial?.removeEventListener?.('disconnect', onDisconnect)
   if (link) link.paused = false
   return updated
 }

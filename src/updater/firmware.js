@@ -18,9 +18,9 @@ const [S2_ROM, S3_JTAG] = UPDATE_MODE_IDS
  * its drive's name, and the buttons that put it there.
  */
 export const UPDATE_BOARDS = {
-  codebot: { chip: 'ESP32-S2', usbFilter: S2_ROM, listed: 'ESP32-S2', label: 'CODEBOT', hold: 'BTN-0', press: 'REBOOT', powerSwitch: true },
-  codex: { chip: 'ESP32-S2', usbFilter: S2_ROM, listed: 'ESP32-S2', label: 'CODEX', hold: 'U', press: 'RESET' },
-  codeair: { chip: 'ESP32-S3', usbFilter: S3_JTAG, listed: 'USB JTAG/serial debug unit', label: 'CODEAIR', hold: 'B0', press: 'RST' },
+  codebot: { chip: 'ESP32-S2', usbFilter: S2_ROM, listed: 'ESP32-S2', label: 'CODEBOT', drives: [0x310000], hold: 'BTN-0', press: 'REBOOT', powerSwitch: true },
+  codex: { chip: 'ESP32-S2', usbFilter: S2_ROM, listed: 'ESP32-S2', label: 'CODEX', drives: [0x180000, 0x310000, 0x170000], hold: 'U', press: 'RESET' },
+  codeair: { chip: 'ESP32-S3', usbFilter: S3_JTAG, listed: 'USB JTAG/serial debug unit', label: 'CODEAIR', drives: [0x310000], hold: 'B0', press: 'RST' },
 }
 
 /** Every update-mode filter, for Chrome's list. */

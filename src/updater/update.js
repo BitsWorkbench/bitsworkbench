@@ -33,8 +33,12 @@ export async function runUpdate({ boardId, flasher, image, onStep = () => {}, on
   const board = UPDATE_BOARDS[boardId]
   onStep('checking')
   // The chip first: CodeAIR is the only ESP32-S3.
-  if (flasher.chip && board.chip && !flasher.chip.toUpperCase().startsWith(board.chip)) {
-    throw new UpdateStop('wrong-board', { board: flasher.chip.toUpperCase().startsWith('ESP32-S3') ? 'codeair' : boardId === 'codeair' ? 'codebot-or-codex' : null })
+  const chip = (flasher.chip ?? '').toUpperCase()
+  if (!chip.startsWith(board.chip)) {
+    if (chip.startsWith('ESP32-S3')) throw new UpdateStop('wrong-board', { board: 'codeair' })
+    if (chip.startsWith('ESP32-S2')) throw new UpdateStop('wrong-board', { board: 'codebot-or-codex' })
+    // Some other chip, or one that didn't say: none of our boards.
+    throw new UpdateStop('unknown-board')
   }
   const plan = planImage(image)
   if (plan.error) throw new UpdateStop('bad-image')
@@ -49,6 +53,10 @@ export async function runUpdate({ boardId, flasher, image, onStep = () => {}, on
   if (named && named !== boardId) throw new UpdateStop('wrong-board', { board: named })
   // A blank table (an update cut short at the very end) is trusted only with the board's own name on its drive.
   if (blank && named !== boardId) throw new UpdateStop('unknown-board')
+  // A drive renamed (or still CIRCUITPY) is trusted only where no other board with this chip
+  // has ever had its drive in the same place: there, only the name tells them apart.
+  const shared = Object.entries(UPDATE_BOARDS).some(([id, b]) => id !== boardId && b.chip === board.chip && b.drives.includes(drive?.offset))
+  if (named !== boardId && shared) throw new UpdateStop('unknown-board')
 
   // A blank boot choice starts the factory slot if it holds an app: such a board is not this design's to update.
   if (bootChoiceBlank(plan)) {

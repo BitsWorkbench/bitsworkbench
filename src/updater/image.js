@@ -45,11 +45,20 @@ export function sameLayout(a, b) {
   return a.every((p, i) => p.type === b[i].type && p.subtype === b[i].subtype && p.offset === b[i].offset && p.size === b[i].size)
 }
 
-/** The bytes of `bytes` from `start` for up to `size`, without the erased (0xFF) tail; null if none are left. */
+const SECTOR = 0x1000
+
+/**
+ * The bytes of `bytes` from `start` for up to `size`, without the erased (0xFF) tail, but
+ * always to the end of a 4 KB sector (or of the area): what is erased is written, so no old
+ * byte is left behind in a sector the write touches. Null if nothing is left.
+ */
 function slice(bytes, start, size) {
-  let end = Math.min(bytes.length, start + size)
+  const limit = Math.min(bytes.length, start + size)
+  let end = limit
   while (end > start && bytes[end - 1] === 0xff) end--
-  return end > start ? bytes.subarray(start, end) : null
+  if (end <= start) return null
+  end = Math.min(start + size, start + Math.ceil((end - start) / SECTOR) * SECTOR)
+  return padded(bytes.subarray(start, Math.min(end, limit)), end - start)
 }
 
 /**
@@ -61,14 +70,19 @@ function slice(bytes, start, size) {
 export function planImage(bytes) {
   const table = readPartitions(bytes)
   if (!table) return { error: 'no-table' }
-  const first = Math.min(...table.map((p) => p.offset))
-  if (first <= TABLE_AT) return { error: 'bad-table' }
+  // Areas on whole sectors, after the table, never overlapping: what one area's write erases
+  // can then never reach another.
+  const sorted = [...table].sort((x, y) => x.offset - y.offset)
+  const aligned = sorted.every((p) => p.offset % SECTOR === 0 && p.size % SECTOR === 0 && p.size > 0)
+  const apart = sorted.every((p, i) => i === 0 || sorted[i - 1].offset + sorted[i - 1].size <= p.offset)
+  const first = sorted[0].offset
+  if (!aligned || !apart || first < TABLE_AT + SECTOR) return { error: 'bad-table' }
   const regions = []
   // The chip's bootloader and the table itself: everything before the first area.
   const head = slice(bytes, 0, first)
   if (head) regions.push({ name: 'bootloader', address: 0, data: head })
   const kept = []
-  for (const p of [...table].sort((x, y) => x.offset - y.offset)) {
+  for (const p of sorted) {
     const writes = p.type === APP || (p.type === DATA && p.subtype === OTA_DATA)
     if (!writes) {
       kept.push(p.name)

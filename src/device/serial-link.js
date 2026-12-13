@@ -6,7 +6,7 @@
  * Adapted from the WebSerialControl used by Firia Labs CodeSpace, trimmed to
  * what the app needs and generalised to accept any of our boards.
  */
-import { ALL_USB_FILTERS, targetIdForPort, inUpdateMode } from './targets.js'
+import { ALL_USB_FILTERS, targetIdForPort, onlyUpdateMode } from './targets.js'
 
 const BAUD_RATE = 115200
 
@@ -42,7 +42,7 @@ export class SerialLink {
       // come back on its own without another click.
       navigator.serial.addEventListener('connect', (event) => {
         if (this.port || !this._autoReconnect || this.paused) return
-        if ((this.anyPort && !inUpdateMode(event.target)) || targetIdForPort(event.target)) this.openPaired()
+        if ((this.anyPort && !onlyUpdateMode(event.target)) || targetIdForPort(event.target)) this.openPaired()
       })
     }
     this._autoReconnect = false
@@ -67,7 +67,7 @@ export class SerialLink {
     if (!this.supported || this.port || this.paused) return false
     const ports = await navigator.serial.getPorts()
     // A board in update mode runs no programs: only the updater opens one.
-    const match = this.anyPort ? ports.find((p) => !inUpdateMode(p)) : ports.find((p) => targetIdForPort(p))
+    const match = this.anyPort ? ports.find((p) => !onlyUpdateMode(p)) : ports.find((p) => targetIdForPort(p))
     if (!match) return false
     this.port = match
     this._autoReconnect = true

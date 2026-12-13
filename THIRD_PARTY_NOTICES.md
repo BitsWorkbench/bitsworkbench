@@ -281,5 +281,8 @@ POSSIBILITY OF SUCH DAMAGE.
 | Fredoka and Nunito fonts (`@fontsource-variable`) | SIL Open Font License 1.1 |
 | markdown-it, and its helpers `mdurl`, `uc.micro`, `linkify-it`, `punycode.js` | MIT |
 | `entities` (markdown-it's) | BSD-2-Clause |
+| esptool-js (Espressif's, the firmware updater's), loaded only when an update starts | Apache-2.0 |
+| pako (esptool-js's) | MIT and Zlib |
+| atob-lite (esptool-js's) | MIT |
 
 Each package's licence text is in its folder under `node_modules/` after `npm ci`.

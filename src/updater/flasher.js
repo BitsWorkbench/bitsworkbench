@@ -14,7 +14,7 @@
  * flasher program into the chip's memory and talks to that; the chip's own
  * bootloader, in read-only memory, is never written, so a write cut short
  * can always be done again. Nothing here erases the whole flash, and the
- * flash's settings in the bootloader's header are kept as they are.
+ * flash mode, speed and size are left as the image's bootloader has them.
  */
 import { md5 } from './md5.js'
 
@@ -67,7 +67,8 @@ export async function openFlasher(port) {
           calculateMD5Hash: (image) => md5(image),
         })
       } catch (err) {
-        if (/md5/i.test(String(err?.message ?? err))) throw new FlashError('mismatch', err)
+        // esptool-js's words when the board's MD5 isn't the image's (not a timeout asking for one).
+        if (/does not match/i.test(String(err?.message ?? err))) throw new FlashError('mismatch', err)
         throw new FlashError(gone(err) ? 'gone' : 'write', err)
       }
     },

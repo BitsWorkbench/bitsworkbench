@@ -11,7 +11,7 @@ import { FlashError } from '../src/updater/flasher.js'
 import { boardFlash, loopbackFlasher, BOARD_LAYOUTS, SETTINGS_MARK } from '../src/updater/loopback-flasher.js'
 import { readPartitions } from '../src/updater/image.js'
 import { makeImage } from './fixtures/esp-image.mjs'
-import { inUpdateMode, targetIdForPort } from '../src/device/targets.js'
+import { inUpdateMode, onlyUpdateMode, targetIdForPort } from '../src/device/targets.js'
 
 let failures = 0
 const check = (name, ok, detail = '') => {
@@ -71,9 +71,20 @@ const refused = async (label, board, flash, image, code, opts, named) => {
 }
 await refused('a CodeBot chosen as a CodeX (the same chip): its drive names it', 'codex', boardFlash('codebot', { layout: BOARD_LAYOUTS.codex }), imageFor('codex'), 'wrong-board', {}, 'codebot')
 await refused('a CodeAIR chosen as a CodeX: its chip names it', 'codex', boardFlash('codex'), imageFor('codex'), 'wrong-board', { chip: 'ESP32-S3' }, 'codeair')
+await refused('a CodeBot or CodeX chosen as a CodeAIR: its chip says so', 'codeair', boardFlash('codeair'), imageFor('codeair'), 'wrong-board', { chip: 'ESP32-S2' }, 'codebot-or-codex')
+await refused('a chip that says nothing, or another chip: none of ours', 'codex', boardFlash('codex'), imageFor('codex'), 'unknown-board', { chip: '' })
 await refused('a CodeX on an older layout (its drive at 0x310000)', 'codex', boardFlash('codex', { layout: BOARD_LAYOUTS.codebot }), imageFor('codex'), 'old-layout')
 await refused('an app in the factory slot, with a blank boot choice', 'codebot', boardFlash('codebot', { factoryApp: true }), imageFor('codebot'), 'factory-app')
 await refused('a blank table and no board name on the drive', 'codex', boardFlash('codex', { blankTable: true, label: 'CIRCUITPY' }), imageFor('codex'), 'unknown-board')
+await refused('a CodeX with an older layout chosen as a CodeBot, its drive renamed: nothing names it', 'codebot', boardFlash('codex', { layout: BOARD_LAYOUTS.codebot, label: 'CIRCUITPY' }), imageFor('codebot'), 'unknown-board')
+{
+  const r = await attempt('codex', boardFlash('codex', { label: 'MYCODEX' }), imageFor('codex'))
+  check('a CodeX with its drive renamed, where no other board keeps one: updated', r.result === 'done', r.result)
+}
+for (const [label, bad] of [['an area off a 4 KB boundary', [['nvs', 1, 2, 0x9000, 0x5000], ['ota_0', 0, 0x10, 0x10800, 0x170000]]], ['two areas overlapping', [['nvs', 1, 2, 0x9000, 0x5000], ['ota_0', 0, 0x10, 0x10000, 0x170000], ['ota_1', 0, 0x11, 0x100000, 0x170000]]], ['an area over the table', [['nvs', 1, 2, 0x8000, 0x5000], ['ota_0', 0, 0x10, 0x10000, 0x170000]]]]) {
+  const r = await attempt('codex', boardFlash('codex'), makeImage(bad, { seed: 5 }))
+  check(`an image with ${label}`, r.result === 'bad-image', r.result)
+}
 {
   const r = await attempt('codex', boardFlash('codex'), new Uint8Array(0x20000).fill(0xff))
   check('an image with no table', r.result === 'bad-image', r.result)
@@ -83,12 +94,15 @@ console.log('Cut short, then tried again')
 for (const [label, goneAt] of [['partway through the app', 0.4], ['during the bootloader and table, the last part', 0.84]]) {
   const flash = boardFlash('codex')
   const image = imageFor('codex')
+  const [, , , fsAt, fsSize] = driveAt('codex')
+  const driveBefore = flash.slice(fsAt, fsAt + fsSize)
   const first = await attempt('codex', flash, image, { fail: 'gone', goneAt })
   check(`the cable pulled ${label}`, first.result === 'gone', first.result)
   if (goneAt > 0.82) check('  which leaves the table blank', readPartitions(flash) === null)
   const again = await attempt('codex', flash, image)
   check('  trying again finishes it', again.result === 'done', again.result)
   check('  with the firmware whole, the settings and the drive kept', same(flash.subarray(0, 0x40000).filter((_, i) => i < 0x9000 || i >= 0x10000), image.subarray(0, 0x40000).filter((_, i) => i < 0x9000 || i >= 0x10000)) && settings(flash) === SETTINGS_MARK)
+  check('  and the drive, at 0x180000, byte for byte', same(flash.subarray(fsAt, fsAt + fsSize), driveBefore))
 }
 
 console.log('A write that doesn\'t match')
@@ -100,6 +114,7 @@ console.log('Ports in update mode')
   check('a CodeBot or CodeX in update mode is one', inUpdateMode(port(0x303a, 0x0002)) && inUpdateMode(port(0x303a, 0x1001)))
   check('a board as itself is not, and is still its board', !inUpdateMode(port(0x544d, 0xc0de)) && targetIdForPort(port(0x544d, 0xc0de)) === 'codex')
   check('and a board in update mode is no board to run programs on', targetIdForPort(port(0x303a, 0x0002)) === null)
+  check('the any-board choice skips only the S2 bootloader: 303A:1001 is how other S3 boards run', onlyUpdateMode(port(0x303a, 0x0002)) && !onlyUpdateMode(port(0x303a, 0x1001)))
 }
 
 console.log(failures ? `\n${failures} failure(s)` : '\nAll good.')

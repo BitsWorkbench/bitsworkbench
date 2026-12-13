@@ -30,6 +30,8 @@ Before writing anything (`src/updater/update.js`) it checks:
 |---|---|---|
 | The chip (ESP32-S2 or S3) | CodeAIR is the only S3 | "That's a CodeAIR, not a CodeX" |
 | The drive's name (CODEBOT, CODEX, CODEAIR) | CodeBot and CodeX are alike in update mode (303A:0002) | "That's a CodeBot, not a CodeX" |
+| A drive with none of those names (renamed, or still CIRCUITPY) only where no other board with that chip ever kept its drive in the same place (`drives` in `src/updater/firmware.js`) | There only the name tells a CodeBot from an older CodeX | Update it in CodeSpace |
+| The image's table: areas on whole 4 KB sectors, apart, after the table | A write erases whole sectors, so one area's write must never reach another | Nothing written |
 | The board's partition table is the image's | CodeX's layout moved twice (its drive at 0x310000, 0x170000, then 0x180000); writing a new layout over an old one would land the app on the student's files | Copy the files off, update once in CodeSpace |
 | The factory slot holds no app, when the boot choice is blank | A blank choice starts the factory slot if it holds one | Update it in CodeSpace |
 | The image's SHA-256 is the list's | Only the image listed is written | Nothing written |
@@ -48,7 +50,8 @@ A school that allows serial devices by id ("Automatically grant permission to
 sites to connect to USB serial devices") must list these two ids as well as
 the boards' everyday ones for updating to work. While the updater has a board,
 the serial link opens no port by itself (`SerialLink.paused`), and it never
-opens a board in update mode.
+opens a CodeBot or CodeX in update mode (303A:0002). The any-board choice still
+opens 303A:1001, since some other ESP32-S3 boards run CircuitPython as that.
 
 ## The firmware list
 
