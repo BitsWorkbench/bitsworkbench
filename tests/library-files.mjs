@@ -3,12 +3,15 @@
  * the board under its own name, not run. "New library file" (in the Files
  * panel's On the board section) makes one beside the open file and opens it
  * in Python; over it a note says what it is and how to make it a program
- * again; the Run button reads "Copy to simulator", with no ▶ and no Step;
+ * again; the Run button reads "Copy to the simulator", with no ▶ and no Step;
  * the switch to blocks is off. Copy puts it, and what it imports from its
  * folder, on the drive, and a program in another folder can import it.
- * Copy refuses a name a program could not import, a name on the board in
- * other capitals, and a MicroPython board (loopback). Without the line, the
- * file is a program again. Run after `npm run build`.
+ * Copy refuses a name a program could not import, a board's own name, a
+ * name on the board in other capitals, a board running a program, and a
+ * MicroPython board (loopback). On a CodeBot (loopback) it writes the file
+ * under its own name, never main.py, and runs nothing. Opened from blocks,
+ * a library is Python, and the next file opens as blocks again. Without
+ * the line, the file is a program again. Run after `npm run build`.
  */
 import { spawn } from 'node:child_process'
 import { chromium } from 'playwright'
@@ -70,23 +73,28 @@ check((await page.evaluate(() => window.openCodeBot.openFile?.path)) === 'proj/m
 const made = await page.evaluate(() => window.openCodeBot.stores.browser.read('proj/my_library.py'))
 check(made.startsWith('# library\n') && /import my_library/.test(made) && /def hello/.test(made), 'it starts with the library line, says what it is for, and has a function')
 check(await page.evaluate(() => window.openCodeBot.workspace.mode === 'text'), 'it opens in Python')
-check(await page.isVisible('#library-note') && /a file of your own functions/.test(await page.textContent('#library-note')) && /Delete the first line/.test(await page.textContent('#library-note')), 'a note over it says what a library is, and how to make it a program again')
-check((await runText()) === 'Copy to simulator', `the Run button reads Copy to simulator (${await runText()})`)
+check(await page.isVisible('#library-note') && /your own functions for any program on the simulator/.test(await page.textContent('#library-note')) && /import my_library/.test(await page.textContent('#library-note')) && /Delete the first line/.test(await page.textContent('#library-note')), `a note over it says what a library is, how to use it, and how to make it a program again (${await page.textContent('#library-note')})`)
+check((await runText()) === 'Copy to the simulator', `the Run button reads Copy to the simulator (${await runText()})`)
 check(await page.evaluate(() => document.querySelector('#btn-run .btn-emoji').hidden), 'with no ▶')
-check(/copied to your simulator, not run/.test(await page.getAttribute('#btn-run', 'title')), 'its tooltip says the file is copied, not run, and how to run it')
+check(/copied to the simulator, not run/.test(await page.getAttribute('#btn-run', 'title')), 'its tooltip says the file is copied, not run, and how to run it')
 check(await page.evaluate(() => document.getElementById('btn-step').hidden), 'no Step: nothing runs')
 check(await page.evaluate(() => document.getElementById('btn-view').disabled) && /stays in Python/.test(await page.getAttribute('#btn-view', 'title')), 'the switch to blocks is off, saying why')
+await page.evaluate(() => window.openCodeBot._toggleView())
+await page.waitForTimeout(500)
+check(await page.evaluate(() => window.openCodeBot.workspace.mode === 'text'), 'and switching by other means (a mission step) leaves it in Python')
 
 // Copy: the library and what it imports go on the drive; nothing runs.
 await page.evaluate(() => {
   const app = window.openCodeBot
-  app.pythonEditor.value = '# library\nfrom shout import loud\n\ndef hello():\n    print(loud("hello from my library"))\n'
+  // A line that prints when the file runs: Copy must not run it.
+  app.pythonEditor.value = '# library\nfrom shout import loud\nprint("RAN AS A PROGRAM")\n\ndef hello():\n    print(loud("hello from my library"))\n'
 })
 await page.evaluate(() => (window.__out = ''))
 await page.click('#btn-run')
 await page.waitForFunction(() => document.getElementById('status-msg').textContent.includes('import my_library'), null, { timeout: 10000 }).catch(() => {})
-check(/my_library\.py is on your simulator\. Use it in a program with: import my_library/.test(await page.textContent('#status-msg')), `the status line says it is on the board and how to use it (${await page.textContent('#status-msg')})`)
-check(!/HELLO/.test(await page.evaluate(() => window.__out)), 'nothing ran')
+check(/my_library\.py is on the simulator\. Use it in a program with: import my_library/.test(await page.textContent('#status-msg')), `the status line says it is on the board and how to use it (${await page.textContent('#status-msg')})`)
+await page.waitForTimeout(1500)
+check(!/RAN AS A PROGRAM/.test(await page.evaluate(() => window.__out)), 'nothing ran')
 await page.waitForFunction(() => [...document.querySelectorAll('.files-board [data-name]')].some((e) => e.dataset.name === 'my_library.py'), null, { timeout: 10000 }).catch(() => {})
 const listed = await names()
 check(listed.includes('my_library.py') && listed.includes('shout.py'), `the drive has the library and the file it imports (${listed})`)
@@ -105,6 +113,22 @@ await page.evaluate(() => window.openCodeBot._run())
 const ran = await page.waitForFunction(() => /done/.test(window.__out), null, { timeout: 20000 }).then(() => true, () => false)
 check(ran && /HELLO FROM MY LIBRARY/.test(await page.evaluate(() => window.__out)), 'a program in another folder imports the library from the board')
 
+// While a program runs, Copy (Ctrl+Enter reaches it with the button hidden) does nothing but say so.
+await page.evaluate(async () => {
+  const app = window.openCodeBot
+  app.pythonEditor.value = 'from codex import *\nimport time\nwhile True:\n    time.sleep(0.1)\n'
+  await app._run()
+})
+await page.waitForFunction(() => window.openCodeBot.device.state === 'running')
+await open('proj/my_library.py')
+await clearToasts()
+await page.evaluate(() => window.openCodeBot._run())
+await page.waitForTimeout(800)
+check((await toasts()).some((t) => /was not copied/.test(t) && /Stop the program first/.test(t)), 'Copy while a program runs is refused, saying to stop it first')
+check(await page.evaluate(() => window.openCodeBot.device.state === 'running'), 'and the program runs on')
+await page.evaluate(() => window.openCodeBot.device.stop())
+await page.waitForFunction(() => window.openCodeBot.device.state === 'ready')
+
 // Opened while in blocks, a library opens in Python.
 await page.evaluate(async () => {
   const app = window.openCodeBot
@@ -115,6 +139,9 @@ await page.evaluate(async () => {
 await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'blocks', null, { timeout: 10000 }).catch(() => {})
 await open('proj/my_library.py')
 check(await page.evaluate(() => window.openCodeBot.workspace.mode === 'text' && window.openCodeBot.workspace.pythonText.startsWith('# library')), 'opened from blocks, a library opens in Python, its line kept')
+await open('blocky.py')
+await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'blocks', null, { timeout: 10000 }).catch(() => {})
+check(await page.evaluate(() => window.openCodeBot.workspace.mode === 'blocks'), 'and the next program opens as blocks again')
 
 // Names Copy refuses.
 await clearToasts()
@@ -126,6 +153,15 @@ await page.evaluate(async () => {
 await page.click('#btn-run')
 await page.waitForTimeout(800)
 check((await toasts()).some((t) => /my-lib\.py was not copied/.test(t) && /letters, numbers and _/.test(t)), 'a name a program could not import is refused, saying why')
+await clearToasts()
+await page.evaluate(async () => {
+  const app = window.openCodeBot
+  await app.stores.browser.write('proj/codex.py', '# library\nX = 1\n')
+  await app._openRef({ store: 'browser', path: 'proj/codex.py' })
+})
+await page.click('#btn-run')
+await page.waitForTimeout(800)
+check((await toasts()).some((t) => /codex\.py was not copied/.test(t) && /needs for itself/.test(t)), "the board's own names are refused")
 await clearToasts()
 await page.evaluate(async () => {
   const app = window.openCodeBot
@@ -142,6 +178,27 @@ await page.evaluate(() => {
 })
 await page.waitForFunction(() => document.querySelector('#btn-run .btn-text').textContent === 'Run', null, { timeout: 3000 }).catch(() => {})
 check((await runText()) === 'Run' && !(await page.evaluate(() => document.getElementById('btn-view').disabled)), 'the first line deleted: Run is Run, and the switch to blocks is on')
+
+console.log('On a CodeBot (loopback)')
+await page.close()
+page = await context.newPage()
+page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
+await page.goto(`${BASE}?device=loopback&board=codebot`, { waitUntil: 'networkidle' })
+await page.waitForFunction(() => !!window.openCodeBot)
+await page.click('#btn-conn')
+await page.click('#btn-connect')
+await page.waitForFunction(() => window.openCodeBot.device.isConnected)
+await page.evaluate(async () => {
+  const app = window.openCodeBot
+  await app.stores.browser.write('proj/my_library.py', '# library\nprint("RAN")\n')
+  await app._openRef({ store: 'browser', path: 'proj/my_library.py' })
+  if (app.workspace.mode !== 'text') app._toText()
+})
+check((await runText()) === 'Copy to CodeBot', `the button reads Copy to CodeBot (${await runText()})`)
+await page.click('#btn-run')
+await page.waitForFunction(() => 'my_library.py' in window.openCodeBot.device.board.files, null, { timeout: 5000 }).catch(() => {})
+const board = await page.evaluate(() => ({ files: Object.keys(window.openCodeBot.device.board.files), runs: window.openCodeBot.device.board.runs.length }))
+check(board.files.includes('my_library.py') && !board.files.includes('main.py') && board.runs === 0, `the board gets my_library.py, not main.py, and runs nothing (${JSON.stringify(board)})`)
 
 console.log('On a MicroPython board (loopback)')
 await page.close()
