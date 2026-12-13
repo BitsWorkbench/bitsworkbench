@@ -47,15 +47,62 @@ function newest(dir) {
   return t
 }
 
-/** Build (when stale) and serve the configured app: { url, close }. */
-export async function configuredApp() {
+const stale = () => {
   const built = fs.existsSync(`${OUT}/index.html`) ? fs.statSync(`${OUT}/index.html`).mtimeMs : 0
   const stamp = fs.existsSync(`${OUT}/.classroom-url`) ? fs.readFileSync(`${OUT}/.classroom-url`, 'utf8') : ''
-  if (built < Math.max(newest('src'), fs.statSync('vite.config.js').mtimeMs, fs.statSync('index.html').mtimeMs) || stamp !== CLASS_BASE) {
-    console.log(`  (building the app with a Classroom address into ${OUT}/)`)
-    const r = spawnSync('npx', ['vite', 'build', '--outDir', OUT, '--emptyOutDir'], { stdio: 'ignore', env: { ...process.env, VITE_CLASSROOM_URL: CLASS_BASE } })
-    if (r.status !== 0) throw new Error('the configured build failed')
-    fs.writeFileSync(`${OUT}/.classroom-url`, CLASS_BASE)
+  return built < Math.max(newest('src'), fs.statSync('vite.config.js').mtimeMs, fs.statSync('index.html').mtimeMs) || stamp !== CLASS_BASE
+}
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * One build at a time on this computer: two runs that both find the build stale must not build
+ * into one folder at once. The lock names its holder, so one left by a run that died is taken over.
+ */
+async function locked(fn) {
+  const lock = `${OUT}.lock`
+  for (const end = Date.now() + 10 * 60_000; ; await new Promise((r) => setTimeout(r, 500))) {
+    try {
+      fs.mkdirSync(lock)
+      break
+    } catch {
+      const holder = Number(fs.existsSync(`${lock}/pid`) ? fs.readFileSync(`${lock}/pid`, 'utf8') : 0)
+      if (holder && !alive(holder)) fs.rmSync(lock, { recursive: true, force: true })
+      if (Date.now() > end) throw new Error(`${lock} is held by process ${holder}`)
+    }
+  }
+  fs.writeFileSync(`${lock}/pid`, String(process.pid))
+  try {
+    return await fn()
+  } finally {
+    fs.rmSync(lock, { recursive: true, force: true })
+  }
+}
+
+/** Build (when stale) and serve the configured app: { url, close }. */
+export async function configuredApp() {
+  if (stale()) {
+    await locked(() => {
+      if (!stale()) return // another run built it while this one waited
+      console.log(`  (building the app with a Classroom address into ${OUT}/)`)
+      // Built beside and moved into place, so a run serving the old build never sees half of one.
+      const tmp = `${OUT}.${process.pid}`
+      const r = spawnSync('npx', ['vite', 'build', '--outDir', tmp, '--emptyOutDir'], { stdio: 'ignore', env: { ...process.env, VITE_CLASSROOM_URL: CLASS_BASE } })
+      if (r.status !== 0) {
+        fs.rmSync(tmp, { recursive: true, force: true })
+        throw new Error('the configured build failed')
+      }
+      fs.writeFileSync(`${tmp}/.classroom-url`, CLASS_BASE)
+      fs.rmSync(OUT, { recursive: true, force: true })
+      fs.renameSync(tmp, OUT)
+    })
   }
   return preview({ port: Number(process.env.OCB_CLASS_APP_PORT) || (await freePort()), outDir: OUT })
 }

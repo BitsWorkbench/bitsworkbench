@@ -21,7 +21,7 @@ import { readPack, readIndex, readMission, joinPaid, PackError } from '../src/le
 import { checkBody } from '../src/learn/goals.js'
 import { isGuided, journeyOf } from '../src/learn/guide.js'
 import { startClassroom, CODE, paidPack } from './fixtures/classroom-server.mjs'
-import { configuredApp, freePort, routeClass, CLASS_BASE } from './fixtures/classroom-build.mjs'
+import { configuredApp, routeClass, CLASS_BASE } from './fixtures/classroom-build.mjs'
 
 const problems = []
 const check = (ok, label) => {
@@ -75,10 +75,10 @@ check(big.printed.length <= 200 && JSON.stringify(big).length <= 240_000 && big.
 check(checkBody('X', { program: 'x'.repeat(200_001), runs: [], events: [], lines: [], parts: [] }).program === null, 'and no program too long for the class to judge')
 
 // ------------------------------------------------------------ in the app
-const fake = await startClassroom({ port: await freePort() })
+const fake = await startClassroom({ port: 0 })
 const app = await configuredApp()
-// The address the app was built with, whose requests reach this run's class service (the answers
-// come back from the service's own address).
+// The address the app was built with, whose requests reach this run's class service: an answer may
+// be reported at either address.
 const CLASS_ORIGINS = [new URL(CLASS_BASE).origin, new URL(fake.base).origin]
 
 const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePath: process.env.OCB_CHROMIUM } : {})
@@ -189,8 +189,9 @@ check(await page.evaluate(() => {
 }), 'moving to another mission of the same pack keeps the seat and its timer')
 const leavesBefore = fake.state.leaves.length
 await setHidden(true)
-await page.waitForTimeout(400)
-const hiddenAt = keeps()
+// A read sent just before the page hid may still land: wait until the reads have stopped.
+let hiddenAt = keeps()
+for (let still = Date.now(); Date.now() - still < 600; await page.waitForTimeout(100)) if (keeps() !== hiddenAt) (hiddenAt = keeps()), (still = Date.now())
 await page.waitForTimeout(900)
 check(keeps() === hiddenAt, 'a hidden page reads nothing: its seat runs out by itself')
 check(fake.state.leaves.length === leavesBefore, 'and gives nothing back, so switching tabs does not churn seats')
@@ -332,19 +333,29 @@ check(await page.evaluate(() => [...document.querySelectorAll('#learn-pane .lear
 // so the send's own wait must be the usual pause, not the long one for a network that is down.
 const heldFor = await page.evaluate(async () => {
   const c = window.openCodeBot.classroom
+  while (c._flushing) await c._flushing // no send of its own under way
+  clearTimeout(c._timer)
+  c._checksAfter = 0
   const { pending } = c.outbox
   const { _sendCheck } = c
+  let tried = false
   c.outbox.pending = async () => [{ id: 'held', endpoint: '$check', params: { pack: 'TESTP', mission: 'TESTP_B', body: {} } }]
+  // The send fails offline, and the network comes back while it does: the 'online' flush waits behind it.
   c._sendCheck = async () => {
-    c._sendCheck = _sendCheck
+    tried = true
     window.dispatchEvent(new Event('online'))
     throw Object.assign(new Error('offline'), { code: 'offline', passing: true })
   }
-  await c.flush()
-  const held = c._hold - Date.now()
-  c.outbox.pending = pending
-  c._hold = 0
-  return held
+  try {
+    await c.flush()
+    while (c._flushing) await c._flushing
+    return tried ? c._hold - Date.now() : -1
+  } finally {
+    c.outbox.pending = pending
+    c._sendCheck = _sendCheck
+    c._hold = 0
+    c.flush() // anything real waiting goes as before
+  }
 })
 check(heldFor > 0 && heldFor <= 5000, `a send that failed offline as the network came back goes again in moments (${Math.round(heldFor / 1000)} s)`)
 

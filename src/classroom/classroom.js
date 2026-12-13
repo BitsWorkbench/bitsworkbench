@@ -342,7 +342,6 @@ export class Classroom extends EventTarget {
 
   async _send(keepalive) {
     if (!this.joined || Date.now() < (this._hold ?? 0)) return
-    const began = Date.now()
     clearTimeout(this._timer)
     this._timer = null
     const { token, key } = this.session
@@ -393,9 +392,10 @@ export class Classroom extends EventTarget {
           continue
         } else if (err.passing) {
           if (err.code === 'rate_limited') return this._backOff(60_000, true)
-          // A send that failed offline after the network came back (the 'online' flush waited behind
-          // it) goes again after the usual pause, not the long wait meant for a network that is down.
-          return this._backOff(err.code === 'offline' && (this._onlineAt ?? 0) >= began ? SAVE_PAUSE_MS : RETRY_MS)
+          // A send that failed offline as, or just after, the network came back (the 'online' flush
+          // waits behind one already going, and the first requests after it may still fail) goes
+          // again after the usual pause, not the long wait meant for a network that is down.
+          return this._backOff(err.code === 'offline' && Date.now() - (this._onlineAt ?? -Infinity) < RETRY_MS ? SAVE_PAUSE_MS : RETRY_MS)
         }
         // A check refused (the mission not open, no such goal): let go; the goal stays as it was.
         if (e.endpoint === CHECK) {
