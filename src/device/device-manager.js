@@ -89,6 +89,8 @@ export class DeviceManager extends EventTarget {
     // The ends of the last reads: a prompt can come in two.
     this._sniffTail = ''
     this._hiddenTail = ''
+    // Working on the board's files (_withFiles): what it says is the app's.
+    this._muted = false
 
     this.link.onData = (bytes) => this._onBytes(bytes)
     this.link.onConnect = (targetId) => this._onConnected(targetId)
@@ -260,6 +262,9 @@ export class DeviceManager extends EventTarget {
   _onBytes(bytes) {
     const text = decodeLatin1(bytes)
     this.repl.feed(text)
+    // A listing or a file's bytes: never the terminal's, nor the filter's (a
+    // file may hold the debugger's markers).
+    if (this._muted) return
     const quietStop = this._quietStop
     this._sniff(text)
 
@@ -480,7 +485,9 @@ export class DeviceManager extends EventTarget {
 
   /** Raw bytes from the terminal go straight through to the board. */
   sendRaw(data) {
-    if (!this.isConnected) return
+    // While the board's files are being read or changed its prompt is the
+    // app's: typing then would land in the app's Python, so it is dropped.
+    if (!this.isConnected || this._muted) return
     if (typeof data === 'string' && data.includes(CTRL_C)) {
       this.repl.cancelPending()
       this.busy = false
@@ -494,6 +501,8 @@ export class DeviceManager extends EventTarget {
       this._notice('warn', t('usb.notConnectedTitle'), t('usb.notConnectedDetail'))
       return false
     }
+    // A listing of the board's files just begun (a program ended): Run waits for it.
+    await this._filesDone()
     if (this.busy) return false
 
     this.busy = true
@@ -580,6 +589,7 @@ export class DeviceManager extends EventTarget {
 
   /** Write a file to the board without running it. */
   async writeFile(name, contents) {
+    await this._filesDone()
     if (!this.isConnected || this.busy) return false
     this.busy = true
     this.repl.resume()
@@ -597,6 +607,79 @@ export class DeviceManager extends EventTarget {
       this._notice('error', t('usb.saveFailedTitle', { file: name }), readOnly ? t('usb.readOnlyDetail') : err.message || t('usb.tryAgain'))
       return false
     } finally {
+      this.busy = false
+    }
+  }
+
+  // ------------------------------------------------------- the board's files
+
+  /** What is at the top of the board's drive: [{ name, dir, size }], or null if it could not be read. */
+  listFiles() {
+    return this._withFiles((repl) => repl.listDir(), t('boardFiles.listFailed'))
+  }
+
+  /** A file's bytes, or null. */
+  readFile(name) {
+    return this._withFiles((repl) => repl.readBytes(name), t('boardFiles.readFailed', { file: name }))
+  }
+
+  /** Rename a file on the board; false if it could not be. Not on a MicroPython or CircuitPython board: its files are its own. */
+  async renameFile(from, to) {
+    if (this._generic) return false
+    return !!(await this._withFiles((repl) => repl.rename(from, to).then(() => true), t('boardFiles.renameFailed', { file: from })))
+  }
+
+  /** Delete a file from the board; false if it could not be. Not on a MicroPython or CircuitPython board. */
+  async deleteFile(name) {
+    if (this._generic) return false
+    return !!(await this._withFiles((repl) => repl.remove(name).then(() => true), t('boardFiles.deleteFailed', { file: name })))
+  }
+
+  /**
+   * `job(repl)` at the board's raw REPL, with no program running, and what
+   * it answers; null when the board is not free (not connected, busy,
+   * running a program) or the job failed, which `failTitle` then says.
+   */
+  _withFiles(job, failTitle) {
+    // One at a time, each after the last.
+    const turn = (this._filesJob ?? Promise.resolve()).then(() => this._filesTurn(job, failTitle))
+    const mine = (this._filesJob = turn.catch(() => null))
+    mine.then(() => {
+      if (this._filesJob === mine) this._filesJob = null
+    })
+    return turn
+  }
+
+  /** Until no job on the board's files is waiting or under way. */
+  async _filesDone() {
+    while (this._filesJob) await this._filesJob
+  }
+
+  async _filesTurn(job, failTitle) {
+    // A park still out (a program just stopped) has the prompt: it goes first.
+    for (let i = 0; this._parking && i < 40; i++) await new Promise((r) => setTimeout(r, 50))
+    // Only at the prompt: not while connecting (a board booting), sending or running.
+    if (!this.isConnected || this.busy || this.state !== State.READY) return null
+    this.busy = true
+    this._muted = true
+    this.repl.resume()
+    try {
+      if (!(await this.repl.interrupt())) throw new DeviceUnresponsive()
+      await this.repl.enterRaw()
+      try {
+        return await job(this.repl)
+      } finally {
+        await this.repl.exitRaw()
+      }
+    } catch (err) {
+      console.error(err)
+      const readOnly = /Errno 30|Read-only|EROFS/i.test(err.message || '')
+      const detail =
+        err instanceof DeviceUnresponsive ? t('usb.notAnsweringDetail') : readOnly ? t('boardFiles.readOnly') : err.message || t('usb.tryAgain')
+      this._notice('error', failTitle, detail)
+      return null
+    } finally {
+      this._muted = false
       this.busy = false
     }
   }
@@ -625,6 +708,7 @@ export class DeviceManager extends EventTarget {
   /** Stop whatever the board is doing and get back to a prompt. */
   async stop({ quiet = false } = {}) {
     if (!this.isConnected) return false
+    await this._filesDone()
     // A program still being sent to the raw REPL: stop sending it first, or
     // the rest would arrive at the prompt Stop leaves the board at.
     if (this._raw) this._raw.cancelled = true

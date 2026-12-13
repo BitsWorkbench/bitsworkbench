@@ -50,7 +50,11 @@ page in the simulator.
 | `run(source)` | `Promise<boolean>` | `source` is a complete Python program. Store it as `main.py`, start it, go `loading` then `running`. When it ends on its own, go `ready`. |
 | `stop()` | `Promise<boolean>` | Stop the program, leave nothing moving, go `ready`. Accepts `{ quiet }` (suppress notices). |
 | `sendRaw(data)` | void | REPL bytes typed in the terminal (string or `Uint8Array`). `\x03` (Ctrl-C) means interrupt. |
-| `writeFile(name, contents)` | `Promise<boolean>` | Save a file without running it. |
+| `writeFile(name, contents)` | `Promise<boolean>` | Save a file without running it. A name differing from one already there only in capitals is that file, as on a board's FAT drive. |
+| `listFiles()` | `Promise<{ name, dir, size }[] \| null>` | Optional. What is at the top of the board's drive, where `main.py` goes. Null while a program runs, or if it cannot be read. For the board's files in the Files panel. |
+| `readFile(name)` | `Promise<Uint8Array \| null>` | Optional. A file's bytes, or null. |
+| `renameFile(from, to)` | `Promise<boolean>` | Optional. False if `from` is not there, or another file already has the name `to` in any capitals. A MicroPython or CircuitPython board's files are its own: false there. |
+| `deleteFile(name)` | `Promise<boolean>` | Optional. False if it is not there, and on a MicroPython or CircuitPython board. |
 
 ### Events
 

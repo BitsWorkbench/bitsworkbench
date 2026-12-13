@@ -14,6 +14,11 @@
 import { encodePing, PING_REPLY as PING_REPLY_TEXT } from '../../device/data-pipe.js'
 
 const FRAME_MS = 16
+// The most the student's files on the simulated drive may hold, in bytes:
+// about what a board's drive has free. A file a program writes that would
+// take it past this is not kept (a program that logs forever cannot fill
+// the page's memory).
+export const DRIVE_CAP = 1024 * 1024
 const PING = encodePing()
 const PING_REPLY = [...new TextEncoder().encode(PING_REPLY_TEXT)]
 
@@ -42,7 +47,7 @@ export class Engine {
   constructor(opts) {
     this.o = opts
     this.world = opts.world
-    this.userFiles = {}            // saved to the board's drive (writeFile), on every VM
+    this.userFiles = {}            // the student's files at the top of the board's drive (text or bytes), on every VM
     this._lines = []               // lines typed while a program runs, for its input() (typed)
     this._serialIn = []            // bytes for the program's sys.stdin (_answerPings)
     this._typing = ''
@@ -333,6 +338,8 @@ export class Engine {
     this._typing = ''            // the line being typed
     try {
       this.mp = await this._newVM()
+      // What the drive held as this run began: _keepDrive keeps what the program changed of it.
+      this._put = { ...this.userFiles }
       this._enterRealm()
       this.mp.FS.writeFile('/main.py', source)
       this.mp.runPython(`import random\nrandom.seed(${(seed ?? 0) >>> 0})\ndel random`)
@@ -359,12 +366,97 @@ export class Engine {
       if (!stopped) this._out(new TextEncoder().encode(cleanTraceback(text)))
     }
     this._flushOutput()
+    this._keepDrive()
     this.running = false
     this.held = false
     this._abandon = null
     this.o.onFrame?.()
     this.o.onState?.('idle')
     return result
+  }
+
+  // The files a program left at the top of its drive stay there, as on a
+  // board: what it wrote or changed is kept, and what it removed goes.
+  // Only its own changes, against what the drive held as it began: a file
+  // the page saved meanwhile (Run copying a companion while this program
+  // still ran) stays as the page saved it. main.py is the program's own
+  // (sim-device.js keeps it), and folders are the board's. A file that
+  // would take the drive past DRIVE_CAP keeps the copy it had, if any.
+  _keepDrive() {
+    const fs = this.mp?.FS
+    const put = this._put
+    this._put = null
+    if (!fs || !put) return
+    let names
+    try {
+      names = fs.readdir('/')
+    } catch {
+      return
+    }
+    const now = {}
+    for (const name of names) {
+      if (name === '.' || name === '..' || name === 'main.py') continue
+      try {
+        if (fs.isFile(fs.stat('/' + name).mode)) now[name] = fs.readFile('/' + name)
+      } catch {
+        // gone as it was read
+      }
+    }
+    const files = this.userFiles
+    const untouched = (name) => files[name] === put[name]
+    // Removed by the program, and not saved again by the page since.
+    for (const name of Object.keys(put)) if (!(name in now) && untouched(name)) delete files[name]
+    let used = 0
+    for (const v of Object.values(files)) used += sizeOf(v)
+    for (const name of Object.keys(now).sort()) {
+      if (name in files && !untouched(name)) continue
+      const bytes = now[name]
+      const was = files[name]
+      if (was != null && sameBytes(typeof was === 'string' ? new TextEncoder().encode(was) : was, bytes)) continue
+      const grown = used - (was == null ? 0 : sizeOf(was)) + bytes.length
+      if (grown > DRIVE_CAP) continue
+      files[name] = bytes
+      used = grown
+    }
+  }
+
+  // The student's files on the drive: [{ name, size }], by name.
+  driveFiles() {
+    return Object.entries(this.userFiles)
+      .map(([name, v]) => ({ name, size: sizeOf(v) }))
+      .sort((a, b) => (a.name < b.name ? -1 : 1))
+  }
+
+  // A drive file's bytes, or null if it is not there.
+  readDrive(name) {
+    const v = this.userFiles[driveKey(this.userFiles, name)]
+    return v == null ? null : typeof v === 'string' ? new TextEncoder().encode(v) : v.slice()
+  }
+
+  // Save a file on the drive. As on a board's drive, capitals do not make
+  // another file: Helpers.py written over helpers.py keeps the name it had.
+  saveDrive(name, contents) {
+    this.userFiles[driveKey(this.userFiles, name) ?? name] = contents
+  }
+
+  // Rename a drive file; false if it is not there, or another file has the
+  // new name in any capitals.
+  renameDrive(from, to) {
+    const key = driveKey(this.userFiles, from)
+    const other = driveKey(this.userFiles, to)
+    if (key == null || (other != null && other !== key)) return false
+    const v = this.userFiles[key]
+    delete this.userFiles[key]
+    this.userFiles[to] = v
+    return true
+  }
+
+  // Remove a drive file; false if it is not there.
+  removeDrive(name) {
+    const key = driveKey(this.userFiles, name)
+    if (key == null) return false
+    delete this.userFiles[key]
+    return true
   }
 
   // Keys typed at the terminal while a program runs: echoed as a board echoes
@@ -485,6 +577,21 @@ export class Engine {
     this.lineStepPending = true
     this.resume()
   }
+}
+
+// The name a drive file has, matched without regard to capitals (a board's drive is FAT), or null.
+function driveKey(files, name) {
+  if (name in files) return name
+  const low = name.toLowerCase()
+  return Object.keys(files).find((k) => k.toLowerCase() === low) ?? null
+}
+
+const sizeOf = (v) => (typeof v === 'string' ? new TextEncoder().encode(v).length : v.length)
+
+function sameBytes(a, b) {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
 }
 
 // The globals MicroPython's web port keeps its JS proxies in.

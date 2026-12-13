@@ -819,6 +819,12 @@ kbd {
 .files-item.is-current { background: var(--green-soft); font-weight: 700; }
 .files-item.is-other { color: var(--ink-soft); cursor: default; }
 .files-empty { color: var(--ink-soft); padding: 3px 6px; }
+/* On the board (board-section.js): a fold at the foot, its title the button. */
+.files-board-toggle { border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; text-align: left; padding: 3px 0; cursor: pointer; }
+.files-board-toggle:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 4px; }
+.files-board-body { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.files-board-body[hidden] { display: none; }
+.files-board[hidden] { display: none; }
 .files-form { width: 100%; display: flex; flex-direction: column; gap: 6px; }
 .files-form[hidden] { display: none; }
 .files-name { width: 100%; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: 6px; font: inherit; font-family: var(--font-mono); }
