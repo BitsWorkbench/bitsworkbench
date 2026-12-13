@@ -110,10 +110,15 @@ await usb('connect')
 check((await title()) === readyTitle, 'nor one that comes without first going away')
 await press('connect')
 await page.waitForSelector('#updater .updater-progress')
+// At once, while it still works: closed anyway (as Escape twice can), it opens again.
+check(await page.evaluate(async () => {
+  const d = document.getElementById('updater')
+  d.close()
+  await new Promise((r) => d.addEventListener('close', () => setTimeout(r, 0), { once: true }))
+  return d.open && !!d.querySelector('.updater-progress') && window.openCodeBot.device.board?.link?.paused === true
+}), 'closed anyway (Escape twice), it opens again, the link still paused')
 await page.keyboard.press('Escape')
 check(await page.evaluate(() => document.getElementById('updater').open), 'Escape does not close it while it works')
-await page.evaluate(() => document.getElementById('updater').close())
-check(await page.evaluate(() => document.getElementById('updater').open && window.openCodeBot.device.board?.link?.paused === true), 'closed anyway (Escape twice), it opens again, the link still paused')
 check(await waitTitle(/up to date/), 'it finishes: "Your CodeX is up to date"')
 check(/Press RESET to start it/.test(await body()) && /1 board updated so far/.test(await body()), 'with what to do next, and a count')
 await press('next-board')
