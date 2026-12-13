@@ -647,7 +647,7 @@ export class SimView {
         near.push({ f, b, p })
       }
       // A part found at once still waits for the lights queued before it (their boxes hold the tap too).
-      if (held) return this._nearestShown(near, aim, ray, under) ?? (under ? [under, held] : [held])
+      if (held) return this._nearestShown(near.filter((n) => !n.p.space), aim, ray, under) ?? (under ? [under, held] : [held])
     }
     return this._nearestShown(near, aim, ray, under) ?? (under ? [under] : [])
   }
