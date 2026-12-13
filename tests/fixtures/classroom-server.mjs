@@ -329,5 +329,6 @@ export async function startClassroom({ port = 4191, data = classData() } = {}) {
     }
   })
   await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve))
-  return { base: `http://127.0.0.1:${port}/client/v1`, state, close: () => new Promise((r) => server.close(r)) }
+  // Port 0: whichever port is free.
+  return { base: `http://127.0.0.1:${server.address().port}/client/v1`, state, close: () => new Promise((r) => server.close(r)) }
 }
