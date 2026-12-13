@@ -105,6 +105,20 @@ check((await blockCount()) > 0 && (await python()).includes('botcore'), 'an empt
 await pick('codex')
 check(!(await modalOpen()), 'picking another board does not ask')
 check((await python()).includes('codex'), 'the CodeBot starter, untouched, became the CodeX starter')
+// The CodeBot starter from before it waited for button 0, kept from an earlier visit, is the
+// starter still: picking another board replaces it, as today's.
+await pick('codebot')
+await page.evaluate(() => window.openCodeBot.workspace.loadProject({ device: 'codebot', blocks: { blocks: { languageVersion: 0, blocks: [{
+  type: 'ocb_on_start', x: 60, y: 60,
+  inputs: { DO: { block: {
+    type: 'codebot_drive_for', fields: { DIR: 'forward' },
+    inputs: { POWER: { shadow: { type: 'math_number', fields: { NUM: 50 } } }, SECS: { shadow: { type: 'math_number', fields: { NUM: 1 } } } },
+    next: { block: { type: 'codebot_leds_all', fields: { ON: '0xFF' } } },
+  } } },
+}] } } }))
+check(await page.evaluate(() => window.openCodeBot.workspace.isStarter), 'the CodeBot starter from before the button wait counts as the starter')
+await pick('codex')
+check((await python()).includes('codex') && !(await python()).includes('botcore'), 'and picking CodeX replaces it with the CodeX starter')
 await page.evaluate(() => {
   const ws = window.openCodeBot.workspace.workspace
   ws.newBlock('codex_pixels_off').initSvg()
