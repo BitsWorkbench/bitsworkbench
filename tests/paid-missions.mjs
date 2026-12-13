@@ -21,7 +21,7 @@ import { readPack, readIndex, readMission, joinPaid, PackError } from '../src/le
 import { checkBody } from '../src/learn/goals.js'
 import { isGuided, journeyOf } from '../src/learn/guide.js'
 import { startClassroom, CODE, paidPack } from './fixtures/classroom-server.mjs'
-import { configuredApp, CLASS_PORT } from './fixtures/classroom-build.mjs'
+import { configuredApp, freePort, routeClass, CLASS_BASE } from './fixtures/classroom-build.mjs'
 
 const problems = []
 const check = (ok, label) => {
@@ -75,18 +75,21 @@ check(big.printed.length <= 200 && JSON.stringify(big).length <= 240_000 && big.
 check(checkBody('X', { program: 'x'.repeat(200_001), runs: [], events: [], lines: [], parts: [] }).program === null, 'and no program too long for the class to judge')
 
 // ------------------------------------------------------------ in the app
-const fake = await startClassroom({ port: CLASS_PORT })
+const fake = await startClassroom({ port: await freePort() })
 const app = await configuredApp()
-const CLASS_ORIGIN = new URL(fake.base).origin
+// The address the app was built with, whose requests reach this run's class service (the answers
+// come back from the service's own address).
+const CLASS_ORIGINS = [new URL(CLASS_BASE).origin, new URL(fake.base).origin]
 
 const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePath: process.env.OCB_CHROMIUM } : {})
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+await routeClass(context, fake.base)
 const page = await context.newPage()
 page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
 // Everything the class sends this browser, to look for answers in.
 const received = []
 page.on('response', async (res) => {
-  if (new URL(res.url()).origin !== CLASS_ORIGIN || res.status() === 204) return
+  if (!CLASS_ORIGINS.includes(new URL(res.url()).origin) || res.status() === 204) return
   received.push(await res.text().catch(() => ''))
 })
 
@@ -325,6 +328,25 @@ check((await verdict('Seven')) === 'waiting', 'offline, an answer waits to be ju
 await context.setOffline(false)
 check(await until(() => document.querySelector('#learn-pane .learn-answer[data-verdict="right"]')?.textContent.includes('Seven')), 'back online, the class says it is right')
 check(await page.evaluate(() => [...document.querySelectorAll('#learn-pane .learn-answer')].every((b) => b.disabled || b.dataset.verdict === 'right')), 'and the question is answered')
+// The network back while a send was failing offline: the 'online' flush waits behind that send,
+// so the send's own wait must be the usual pause, not the long one for a network that is down.
+const heldFor = await page.evaluate(async () => {
+  const c = window.openCodeBot.classroom
+  const { pending } = c.outbox
+  const { _sendCheck } = c
+  c.outbox.pending = async () => [{ id: 'held', endpoint: '$check', params: { pack: 'TESTP', mission: 'TESTP_B', body: {} } }]
+  c._sendCheck = async () => {
+    c._sendCheck = _sendCheck
+    window.dispatchEvent(new Event('online'))
+    throw Object.assign(new Error('offline'), { code: 'offline', passing: true })
+  }
+  await c.flush()
+  const held = c._hold - Date.now()
+  c.outbox.pending = pending
+  c._hold = 0
+  return held
+})
+check(heldFor > 0 && heldFor <= 5000, `a send that failed offline as the network came back goes again in moments (${Math.round(heldFor / 1000)} s)`)
 
 console.log('a paid journey')
 await page.evaluate(() => window.openCodeBot.learn.tutorial.go({ mission: 2, step: 1 }))
@@ -400,10 +422,13 @@ await learnOpen()
 await page.click('#class-section [data-class-leave]')
 await page.click('#modal button[value="ok"]')
 await until(() => !window.openCodeBot.classroom.session)
-const left = await page.evaluate(() => new Promise((resolve) => {
+// The session ends first; the student's paid missions go after it.
+const paidKeys = () => page.evaluate(() => new Promise((resolve) => {
   const q = indexedDB.open('opencodebot-learn')
-  q.onsuccess = () => { q.result.transaction('paid').objectStore('paid').getAllKeys().onsuccess = (e) => resolve(e.target.result) }
+  q.onsuccess = () => { q.result.transaction('paid').objectStore('paid').getAllKeys().onsuccess = (e) => { q.result.close(); resolve(e.target.result) } }
 }))
+let left = []
+await untilAsync(async () => !(left = await paidKeys()).some((k) => k.startsWith('@class/s-ben/')))
 check(!left.some((k) => k.startsWith('@class/s-ben/')) && left.some((k) => k.startsWith('@class/s-ana/')), 'leaving a shared computer takes that student\'s paid missions with them')
 
 await browser.close()

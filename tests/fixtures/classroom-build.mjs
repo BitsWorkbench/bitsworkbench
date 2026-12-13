@@ -2,15 +2,40 @@
  * The app built with a Classroom address (src/classroom/config.js) pointing
  * at the tests' class service (classroom-server.mjs), in dist-classroom/,
  * and served until the test ends. Built again whenever src/ is newer than it.
+ *
+ * The address built in names port 4191, but nothing need listen there: a test
+ * starts its class service on a free port and `routeClass` sends the
+ * browser's requests for the built-in address to it, so two runs on one
+ * computer never meet on a port. The app is served on a free port too.
  */
 import fs from 'node:fs'
+import net from 'node:net'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { preview } from './preview.mjs'
 
 export const CLASS_PORT = Number(process.env.OCB_CLASS_PORT || 4191)
-export const APP_PORT = Number(process.env.OCB_CLASS_APP_PORT || 4192)
 export const CLASS_BASE = `http://127.0.0.1:${CLASS_PORT}/client/v1`
+
+/** A port nothing on this computer listens on just now. */
+export function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer()
+    s.once('error', reject)
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address()
+      s.close(() => resolve(port))
+    })
+  })
+}
+
+/** Send `context`'s requests for the built-in class address to the class service at `base`. */
+export async function routeClass(context, base) {
+  const from = new URL(CLASS_BASE).origin
+  const to = new URL(base).origin
+  if (from === to) return
+  await context.route((url) => url.origin === from, (route) => route.continue({ url: to + route.request().url().slice(from.length) }))
+}
 const OUT = 'dist-classroom'
 
 function newest(dir) {
@@ -32,5 +57,5 @@ export async function configuredApp() {
     if (r.status !== 0) throw new Error('the configured build failed')
     fs.writeFileSync(`${OUT}/.classroom-url`, CLASS_BASE)
   }
-  return preview({ port: APP_PORT, outDir: OUT })
+  return preview({ port: Number(process.env.OCB_CLASS_APP_PORT) || (await freePort()), outDir: OUT })
 }
