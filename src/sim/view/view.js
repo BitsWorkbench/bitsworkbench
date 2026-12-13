@@ -572,8 +572,9 @@ export class SimView {
   // part is not itself too small to tap (the board, a large part, or none),
   // the one nearest part too small to tap whose `size`-pixel target holds the
   // tap (parts.js withinReach) and that the board shows there (a ray at its
-  // centre meets it). A tap on a small part names that part alone, so one tap
-  // never meets the checks of the small parts beside it. [] for a tap off
+  // centre meets it). A tap on a small part names that part, and a part
+  // around it (whose box holds its box) only, so one tap never meets the
+  // checks of the small parts beside it. [] for a tap off
   // every board.
   partsAt(x, y, size) {
     const canvas = this.renderer.domElement
@@ -596,27 +597,92 @@ export class SimView {
       const pickables = f.pickables?.() ?? f.parts?.pickables() ?? []
       const boxes = pickables.map((p) => this._onPage(p)).filter(Boolean)
       const own = under && boxes.find((b) => b.name === under)
-      // Tapped on a small part, smaller than a fingertip both ways: that is the part meant.
-      if (own && own.w < size && own.h < size) return [under]
+      const small = own && own.w < size && own.h < size
+      const reach = withinReach(boxes, x, y, size)
+      if (!reach.length) {
+        if (small) return [under]
+        continue
+      }
+      const hit = this._surface(f, ray)
+      // Tapped on a small part, smaller than a fingertip both ways: that is the part meant, never a
+      // neighbour whose box only overlaps the spot. With it, where the tap meets it: a part whose box
+      // holds that part's whole box, and a much smaller part the tap looks through to it (the wheel
+      // encoder's middle, with the chassis showing through close below).
+      if (small) {
+        const inner = pickables.find((q) => q.name === under)
+        const around = hit && inner?.space ? reach.filter((n) => {
+          if (n === under) return false
+          const p = pickables.find((q) => q.name === n)
+          if (p.space !== inner.space) return false
+          if (p.box.containsBox(inner.box)) return this._holds(f, p, hit, ray)
+          const b = boxes.find((o) => o.name === n)
+          return b.w * b.h * 4 < own.w * own.h && this._through(f, p, hit, ray)
+        }) : []
+        return [under, ...around]
+      }
       // Where the tap meets the board: a part wholly behind that (on the board's far side) is not shown there.
-      const surface = f.root ? ray.intersectObject(f.root, true).find((h) => h.object.isMesh && drawn(h.object))?.distance : undefined
-      const depth = surface === undefined ? null : surface + this._worldSize(f) * 0.005
-      for (const name of withinReach(boxes, x, y, size)) {
+      const depth = hit === undefined ? null : hit.distance + this._worldSize(f) * 0.005
+      for (const name of reach) {
         const p = pickables.find((q) => q.name === name)
         if (depth !== null && this._nearestDistance(p) > depth) continue
         const b = boxes.find((o) => o.name === name)
-        // A box around the tap on the page that the part under it is not: the tap is not on that part
-        // (partAt names the smallest part around where the tap meets the board), only its box is over it.
-        if (under && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) continue
-        near.push({ f, b })
+        // A part whose box on the page holds the tap is on it where the tap meets the board inside
+        // the part's own box (partAt names the smallest part there; this one may hold it): known at
+        // once, with no ray of its own. Where another part shows there, only its box is over the
+        // tap; but a light (its box seen corner on reaches past the 3 mm partAt names it within), or
+        // a part where the tap meets no part (at the board's edge), gets a ray at its centre.
+        if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+          const on = p.space ? !!hit && this._holds(f, p, hit, ray) : under === name
+          if (on) return under && under !== name ? [under, name] : [name]
+          if (p.space && under) continue
+        }
+        near.push({ f, b, p })
       }
     }
     // The nearest the board shows; a ray each is costly on a large model, so only the nearest few are tried.
-    for (const { f, b } of near.slice(0, MAX_REACH_RAYS)) {
+    for (const { f, b, p } of near.slice(0, MAX_REACH_RAYS)) {
       aim(b.x + b.w / 2, b.y + b.h / 2)
-      if (f.partAt?.(ray) === b.name) return under ? [under, b.name] : [b.name]
+      if (this._showsAt(f, p, ray)) return under ? [under, b.name] : [b.name]
     }
     return under ? [under] : []
+  }
+
+  // Is part `p` (a pickable of the model's) where a ray meets the board: the
+  // surface it meets lies inside the part's box, or the ray looks through the
+  // box to it (_through).
+  _holds(f, p, hit, ray) {
+    const box = p.box.clone().expandByScalar(f.parts?.slack ?? 0)
+    return box.containsPoint(p.space.worldToLocal(hit.point.clone())) || this._through(f, p, hit, ray)
+  }
+
+  // Does a ray look through part `p`'s box to a surface just behind it: it
+  // enters the box before the surface it meets, and that surface is within a
+  // quarter of the part's own size of the box (the floor of a hole in the
+  // part), not far behind a corner the ray only clipped.
+  _through(f, p, hit, ray) {
+    const box = p.box.clone().expandByScalar(f.parts?.slack ?? 0)
+    const local = ray.ray.clone().applyMatrix4(p.space.matrixWorld.clone().invert())
+    const enter = local.intersectBox(box, new THREE.Vector3())
+    if (!enter || p.space.localToWorld(enter).distanceTo(ray.ray.origin) >= hit.distance) return false
+    return box.distanceToPoint(p.space.worldToLocal(hit.point.clone())) <= box.getSize(new THREE.Vector3()).length() * 0.25
+  }
+
+  // The first drawn surface of a figure a ray meets, or undefined (a key's
+  // press target, keys.js, has a material that is never drawn; nor is a
+  // light's glow or a shadow, realism.js effects, anything to touch).
+  _surface(f, ray) {
+    const solid = (o) => o.isMesh && o.material?.visible !== false && !o.userData.realism && drawn(o)
+    return f.root ? ray.intersectObject(f.root, true).find((h) => solid(h.object)) : undefined
+  }
+
+  // Does the board show part `p` (a pickable) where a ray at its centre meets
+  // it: the first surface the ray meets is the part's own, inside its box (a
+  // button's housing shows where its plunger is, a part inside the robot
+  // never does). A light of the figure's own is named by partAt.
+  _showsAt(f, p, ray) {
+    if (!p.space) return f.partAt?.(ray) === p.name
+    const hit = this._surface(f, ray)
+    return !!hit && this._holds(f, p, hit, ray)
   }
 
   // The board's screen as a picture, top row first, for a journey's magnifier:
