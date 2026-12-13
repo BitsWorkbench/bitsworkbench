@@ -475,6 +475,17 @@ export class BlockWorkspace extends EventTarget {
   }
 }
 
+// A starter that moves the board waits for a button first: `was` is the
+// board's "button was pressed" block, `fields` names the button.
+const pressToGo = (was, fields) => ({
+  type: 'controls_whileUntil',
+  fields: { MODE: 'UNTIL' },
+  inputs: {
+    BOOL: { block: { type: was, fields } },
+    DO: { block: { type: 'ocb_wait', inputs: { SECS: { shadow: { type: 'math_number', fields: { NUM: 0.05 } } } } } },
+  },
+})
+
 export const STARTER_PROJECTS = {
   codex: {
     device: 'codex',
@@ -518,14 +529,33 @@ export const STARTER_PROJECTS = {
             y: 60,
             inputs: {
               DO: {
+                // Waits for button 0, a light on meanwhile: the program on CodeBot runs again
+                // whenever it is switched on or plugged in, on a desk too.
                 block: {
-                  type: 'codebot_drive_for',
-                  fields: { DIR: 'forward' },
-                  inputs: {
-                    POWER: { shadow: { type: 'math_number', fields: { NUM: 50 } } },
-                    SECS: { shadow: { type: 'math_number', fields: { NUM: 1 } } },
+                  type: 'codebot_ls_leds_all',
+                  fields: { ON: '0b11111' },
+                  next: {
+                    block: {
+                      ...pressToGo('codebot_button_was', { NUM: '0' }),
+                      next: {
+                        block: {
+                          type: 'codebot_ls_leds_all',
+                          fields: { ON: '0b00000' },
+                          next: {
+                            block: {
+                          type: 'codebot_drive_for',
+                          fields: { DIR: 'forward' },
+                          inputs: {
+                            POWER: { shadow: { type: 'math_number', fields: { NUM: 50 } } },
+                            SECS: { shadow: { type: 'math_number', fields: { NUM: 1 } } },
+                          },
+                          next: { block: { type: 'codebot_leds_all', fields: { ON: '0xFF' } } },
+                            },
+                          },
+                        },
+                      },
+                    },
                   },
-                  next: { block: { type: 'codebot_leds_all', fields: { ON: '0xFF' } } },
                 },
               },
             },
@@ -546,7 +576,16 @@ export const STARTER_PROJECTS = {
             y: 60,
             inputs: {
               DO: {
+                // Waits for button 0, lit blue meanwhile, as CodeBot's does.
                 block: {
+                  type: 'codeair_pixels_fill',
+                  fields: { BRIGHT: 40 },
+                  inputs: { COLOR: { shadow: { type: 'ocb_color', fields: { COLOR: 'BLUE' } } } },
+                  next: {
+                    block: {
+                      ...pressToGo('codeair_button_was', { NUM: 'BTN_0' }),
+                      next: {
+                        block: {
                   type: 'codeair_safe_flight',
                   inputs: {
                     DO: {
@@ -560,6 +599,10 @@ export const STARTER_PROJECTS = {
                             next: { block: { type: 'codeair_land' } },
                           },
                         },
+                      },
+                    },
+                  },
+                },
                       },
                     },
                   },
