@@ -12,6 +12,10 @@
  * copying a file never changes it. While a program runs the board cannot be
  * read (its prompt is the program's), so the section says to stop it.
  *
+ * "New library file" is here too: a library (files/board-files.js isLibrary)
+ * is for advanced students, so it is made where they look, not in a
+ * beginner's way.
+ *
  * It shows and asks; the app copies into the student's files and keeps Run's
  * memory of the board true (actions below).
  */
@@ -24,6 +28,7 @@ export class BoardSection {
    * @param {{ device: object,
    *           place: () => string,
    *           copyOff: (name: string, bytes: Uint8Array, open: boolean) => Promise<void>,
+   *           newLibrary: () => Promise<void>,
    *           confirmDelete: (name: string) => Promise<boolean>,
    *           listed: (names: string[]) => void,
    *           renamed: (from: string, to: string) => void,
@@ -131,6 +136,8 @@ export class BoardSection {
       else if (this.reading && !this.entries) body = `<p class="files-note">${tHtml('boardFiles.reading')}</p>`
       else if (this.failed && !this.entries) body = `<p class="files-note">${tHtml('boardFiles.unread')}</p>`
       else if (this.entries) body = this._list()
+      // A library of the student's own functions: made here, where advanced students look.
+      if (this._canChange) body += `<button type="button" class="btn btn-small btn-ghost files-board-new" data-act="new-library" title="${attr(t('boardFiles.newLibraryTitle'))}">📚 ${tHtml('boardFiles.newLibrary')}</button>`
       if (this.device.simulating) body = `<p class="files-note">${tHtml('boardFiles.simNote')}</p>${body}`
       else if (!this._canChange) body = `<p class="files-note">${tHtml('boardFiles.genericNote')}</p>${body}`
     }
@@ -194,6 +201,7 @@ export class BoardSection {
       return this.render()
     }
     if (act === 'refresh') return this.refresh()
+    if (act === 'new-library') return this.newLibrary()
     if (act === 'cancel') {
       this._focusNext = { act: 'rename', name: this.form?.name }
       this.form = null

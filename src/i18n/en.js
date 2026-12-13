@@ -193,6 +193,24 @@ export default {
   'files.savedTitle': 'Saved',
   'files.savedDetail': '{file} is saved in {folder}.',
 
+  // A library: a file of the student's own functions (files/board-files.js isLibrary)
+  'library.copyButton': 'Copy to {device}',
+  'library.simulator': 'simulator',
+  'library.copyTitle': 'This file starts with # library, so it is copied to your {device}, not run. Delete that line to run it.',
+  'library.note': 'This file starts with # library, so it is a library: a file of your own functions that any program on your {device} can use. The button copies it to your {device}. Then use it in a program with: import {module}. Delete the first line to run it as a program instead.',
+  'library.noBlocks': 'A library stays in Python: as blocks, it would lose its # library line.',
+  'library.copied': '{file} is on your {device}. Use it in a program with: import {module}',
+  'library.notCopiedTitle': '{file} was not copied',
+  'library.genericDetail': 'This board keeps its own files, so a library is not copied to it. Copy the file onto the board yourself.',
+  'library.copyFailedDetail': 'Check the cable, then press the button again.',
+  'library.newFailed': 'Could not make a new library',
+  'library.templateWhat': 'A file of your own functions that any program on your {device} can use.',
+  'library.templateHow': 'Copy it to your {device} with the button above, then in a program: import {module}',
+  'library.templateHello': 'Hello from {module}',
+  'boardFiles.newLibrary': 'New library file',
+  'boardFiles.newLibraryTitle': 'A file of your own functions that any program on the board can use',
+  'device.board': 'board',
+
   // The board's files, at the foot of the Files panel (ui/board-section.js)
   'boardFiles.title': 'On the board: {device}',
   'boardFiles.simTitle': 'On the board: simulated {device}',

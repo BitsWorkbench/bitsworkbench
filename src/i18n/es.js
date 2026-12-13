@@ -166,6 +166,24 @@ export default {
   'files.savedTitle': 'Guardado',
   'files.savedDetail': '{file} está guardado en {folder}.',
 
+  // Una biblioteca: un archivo con funciones propias del estudiante (files/board-files.js isLibrary)
+  'library.copyButton': 'Copiar a {device}',
+  'library.simulator': 'simulador',
+  'library.copyTitle': 'Este archivo empieza con # library, así que se copia a tu {device}, no se ejecuta. Borra esa línea para ejecutarlo.',
+  'library.note': 'Este archivo empieza con # library, así que es una biblioteca: un archivo con tus propias funciones que cualquier programa de tu {device} puede usar. El botón lo copia a tu {device}. Luego úsalo en un programa con: import {module}. Borra la primera línea para ejecutarlo como programa.',
+  'library.noBlocks': 'Una biblioteca se queda en Python: como bloques perdería su línea # library.',
+  'library.copied': '{file} está en tu {device}. Úsalo en un programa con: import {module}',
+  'library.notCopiedTitle': '{file} no se copió',
+  'library.genericDetail': 'Esta placa guarda sus propios archivos, así que no se le copia una biblioteca. Copia tú el archivo a la placa.',
+  'library.copyFailedDetail': 'Revisa el cable y vuelve a presionar el botón.',
+  'library.newFailed': 'No se pudo crear una biblioteca nueva',
+  'library.templateWhat': 'Un archivo con tus propias funciones que cualquier programa de tu {device} puede usar.',
+  'library.templateHow': 'Cópialo a tu {device} con el botón de arriba y luego, en un programa: import {module}',
+  'library.templateHello': 'Hola desde {module}',
+  'boardFiles.newLibrary': 'Nuevo archivo de biblioteca',
+  'boardFiles.newLibraryTitle': 'Un archivo con tus propias funciones que cualquier programa de la placa puede usar',
+  'device.board': 'placa',
+
   // Los archivos de la placa, al pie del panel Archivos (ui/board-section.js)
   'boardFiles.title': 'En la placa: {device}',
   'boardFiles.simTitle': 'En la placa: {device} simulado',
