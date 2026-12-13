@@ -425,8 +425,9 @@ await page.evaluate(() => {
   })
 })
 await page.click('#btn-run')
-await page.waitForFunction(() => window.__run.started, null, { timeout: 20000 })
-await page.waitForTimeout(500)
+// Pressed once it says so: after its imports, where a press before them is cleared.
+await page.waitForFunction(() => /Press button 0 to go/.test(window.__sim.out), null, { timeout: 20000 })
+await page.waitForTimeout(300)
 const waited = await page.evaluate(() => !window.__run.ended)
 await page.evaluate(() => window.openCodeBot.device.sim.press(0, true))
 await page.waitForTimeout(150)
