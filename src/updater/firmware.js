@@ -9,15 +9,22 @@
  * strings (CodeX's "GA-050224", CodeBot's "6.1.0") can't be put in order.
  */
 
-/** Each board in update mode: its chip, how Chrome lists it, and its drive's name. */
+import { UPDATE_MODE_IDS } from '../device/targets.js'
+
+const [S2_ROM, S3_JTAG] = UPDATE_MODE_IDS
+
+/**
+ * Each board in update mode: its chip, its USB ids and the name Chrome's list shows for it,
+ * its drive's name, and the buttons that put it there.
+ */
 export const UPDATE_BOARDS = {
-  codebot: { chip: 'ESP32-S2', usbFilter: { usbVendorId: 0x303a, usbProductId: 0x0002 }, label: 'CODEBOT', buttons: ['BTN-0', 'REBOOT'], powerSwitch: true },
-  codex: { chip: 'ESP32-S2', usbFilter: { usbVendorId: 0x303a, usbProductId: 0x0002 }, label: 'CODEX', buttons: ['U', 'RESET'] },
-  codeair: { chip: 'ESP32-S3', usbFilter: { usbVendorId: 0x303a, usbProductId: 0x1001 }, label: 'CODEAIR', buttons: ['B0', 'RST'] },
+  codebot: { chip: 'ESP32-S2', usbFilter: S2_ROM, listed: 'ESP32-S2', label: 'CODEBOT', hold: 'BTN-0', press: 'REBOOT', powerSwitch: true },
+  codex: { chip: 'ESP32-S2', usbFilter: S2_ROM, listed: 'ESP32-S2', label: 'CODEX', hold: 'U', press: 'RESET' },
+  codeair: { chip: 'ESP32-S3', usbFilter: S3_JTAG, listed: 'USB JTAG/serial debug unit', label: 'CODEAIR', hold: 'B0', press: 'RST' },
 }
 
 /** Every update-mode filter, for Chrome's list. */
-export const UPDATE_FILTERS = [...new Map(Object.values(UPDATE_BOARDS).map((b) => [JSON.stringify(b.usbFilter), b.usbFilter])).values()]
+export const UPDATE_FILTERS = UPDATE_MODE_IDS
 
 export const FIRMWARE_LIST = 'firmware/firmware.json'
 

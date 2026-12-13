@@ -65,6 +65,11 @@
                 <span class="conn-item-icon" aria-hidden="true">🔌</span>
                 <span><span class="dm-title" data-i18n="conn.usb"></span><span class="dm-sub" id="conn-usb-sub" data-i18n="conn.usbSub"></span></span>
               </button>
+              <!-- The firmware updater (src/updater/dialog.js): on preview builds only, for a board it has firmware for. -->
+              <button id="btn-update" type="button" role="menuitem" hidden>
+                <span class="conn-item-icon" aria-hidden="true">⬆️</span>
+                <span><span class="dm-title" id="update-title"></span><span class="dm-sub" id="update-sub"></span></span>
+              </button>
             </div>
           </div>
           <!-- At rest only Run shows; running, Stop (and in the simulator Pause);

@@ -11,6 +11,7 @@ import { FlashError } from '../src/updater/flasher.js'
 import { boardFlash, loopbackFlasher, BOARD_LAYOUTS, SETTINGS_MARK } from '../src/updater/loopback-flasher.js'
 import { readPartitions } from '../src/updater/image.js'
 import { makeImage } from './fixtures/esp-image.mjs'
+import { inUpdateMode, targetIdForPort } from '../src/device/targets.js'
 
 let failures = 0
 const check = (name, ok, detail = '') => {
@@ -92,6 +93,14 @@ for (const [label, goneAt] of [['partway through the app', 0.4], ['during the bo
 
 console.log('A write that doesn\'t match')
 check('is a mismatch', (await attempt('codex', boardFlash('codex'), imageFor('codex'), { fail: 'mismatch' })).result === 'mismatch')
+
+console.log('Ports in update mode')
+{
+  const port = (usbVendorId, usbProductId) => ({ getInfo: () => ({ usbVendorId, usbProductId }) })
+  check('a CodeBot or CodeX in update mode is one', inUpdateMode(port(0x303a, 0x0002)) && inUpdateMode(port(0x303a, 0x1001)))
+  check('a board as itself is not, and is still its board', !inUpdateMode(port(0x544d, 0xc0de)) && targetIdForPort(port(0x544d, 0xc0de)) === 'codex')
+  check('and a board in update mode is no board to run programs on', targetIdForPort(port(0x303a, 0x0002)) === null)
+}
 
 console.log(failures ? `\n${failures} failure(s)` : '\nAll good.')
 process.exit(failures ? 1 : 0)

@@ -90,6 +90,22 @@ export const TARGETS = {
 /** Devices the user can pick and connect to, in menu order. */
 export const SUPPORTED_TARGETS = Object.values(TARGETS).filter((t) => t.supported)
 
+/**
+ * A board in update mode: the chip's own bootloader (CodeBot and CodeX as
+ * 303A:0002, CodeAIR as 303A:1001), which runs no programs. Only the firmware
+ * updater opens these (src/updater/).
+ */
+export const UPDATE_MODE_IDS = [
+  { usbVendorId: 0x303a, usbProductId: 0x0002 },
+  { usbVendorId: 0x303a, usbProductId: 0x1001 },
+]
+
+/** Whether a port is a board in update mode. */
+export function inUpdateMode(port) {
+  const { usbVendorId, usbProductId } = port?.getInfo?.() ?? {}
+  return UPDATE_MODE_IDS.some((f) => f.usbVendorId === usbVendorId && f.usbProductId === usbProductId)
+}
+
 /** Filters handed to navigator.serial.requestPort(). */
 export const ALL_USB_FILTERS = SUPPORTED_TARGETS.filter((t) => t.usbFilter).map((t) => t.usbFilter)
 

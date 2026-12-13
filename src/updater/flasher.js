@@ -39,7 +39,8 @@ export async function openFlasher(port) {
     await loader.main('no_reset')
   } catch (err) {
     await transport.disconnect().catch(() => {})
-    throw new FlashError('no-sync', err)
+    // A port another tab has open can't be opened here.
+    throw new FlashError(/failed to open|already open|InvalidStateError/i.test(`${err?.name} ${err?.message}`) ? 'busy' : 'no-sync', err)
   }
   const chip = loader.chip?.CHIP_NAME ?? ''
   return {

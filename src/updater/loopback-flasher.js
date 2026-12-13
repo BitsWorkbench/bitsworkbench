@@ -133,12 +133,32 @@ export function loopbackFlasher(flash, { chip = 'ESP32-S2', fail = null, goneAt 
   }
 }
 
-/** The loopback's settings from an address: { board, chip } or null. */
+/** A stand-in image for `board`: its layout, a bootloader, the boot choice and an app, marked by `seed`. */
+export function demoImage(board, seed = 7) {
+  const layout = BOARD_LAYOUTS[board]
+  const out = new Uint8Array(0x40000).fill(0xff)
+  for (let i = 0x1000; i < 0x6000; i++) out[i] = (seed + i) & 0xff
+  out.set(tableBytes(layout), 0x8000)
+  if (board === 'codex') out.fill(seed, 0xe000, 0xe020) // the boot choice set, as CodeX images have it
+  out[0x10000] = 0xe9
+  for (let i = 0x10001; i < 0x40000; i++) out[i] = (seed * 3 + i * 5) & 0xff
+  return out
+}
+
+/** The date the loopback's stand-in firmware says it was built. */
+export const DEMO_DATE = '2026-11-12'
+
+/**
+ * The loopback's settings from an address, or null: `flashboard`, the board it really is
+ * (else the one chosen); `flashfail`, a failure to show once ('no-sync', 'gone', 'mismatch',
+ * 'normal' for a board that starts normally instead of in update mode, 'none' for nothing
+ * chosen in Chrome's list); `flashlayout`, a board whose layout it has instead of its own.
+ */
 export function loopbackFromUrl(search = globalThis.location?.search ?? '') {
   const q = new URLSearchParams(search)
   if (q.get('flasher') !== 'loopback') return null
-  const board = q.get('flashboard')
-  return { board: CHIPS[board] ? board : null }
+  const pick = (k) => (CHIPS[q.get(k)] ? q.get(k) : null)
+  return { board: pick('flashboard'), layout: pick('flashlayout'), fail: q.get('flashfail') || null }
 }
 
 export { CHIPS as LOOPBACK_CHIPS }

@@ -191,6 +191,7 @@ kbd {
 .conn-menu { left: auto; right: 0; min-width: 300px; }
 .conn-menu button[aria-checked='true'] { background: var(--green-soft); }
 .conn-menu button:disabled { opacity: 0.45; cursor: not-allowed; }
+.conn-menu button[hidden] { display: none; }
 .conn-item-icon { width: 22px; height: 22px; font-size: 18px; flex: none; text-align: center; line-height: 22px; }
 
 .btn-run { background: var(--green-strong); box-shadow: 0 3px 0 var(--green-strong-dark); }
