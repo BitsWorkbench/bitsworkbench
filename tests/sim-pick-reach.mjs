@@ -38,6 +38,27 @@ const SIZES = [
   ['Chromebook 1366x768', { viewport: { width: 1366, height: 768 } }, false, 9, 30],
 ]
 
+
+// Over the whole board on the page, lights off and on: no tap names two of the
+// parts a lesson tells apart (NeoPixels, buttons, LEDs). (Parts that hold one
+// another, a battery in its holder, are named together.)
+const scan = (page) => page.evaluate(() => {
+  const v = window.openCodeBot.device.sim.view
+  const f = [...v.figures.values()][0]
+  const r = v.renderer.domElement.getBoundingClientRect()
+  const tell = /^(Neo_\d|BTN_\w+|LED_\w+)$/
+  const bad = new Set()
+  for (const lit of [0, 1]) {
+    f.lights?.forEach((l) => l.set?.(lit))
+    for (let x = r.left; x < r.right; x += 8) for (let y = r.top; y < r.bottom; y += 8) {
+      const n = v.partsAt(x, y, 44)
+      if (new Set(n.filter((m) => tell.test(m))).size > 1) bad.add(n.join(' + '))
+    }
+  }
+  f.lights?.forEach((l) => l.set?.(0))
+  return [...bad]
+})
+
 const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePath: process.env.OCB_CHROMIUM } : {})
 for (const [name, device, touch, near, far] of SIZES) {
   console.log(name)
@@ -98,6 +119,10 @@ for (const [name, device, touch, near, far] of SIZES) {
     const names = await tapAt(centre(await box(`^${part}$`)))
     check(names.length === 1 && names[0] === part, `${name}: a tap on ${part} names it alone (${names.join(', ')})`)
   }
+  if (touch) {
+    const bad = await scan(page)
+    check(!bad.length, `${name}: no tap names two NeoPixels or buttons (${bad.slice(0, 4).join('; ')})`)
+  }
 
   // A large part is still named first where it is tapped, not a small one
   // beside the tap: in Welcome's shield step, the screen on the shield.
@@ -118,6 +143,104 @@ for (const [name, device, touch, near, far] of SIZES) {
   } else check(false, `${name}: turned round, NeoPixel 0 is still on the page to tap behind`)
   await context.close()
 }
+// CodeBot on a phone: its buttons' housings (the plunger shows where the
+// housing is), the PWR wheel encoder (a smaller part sits at its centre) and
+// an LED (a tap anywhere on its box names it) are picked by a tap beside them.
+{
+  const name = 'Pixel 7, CodeBot'
+  console.log(name)
+  const context = await browser.newContext({ ...devices['Pixel 7'], serviceWorkers: 'block' })
+  const page = await context.newPage()
+  page.on('pageerror', (e) => problems.push(`${name}: page error: ${e.message}`))
+  await page.addInitScript(() => {
+    localStorage.setItem('opencodebot.welcome.v1', 'off')
+    localStorage.setItem('opencodebot.device.v1', 'codebot')
+  })
+  await page.goto(BASE, { waitUntil: 'networkidle' })
+  await page.waitForFunction(() => !!window.openCodeBot)
+  await page.click('#btn-conn')
+  await page.click('#btn-sim')
+  await page.waitForFunction(() => !!window.openCodeBot.device.sim.view?.partBox?.(/^Cylinder\.002$/), null, { timeout: 30000 })
+  await page.waitForTimeout(800)
+  await page.evaluate(() => {
+    window.picks = []
+    window.openCodeBot.device.sim.addEventListener('pick', (e) => window.picks.push([].concat(e.detail)))
+  })
+  const box = (re) => page.evaluate((re) => window.openCodeBot.device.sim.view.partBox(new RegExp(re)), re)
+  const tapAt = async (p) => {
+    await page.evaluate(() => (window.picks = []))
+    await page.touchscreen.tap(p.x, p.y)
+    await page.waitForTimeout(150)
+    return page.evaluate(() => window.picks[0] ?? [])
+  }
+  // Coding with Robots asks for a button as any of its parts (housing, plunger, cap).
+  const BUTTON = /^(Cylinder\.00[2-7]|Plane\.00[235689])$/
+  for (const part of ['Cylinder.002', 'Cylinder.004']) {
+    const b = await box(`^${part.replace('.', '\\.')}$`)
+    if (!b) { check(false, `${name}: ${part} is on the page`); continue }
+    const names = await tapAt({ x: b.x - 3, y: b.y + b.h / 2 })
+    check(names.some((n) => BUTTON.test(n)), `${name}: a tap 3 pixels left of the button at ${part} (${b.w.toFixed(1)} by ${b.h.toFixed(1)} pixels) names the button (${names.join(', ')})`)
+  }
+  // Power and wheels asks for the wheel encoder, though a smaller part sits where it is tapped.
+  const enc = await box('^Cylinder\\.015$')
+  if (enc) {
+    const names = await tapAt({ x: enc.x + enc.w / 2, y: enc.y + enc.h / 2 })
+    check(names.includes('Cylinder.015') && names.every((n) => /^Cylinder\.01[05]$/.test(n)), `${name}: a tap on the wheel encoder (${enc.w.toFixed(1)} by ${enc.h.toFixed(1)} pixels) names it, with the chassis it shows (${names.join(', ')})`)
+  } else check(false, `${name}: the wheel encoder is on the page`)
+  // An LED is the figure's own light, named within 3 mm of it: anywhere on its box on the page.
+  // Also seen from the side and corner on, where its box on the page reaches past those 3 mm.
+  const look = (az, el) => page.evaluate(([az, el]) => {
+    const v = window.openCodeBot.device.sim.view
+    const t = v.controls.target, d = v.camera.position.distanceTo(t)
+    const a = (az * Math.PI) / 180, e = (el * Math.PI) / 180
+    v.camera.position.set(t.x + d * Math.cos(e) * Math.cos(a), t.y + d * Math.sin(e), t.z + d * Math.cos(e) * Math.sin(a))
+    v.camera.lookAt(t)
+    v.controls.update()
+    v.camera.updateMatrixWorld()
+  }, [az, el])
+  for (const [view, at] of [['as it opens', null], ['from 45 degrees round', [45, 35]], ['from 135 degrees round', [135, 35]]]) {
+    if (at) {
+      await look(...at)
+      await page.waitForTimeout(400)
+    }
+    // Every corner of each LED's box names one LED (between two LEDs, either may be the nearer), and
+    // the corner where the LED is clearly the nearest names it; unless, seen from the side, a taller
+    // part stands in front of the LED there, or the tap is on another part too small to tap (that
+    // part is the one meant). (partsAt with a finger's reach, as a tap.)
+    const missed = await page.evaluate(() => {
+      const v = window.openCodeBot.device.sim.view
+      const f = [...v.figures.values()][0]
+      const leds = f.pickables().filter((p) => /^LED_/.test(p.name)).map((p) => v._onPage(p)).filter(Boolean)
+      const mid = (b) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 })
+      const d = (p, q) => Math.hypot(p.x - q.x, p.y - q.y)
+      const out = []
+      if (leds.length !== 16) out.push(`${leds.length} LEDs on the page`)
+      const hidden = (x, y, name) => {
+        const hit = v._surface(f, v._rayAt(x, y))
+        const p = f.pickables().find((q) => q.name === name)
+        return !!hit && v._nearestDistance(p) > hit.distance + v._worldSize(f) * 0.005
+      }
+      for (const b of leds) {
+        const others = leds.filter((o) => o !== b).map(mid)
+        for (const [x, y] of [[b.x + 0.3, b.y + 0.3], [b.x + b.w - 0.3, b.y + 0.3], [b.x + 0.3, b.y + b.h - 0.3], [b.x + b.w - 0.3, b.y + b.h - 0.3]]) {
+          const all = v.partsAt(x, y, 44)
+          const first = all[0] && !/^LED_/.test(all[0]) && v._onPage(f.pickables().find((q) => q.name === all[0]))
+          if (first && first.w < 44 && first.h < 44) continue
+          const named = all.filter((n) => /^LED_/.test(n))
+          const clear = d({ x, y }, mid(b)) < 0.8 * Math.min(...others.map((o) => d({ x, y }, o)))
+          if (hidden(x, y, b.name)) continue
+          if (named.length !== 1 || (clear && named[0] !== b.name)) out.push(`${b.name}: ${named.join(', ') || 'none'}`)
+        }
+      }
+      return out
+    })
+    check(!missed.length, `${name}: ${view}, every corner of each LED's box names an LED, its own where it is the nearest (${missed.slice(0, 4).join('; ')})`)
+  }
+  const bad = await scan(page)
+  check(!bad.length, `${name}: turned round, no tap names two LEDs or buttons (${bad.slice(0, 4).join('; ')})`)
+  await context.close()
+}
+
 await browser.close()
 server?.kill()
 
