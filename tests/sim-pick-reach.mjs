@@ -188,7 +188,6 @@ for (const [name, device, touch, near, far] of SIZES) {
     check(names.includes('Cylinder.015') && names.every((n) => /^Cylinder\.01[05]$/.test(n)), `${name}: a tap on the wheel encoder (${enc.w.toFixed(1)} by ${enc.h.toFixed(1)} pixels) names it, with the chassis it shows (${names.join(', ')})`)
   } else check(false, `${name}: the wheel encoder is on the page`)
   // An LED is the figure's own light, named within 3 mm of it: anywhere on its box on the page.
-  // (The corner of its box farthest from user LED 1, so it is the nearest LED there.)
   // Also seen from the side and corner on, where its box on the page reaches past those 3 mm.
   const look = (az, el) => page.evaluate(([az, el]) => {
     const v = window.openCodeBot.device.sim.view
@@ -204,16 +203,38 @@ for (const [name, device, touch, near, far] of SIZES) {
       await look(...at)
       await page.waitForTimeout(400)
     }
-    const [led, next] = await page.evaluate(() => {
+    // Every corner of each LED's box names one LED (between two LEDs, either may be the nearer), and
+    // the corner where the LED is clearly the nearest names it; unless, seen from the side, a taller
+    // part stands in front of the LED there, or the tap is on another part too small to tap (that
+    // part is the one meant). (partsAt with a finger's reach, as a tap.)
+    const missed = await page.evaluate(() => {
       const v = window.openCodeBot.device.sim.view
       const f = [...v.figures.values()][0]
-      return ['LED_user_0', 'LED_user_1'].map((n) => v._onPage(f.pickables().find((p) => p.name === n)))
+      const leds = f.pickables().filter((p) => /^LED_/.test(p.name)).map((p) => v._onPage(p)).filter(Boolean)
+      const mid = (b) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 })
+      const d = (p, q) => Math.hypot(p.x - q.x, p.y - q.y)
+      const out = []
+      if (leds.length !== 16) out.push(`${leds.length} LEDs on the page`)
+      const hidden = (x, y, name) => {
+        const hit = v._surface(f, v._rayAt(x, y))
+        const p = f.pickables().find((q) => q.name === name)
+        return !!hit && v._nearestDistance(p) > hit.distance + v._worldSize(f) * 0.005
+      }
+      for (const b of leds) {
+        const others = leds.filter((o) => o !== b).map(mid)
+        for (const [x, y] of [[b.x + 0.3, b.y + 0.3], [b.x + b.w - 0.3, b.y + 0.3], [b.x + 0.3, b.y + b.h - 0.3], [b.x + b.w - 0.3, b.y + b.h - 0.3]]) {
+          const all = v.partsAt(x, y, 44)
+          const first = all[0] && !/^LED_/.test(all[0]) && v._onPage(f.pickables().find((q) => q.name === all[0]))
+          if (first && first.w < 44 && first.h < 44) continue
+          const named = all.filter((n) => /^LED_/.test(n))
+          const clear = d({ x, y }, mid(b)) < 0.8 * Math.min(...others.map((o) => d({ x, y }, o)))
+          if (hidden(x, y, b.name)) continue
+          if (named.length !== 1 || (clear && named[0] !== b.name)) out.push(`${b.name}: ${named.join(', ') || 'none'}`)
+        }
+      }
+      return out
     })
-    if (led && next) {
-      const right = next.x + next.w / 2 > led.x + led.w / 2, below = next.y + next.h / 2 > led.y + led.h / 2
-      const names = await tapAt({ x: right ? led.x + 0.5 : led.x + led.w - 0.5, y: below ? led.y + 0.5 : led.y + led.h - 0.5 })
-      check(names.includes('LED_user_0') && !names.some((n) => /^LED_/.test(n) && n !== 'LED_user_0'), `${name}: ${view}, a tap in the corner of user LED 0's box names it, and no other LED (${names.join(', ')})`)
-    } else check(false, `${name}: ${view}, user LED 0 is on the page`)
+    check(!missed.length, `${name}: ${view}, every corner of each LED's box names an LED, its own where it is the nearest (${missed.slice(0, 4).join('; ')})`)
   }
   const bad = await scan(page)
   check(!bad.length, `${name}: turned round, no tap names two LEDs or buttons (${bad.slice(0, 4).join('; ')})`)

@@ -577,11 +577,8 @@ export class SimView {
   // checks of the small parts beside it. [] for a tap off
   // every board.
   partsAt(x, y, size) {
-    const canvas = this.renderer.domElement
-    const r = canvas.getBoundingClientRect()
-    const ray = new THREE.Raycaster()
-    const aim = (px, py) => ray.setFromCamera(new THREE.Vector2(((px - r.left) / r.width) * 2 - 1, -((py - r.top) / r.height) * 2 + 1), this.camera)
-    aim(x, y)
+    const ray = this._rayAt(x, y)
+    const aim = (px, py) => this._rayAt(px, py, ray)
     let under = null
     let underFigure = null
     for (const f of this.figures.values()) {
@@ -622,7 +619,10 @@ export class SimView {
       }
       // Where the tap meets the board: a part wholly behind that (on the board's far side) is not shown there.
       const depth = hit === undefined ? null : hit.distance + this._worldSize(f) * 0.005
+      let held = null
       for (const name of reach) {
+        // The part under the tap is named already (a long, thin one is in reach too).
+        if (name === under) continue
         const p = pickables.find((q) => q.name === name)
         if (depth !== null && this._nearestDistance(p) > depth) continue
         const b = boxes.find((o) => o.name === name)
@@ -632,19 +632,42 @@ export class SimView {
         // tap; but a light (its box seen corner on reaches past the 3 mm partAt names it within), or
         // a part where the tap meets no part (at the board's edge), gets a ray at its centre.
         if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
-          const on = p.space ? !!hit && this._holds(f, p, hit, ray) : under === name
-          if (on) return under && under !== name ? [under, name] : [name]
+          if (p.space && hit && this._holds(f, p, hit, ray)) {
+            held = name
+            break
+          }
           if (p.space && under) continue
+          // A light's box is its reach exactly: before the parts whose boxes only hold the tap too.
+          if (!p.space) {
+            const at = near.findIndex((n) => n.p.space)
+            near.splice(at < 0 ? near.length : at, 0, { f, b, p })
+            continue
+          }
         }
         near.push({ f, b, p })
       }
+      // A part found at once still waits for the lights queued before it (their boxes hold the tap too).
+      if (held) return this._nearestShown(near, aim, ray, under) ?? (under ? [under, held] : [held])
     }
-    // The nearest the board shows; a ray each is costly on a large model, so only the nearest few are tried.
+    return this._nearestShown(near, aim, ray, under) ?? (under ? [under] : [])
+  }
+
+  // The first of the `near` parts the board shows at its centre, with `under`
+  // before it; null for none. A ray each is costly on a large model, so only
+  // the nearest few are tried.
+  _nearestShown(near, aim, ray, under) {
     for (const { f, b, p } of near.slice(0, MAX_REACH_RAYS)) {
       aim(b.x + b.w / 2, b.y + b.h / 2)
       if (this._showsAt(f, p, ray)) return under ? [under, b.name] : [b.name]
     }
-    return under ? [under] : []
+    return null
+  }
+
+  // A ray from the camera through page point (x, y), in `ray` if given.
+  _rayAt(x, y, ray = new THREE.Raycaster()) {
+    const r = this.renderer.domElement.getBoundingClientRect()
+    ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), this.camera)
+    return ray
   }
 
   // Is part `p` (a pickable of the model's) where a ray meets the board: the
