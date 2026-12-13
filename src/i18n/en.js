@@ -193,6 +193,30 @@ export default {
   'files.savedTitle': 'Saved',
   'files.savedDetail': '{file} is saved in {folder}.',
 
+  // A library file: the student's own functions (files/board-files.js isLibrary). Not the
+  // palette's add-on libraries (library.*).
+  'libfile.copyButton': 'Copy to {device}',
+  'libfile.copyToSim': 'Copy to the simulator',
+  'libfile.yourBoard': 'your {device}',
+  'libfile.theSim': 'the simulator',
+  'libfile.copyTitle': 'This file starts with # library, so it is copied to {where}, not run. Delete that line to run it.',
+  'libfile.note': 'This is a library: your own functions for any program on {where}. The button copies it there. Then write: import {module}. Delete the first line to make it a program again.',
+  'libfile.noBlocks': 'A library stays in Python: as blocks, it would lose its # library line.',
+  'libfile.copied': '{file} is on {where}. Use it in a program with: import {module}',
+  'libfile.notCopiedTitle': '{file} was not copied',
+  'libfile.busyDetail': 'Stop the program first, then press the button again.',
+  'libfile.unreadDetail': "The board's files could not be read, so it is not yet known whether the name is free. Press the button again.",
+  'libfile.genericDetail': "This board keeps its own files, so a library is not copied to it. To put it there, copy the file onto the board's drive in your computer's file window.",
+  'libfile.copyFailedDetail': 'Press the button again in a moment.',
+  'libfile.folderUnreadDetail': "{app} could not read the library's folder, so the files it imports were not copied. The library itself is copied.",
+  'libfile.newFailed': 'Could not make a new library',
+  'libfile.templateWhat': 'A file of your own functions that any program on your {device} can use.',
+  'libfile.templateHow': 'Copy it to your {device} with the button above, then in a program: import {module}',
+  'libfile.templateHello': 'Hello from {module}',
+  'boardFiles.newLibrary': 'New library file',
+  'boardFiles.newLibraryTitle': 'A file of your own functions that any program on the board can use',
+  'device.board': 'board',
+
   // The board's files, at the foot of the Files panel (ui/board-section.js)
   'boardFiles.title': 'On the board: {device}',
   'boardFiles.simTitle': 'On the board: simulated {device}',

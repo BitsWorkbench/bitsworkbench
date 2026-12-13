@@ -819,6 +819,10 @@ kbd {
 .files-item.is-current { background: var(--green-soft); font-weight: 700; }
 .files-item.is-other { color: var(--ink-soft); cursor: default; }
 .files-empty { color: var(--ink-soft); padding: 3px 6px; }
+/* Over a library (app.js _refreshLibrary): what the file is, and how to make it a program again. */
+.library-note { flex: 0 0 auto; margin: 0; padding: 8px 12px; background: var(--green-soft); color: var(--ink); border-bottom: 1px solid var(--line); font-size: 13.5px; line-height: 1.45; }
+.library-note[hidden] { display: none; }
+.files-board-new { align-self: flex-start; }
 /* On the board (board-section.js): a fold at the foot, its title the button. */
 .files-board-toggle { border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; text-align: left; padding: 3px 0; cursor: pointer; }
 .files-board-toggle:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 4px; }

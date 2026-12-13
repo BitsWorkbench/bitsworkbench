@@ -21,7 +21,7 @@ import { SnippetPalette } from '../editor/palette.js'
 import { pythonToBlocks, loadConverter, converterLoaded, converterLoads } from '../convert/load.js'
 import { createFileStores } from '../files/store.js'
 import { companionsOf, CopiedFiles, copyable, isPython } from '../files/companions.js'
-import { copyName } from '../files/board-files.js'
+import { copyName, isLibrary, libraryName, boardNameProblem } from '../files/board-files.js'
 import { createMyBlocksStore } from '../my-blocks/store.js'
 import { installMyBlocks } from '../my-blocks/blocks.js'
 import { FilesPanel } from './files-panel.js'
@@ -461,6 +461,8 @@ export class App {
     if (this.workspace.unopened && !this._canWrite()) return
     // A run is to be watched: the side comes back if it was hidden.
     if (this.sideOpen === false) this._setSideOpen(true)
+    // A library is copied to the board, not run.
+    if (this._library) return this._copyLibrary()
     const textMode = this.workspace.mode === 'text'
     if (textMode ? !this.workspace.pythonText.trim() : this.workspace.isEmpty) {
       toast({
@@ -1297,9 +1299,20 @@ export class App {
     const step = $('btn-step')
     run.hidden = running
     run.disabled = !connected || this.device.state === State.LOADING
+    // A library open: Run copies it to the board, and nothing runs to step.
+    const library = this._library
+    run.querySelector('.btn-emoji').hidden = library
+    run.querySelector('.btn-text').textContent = !library
+      ? t('btn.run')
+      : this.device.simulating
+        ? t('libfile.copyToSim')
+        : t('libfile.copyButton', { device: this._boardName() })
+    if (library) run.title = t('libfile.copyTitle', { where: this._libraryWhere() })
+    else run.removeAttribute('title')
+    this._libraryNote()
     stop.hidden = !running
     pause.hidden = !sim
-    step.hidden = !((sim && this._stepping) || restSim)
+    step.hidden = library || !((sim && this._stepping) || restSim)
     step.title = t(restSim ? 'btn.stepStartTitle' : 'btn.stepTitle')
     // At rest on a phone it shows its arrow alone: its name stays for a screen reader.
     step.toggleAttribute('data-rest', restSim)
@@ -1335,6 +1348,7 @@ export class App {
       this._steppedToEnd = false
       this.device.board.setPick?.(this.workspace.targetId)
       this._refreshHint()
+      this._refreshLibrary()
       // Another board, another palette (rebuilt only when the board changed).
       if (this.view === 'python') this.palette.render(this.workspace.targetId)
       clearTimeout(timer)
@@ -1695,7 +1709,7 @@ export class App {
    * not parse).
    */
   _toggleView() {
-    if (this._converterWaits) return // the switch is off meanwhile (_refreshLock)
+    if (this._converterWaits || this._library) return // the switch is off meanwhile (_refreshLock)
     if (this.workspace.mode !== 'text') return this._toText()
     // The converter, or a library the Python imports, still on its way: blocks once they are in.
     const needed = librariesIn(this.workspace.pythonText).filter((id) => !loadedLibrary(id))
@@ -1721,6 +1735,45 @@ export class App {
     this.learn.setMode(python ? 'python' : 'blocks')
     if (!python) this.workspace.resize()
     this._refreshHint()
+    this._refreshLibrary()
+  }
+
+  /** Whether the open program is a library (files/board-files.js isLibrary): typed Python whose first line is `# library`. */
+  get _library() {
+    return this.workspace.mode === 'text' && isLibrary(this.workspace.pythonText)
+  }
+
+  /** A library open, or not: the note over it, the Run button's words and the view switch follow. */
+  _refreshLibrary() {
+    const library = this._library
+    this._libraryNote()
+    if (library !== this._wasLibrary) {
+      this._wasLibrary = library
+      this._refreshButtons()
+      this._refreshLock()
+    }
+  }
+
+  /** The connected board's name (CodeBot), from its id, as every kind of device has one. */
+  _boardName() {
+    return getTarget(this.device.targetId)?.name || t('device.board')
+  }
+
+  /** Where a library goes, in words: "your CodeBot", or "the simulator". */
+  _libraryWhere() {
+    return this.device.simulating ? t('libfile.theSim') : t('libfile.yourBoard', { device: this._boardName() })
+  }
+
+  /** The note over a library: shown while one is open, naming the board and the open file as they are now. */
+  _libraryNote() {
+    const note = $('library-note')
+    if (!note) return
+    const library = this._library
+    note.hidden = !library
+    if (library) {
+      const module = baseName(this.openFile?.path || 'my_library.py').replace(/\.py$/i, '')
+      note.textContent = t('libfile.note', { where: this._libraryWhere(), module })
+    }
   }
 
   // ------------------------------------------------------------- files
@@ -1782,8 +1835,9 @@ export class App {
    */
   _boardSection() {
     const board = () => `${this.device.kind}:${this.device.targetId}`
-    return new BoardSection({
+    this.boardSection = new BoardSection({
       device: this.device,
+      newLibrary: () => this._newLibrary(),
       place: () => (this.openFile ? this._placeName(this.openFile) : t('files.thisBrowser')),
       copyOff: (name, bytes, open) => this._copyFromBoard(name, bytes, open),
       confirmDelete: (name) =>
@@ -1797,6 +1851,108 @@ export class App {
       renamed: (from, to) => this.copiedFiles.renamed(board(), from, to),
       removed: (name) => this.copiedFiles.removed(board(), [name]),
     })
+    return this.boardSection
+  }
+
+  /**
+   * Run, for a library: the file copied to the board under its own name,
+   * with the files it imports from its folder (as a program's companions),
+   * and nothing run. Refused, saying why, for a name a program could not
+   * import, one the board needs, one already on the board in other capitals,
+   * and on a MicroPython or CircuitPython board, whose files are its own.
+   */
+  async _copyLibrary() {
+    // One at a time: a second press while it copies does nothing.
+    if (this._copying) return
+    this._copying = true
+    try {
+      await this._copyLibraryNow()
+    } finally {
+      this._copying = false
+    }
+  }
+
+  async _copyLibraryNow() {
+    const f = this.openFile
+    const name = baseName(f?.path || '')
+    if (!this.device.isConnected) {
+      toast({ kind: 'warn', title: t('usb.notConnectedTitle'), detail: t('usb.notConnectedDetail') })
+      return
+    }
+    const notCopied = (detail) => toast({ kind: 'warn', title: t('libfile.notCopiedTitle', { file: name }), detail })
+    if (this.device.targetId === 'generic') return notCopied(t('libfile.genericDetail'))
+    // Only with the board at rest (Ctrl+Enter still reaches here while a program runs): nothing is stopped behind the student's back.
+    if (this.device.state !== State.READY) return notCopied(t('libfile.busyDetail'))
+    const store = f && (await this._storeFor(f, true))
+    if (!store) return notCopied(t(f?.store === 'class' ? 'classroom.joinAgainToSave' : 'files.reopenDetail', { folder: f?.folder }))
+    const code = this.workspace.pythonText
+    const board = `${this.device.kind}:${this.device.targetId}`
+    // The names on the board, to check this one against; unknown, nothing is written.
+    const listed = await this.device.listFiles().catch(() => null)
+    if (!listed) return notCopied(t('libfile.unreadDetail'))
+    const onBoard = listed.filter((e) => !e.dir).map((e) => e.name)
+    this.copiedFiles.present(board, onBoard)
+    const problem = boardNameProblem(name, onBoard.filter((n) => n !== name))
+    if (problem) {
+      const taken = onBoard.find((n) => n !== name && n.toLowerCase() === name.toLowerCase())
+      return notCopied(t(problem, { name: taken ?? name }))
+    }
+    let found
+    try {
+      found = await companionsOf(store, f.path, code)
+    } catch (err) {
+      console.warn('companions', err)
+      toast({ kind: 'warn', title: t('run.folderUnreadTitle'), detail: t('libfile.folderUnreadDetail') })
+      found = { files: [], refused: [] }
+    }
+    if (found.refused.length) {
+      toast({ kind: 'warn', title: t('run.notCopiedTitle'), detail: t('run.notCopiedDetail', { files: found.refused.join(', ') }) })
+    }
+    // The library itself always (Copy is asked for); what it imports when changed, as Run does.
+    const files = [...this.copiedFiles.changed(board, found.files), { name, text: code }]
+    for (const file of files) {
+      if (!(await this.device.writeFile(file.name, file.text))) {
+        toast({ kind: 'error', title: t('run.copyFailedTitle', { file: file.name }), detail: t('libfile.copyFailedDetail') })
+        return
+      }
+      this.copiedFiles.copied(board, [file])
+    }
+    const said = t('libfile.copied', { file: name, where: this._libraryWhere(), module: name.replace(/\.py$/i, '') })
+    this._setStatus(State.READY, said)
+    this.terminal.say(said)
+    if (this.boardSection?.open) this.boardSection.refresh()
+  }
+
+  /** A new library in the open file's folder (or this browser's files), opened in Python. */
+  async _newLibrary() {
+    if (!this._canWrite()) return
+    const f = this.openFile
+    const there = f && (await this._storeFor(f, true))
+    // Beside the open file, or nowhere: never quietly somewhere else.
+    if (f && !there) {
+      toast({ kind: 'warn', title: t('libfile.newFailed'), detail: t(f.store === 'class' ? 'classroom.joinAgainToSave' : 'files.reopenDetail', { folder: f.folder }) })
+      return
+    }
+    const store = there || this.stores.browser
+    const storeKind = there ? f.store : 'browser'
+    const dir = there && f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : ''
+    const device = this._boardName()
+    try {
+      const path = await this._inTurn(async () => {
+        const name = libraryName((await store.list(dir)).map((e) => e.name))
+        const module = name.replace(/\.py$/, '')
+        const path = dir ? `${dir}/${name}` : name
+        // The words are the student's language; the code around them is Python.
+        const words = { device, module }
+        const hello = JSON.stringify(t('libfile.templateHello', words))
+        await store.write(path, `# library\n# ${t('libfile.templateWhat', words)}\n# ${t('libfile.templateHow', words)}\n\n\ndef hello():\n    print(${hello})\n`)
+        return path
+      })
+      if (!$('files-panel').hidden) await this._renderFiles()
+      await this._openRef({ store: storeKind, path })
+    } catch (err) {
+      toast({ kind: 'error', title: t('libfile.newFailed'), detail: err.message })
+    }
   }
 
   /** A file off the board, into the student's files under a free name; opened too, for a program. */
@@ -2037,7 +2193,10 @@ export class App {
     const on = this._blocked()
     if (on) clearTimeout(this._saveTimer)
     $('btn-files').disabled = on
-    $('btn-view').disabled = on || !!this._converterWaits
+    $('btn-view').disabled = on || !!this._converterWaits || this._library
+    // Why the switch is off for a library.
+    if (this._library) $('btn-view').title = t('libfile.noBlocks')
+    else $('btn-view').removeAttribute('title')
     if (on && this.filesPanel) this._toggleFiles(false)
   }
 
@@ -2213,6 +2372,7 @@ export class App {
     if (file) this.workspace.rename(baseName(file.path).replace(/\.py$/i, ''))
     this.filesPanel.setCurrent(file)
     this._refreshFile()
+    this._libraryNote()
   }
 
   /** The open file's name in the bar, with a dot while the program differs from it, and a loud button while saving fails. */
@@ -2274,7 +2434,9 @@ export class App {
     // in before the open file is left, never between leaving it and the swap,
     // where edits made meanwhile would miss its save (offline, it opens as
     // Python). An empty file needs none.
-    if (this.view !== 'python' && !(typeof text === 'string' && !text.trim())) {
+    // In blocks, or in a library opened from blocks (Python only for it): the file opens as blocks.
+    const wantBlocks = this.view !== 'python' || !!this._libraryLeftBlocks
+    if (wantBlocks && !(typeof text === 'string' && !text.trim()) && !isLibrary(text)) {
       await this._converterIn()
       // Left already by the caller: what changed in the open file during the wait is saved to it.
       if (left && this.openFile && (this.openFile.store !== f.store || this.openFile.path !== f.path)) await this._save(false)
@@ -2309,7 +2471,9 @@ export class App {
       }
     }
     this._setOpenFile({ ...f, saved: text })
-    if (this.view === 'python') {
+    // A library is always Python: as blocks its first line would go (libfile.noBlocks).
+    this._libraryLeftBlocks = isLibrary(text) && wantBlocks
+    if (!wantBlocks || isLibrary(text)) {
       // The blocks behind it, for the way back: as it was left, or none yet.
       if (!layout || !laidOut()) ws.workspace.clear()
       ws.setMode('text', text)

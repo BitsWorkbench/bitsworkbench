@@ -166,6 +166,30 @@ export default {
   'files.savedTitle': 'Guardado',
   'files.savedDetail': '{file} está guardado en {folder}.',
 
+  // Un archivo de biblioteca: funciones propias del estudiante (files/board-files.js isLibrary).
+  // No las bibliotecas de la paleta (library.*).
+  'libfile.copyButton': 'Copiar a {device}',
+  'libfile.copyToSim': 'Copiar al simulador',
+  'libfile.yourBoard': 'tu {device}',
+  'libfile.theSim': 'el simulador',
+  'libfile.copyTitle': 'Este archivo empieza con # library, así que se copia a {where}, no se ejecuta. Borra esa línea para ejecutarlo.',
+  'libfile.note': 'Esto es una biblioteca: tus propias funciones para cualquier programa en {where}. El botón la copia allí. Luego escribe: import {module}. Borra la primera línea para que vuelva a ser un programa.',
+  'libfile.noBlocks': 'Una biblioteca se queda en Python: como bloques perdería su línea # library.',
+  'libfile.copied': '{file} está en {where}. Úsalo en un programa con: import {module}',
+  'libfile.notCopiedTitle': '{file} no se copió',
+  'libfile.busyDetail': 'Primero detén el programa y luego vuelve a presionar el botón.',
+  'libfile.unreadDetail': 'No se pudieron leer los archivos de la placa, así que aún no se sabe si el nombre está libre. Vuelve a presionar el botón.',
+  'libfile.genericDetail': 'Esta placa guarda sus propios archivos, así que no se le copia una biblioteca. Para ponerla allí, copia el archivo a la unidad de la placa en la ventana de archivos de tu computadora.',
+  'libfile.copyFailedDetail': 'Vuelve a presionar el botón en un momento.',
+  'libfile.folderUnreadDetail': '{app} no pudo leer la carpeta de la biblioteca, así que no se copiaron los archivos que importa. La biblioteca sí se copia.',
+  'libfile.newFailed': 'No se pudo crear una biblioteca nueva',
+  'libfile.templateWhat': 'Un archivo con tus propias funciones que cualquier programa de tu {device} puede usar.',
+  'libfile.templateHow': 'Cópialo a tu {device} con el botón de arriba y luego, en un programa: import {module}',
+  'libfile.templateHello': 'Hola desde {module}',
+  'boardFiles.newLibrary': 'Nuevo archivo de biblioteca',
+  'boardFiles.newLibraryTitle': 'Un archivo con tus propias funciones que cualquier programa de la placa puede usar',
+  'device.board': 'placa',
+
   // Los archivos de la placa, al pie del panel Archivos (ui/board-section.js)
   'boardFiles.title': 'En la placa: {device}',
   'boardFiles.simTitle': 'En la placa: {device} simulado',

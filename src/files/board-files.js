@@ -64,3 +64,19 @@ export function copyName(name, board, taken) {
     if (free(candidate)) return candidate
   }
 }
+
+/**
+ * Whether a program is a library: a file of the student's own functions,
+ * which Run copies to the board under its own name instead of running it.
+ * Its first line, and only that, is `# library`, in any capitals: a comment,
+ * so the file still imports as usual on any board.
+ */
+export const isLibrary = (text) => /^#[ \t]*library[ \t]*\r?$/i.test(String(text ?? '').split('\n', 1)[0])
+
+/** A new library's name among `taken`: my_library.py, then my_library2.py, each a name a program can import. */
+export function libraryName(taken) {
+  for (let n = 1; ; n++) {
+    const name = `my_library${n === 1 ? '' : n}.py`
+    if (!taken.some((t) => sameName(t, name))) return name
+  }
+}
