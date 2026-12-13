@@ -89,6 +89,8 @@ export class DeviceManager extends EventTarget {
     // The ends of the last reads: a prompt can come in two.
     this._sniffTail = ''
     this._hiddenTail = ''
+    // Working on the board's files (_withFiles): what it says is the app's.
+    this._muted = false
 
     this.link.onData = (bytes) => this._onBytes(bytes)
     this.link.onConnect = (targetId) => this._onConnected(targetId)
@@ -260,6 +262,9 @@ export class DeviceManager extends EventTarget {
   _onBytes(bytes) {
     const text = decodeLatin1(bytes)
     this.repl.feed(text)
+    // A listing or a file's bytes: never the terminal's, nor the filter's (a
+    // file may hold the debugger's markers).
+    if (this._muted) return
     const quietStop = this._quietStop
     this._sniff(text)
 
@@ -597,6 +602,61 @@ export class DeviceManager extends EventTarget {
       this._notice('error', t('usb.saveFailedTitle', { file: name }), readOnly ? t('usb.readOnlyDetail') : err.message || t('usb.tryAgain'))
       return false
     } finally {
+      this.busy = false
+    }
+  }
+
+  // ------------------------------------------------------- the board's files
+
+  /** What is at the top of the board's drive: [{ name, dir, size }], or null if it could not be read. */
+  listFiles() {
+    return this._withFiles((repl) => repl.listDir(), t('boardFiles.listFailed'))
+  }
+
+  /** A file's bytes, or null. */
+  readFile(name) {
+    return this._withFiles((repl) => repl.readBytes(name), t('boardFiles.readFailed', { file: name }))
+  }
+
+  /** Rename a file on the board; false if it could not be. Not on a MicroPython or CircuitPython board: its files are its own. */
+  async renameFile(from, to) {
+    if (this._generic) return false
+    return !!(await this._withFiles((repl) => repl.rename(from, to).then(() => true), t('boardFiles.renameFailed', { file: from })))
+  }
+
+  /** Delete a file from the board; false if it could not be. Not on a MicroPython or CircuitPython board. */
+  async deleteFile(name) {
+    if (this._generic) return false
+    return !!(await this._withFiles((repl) => repl.remove(name).then(() => true), t('boardFiles.deleteFailed', { file: name })))
+  }
+
+  /**
+   * `job(repl)` at the board's raw REPL, with no program running, and what
+   * it answers; null when the board is not free (not connected, busy,
+   * running a program) or the job failed, which `failTitle` then says.
+   */
+  async _withFiles(job, failTitle) {
+    if (!this.isConnected || this.busy || this.state === State.RUNNING) return null
+    this.busy = true
+    this._muted = true
+    this.repl.resume()
+    try {
+      if (!(await this.repl.interrupt())) throw new DeviceUnresponsive()
+      await this.repl.enterRaw()
+      try {
+        return await job(this.repl)
+      } finally {
+        await this.repl.exitRaw()
+      }
+    } catch (err) {
+      console.error(err)
+      const readOnly = /Errno 30|Read-only|EROFS/i.test(err.message || '')
+      const detail =
+        err instanceof DeviceUnresponsive ? t('usb.notAnsweringDetail') : readOnly ? t('boardFiles.readOnly') : err.message || t('usb.tryAgain')
+      this._notice('error', failTitle, detail)
+      return null
+    } finally {
+      this._muted = false
       this.busy = false
     }
   }

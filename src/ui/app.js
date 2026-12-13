@@ -20,10 +20,12 @@ import { LazyPythonEditor } from '../editor/lazy-editor.js'
 import { SnippetPalette } from '../editor/palette.js'
 import { pythonToBlocks, loadConverter, converterLoaded, converterLoads } from '../convert/load.js'
 import { createFileStores } from '../files/store.js'
-import { companionsOf, CopiedFiles, copyable } from '../files/companions.js'
+import { companionsOf, CopiedFiles, copyable, isPython } from '../files/companions.js'
+import { copyName } from '../files/board-files.js'
 import { createMyBlocksStore } from '../my-blocks/store.js'
 import { installMyBlocks } from '../my-blocks/blocks.js'
 import { FilesPanel } from './files-panel.js'
+import { BoardSection } from './board-section.js'
 import { Learn, DEMO_PACK, DEMO_BOARD, comingSoon } from '../learn/learn.js'
 import { packOpens } from '../learn/open-packs.js'
 import { fileOf } from '../learn/journey/journey.js'
@@ -1752,6 +1754,7 @@ export class App {
       download: (store, path) => this._downloadEntry(store, path),
       importFile: () => $('file-input').click(),
       joinClass: () => this.classUi?.join().then((ok) => ok && this._classRefresh()),
+      board: this._boardSection(),
     })
     $('btn-files').addEventListener('click', () => this._toggleFiles())
     $('btn-save-again').addEventListener('click', async () => {
@@ -1770,6 +1773,61 @@ export class App {
       if (!this.workspace.unopened) this._startFile()
     } else this._setOpenFile(this.openFile)
     this._claimTab()
+  }
+
+  /**
+   * The Files panel's On the board section: a copy off the board goes in the
+   * open file's folder (where Run's companions find it), or this browser's
+   * files with none open; and what the board holds keeps Run's memory true.
+   */
+  _boardSection() {
+    const board = () => `${this.device.kind}:${this.device.targetId}`
+    return new BoardSection({
+      device: this.device,
+      place: () => (this.openFile ? this._placeName(this.openFile) : t('files.thisBrowser')),
+      copyOff: (name, bytes, open) => this._copyFromBoard(name, bytes, open),
+      confirmDelete: (name) =>
+        showModal({
+          title: t('boardFiles.deleteTitle', { name, device: this.device.target?.name || t('device.generic') }),
+          bodyHtml: t(isPython(name) ? 'boardFiles.deleteBodyHtml' : 'boardFiles.deleteOtherBodyHtml', { name, module: name.replace(/\.py$/i, '') }),
+          confirmText: t('files.deleteConfirm'),
+          cancelText: t('files.cancel'),
+        }),
+      listed: (names) => this.copiedFiles.present(board(), names),
+      renamed: (from, to) => this.copiedFiles.renamed(board(), from, to),
+      removed: (name) => this.copiedFiles.removed(board(), [name]),
+    })
+  }
+
+  /** A file off the board, into the student's files under a free name; opened too, for a program. */
+  async _copyFromBoard(name, bytes, open) {
+    if (!this._canWrite()) return
+    let text
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    } catch {
+      toast({ kind: 'warn', title: t('boardFiles.notTextTitle', { name }), detail: t('boardFiles.notTextDetail') })
+      return
+    }
+    const f = this.openFile
+    const there = f && (await this._storeFor(f, true))
+    const store = there || this.stores.browser
+    const storeKind = there ? f.store : 'browser'
+    const dir = there && f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : ''
+    try {
+      const path = await this._inTurn(async () => {
+        const taken = (await store.list(dir)).map((e) => e.name)
+        const copy = copyName(name, this.device.targetId, taken)
+        const path = dir ? `${dir}/${copy}` : copy
+        await store.write(path, text)
+        return path
+      })
+      if (!$('files-panel').hidden) await this._renderFiles()
+      if (open && isPython(path)) await this._openRef({ store: storeKind, path })
+      else toast({ kind: 'info', title: t('boardFiles.copiedTitle', { file: baseName(path) }), detail: t('boardFiles.copiedDetail', { file: baseName(path), place: this._placeName({ store: storeKind, folder: there ? f.folder : null }) }) })
+    } catch (err) {
+      toast({ kind: 'error', title: t('boardFiles.copyFailed', { name }), detail: err.message })
+    }
   }
 
   /** The first time: the program as it is becomes my_program.py in this browser. */

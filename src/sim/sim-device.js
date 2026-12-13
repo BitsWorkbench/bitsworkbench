@@ -155,6 +155,10 @@ export class SimDevice extends EventTarget {
   async disconnect() {
     this.worker?.terminate()
     this.worker = null
+    // Its drive goes with it: main.py, and asks still on their way.
+    this._source = null
+    for (const answer of this._drive?.values() ?? []) answer(null)
+    this._drive?.clear()
     this.view?.dispose()
     this.view = null
     this.describer?.dispose()
@@ -205,6 +209,39 @@ export class SimDevice extends EventTarget {
     this._post({ t: 'file', name, contents })
     await saved
     return true
+  }
+
+  // The simulated board's files, for the file browser (docs/device-targets.md):
+  // main.py, the last program it ran, then the student's files at the top of
+  // its drive. Not while a program runs, as on a board.
+  async listFiles() {
+    if (!this.worker || this.state === State.RUNNING) return null
+    const files = (await this._askDrive({ op: 'list' })) ?? []
+    const main = this._source == null ? [] : [{ name: 'main.py', dir: false, size: enc.encode(this._source).length }]
+    return [...main, ...files.map((f) => ({ ...f, dir: false }))]
+  }
+
+  async readFile(name) {
+    if (!this.worker || this.state === State.RUNNING) return null
+    if (name === 'main.py') return this._source == null ? null : enc.encode(this._source)
+    return this._askDrive({ op: 'read', name })
+  }
+
+  async renameFile(from, to) {
+    if (!this.worker || this.state === State.RUNNING) return false
+    return !!(await this._askDrive({ op: 'rename', name: from, to }))
+  }
+
+  async deleteFile(name) {
+    if (!this.worker || this.state === State.RUNNING) return false
+    return !!(await this._askDrive({ op: 'remove', name }))
+  }
+
+  _askDrive(msg) {
+    const id = (this._driveId = (this._driveId ?? 0) + 1)
+    const answer = new Promise((r) => (this._drive ??= new Map()).set(id, r))
+    this._post({ t: 'drive', id, ...msg })
+    return answer
   }
 
   // Held still by pause or a step, while its program runs.
@@ -354,6 +391,7 @@ export class SimDevice extends EventTarget {
         break
       }
       case 'saved': this._saved?.get(m.name)?.(); this._saved?.delete(m.name); break
+      case 'drive': this._drive?.get(m.id)?.(m.value); this._drive?.delete(m.id); break
       case 'output': {
         const shown = this._crlf(this._pipe.push(m.bytes))
         if (shown.length) this.dispatchEvent(new CustomEvent('data', { detail: shown }))

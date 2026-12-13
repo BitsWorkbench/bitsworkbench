@@ -14,6 +14,11 @@
 import { encodePing, PING_REPLY as PING_REPLY_TEXT } from '../../device/data-pipe.js'
 
 const FRAME_MS = 16
+// The most the student's files on the simulated drive may hold, in bytes:
+// about what a board's drive has free. A file a program writes that would
+// take it past this is not kept (a program that logs forever cannot fill
+// the page's memory).
+export const DRIVE_CAP = 1024 * 1024
 const PING = encodePing()
 const PING_REPLY = [...new TextEncoder().encode(PING_REPLY_TEXT)]
 
@@ -42,7 +47,7 @@ export class Engine {
   constructor(opts) {
     this.o = opts
     this.world = opts.world
-    this.userFiles = {}            // saved to the board's drive (writeFile), on every VM
+    this.userFiles = {}            // the student's files at the top of the board's drive (text or bytes), on every VM
     this._lines = []               // lines typed while a program runs, for its input() (typed)
     this._serialIn = []            // bytes for the program's sys.stdin (_answerPings)
     this._typing = ''
@@ -359,12 +364,83 @@ export class Engine {
       if (!stopped) this._out(new TextEncoder().encode(cleanTraceback(text)))
     }
     this._flushOutput()
+    this._keepDrive()
     this.running = false
     this.held = false
     this._abandon = null
     this.o.onFrame?.()
     this.o.onState?.('idle')
     return result
+  }
+
+  // The files a program left at the top of its drive stay there, as on a
+  // board: what it wrote is kept, and what it removed goes. main.py is the
+  // program's own (sim-device.js keeps it), and folders are the board's.
+  _keepDrive() {
+    const fs = this.mp?.FS
+    if (!fs) return
+    let names
+    try {
+      names = fs.readdir('/')
+    } catch {
+      return
+    }
+    const kept = {}
+    let room = DRIVE_CAP
+    for (const name of names.sort()) {
+      if (name === '.' || name === '..' || name === 'main.py') continue
+      try {
+        if (!fs.isFile(fs.stat('/' + name).mode)) continue
+        const bytes = fs.readFile('/' + name)
+        if (bytes.length > room) continue
+        room -= bytes.length
+        const was = this.userFiles[name]
+        // Unchanged text stays text: what Run copied is compared as it was sent.
+        kept[name] = typeof was === 'string' && sameBytes(new TextEncoder().encode(was), bytes) ? was : bytes
+      } catch {
+        // gone as it was read: not kept
+      }
+    }
+    this.userFiles = kept
+  }
+
+  // The student's files on the drive: [{ name, size }], by name.
+  driveFiles() {
+    return Object.entries(this.userFiles)
+      .map(([name, v]) => ({ name, size: typeof v === 'string' ? new TextEncoder().encode(v).length : v.length }))
+      .sort((a, b) => (a.name < b.name ? -1 : 1))
+  }
+
+  // A drive file's bytes, or null if it is not there.
+  readDrive(name) {
+    const v = this.userFiles[driveKey(this.userFiles, name)]
+    return v == null ? null : typeof v === 'string' ? new TextEncoder().encode(v) : v.slice()
+  }
+
+  // Save a file on the drive. As on a board's drive, capitals do not make
+  // another file: Helpers.py written over helpers.py keeps the name it had.
+  saveDrive(name, contents) {
+    this.userFiles[driveKey(this.userFiles, name) ?? name] = contents
+  }
+
+  // Rename a drive file; false if it is not there, or another file has the
+  // new name in any capitals.
+  renameDrive(from, to) {
+    const key = driveKey(this.userFiles, from)
+    const other = driveKey(this.userFiles, to)
+    if (key == null || (other != null && other !== key)) return false
+    const v = this.userFiles[key]
+    delete this.userFiles[key]
+    this.userFiles[to] = v
+    return true
+  }
+
+  // Remove a drive file; false if it is not there.
+  removeDrive(name) {
+    const key = driveKey(this.userFiles, name)
+    if (key == null) return false
+    delete this.userFiles[key]
+    return true
   }
 
   // Keys typed at the terminal while a program runs: echoed as a board echoes
@@ -488,6 +564,19 @@ export class Engine {
 }
 
 // The globals MicroPython's web port keeps its JS proxies in.
+// The name a drive file has, matched without regard to capitals (a board's drive is FAT), or null.
+function driveKey(files, name) {
+  if (name in files) return name
+  const low = name.toLowerCase()
+  return Object.keys(files).find((k) => k.toLowerCase() === low) ?? null
+}
+
+function sameBytes(a, b) {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
 const REALM = ['Module', 'proxy_js_ref', 'proxy_js_ref_next', 'proxy_js_ref_map', 'proxy_js_map',
   'proxy_js_existing', 'pyProxyFinalizationRegistry']
 

@@ -26,7 +26,8 @@ export class FilesPanel {
    *           remove: (store: string, path: string, kind: 'file' | 'dir') => Promise<void>,
    *           attach: () => Promise<void>, reopen: () => Promise<void>,
  *           download: (store: string, path: string) => Promise<void>, importFile: () => void,
- *           joinClass?: () => void }} actions
+ *           joinClass?: () => void, board?: { el: HTMLElement, render: () => void } }} actions
+   *   board: the On the board section (board-section.js), kept at the foot.
    */
   constructor(host, actions) {
     Object.assign(this, actions)
@@ -35,13 +36,16 @@ export class FilesPanel {
     this.expanded = new Set() // `${store}:${path}`
     this.form = null // { act, store, dir, path }
     host.setAttribute('aria-label', t('files.label'))
-    host.addEventListener('click', (e) => this._click(e))
+    // The board's section (board-section.js) at the foot answers its own clicks.
+    const own = (e) => !e.target.closest('.files-board')
+    host.addEventListener('click', (e) => own(e) && this._click(e))
     host.addEventListener('submit', (e) => {
+      if (!own(e)) return
       e.preventDefault()
       this._submit()
     })
     host.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.form) {
+      if (own(e) && e.key === 'Escape' && this.form) {
         e.stopPropagation()
         this._closeForm()
       }
@@ -73,6 +77,10 @@ export class FilesPanel {
     }
     this.host.innerHTML = top + this._section('browser', `💻 ${tHtml('files.thisBrowser')}`, t('files.browserLabel'), false, true)
     for (const list of this.host.querySelectorAll('.files-tree')) await this._fill(list, list.dataset.store, '')
+    if (this.board) {
+      this.host.append(this.board.el)
+      this.board.render()
+    }
     if (this.form) this._placeForm()
   }
 

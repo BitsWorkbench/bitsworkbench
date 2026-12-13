@@ -215,9 +215,20 @@ self.onmessage = async (e) => {
         device.camera?.deliver(m.id, m.px ?? null)
         break
       case 'file':
-        engine.userFiles[m.name] = m.contents
+        engine.saveDrive(m.name, m.contents)
         post({ t: 'saved', name: m.name })
         break
+      // The board's files browser (sim-device.js listFiles and the rest): each asked by id.
+      case 'drive': {
+        const value =
+          m.op === 'list' ? engine.driveFiles()
+            : m.op === 'read' ? engine.readDrive(m.name)
+              : m.op === 'rename' ? engine.renameDrive(m.name, m.to)
+                : m.op === 'remove' ? engine.removeDrive(m.name)
+                  : null
+        post({ t: 'drive', id: m.id, value })
+        break
+      }
       case 'stop':
         if (waitingRuns) stopWaiting = true
         engine.stop()

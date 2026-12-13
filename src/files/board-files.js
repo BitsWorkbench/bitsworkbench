@@ -1,0 +1,66 @@
+/**
+ * Which of a board's files are the student's, and what a file copied off a
+ * board is called. The Files panel's "On the board" section
+ * (ui/board-section.js) lists them; the device reads and changes them
+ * (docs/device-targets.md).
+ *
+ * The section shows main.py, the program Run puts there, and the student's
+ * own files: those at the top of the drive. Folders (lib/, sounds/), hidden
+ * and system files, the board's startup files and its own modules are not
+ * shown at all, so nothing that could harm the board is within reach.
+ */
+import { copyable, isBoardsOwn, isPython } from './companions.js'
+
+/** Files a board's drive holds for itself, by lowercase name. */
+const SYSTEM = new Set(['boot_out.txt', 'settings.toml', 'code.txt', 'main.txt', 'safemode.py', 'code.py', 'boot.py'])
+
+/**
+ * The board's listing, as the section shows it: { main, files }, main the
+ * main.py entry (or null), files the student's, by name.
+ */
+export function studentFiles(entries) {
+  let main = null
+  const files = []
+  for (const e of entries ?? []) {
+    if (e.dir || e.name.startsWith('.')) continue
+    const low = e.name.toLowerCase()
+    if (low === 'main.py') main = e
+    else if (!SYSTEM.has(low) && !isBoardsOwn(e.name)) files.push(e)
+  }
+  files.sort((a, b) => a.name.localeCompare(b.name))
+  return { main, files }
+}
+
+/** Whether two names are one file on a board's drive, which ignores capitals. */
+export const sameName = (a, b) => a.toLowerCase() === b.toLowerCase()
+
+/**
+ * Why a file may not be given this name on a board, as a string key (null:
+ * it may): for Python, the rule for a name a program can import, and never
+ * the board's own names; for any other file (a log), letters, digits and _
+ * with one ending; and never a name already there in any capitals
+ * (`others`: the other names on it).
+ */
+export function boardNameProblem(name, others) {
+  if (isPython(name) ? !copyable(name) : !/^\w+(\.\w+)?$/.test(name) || SYSTEM.has(name.toLowerCase())) {
+    return isBoardsOwn(name) || SYSTEM.has(name.toLowerCase()) ? 'boardFiles.nameReserved' : 'boardFiles.nameBad'
+  }
+  if (others.some((o) => sameName(o, name))) return 'boardFiles.nameTaken'
+  return null
+}
+
+/**
+ * The name for a copy of the board's `name` among `taken` (names in the
+ * folder it goes to): its own if free, else helpers_codebot.py, then
+ * helpers_codebot2.py. Still a name a program can import.
+ */
+export function copyName(name, board, taken) {
+  const free = (n) => !taken.some((t) => sameName(t, n))
+  if (free(name)) return name
+  const [, stem, ext] = name.match(/^(.*?)(\.[^.]*)?$/)
+  const tag = String(board || 'board').replace(/\W/g, '').toLowerCase() || 'board'
+  for (let n = 1; ; n++) {
+    const candidate = `${stem}_${tag}${n === 1 ? '' : n}${ext ?? ''}`
+    if (free(candidate)) return candidate
+  }
+}
