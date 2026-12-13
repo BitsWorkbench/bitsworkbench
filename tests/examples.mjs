@@ -38,13 +38,13 @@ page.on('console', (m) => {
   if (m.type() === 'warning' || m.type() === 'error') warnings.push(m.text())
 })
 
-async function fresh(lang = 'en') {
+async function fresh(lang = 'en', device = 'codebot') {
   await page.goto(`${BASE}?device=loopback&lang=${lang}`, { waitUntil: 'networkidle' })
-  await page.evaluate(() => {
+  await page.evaluate((device) => {
     localStorage.clear()
     localStorage.setItem('opencodebot.welcome.v1', 'off')
-    localStorage.setItem('opencodebot.device.v1', 'codebot')
-  })
+    localStorage.setItem('opencodebot.device.v1', device)
+  }, device)
   await page.reload({ waitUntil: 'networkidle' })
   await page.waitForFunction(() => !!window.openCodeBot)
   await page.evaluate(() => window.openCodeBot.loadConverter()) // Python to blocks, below (convert/load.js)
@@ -79,6 +79,17 @@ async function pick(id) {
 }
 
 const programs = []
+// Each board's starter program, the one a new project opens with, waits for button 0 too where it
+// moves the board (checked in the simulator with the examples, below).
+for (const device of ['codebot', 'codeair']) {
+  await fresh('en', device)
+  const starter = await page.evaluate(() => {
+    const app = window.openCodeBot
+    return { python: app._currentPython(), types: [...new Set(app.workspace.workspace.getAllBlocks(false).map((b) => b.type))] }
+  })
+  check(starter.types.length > 1, `${device}: a new project opens with its starter program`)
+  programs.push({ device, label: `${device} starter program`, ...starter })
+}
 await fresh()
 
 for (const device of ['codebot', 'codex', 'codeair']) {
@@ -142,7 +153,7 @@ for (const device of ['codebot', 'codex', 'codeair']) {
 // Ordered easy to harder: each board starts with a plain sequence (no loops,
 // choices or variables) and ends with a program that decides as it goes.
 for (const device of ['codebot', 'codex', 'codeair']) {
-  const mine = programs.filter((p) => p.device === device)
+  const mine = programs.filter((p) => p.device === device && !p.label.endsWith('starter program'))
   const first = mine[0].types.filter((t) => /^(controls_|variables_|math_change|ocb_forever)/.test(t))
   check(first.length === 0, `${device}: the first example is a plain sequence ${first.join(' ')}`)
   const last = mine.at(-1).types
@@ -186,8 +197,52 @@ for (const p of programs) {
     console.log(`  skip  ${p.label} (no CodeAIR flight library: SIM_FLIGHT=1 npm run sim:flight)`)
     continue
   }
-  const r = await runHeadless({ kind: p.device, source: p.python, seconds: 8 })
+  // Button 0 pressed a second in: an example that drives or flies waits for it, still until then
+  // (the program on a board runs again when it is switched on, on a desk too), and moves after.
+  const at = { farthest: 0 }
+  const where = (d) => {
+    const s = d.snapshot()
+    return { x: s.x, y: s.y, z: s.z ?? 0 }
+  }
+  const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+  const after = Array.from({ length: 27 }, (_, i) => ({ t: 1.5 + i * 0.25, fn: (w, d) => (at.farthest = Math.max(at.farthest, apart(at.press, where(d)))) }))
+  const r = await runHeadless({
+    kind: p.device,
+    source: p.python,
+    seconds: 8,
+    inputs: [
+      { t: 0.05, fn: (w, d) => (at.start = where(d)) },
+      { t: 1, fn: (w, d) => { at.press = where(d); d.press(0, true) } },
+      { t: 1.2, fn: (w, d) => d.press(0, false) },
+      ...after,
+    ],
+  })
   check(!r.error, `${p.label} runs${r.error ? ': ' + r.error.name + ' ' + r.error.message + ' line ' + r.error.line : ''}`)
+  const moves = p.types.some((t) => /^codebot_(drive|drive_for|motor)$|^codeair_(safe_flight|take_off)$/.test(t))
+  if (moves && !r.error) {
+    check(apart(at.start, at.press) < 0.005, `${p.label}: still until button 0 is pressed (moved ${(apart(at.start, at.press) * 100).toFixed(1)} cm)`)
+    check(at.farthest > 0.05, `${p.label}: moves once button 0 is pressed (as far as ${(at.farthest * 100).toFixed(1)} cm)`)
+    // And with no press, still the whole run, its motors off (a countdown or a take-off is slower than the second above).
+    const still = { start: null, far: 0, motors: false }
+    const q = await runHeadless({
+      kind: p.device,
+      source: p.python,
+      seconds: 8,
+      inputs: Array.from({ length: 32 }, (_, i) => ({
+        t: 0.05 + i * 0.25,
+        fn: (w, d) => {
+          const now = where(d)
+          still.start ??= now
+          still.far = Math.max(still.far, apart(still.start, now))
+          // CodeAIR says whether its motors are on; CodeBot's wheels turn.
+          const s = d.snapshot()
+          still.wheels ??= JSON.stringify(s.wheelAngle ?? null)
+          if (s.motors === true || JSON.stringify(s.wheelAngle ?? null) !== still.wheels) still.motors = true
+        },
+      })),
+    })
+    check(!q.error && still.far < 0.005 && !still.motors, `${p.label}: without button 0, still all 8 seconds, motors off (moved ${(still.far * 100).toFixed(1)} cm${still.motors ? ', motors on' : ''})`)
+  }
 }
 
 if (problems.length) {

@@ -68,13 +68,24 @@ const box = (page) => page.evaluate(() => {
   const r = d.getBoundingClientRect()
   return { top: r.top, bottom: r.bottom, height: innerHeight }
 })
-const value = (page) => page.evaluate(() => window.openCodeBot.workspace.workspace.getAllBlocks(false).flatMap((b) => b.inputList.flatMap((i) => i.fieldRow)).map((f) => f.getText()).find((s) => /^\d+$/.test(s) && s !== '1'))
+// The drive block's number (the starter's button wait has a 0, its LEDs a 1).
+const value = (page) => page.evaluate(() => window.openCodeBot.workspace.workspace.getAllBlocks(false).flatMap((b) => b.inputList.flatMap((i) => i.fieldRow)).map((f) => f.getText()).find((s) => /^\d+$/.test(s) && s !== '0' && s !== '1'))
+// The value's field, its block brought into view first: on a phone the
+// starter runs on below the program's half of the screen.
+async function valueField(page, text) {
+  await page.evaluate((text) => {
+    const ws = window.openCodeBot.workspace.workspace
+    const block = ws.getAllBlocks(false).find((b) => b.inputList.some((i) => i.fieldRow.some((f) => f.getText() === text)))
+    if (block) ws.centerOnBlock(block.id)
+  }, text)
+  return page.locator('.blocklyEditableField', { hasText: new RegExp(`^${text}$`) }).first()
+}
 
 // A phone: Android Chrome on a Pixel 7.
 {
   console.log('Pixel 7')
   const { context, page, native } = await open(devices['Pixel 7'])
-  const field = page.locator('.blocklyEditableField', { hasText: /^50$/ }).first()
+  const field = await valueField(page, '50')
   await field.tap()
   await page.waitForSelector('dialog.value-prompt[open]', { timeout: 5000 }).catch(() => {})
   const at = await box(page)
@@ -107,7 +118,7 @@ const value = (page) => page.evaluate(() => window.openCodeBot.workspace.workspa
     await page.waitForFunction(() => !document.querySelector('dialog.value-prompt'), null, { timeout: 3000 }).catch(() => {})
     check((await value(page)) === '75', `Enter sets the value (${await value(page)})`)
     await page.evaluate(() => window.keyboard(0))
-    await page.locator('.blocklyEditableField', { hasText: /^75$/ }).first().tap()
+    await (await valueField(page, '75')).tap()
     await page.waitForSelector('dialog.value-prompt[open]', { timeout: 5000 })
     await page.fill('dialog.value-prompt input', '20')
     await page.click('dialog.value-prompt button[value=cancel]')
@@ -128,7 +139,7 @@ const value = (page) => page.evaluate(() => window.openCodeBot.workspace.workspa
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   }
-  const field = page.locator('.blocklyEditableField', { hasText: /^50$/ }).first()
+  const field = await valueField(page, '50')
   await field.tap()
   await page.waitForSelector('dialog.value-prompt[open]', { timeout: 5000 })
   const cancel = await page.locator('dialog.value-prompt button[value=cancel]').boundingBox()
@@ -157,7 +168,7 @@ const value = (page) => page.evaluate(() => window.openCodeBot.workspace.workspa
 {
   console.log('Chromebook 1366x768')
   const { context, page, native } = await open({ viewport: { width: 1366, height: 768 } })
-  await page.locator('.blocklyEditableField', { hasText: /^50$/ }).first().click()
+  await (await valueField(page, '50')).click()
   await page.waitForTimeout(500)
   check(!(await page.$('dialog.value-prompt')) && native.length === 0 && !!(await page.$('.blocklyHtmlInput')), 'a click edits the value in place, no prompt')
   // a prompt Blockly still asks with there is its own
