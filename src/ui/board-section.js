@@ -48,6 +48,7 @@ export class BoardSection {
     this.el.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.form) {
         e.stopPropagation()
+        this._focusNext = { act: 'rename', name: this.form.name }
         this.form = null
         this.render()
       }
@@ -80,33 +81,48 @@ export class BoardSection {
       this._lastBoard = board
       this.entries = null
       this.form = null
-      if (board && this.open) return this.refresh()
-    } else if (this.open && board && (was === State.RUNNING || was === State.LOADING) && this.device.state === State.READY) {
-      // A program ended: it may have written or removed files.
-      return this.refresh()
     }
+    // Read when the board comes to its prompt: connected, or a program ended
+    // (it may have written or removed files). After the event, so what the
+    // device does as it gets there (CodeBot's park) goes first.
+    if (this.open && board && was !== State.READY && this.device.state === State.READY) setTimeout(() => this.refresh())
     this.render()
   }
 
-  /** Read the board's listing again, and show it. */
+  /** Read the board's listing again, and show it. A listing for a board no longer there is not shown. */
   async refresh() {
-    if (!this._board || this._running || this.reading) return this.render()
+    if (!this._board || this.device.state !== State.READY) return this.render()
+    if (this.reading) {
+      this._again = true
+      return
+    }
+    const board = this._board
     this.reading = true
     this.render()
     const listed = await this.device.listFiles().catch(() => null)
     this.reading = false
-    this.failed = !listed
-    if (listed) {
-      this.entries = listed
-      this.listed(listed.filter((e) => !e.dir).map((e) => e.name))
-    }
+    if (board === this._board) {
+      this.failed = !listed
+      if (listed) {
+        this.entries = listed
+        this.listed(listed.filter((e) => !e.dir).map((e) => e.name))
+      }
+    } else this._again = true
     this.render()
+    if (this._again) {
+      this._again = false
+      if (this.open) await this.refresh()
+    }
   }
 
   render() {
     const board = this._board
     this.el.hidden = !board
     if (!board) return
+    // The button with the focus is drawn anew: the focus goes back to it, or its row, or the fold.
+    const had = this.el.contains(document.activeElement) && document.activeElement.closest('[data-act]')
+    const focus = this._focusNext ?? (had && { act: had.dataset.act, name: had.closest('li')?.querySelector('[data-name]')?.dataset.name })
+    this._focusNext = null
     const name = this.device.target?.name || t('device.generic')
     const title = this.device.simulating ? t('boardFiles.simTitle', { device: name }) : t('boardFiles.title', { device: name })
     let body = ''
@@ -123,10 +139,20 @@ export class BoardSection {
         <button type="button" class="files-folder files-board-toggle" data-act="toggle" aria-expanded="${this.open}">
           <span aria-hidden="true">${this.open ? '▾' : '▸'}</span> ${esc(title)}
         </button>
-        ${this.open ? `<button type="button" class="btn-icon" data-act="refresh" title="${attr(t('boardFiles.refresh'))}" aria-label="${attr(t('boardFiles.refresh'))}"${this._running || this.reading ? ' disabled' : ''}>🔄</button>` : ''}
+        ${this.open ? `<button type="button" class="btn-icon" data-act="refresh" title="${attr(t('boardFiles.refresh'))}" aria-label="${attr(t('boardFiles.refresh'))}"${this._running || this.reading ? ' aria-disabled="true"' : ''}>🔄</button>` : ''}
       </div>
       <div class="files-board-body"${this.open ? '' : ' hidden'}>${body}</div>`
     if (this.form) this._placeForm()
+    else if (focus) this._focus(focus)
+  }
+
+  _focus({ act, name }) {
+    const row = name && [...this.el.querySelectorAll('[data-name]')].find((b) => b.dataset.name === name)?.closest('li')
+    const target =
+      (row ? row.querySelector(`[data-act="${act}"]`) ?? row.querySelector('[data-name]') : this.el.querySelector(`.files-head [data-act="${act}"]`)) ??
+      this.el.querySelector('[data-act="toggle"]')
+    if (target?.disabled) this.el.querySelector('[data-act="toggle"]')?.focus()
+    else target?.focus()
   }
 
   _list() {
@@ -163,11 +189,13 @@ export class BoardSection {
     const name = e.target.closest('li')?.querySelector('[data-name]')?.dataset.name
     if (act === 'toggle') {
       this.open = !this.open
-      if (this.open && !this.entries) return this.refresh()
+      // Unfolded, it reads the board again: what was read before may be old.
+      if (this.open) return this.refresh()
       return this.render()
     }
     if (act === 'refresh') return this.refresh()
     if (act === 'cancel') {
+      this._focusNext = { act: 'rename', name: this.form?.name }
       this.form = null
       return this.render()
     }
@@ -229,7 +257,9 @@ export class BoardSection {
       el.querySelector('.files-error').textContent = t(problem, { name: taken ?? to })
       return
     }
-    if (await this.device.renameFile(f.name, to)) this.renamed(f.name, to)
+    const done = await this.device.renameFile(f.name, to)
+    if (done) this.renamed(f.name, to)
+    this._focusNext = { act: 'rename', name: done ? to : f.name }
     this.form = null
     await this.refresh()
   }

@@ -485,7 +485,9 @@ export class DeviceManager extends EventTarget {
 
   /** Raw bytes from the terminal go straight through to the board. */
   sendRaw(data) {
-    if (!this.isConnected) return
+    // While the board's files are being read or changed its prompt is the
+    // app's: typing then would land in the app's Python, so it is dropped.
+    if (!this.isConnected || this._muted) return
     if (typeof data === 'string' && data.includes(CTRL_C)) {
       this.repl.cancelPending()
       this.busy = false
@@ -499,6 +501,8 @@ export class DeviceManager extends EventTarget {
       this._notice('warn', t('usb.notConnectedTitle'), t('usb.notConnectedDetail'))
       return false
     }
+    // A listing of the board's files just begun (a program ended): Run waits for it.
+    await this._filesDone()
     if (this.busy) return false
 
     this.busy = true
@@ -585,6 +589,7 @@ export class DeviceManager extends EventTarget {
 
   /** Write a file to the board without running it. */
   async writeFile(name, contents) {
+    await this._filesDone()
     if (!this.isConnected || this.busy) return false
     this.busy = true
     this.repl.resume()
@@ -635,8 +640,26 @@ export class DeviceManager extends EventTarget {
    * it answers; null when the board is not free (not connected, busy,
    * running a program) or the job failed, which `failTitle` then says.
    */
-  async _withFiles(job, failTitle) {
-    if (!this.isConnected || this.busy || this.state === State.RUNNING) return null
+  _withFiles(job, failTitle) {
+    // One at a time, each after the last.
+    const turn = (this._filesJob ?? Promise.resolve()).then(() => this._filesTurn(job, failTitle))
+    const mine = (this._filesJob = turn.catch(() => null))
+    mine.then(() => {
+      if (this._filesJob === mine) this._filesJob = null
+    })
+    return turn
+  }
+
+  /** Until no job on the board's files is waiting or under way. */
+  async _filesDone() {
+    while (this._filesJob) await this._filesJob
+  }
+
+  async _filesTurn(job, failTitle) {
+    // A park still out (a program just stopped) has the prompt: it goes first.
+    for (let i = 0; this._parking && i < 40; i++) await new Promise((r) => setTimeout(r, 50))
+    // Only at the prompt: not while connecting (a board booting), sending or running.
+    if (!this.isConnected || this.busy || this.state !== State.READY) return null
     this.busy = true
     this._muted = true
     this.repl.resume()
@@ -685,6 +708,7 @@ export class DeviceManager extends EventTarget {
   /** Stop whatever the board is doing and get back to a prompt. */
   async stop({ quiet = false } = {}) {
     if (!this.isConnected) return false
+    await this._filesDone()
     // A program still being sent to the raw REPL: stop sending it first, or
     // the rest would arrive at the prompt Stop leaves the board at.
     if (this._raw) this._raw.cancelled = true

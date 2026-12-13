@@ -27,8 +27,11 @@ const MATCH_TAIL = 4096
  * 2 KB a reply, well inside MATCH_TAIL, which a whole reply must fit in.
  */
 const READ_PIECE = 1536
-/** Entries listed a reply at a time, for the same reason. */
-const LIST_PAGE = 32
+/**
+ * Entries listed a reply at a time, for the same reason: a name's hex can be
+ * 510 characters (a FAT name is up to 255), so even six of the longest fit.
+ */
+const LIST_PAGE = 6
 
 export class ReplTimeout extends Error {
   constructor(what) {
@@ -154,9 +157,14 @@ export class Repl {
     await this.send(CTRL_A, { expect: /raw REPL[^\n]*\n>/, timeout: 3000 })
   }
 
-  /** Back to the friendly prompt, once it is there (never throws). */
+  /**
+   * Back to the friendly prompt, once it is there (never throws). Sent even
+   * after a cancel (cancelPending): a board must never be left in raw mode.
+   */
   async exitRaw() {
-    await this.send(CTRL_B, { expect: />>> /, timeout: 3000 }).catch(() => {})
+    const back = this.waitFor(/>>> /, 3000).catch(() => {})
+    await this.link.send(CTRL_B).catch(() => {})
+    await back
   }
 
   /**
@@ -172,7 +180,9 @@ export class Repl {
     const ok = reply.indexOf('OK')
     const error = reply.slice(mid + 1, end)
     if (error.trim()) throw new Error(replErrorText(error))
-    return reply.slice(ok < 0 || ok > mid ? 0 : ok + 2, mid)
+    // A reply longer than MATCH_TAIL lost its start: never read a part as the whole.
+    if (ok < 0 || ok > mid) throw new Error('The board said more than it could be read.')
+    return reply.slice(ok + 2, mid)
   }
 
   /**

@@ -99,7 +99,7 @@ const renameTo = async (name) => {
   return page.evaluate(() => document.querySelector('.files-board .files-error')?.textContent ?? '')
 }
 check(/already has a file named helpers\.py/.test(await renameTo('Helpers.py')), 'a name already on the board in other capitals is refused, naming the file there')
-check(/letters, digits and _/.test(await renameTo('my-helpers.py')), 'a Python name a program could not import is refused, saying why')
+check(/letters, numbers and _/.test(await renameTo('my-helpers.py')), 'a Python name a program could not import is refused, saying why')
 check(/needs for itself/.test(await renameTo('boot.py')), "the board's own names are refused")
 await renameTo('runs.txt')
 check(await shown(['main.py', 'helpers.py', 'runs.txt']), `a good name renames it on the drive (${await names()})`)
@@ -149,7 +149,25 @@ await page.waitForFunction(() => window.openCodeBot.device.state === 'running')
 await page.waitForTimeout(300)
 check(await page.isVisible('text=Stop the program to see the board\'s files.'), 'while a program runs, it says to stop it to see the files')
 check(await page.evaluate(() => window.openCodeBot.device.listFiles().then((l) => l === null)), 'and the simulator lists nothing then')
-await page.evaluate(() => window.openCodeBot.device.stop())
+
+// Run again while it runs, helpers.py changed: the new run has the new helpers.py.
+await page.evaluate(async ([main, helpers]) => {
+  const app = window.openCodeBot
+  await app.stores.browser.write('proj/helpers.py', helpers.replace('hi from helpers', 'hi again'))
+  app.pythonEditor.value = main
+}, [MAIN, HELPERS])
+await runNow()
+await ended()
+check(/hi again/.test(await page.evaluate(() => window.__out)), `Run while a program still runs: the new run imports the changed helpers.py, not the old (${JSON.stringify((await page.evaluate(() => window.__out)).slice(-120))})`)
+await page.evaluate(() => window.openCodeBot.stores.browser.write('proj/helpers.py', 'def hi():\n    print("hi from helpers")\n'))
+
+// A file past the drive's room is not kept; the rest stay.
+await page.evaluate(() => {
+  window.openCodeBot.pythonEditor.value = 'from codex import *\nf = open("huge.txt", "w")\nfor i in range(1200):\n    f.write("x" * 1000)\nf.close()\nprint("done")\n'
+})
+await runNow()
+await ended()
+check(await shown(['main.py', 'helpers.py', 'log.txt']), `a file that would fill the simulated drive is not kept, and the others stay (${await names()})`)
 
 console.log('On a MicroPython board (loopback)')
 await page.close()

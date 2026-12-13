@@ -338,6 +338,8 @@ export class Engine {
     this._typing = ''            // the line being typed
     try {
       this.mp = await this._newVM()
+      // What the drive held as this run began: _keepDrive keeps what the program changed of it.
+      this._put = { ...this.userFiles }
       this._enterRealm()
       this.mp.FS.writeFile('/main.py', source)
       this.mp.runPython(`import random\nrandom.seed(${(seed ?? 0) >>> 0})\ndel random`)
@@ -374,40 +376,54 @@ export class Engine {
   }
 
   // The files a program left at the top of its drive stay there, as on a
-  // board: what it wrote is kept, and what it removed goes. main.py is the
-  // program's own (sim-device.js keeps it), and folders are the board's.
+  // board: what it wrote or changed is kept, and what it removed goes.
+  // Only its own changes, against what the drive held as it began: a file
+  // the page saved meanwhile (Run copying a companion while this program
+  // still ran) stays as the page saved it. main.py is the program's own
+  // (sim-device.js keeps it), and folders are the board's. A file that
+  // would take the drive past DRIVE_CAP keeps the copy it had, if any.
   _keepDrive() {
     const fs = this.mp?.FS
-    if (!fs) return
+    const put = this._put
+    this._put = null
+    if (!fs || !put) return
     let names
     try {
       names = fs.readdir('/')
     } catch {
       return
     }
-    const kept = {}
-    let room = DRIVE_CAP
-    for (const name of names.sort()) {
+    const now = {}
+    for (const name of names) {
       if (name === '.' || name === '..' || name === 'main.py') continue
       try {
-        if (!fs.isFile(fs.stat('/' + name).mode)) continue
-        const bytes = fs.readFile('/' + name)
-        if (bytes.length > room) continue
-        room -= bytes.length
-        const was = this.userFiles[name]
-        // Unchanged text stays text: what Run copied is compared as it was sent.
-        kept[name] = typeof was === 'string' && sameBytes(new TextEncoder().encode(was), bytes) ? was : bytes
+        if (fs.isFile(fs.stat('/' + name).mode)) now[name] = fs.readFile('/' + name)
       } catch {
-        // gone as it was read: not kept
+        // gone as it was read
       }
     }
-    this.userFiles = kept
+    const files = this.userFiles
+    const untouched = (name) => files[name] === put[name]
+    // Removed by the program, and not saved again by the page since.
+    for (const name of Object.keys(put)) if (!(name in now) && untouched(name)) delete files[name]
+    let used = 0
+    for (const v of Object.values(files)) used += sizeOf(v)
+    for (const name of Object.keys(now).sort()) {
+      if (name in files && !untouched(name)) continue
+      const bytes = now[name]
+      const was = files[name]
+      if (was != null && sameBytes(typeof was === 'string' ? new TextEncoder().encode(was) : was, bytes)) continue
+      const grown = used - (was == null ? 0 : sizeOf(was)) + bytes.length
+      if (grown > DRIVE_CAP) continue
+      files[name] = bytes
+      used = grown
+    }
   }
 
   // The student's files on the drive: [{ name, size }], by name.
   driveFiles() {
     return Object.entries(this.userFiles)
-      .map(([name, v]) => ({ name, size: typeof v === 'string' ? new TextEncoder().encode(v).length : v.length }))
+      .map(([name, v]) => ({ name, size: sizeOf(v) }))
       .sort((a, b) => (a.name < b.name ? -1 : 1))
   }
 
@@ -563,7 +579,6 @@ export class Engine {
   }
 }
 
-// The globals MicroPython's web port keeps its JS proxies in.
 // The name a drive file has, matched without regard to capitals (a board's drive is FAT), or null.
 function driveKey(files, name) {
   if (name in files) return name
@@ -571,12 +586,15 @@ function driveKey(files, name) {
   return Object.keys(files).find((k) => k.toLowerCase() === low) ?? null
 }
 
+const sizeOf = (v) => (typeof v === 'string' ? new TextEncoder().encode(v).length : v.length)
+
 function sameBytes(a, b) {
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
   return true
 }
 
+// The globals MicroPython's web port keeps its JS proxies in.
 const REALM = ['Module', 'proxy_js_ref', 'proxy_js_ref_next', 'proxy_js_ref_map', 'proxy_js_map',
   'proxy_js_existing', 'pyProxyFinalizationRegistry']
 
