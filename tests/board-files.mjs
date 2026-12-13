@@ -76,7 +76,8 @@ await page.evaluate(async ([main, helpers]) => {
 await page.waitForFunction(() => window.openCodeBot.openFile?.path === 'proj/main.py')
 
 await page.click('#btn-files')
-check(await page.isVisible('.files-board-toggle'), 'the Files panel has an On the board section while the simulator is on')
+// The panel draws its sections a moment after it opens.
+check(await page.waitForSelector('.files-board-toggle', { state: 'visible', timeout: 10000 }).then(() => true, () => false), 'the Files panel has an On the board section while the simulator is on')
 check((await page.textContent('.files-board-toggle')).includes('On the board: simulated CodeX'), 'named for the simulated board')
 check(await page.evaluate(() => document.querySelector('.files-board-body').hidden), 'folded until the student opens it')
 await page.click('.files-board-toggle')
