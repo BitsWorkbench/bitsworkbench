@@ -283,6 +283,14 @@ console.log('The packs that come with the app')
     check(`${entry.file} says its licence`, /CC BY-NC 4\.0/.test(pack.licence || ''))
     const answered = pack.missions.flatMap((m) => m.flow.filter((o) => 'solution' in o).map((o) => o.id))
     check(`${entry.file} carries no answer key (solution)`, answered.length === 0, answered.slice(0, 5).join(', '))
+    // A CodeBot program runs again whenever the robot is switched on or plugged in (it is
+    // saved as main.py), so a starter program that drives waits for a button press first.
+    const drivesAtOnce = pack.missions.flatMap((m) => m.flow.filter((o) => {
+      const code = o.code || ''
+      const moves = code.search(/motors\.(enable\(True\)|run\()/)
+      return moves >= 0 && !/buttons\.(was|is)_pressed\(/.test(code.slice(0, moves))
+    }).map((o) => o.id))
+    check(`${entry.file}'s starter programs that drive wait for a button first`, drivesAtOnce.length === 0, drivesAtOnce.join(', '))
     check(`${entry.file} is named in the folder's LICENSE`, readFileSync(new URL('LICENSE', dir), 'utf8').includes(entry.file))
     const own = pack.assets?.[pack.avatar]?.split(',')[1]
     let copied = null
