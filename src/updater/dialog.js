@@ -133,81 +133,81 @@ export async function openUpdater({ boardId, firmware = null, link = null }) {
   }
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
   const p = (text) => `<p>${esc(text)}</p>`
-  const close = { label: t('update.close'), close: true, id: 'close' }
+  const close = { label: t('firmware.close'), close: true, id: 'close' }
 
   const intro = () => {
     screen = 'intro'
     const newer = monthYear(entry.date)
     const older = isOlder(firmware, entry)
     const lines = []
-    if (store.get(UNFINISHED) === boardId) lines.push(t('update.unfinished', words))
-    else if (firmware?.date && older !== null) lines.push(t('update.fromTo', { ...words, have: monthYear(firmware.date), newer }))
-    else lines.push(t('update.puts', { ...words, newer }))
-    if (older === false) lines.push(t('update.already', words))
-    lines.push(t('update.filesStay'))
-    render(t('update.title', words), lines.map(p).join(''), [
-      { label: t('update.cancel'), close: true, id: 'cancel' },
-      { label: t('update.getReady'), primary: true, id: 'next', on: ready },
+    if (store.get(UNFINISHED) === boardId) lines.push(t('firmware.unfinished', words))
+    else if (firmware?.date && older !== null) lines.push(t('firmware.fromTo', { ...words, have: monthYear(firmware.date), newer }))
+    else lines.push(t('firmware.puts', { ...words, newer }))
+    if (older === false) lines.push(t('firmware.already', words))
+    lines.push(t('firmware.filesStay'))
+    render(t('firmware.title', words), lines.map(p).join(''), [
+      { label: t('firmware.cancel'), close: true, id: 'cancel' },
+      { label: t('firmware.getReady'), primary: true, id: 'next', on: ready },
     ])
   }
 
   const steps = () => {
     const list = board.powerSwitch
-      ? [t('update.step.switch'), t('update.step.plug'), t('update.step.hold', words), t('update.step.press', words), t('update.step.release', words)]
-      : [t('update.step.plug'), t('update.step.hold', words), t('update.step.press', words), t('update.step.release', words)]
+      ? [t('firmware.step.switch'), t('firmware.step.plug'), t('firmware.step.hold', words), t('firmware.step.press', words), t('firmware.step.release', words)]
+      : [t('firmware.step.plug'), t('firmware.step.hold', words), t('firmware.step.press', words), t('firmware.step.release', words)]
     return `<ol class="updater-steps">${list.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>`
   }
 
   const ready = () => {
     screen = 'ready'
-    render(t('update.readyTitle', words), steps() + p(t('update.dark')) + p(t('update.listName', { ...words, listed: board.listed })), [
-      { label: t('update.back'), id: 'back', on: intro },
-      { label: t('update.connect'), primary: true, id: 'connect', on: connect },
+    render(t('firmware.readyTitle', words), steps() + p(t('firmware.dark')) + p(t('firmware.listName', { ...words, listed: board.listed })), [
+      { label: t('firmware.back'), id: 'back', on: intro },
+      { label: t('firmware.connect'), primary: true, id: 'connect', on: connect },
     ])
   }
 
   const nothing = () => {
     screen = 'nothing'
-    const items = [t('update.none.mode', words), t('update.none.cable'), t('update.none.tabs'), t('update.none.school', { ids: '303A:0002, 303A:1001' })]
-    render(t('update.none.title'), `<ul>${items.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`, [
-      { label: t('update.back'), id: 'back', on: ready },
-      { label: t('update.connect'), primary: true, id: 'connect', on: connect },
+    const items = [t('firmware.none.mode', words), t('firmware.none.cable'), t('firmware.none.tabs'), t('firmware.none.school', { ids: '303A:0002, 303A:1001' })]
+    render(t('firmware.none.title'), `<ul>${items.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`, [
+      { label: t('firmware.back'), id: 'back', on: ready },
+      { label: t('firmware.connect'), primary: true, id: 'connect', on: connect },
     ])
   }
 
   const startedNormally = () => {
     screen = 'normal'
-    render(t('update.normal.title', words), p(t('update.normal', words)), [close, { label: t('update.tryAgain'), primary: true, id: 'again', on: ready }])
+    render(t('firmware.normal.title', words), p(t('firmware.normal', words)), [close, { label: t('firmware.tryAgain'), primary: true, id: 'again', on: ready }])
   }
 
   const stopped = (code, other) => {
     screen = 'stopped'
     const key = {
-      'no-sync': 'update.stop.noSync',
-      busy: 'update.stop.busy',
-      'wrong-board': other === 'codebot-or-codex' ? 'update.stop.wrongChip' : 'update.stop.wrongBoard',
-      'old-layout': 'update.stop.oldLayout',
-      'factory-app': 'update.stop.factory',
-      'unknown-board': 'update.stop.unknown',
-      'bad-image': 'update.stop.download',
-      fetch: 'update.stop.download',
-      hash: 'update.stop.download',
-      read: 'update.stop.read',
-      gone: 'update.stop.gone',
-      write: 'update.stop.gone',
-      mismatch: 'update.stop.mismatch',
-    }[code] ?? 'update.stop.gone'
+      'no-sync': 'firmware.stop.noSync',
+      busy: 'firmware.stop.busy',
+      'wrong-board': other === 'codebot-or-codex' ? 'firmware.stop.wrongChip' : 'firmware.stop.wrongBoard',
+      'old-layout': 'firmware.stop.oldLayout',
+      'factory-app': 'firmware.stop.factory',
+      'unknown-board': 'firmware.stop.unknown',
+      'bad-image': 'firmware.stop.download',
+      fetch: 'firmware.stop.download',
+      hash: 'firmware.stop.download',
+      read: 'firmware.stop.read',
+      gone: 'firmware.stop.gone',
+      write: 'firmware.stop.gone',
+      mismatch: 'firmware.stop.mismatch',
+    }[code] ?? 'firmware.stop.gone'
     const again = !['old-layout', 'factory-app', 'unknown-board', 'wrong-board'].includes(code)
     const text = t(key, { ...words, other: other && other !== 'codebot-or-codex' ? name(other) : '' })
-    render(t('update.stop.title', words), p(text) + p(t('update.support', { email: SUPPORT })), again ? [close, { label: t('update.tryAgain'), primary: true, id: 'again', on: ready }] : [close])
+    render(t('firmware.stop.title', words), p(text) + p(t('firmware.support', { email: SUPPORT })), again ? [close, { label: t('firmware.tryAgain'), primary: true, id: 'again', on: ready }] : [close])
     dialog.querySelector('.modal-body').dataset.stop = code
   }
 
   const working = (step, fraction = 0) => {
-    const label = step === 'writing' ? t('update.writing', { percent: Math.round(fraction * 100) }) : step === 'connecting' ? t('update.connecting', words) : t('update.checking', words)
+    const label = step === 'writing' ? t('firmware.writing', { percent: Math.round(fraction * 100) }) : step === 'connecting' ? t('firmware.connecting', words) : t('firmware.checking', words)
     screen = 'working'
     if (!dialog.querySelector('.updater-progress')) {
-      render(t('update.workingTitle', words), `<p class="updater-step" role="status"></p><progress class="updater-progress" max="100" value="0"></progress>${p(t('update.keep'))}`, [])
+      render(t('firmware.workingTitle', words), `<p class="updater-step" role="status"></p><progress class="updater-progress" max="100" value="0"></progress>${p(t('firmware.keep'))}`, [])
     }
     dialog.querySelector('.updater-step').textContent = label
     dialog.querySelector('.updater-progress').value = Math.round(fraction * 100)
@@ -216,11 +216,11 @@ export async function openUpdater({ boardId, firmware = null, link = null }) {
   const done = () => {
     screen = 'done'
     updatedThisSession++
-    const lines = [t('update.done', words)]
-    lines.push(boardId === 'codeair' ? t('update.done.codeair') : t('update.done.press', words))
-    if (board.powerSwitch) lines.push(t('update.done.switch'))
-    lines.push(t('update.count', { count: updatedThisSession }))
-    render(t('update.doneTitle', words), lines.map(p).join(''), [close, { label: t('update.nextBoard', words), primary: true, id: 'next-board', on: ready }])
+    const lines = [t('firmware.done', words)]
+    lines.push(boardId === 'codeair' ? t('firmware.done.codeair') : t('firmware.done.press', words))
+    if (board.powerSwitch) lines.push(t('firmware.done.switch'))
+    lines.push(t('firmware.count', { count: updatedThisSession }))
+    render(t('firmware.doneTitle', words), lines.map(p).join(''), [close, { label: t('firmware.nextBoard', words), primary: true, id: 'next-board', on: ready }])
   }
 
   async function connect() {

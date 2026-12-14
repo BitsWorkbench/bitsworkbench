@@ -126,7 +126,7 @@ await press('connect')
 check(await waitTitle(/up to date/) && /2 boards updated so far/.test(await body()), 'Next CodeX goes again, and counts it')
 await press('close')
 check(!(await page.evaluate(() => document.getElementById('updater').open)), 'Close closes it')
-check(await page.evaluate(() => window.openCodeBot.device.board?.link?.paused === false), 'and the board link reconnects by itself again')
+check(await page.waitForFunction(() => window.openCodeBot.device.board?.link?.paused === false, null, { timeout: 5000 }).then(() => true, () => false), 'and the board link reconnects by itself again')
 
 console.log('A CodeBot: its power switch')
 await visit('flasher=loopback&board=codebot')
