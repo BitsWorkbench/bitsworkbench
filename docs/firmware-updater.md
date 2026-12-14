@@ -67,6 +67,14 @@ firmware is available" under the menu item. A CodeAIR image must update the
 flight controller as the drone starts, since the
 updater leaves the drive, and the factory `main.py` on it, alone.
 
+A CodeAIR image also carries the flight controller's firmware (the STM32 build
+the drone writes at startup), which is GPLv3. Its source is public at
+[firialabs/codeair-flight-firmware](https://github.com/firialabs/codeair-flight-firmware),
+one tag per release (`CodeAIR-1.1.1` is in the Dec 9, 2026 image). An image goes
+in the list only once the release it carries is tagged there; that repository's
+README shows how to build a release and compare it with an image, which matches
+apart from the commit id in its version stamp.
+
 ## Writing, and the loopback board
 
 `src/updater/flasher.js` wraps Espressif's
