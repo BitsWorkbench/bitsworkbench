@@ -72,7 +72,8 @@ the drone writes at startup), which is GPLv3. Its source is public at
 [firialabs/codeair-flight-firmware](https://github.com/firialabs/codeair-flight-firmware),
 one tag per release (`CodeAIR-1.1.1` is in the Dec 9, 2026 image). An image goes
 in the list only once the release it carries is tagged there; that repository's
-README shows how to build a release and check it against an image, byte for byte.
+README shows how to build a release and compare it with an image, which matches
+apart from the commit id in its version stamp.
 
 ## Writing, and the loopback board
 

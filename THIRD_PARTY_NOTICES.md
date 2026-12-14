@@ -270,16 +270,19 @@ POSSIBILITY OF SUCH DAMAGE.
   Bitcraze's originals are at <https://github.com/bitcraze/crazyflie-lib-python>.
 <!-- /flight -->
 
-## In a CodeAIR firmware image the updater serves
+## In a CodeAIR firmware image, when the updater lists one
 
 ### CodeAIR's flight firmware
 
-- **Files:** inside each CodeAIR image in `public/firmware/`, the flight controller's
-  firmware, which the drone writes to its STM32 chip as it starts.
+- **Files:** when the updater lists a CodeAIR image (`public/firmware/firmware.json`), that
+  image carries the flight controller's firmware, which the drone writes to its STM32 chip
+  as it starts.
 - **Copyright:** Bitcraze AB (crazyflie-firmware), with Firia Labs' changes for CodeAIR.
-- **Licence:** GNU General Public License, version 3. The MIT licence does not cover it.
+- **Licence:** GNU General Public License, version 3. The MIT licence does not cover it. It
+  includes parts under their own licences, among them Zephyr's NVS library (Apache-2.0),
+  FreeRTOS, CMSIS and ST's drivers, each named in the source repository.
 - **Source:** <https://github.com/firialabs/codeair-flight-firmware>, tagged per release
-  (`CodeAIR-1.1.1`, `CodeAIR-1.1`), with how to build each and check it against an image.
+  (`CodeAIR-1.1.1`, `CodeAIR-1.1`), with how to build each and compare it with an image.
 
 ## Bundled into the built site from npm
 
