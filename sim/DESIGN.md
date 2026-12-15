@@ -353,8 +353,10 @@ height. A CodeBot drives over a ledge up to 1 cm; past a higher one, once its ce
 and the motors' as corners) is a rigid body in the plane of its heading, under real gravity,
 meeting the floor and every ledge's edge and face through stiff damped springs with
 friction, its tyres driven by the motors where they touch. It lands nose first, bounces a
-little and drives on once it is down on its wheels and skid; from high enough, or slowly off
-a tall ledge, it can end on its back, and stays there. Sideways it does not tip (a
+little and drives on once it is down on its wheels and skid. From high enough, or slowly
+off a tall ledge, it can end on its back, where its tyres (proud of its top) may still scoot
+it along; caught with its tyres clear of the floor (high-centred on its gearboxes, whose back
+ends stand about 44 mm up, over a ledge about that high), it stays until the room changes. Sideways it does not tip (a
 simplification). Falling, its accelerometer reads near zero. Its line sensors read a drop as
 black, as a real sensor gets no light back. CodeAIR's heights (its setpoints, its state estimate) are from where it took off, and
 its rangers and ground effect from whatever is under it. Line courses are laid where each

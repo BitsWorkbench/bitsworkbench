@@ -228,6 +228,8 @@ export class CodeBot {
   // The floor it is on: the height of its wheels, and so what it can bump
   // into (whatever reaches above a climbable step and below its top).
   setLevel(z) {
+    // the room changed under it while it lay still off an edge: it may move again
+    if (this.tumble) { this.tumble.settled = false; this.tumble.quiet = 0 }
     this.z = z
     this.boxes = this.env.obstaclesIn(z + this.p.step, z + this.p.height)
   }
@@ -389,7 +391,9 @@ export class CodeBot {
   // A step off an edge: the body falls and lands (tumble.js), the motors
   // still turning the wheels (against their gears' friction) and the tyres
   // driving where they touch the floor, and it drives on once it is down on
-  // its wheels and skid. Lying on its nose or its back, it stays there.
+  // its wheels and skid. On its back its tyres, standing proud of its top,
+  // may still touch the floor and scoot it along; caught on its nose or a
+  // ledge with its tyres clear, it stays there until the room changes.
   fall(dt) {
     const p = this.p, t = this.tumble
     for (let i = 0; i < 2; i++) {

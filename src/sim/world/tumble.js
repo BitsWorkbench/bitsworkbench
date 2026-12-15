@@ -25,9 +25,9 @@ const PITCH_INERTIA = 8e-4          // kg m^2 about the centre: a 0.4 kg box 145
 const STIFF = 4e4                   // N/m, each
 const DAMP = 120                    // N s/m, each: a drop bounces a little
 const SLIP = 200                    // N s/m: friction's grip, up to its share of the load
-// Lying still off its wheels (on its back, its side or its nose) this long,
-// it stays there: it no longer moves.
-const SETTLE_TIME = 0.3
+// Lying quite still with its tyres off the floor (on its nose, or caught on
+// a ledge) this long, it stays there until the room changes under it.
+const SETTLE_TIME = 0.3, SETTLE_SPEED = 0.001, SETTLE_TURN = 0.02
 const BODY_FRICTION = 0.35          // the board and plastic on the floor
 const SUBSTEPS = 4
 // Down again: not bouncing or turning, this long, on its wheels and skid.
@@ -55,8 +55,9 @@ function outline() {
     box(-17, CB3_BODY.skid[0], -9.95 - 5.7, -1.8),     // the battery holder, back to its rounded front edge (the skid)
     box(-84.5, -24, -22.7, -2.7),                      // the gearboxes and motors
   ]
-  const parts = [...boxes, ring(tyre, 16), ring(skid, 8)].map((q) => hull(q))
-  OUTLINE = { tyre, skid, corners: boxes.flat(), parts, tyrePart: boxes.length, points: parts.flat() }
+  // the boxes as polygons, for the ledges; the circles are met exactly
+  const parts = boxes.map((q) => hull(q))
+  OUTLINE = { tyre, skid, corners: boxes.flat(), parts, points: [...parts.flat(), ...ring(tyre, 16), ...ring(skid, 8)] }
   return OUTLINE
 }
 
@@ -120,7 +121,7 @@ export class Tumble {
     const h = dt / SUBSTEPS
     this.near = this.nearby()
     const ledges = this.ledges()
-    const { tyre, skid, corners, points, tyrePart } = outline()
+    const { tyre, skid, corners, points } = outline()
     let onTyre = false, onSkid = false
     for (let k = 0; k < SUBSTEPS; k++) {
       let fa = 0, fu = -this.m * this.g, tq = 0, wheelTurn = 0
@@ -167,12 +168,15 @@ export class Tumble {
       // a ledge's edge into the body: out through the nearest side
       for (const e of ledges) {
         const hit = this.into(e)
-        if (!hit) continue
-        if (hit.part !== tyrePart) push(hit.r, hit.n, hit.depth, BODY_FRICTION)
-        else {
-          onTyre = true
-          const ax = this.turn([tyre[0], tyre[1]])
-          push(hit.r, hit.n, hit.depth, this.grip, [hit.r[0] - ax[0], hit.r[1] - ax[1]])
+        if (hit) push(hit.r, hit.n, hit.depth, BODY_FRICTION)
+        // on a tyre or the skid: out from its centre
+        for (const [circle, mu, isTyre] of [[tyre, this.grip, true], [skid, BODY_FRICTION, false]]) {
+          const c = this.turn(circle)
+          const r = [e[0] - this.p[0], e[1] - this.p[1]]
+          const da = c[0] - r[0], du = c[1] - r[1], d = Math.sqrt(da * da + du * du)
+          if (d >= circle[2] || d < 1e-9) continue
+          if (isTyre) onTyre = true
+          push(r, [da / d, du / d], circle[2] - d, mu, isTyre ? [-da, -du] : null)
         }
       }
       // the floor's push on the tyres turns the wheels back
@@ -190,7 +194,9 @@ export class Tumble {
     const still = Math.abs(this.vel[1]) < STILL_SPEED && Math.abs(this.spin) < STILL_TURN
     this.still = still ? this.still + dt : 0
     // off its wheels and not moving at all: there it stays
-    if (!onTyre && this.still >= SETTLE_TIME && Math.abs(this.vel[0]) < STILL_SPEED) this.settled = true
+    const quiet = Math.abs(this.vel[0]) < SETTLE_SPEED && Math.abs(this.vel[1]) < SETTLE_SPEED && Math.abs(this.spin) < SETTLE_TURN
+    this.quiet = quiet && !onTyre ? (this.quiet ?? 0) + dt : 0
+    if (this.quiet >= SETTLE_TIME) this.settled = true
     return this.still >= STILL_TIME && onTyre && onSkid
   }
 
@@ -236,9 +242,9 @@ export class Tumble {
     return out
   }
 
-  // A ledge's edge (a point) inside one of the body's parts: where, from
-  // the centre, how deep, which way the body is pushed off it (the outward
-  // normal of that part's nearest side, reversed), and which part; or null.
+  // A ledge's edge (a point) inside one of the body's boxes: where, from
+  // the centre, how deep, and which way the body is pushed off it (the
+  // outward normal of that box's nearest side, reversed); or null.
   into([ea, eu]) {
     const [ns, c] = sincos(this.angle), s = -ns
     const da = ea - this.p[0], du = eu - this.p[1]
@@ -258,12 +264,12 @@ export class Tumble {
         if (depth < 0) { near = null; break }
         if (!near || depth < near.depth) near = { depth, na, nu }
       }
-      if (near && (!best || near.depth > best.depth)) best = { ...near, part: k }
+      if (near && (!best || near.depth > best.depth)) best = near
     }
     if (!best) return null
     const [ss, cc] = sincos(this.angle)
     const n = [-(best.na * cc - best.nu * ss), -(best.na * ss + best.nu * cc)]
-    return { r: [da, du], n, depth: best.depth, part: best.part }
+    return { r: [da, du], n, depth: best.depth }
   }
 }
 
