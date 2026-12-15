@@ -36,9 +36,16 @@ const SUBSTEPS = 4
 const PIN_DEPTH = 0.004
 const PIN_NEAR = 0.003
 const PIN_TIME = 0.2
-// The deepest a contact's spring pushes from (m): what starts deeper (laid
-// overlapping) comes apart gently.
-const MAX_DEPTH = 0.005
+// For its first YOUNG_TIME (s) awake after it is laid, a contact deeper than
+// MAX_DEPTH (m) pushes a prop off no faster than SEP_SPEED (m/s): props laid
+// overlapping come apart gently.
+const YOUNG_TIME = 0.5
+const MAX_DEPTH = 0.0005
+const SEP_SPEED = 0.3
+// Each contact's spring is as stiff as for at least this mass (kg), and
+// at most STIFF_RATIO times the mass it holds.
+const STIFF_MASS = 0.1
+const STIFF_RATIO = 100
 // A balloon's skin (kg): what the air it displaces never lifts.
 const BALLOON_SKIN = 0.002
 // Asleep after this long this still; woken by air faster than WAKE_AIR.
@@ -75,8 +82,28 @@ export class Movers {
     for (const b of this.bodies) {
       const o = was.get(b.spec.id)
       if (!o || o.spec.key !== b.spec.key) continue
-      for (const f of ['p', 'v', 'w', 'q', 'R', 'asleep', 'stillFor']) b[f] = o[f]
+      for (const f of ['p', 'v', 'w', 'q', 'R']) b[f] = o[f]
+      // awake, to settle on whatever is under it now
+      b.wakeUp()
       b.bound()
+    }
+    this.setObstacles()
+  }
+
+  // Laid where another is (a ball on a box that moves): each on the top of
+  // those under its place, the bigger ones first.
+  stack() {
+    const area = (b) => (b.box.max[0] - b.box.min[0]) * (b.box.max[1] - b.box.min[1])
+    const order = [...this.bodies].sort((a, b) => area(b) - area(a))
+    const laid = []
+    for (const b of order) {
+      const { x, y } = b.spec.place
+      let top = b.spec.place.z
+      for (const u of laid) {
+        if (x >= u.box.min[0] && x <= u.box.max[0] && y >= u.box.min[1] && y <= u.box.max[1] && u.box.max[2] > top) top = u.box.max[2]
+      }
+      if (top > b.spec.place.z) { b.spec.place.z = top; b.reset() }
+      laid.push(b)
     }
     this.setObstacles()
   }
@@ -130,6 +157,7 @@ export class Movers {
       for (const b of awake) b.integrate(h)
     }
     for (const b of awake) {
+      if (b.young > 0) b.young -= dt
       b.pin(dt)
       b.updateObstacle()
       b.settle(dt)
@@ -200,6 +228,7 @@ class Body {
     this.stillFor = 0
     this.near = []
     this.pushed = 0
+    this.young = YOUNG_TIME
     this.pinnedFor = 0
     this.obstacle.pinned = false
     this.bound()
@@ -336,17 +365,22 @@ class Body {
   // its rolling resistance.
   contact(P, n, depth, other, vo, r = 0, body = null) {
     const s = this.spec
-    if (depth > MAX_DEPTH) depth = MAX_DEPTH
     const mu = Math.min(10, s.friction * other.friction)
     const e = s.restitution * other.restitution
     const m = body ? (this.m * body.m) / (this.m + body.m) : this.m
-    const k = m * W * W
-    const c = 2 * damping(e) * m * W
+    // stiff as if it held at least STIFF_MASS (a heavy box on a tennis ball
+    // presses it a couple of millimetres, not a centimetre), never so stiff
+    // a substep cannot follow it
+    const M = Math.min(Math.max(m, STIFF_MASS), STIFF_RATIO * m)
+    const k = M * W * W
+    const c = 2 * damping(e) * W * Math.sqrt(M * m)
     const va = this.velocityAt(P)
     const vb = body ? body.velocityAt(P) : vo ?? ZERO
     const rel = [va[0] - vb[0], va[1] - vb[1], va[2] - vb[2]]
     const vn = dot(rel, n)
-    const fn = k * depth - c * vn
+    let fn = k * depth - c * vn
+    // just laid, overlapping: no faster apart than SEP_SPEED
+    if (depth > MAX_DEPTH && (this.young > 0 || (body && body.young > 0))) fn = Math.min(fn, (m * (SEP_SPEED - vn)) / this.lastH)
     if (fn <= 0) return
     const vt = [rel[0] - vn * n[0], rel[1] - vn * n[1], rel[2] - vn * n[2]]
     const st = Math.sqrt(dot(vt, vt))

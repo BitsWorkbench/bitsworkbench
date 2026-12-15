@@ -85,6 +85,7 @@ export function layProps(env, props = [], assets = {}) {
     // each on whatever still prop it was put on (a ball on a box), never inside it
     for (const s of moving) s.place.z = Math.max(s.place.z, topUnder(obstacles, s.place.x, s.place.y))
     env.movers = new Movers(env, moving, [...env.roomObstacles, ...obstacles])
+    env.movers.stack()
     // laid again with the world running: what was not changed stays where it got to
     if (before) env.movers.keep(before)
     env.setProps([...obstacles, ...env.movers.obstacles()])

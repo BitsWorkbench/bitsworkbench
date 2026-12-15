@@ -1329,11 +1329,35 @@ await test('a ball put on a box rests on its top; props laid overlapping come ap
   const air = hovering(0, 0.5, 0.6)
   for (let t = 0; t < 2000; t++) { on.env.movers.step(0.001, [air]); fastest = Math.max(fastest, Math.sqrt(ball.v[0] ** 2 + ball.v[1] ** 2 + ball.v[2] ** 2)) }
   assert.ok(fastest < 2, `moved at up to ${fastest} m/s`)
-  const both = moverRoom([{ tile: 'box', x: 0, y: 0.5, set: { immovable: false, size: [0.1, 0.1, 0.1] } }, { tile: 'ball', x: 0, y: 0.5 }])
+  // on a box that moves too, and it stays on top
+  const both = moverRoom([{ tile: 'box', x: 0, y: 0.5, set: { immovable: false, size: [0.3, 0.3, 0.3] } }, { tile: 'ball', x: 0, y: 0.5 }])
+  const [box2, ball2] = both.env.movers.bodies
+  assert.ok(ball2.p[2] > 0.32, `the ball's middle ${ball2.p[2]} m up`)
   both.env.movers.bodies.forEach((b) => b.wakeUp())
+  for (let t = 0; t < 2000; t++) both.env.movers.step(0.001, [])
+  assert.ok(ball2.p[2] > 0.32 && box2.p[2] > 0.14, `ball at ${ball2.p[2]} m, box at ${box2.p[2]} m`)
+  // laid overlapping, two come apart gently
+  const two = moverRoom([{ tile: 'ball', x: 0, y: 0.5 }, { tile: 'ball', x: 0.06, y: 0.5 }])
+  two.env.movers.bodies.forEach((b) => b.wakeUp())
   fastest = 0
-  for (let t = 0; t < 2000; t++) { both.env.movers.step(0.001, []); for (const b of both.env.movers.bodies) fastest = Math.max(fastest, Math.sqrt(b.v[0] ** 2 + b.v[1] ** 2 + b.v[2] ** 2)) }
-  assert.ok(fastest < 2.5, `came apart at up to ${fastest} m/s`)
+  for (let t = 0; t < 2000; t++) { two.env.movers.step(0.001, []); for (const b of two.env.movers.bodies) fastest = Math.max(fastest, Math.sqrt(b.v[0] ** 2 + b.v[1] ** 2 + b.v[2] ** 2)) }
+  assert.ok(fastest < 1, `came apart at up to ${fastest} m/s`)
+})
+
+await test('a heavy box set on a tennis ball rests on it; a prop whose support is taken away falls', async () => {
+  const { env } = moverRoom([{ tile: 'ball', x: 0, y: 0.5 }, { tile: 'box', x: 0, y: 0.5, set: { immovable: false, mass: 2, size: [0.1, 0.1, 0.1] } }])
+  const [ball, box] = env.movers.bodies
+  // the box (bigger) is laid first, the ball on it: put the ball under it instead
+  ball.spec.place.z = 0; ball.reset(); box.spec.place.z = 0.066; box.reset()
+  env.movers.bodies.forEach((b) => b.wakeUp())
+  for (let t = 0; t < 1000; t++) env.movers.step(0.001, [])
+  assert.ok(ball.p[2] > 0.03, `the ball pressed to ${ball.p[2]} m`)
+  const props = [{ ...newProp('box', 0, 0.5, 0, 'x'), immovable: true, size: [0.3, 0.3, 0.3] }, newProp('ball', 0, 0.5, 0, 'b')]
+  const room = new Environment({ id: 'props', floor: null, obstacles: [], spawns: [{ x: 0, y: 0, heading: Math.PI / 2 }] })
+  layProps(room, props, { models: MODELS })
+  layProps(room, [props[1]], { models: MODELS })
+  for (let t = 0; t < 1500; t++) room.movers.step(0.001, [])
+  assert.ok(room.movers.bodies[0].p[2] < 0.04, `left at ${room.movers.bodies[0].p[2]} m`)
 })
 
 await test('pinned against a wall, a prop holds a CodeBot steadily: no shuffling, no more thumps', async () => {
