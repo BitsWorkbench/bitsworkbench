@@ -38,6 +38,23 @@ export function sincos(a) {
   }
 }
 
+// The angle of (x, y) from the x axis, in (-PI, PI], to about 1e-12: halved
+// twice (tan(a/2) = t / (1 + sqrt(1 + t^2))) to under tan(PI/16), then its series.
+export function atan2(y, x) {
+  if (x === 0 && y === 0) return 0
+  const ax = Math.abs(x), ay = Math.abs(y)
+  let t = ay <= ax ? ay / ax : ax / ay
+  t = t / (1 + Math.sqrt(1 + t * t))
+  t = t / (1 + Math.sqrt(1 + t * t))
+  const t2 = t * t
+  let a = 0
+  for (let k = 12; k >= 0; k--) a = 1 / (2 * k + 1) - t2 * a
+  a = 4 * t * a
+  if (ay > ax) a = HALF_PI - a
+  if (x < 0) a = Math.PI - a
+  return y < 0 ? -a : a
+}
+
 export const sin = (a) => sincos(a)[0]
 export const cos = (a) => sincos(a)[1]
 

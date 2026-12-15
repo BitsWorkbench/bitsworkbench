@@ -5,9 +5,10 @@
 // A purpose-built model, not a physics engine: each behaviour is a named
 // parameter below. Pose is the midpoint of the drive axle; heading points
 // forward; the body frame has +x forward and +y to the robot's left.
-import { sincos, wrapAngle, clamp } from './fmath.js'
+import { sincos, wrapAngle, clamp, atan2 } from './fmath.js'
 import { Environment } from './environment.js'
 import { Hits } from './hits.js'
+import { Tumble } from './tumble.js'
 
 // Where things are on the CB3, from its 3D model (BotBody.glb, WheelAssy.glb),
 // in mm in the model's frame: z forward, y up, the origin on the board's top
@@ -210,6 +211,8 @@ export class CodeBot {
     this.blocked = false
     this.wall = 0                                  // 1: pressed against something ahead; -1: behind
     this.slipping = [false, false]                 // each wheel spinning over the floor
+    this.tumble = null                             // off an edge: its fall (tumble.js), until it is down again
+    this.fallAccel = undefined                     // meanwhile, what the accelerometer feels upward, m/s^2
     this.slide = [0, 0]                            // and how fast its rim slides over it, m/s
     this.hits = new Hits()                         // knocks, for their sound
     this.accelBody = [0, 0]                      // filtered body-frame acceleration, m/s^2
@@ -225,6 +228,8 @@ export class CodeBot {
   // The floor it is on: the height of its wheels, and so what it can bump
   // into (whatever reaches above a climbable step and below its top).
   setLevel(z) {
+    // the room changed under it while it lay still off an edge: it may move again
+    if (this.tumble) { this.tumble.settled = false; this.tumble.quiet = 0 }
     this.z = z
     this.boxes = this.env.obstaclesIn(z + this.p.step, z + this.p.height)
   }
@@ -252,6 +257,9 @@ export class CodeBot {
     }
     // What the battery delivers sags with the current drawn (next step's).
     this.volts = p.nominalVolts - p.batteryOhms * Math.max(0, batteryAmps)
+
+    // Off an edge: it falls and lands (tumble.js) until it is down on its wheels again.
+    if (this.tumble) return this.fall(dt)
 
     let v = this.v, om = this.omega
     // Still against it? (It may have turned away.) A couple of millimetres on
@@ -352,23 +360,20 @@ export class CodeBot {
     this.x = x; this.y = y; this.heading = heading
     this.v = v; this.omega = om
 
-    // Off the edge of a stage: once the body's centre is over the drop it
-    // falls, and lands on its wheels. (A real one would tumble; this one
-    // carries on, a simplification.) Onto a step it can climb, it climbs.
+    // Down a slope (a ramp's), a step at a time: it rolls on down. Off an
+    // edge, once its centre of mass is over the drop, it tips over and
+    // falls (tumble.js). Onto a step it can climb, it climbs.
     const ground = this.env.supportAt(x + p.bodyCenter * c2, y + p.bodyCenter * s2, this.z, p.step)
-    // Down a slope (a ramp's), a step at a time: it rolls on down.
     if (ground < this.z && ground >= this.z - p.step) this.setLevel(ground)
     else if (ground < this.z) {
-      // It tips off forward (or back, reversing), and lands clear of the ledge.
-      this.hits.add('thump', Math.sqrt(2 * p.gravity * (this.z - ground)))
-      this.setLevel(ground)
-      const dir = v >= 0 ? 1 : -1
-      for (let d = 0; d <= 2 * p.bodyRadius; d += 0.005) {
-        const lx = this.x + dir * d * c2, ly = this.y + dir * d * s2
-        if (!Environment.pushOut(lx + p.bodyCenter * c2, ly + p.bodyCenter * s2, p.bodyRadius, this.boxes).hit) {
-          this.x = lx; this.y = ly
-          break
-        }
+      const a = p.skidAhead * p.skidLoad
+      if (this.env.supportAt(x + a * c2, y + a * s2, this.z, p.step) < this.z - p.step) {
+        // nose up as the floor it leaves rises toward the edge (a ramp's top)
+        const d = v >= 0 ? 0.05 : -0.05
+        const from = this.env.supportAt(x - d * c2, y - d * s2, this.z + 0.04)
+        const slope = atan2(this.z - from, Math.abs(d)) * Math.sign(d)
+        this.tumble = new Tumble(this.env, { x, y, z: this.z, heading, v, slope, comAhead: a, mass: p.mass, gravity: p.gravity, grip: p.tyreGrip })
+        this.omega = 0
       }
     } else if (ground > this.z) this.setLevel(ground)
     this.wheelAngle[0] += this.wheel[0] * dt
@@ -381,6 +386,63 @@ export class CodeBot {
     const f = dt / 0.01
     this.accelBody[0] += (ax - this.accelBody[0]) * f
     this.accelBody[1] += (ay - this.accelBody[1]) * f
+  }
+
+  // A step off an edge: the body falls and lands (tumble.js), the motors
+  // still turning the wheels (against their gears' friction) and the tyres
+  // driving where they touch the floor, and it drives on once it is down on
+  // its wheels and skid. On its back its tyres, standing proud of its top,
+  // may still touch the floor and scoot it along; caught on its nose or a
+  // ledge with its tyres clear, it stays there until the room changes.
+  fall(dt) {
+    const p = this.p, t = this.tumble
+    for (let i = 0; i < 2; i++) {
+      const stop = (this.drive.gearFriction * dt) / p.wheelInertia
+      this.wheel[i] = Math.abs(this.wheel[i]) <= stop ? 0 : this.wheel[i] - Math.sign(this.wheel[i]) * stop
+    }
+    // the two wheels as one, in the plane it falls in
+    const wheels = { speed: (this.wheel[0] + this.wheel[1]) / 2, inertia: 2 * p.wheelInertia }
+    const before = [...t.vel]
+    const rests = t.step(dt, wheels)
+    const dw = wheels.speed - (this.wheel[0] + this.wheel[1]) / 2
+    for (let i = 0; i < 2; i++) {
+      this.wheel[i] += dw
+      this.wheelAngle[i] += this.wheel[i] * dt
+    }
+    const o = t.origin
+    this.x = t.ox + o.ahead * t.c
+    this.y = t.oy + o.ahead * t.s
+    this.z = o.up
+    this.v = t.vel[0]
+    this.slipping = [false, false]
+    // what the accelerometer feels, turned with the body: nothing in free
+    // fall, the landing's jolt, and gravity the other way up on its back
+    const fa = (t.vel[0] - before[0]) / dt, fu = (t.vel[1] - before[1]) / dt + p.gravity
+    const [sa, ca] = sincos(t.angle)
+    this.accelBody[0] = fa * ca + fu * sa
+    this.accelBody[1] = 0
+    this.fallAccel = -fa * sa + fu * ca
+    if (t.landed > 0.3) {
+      this.hits.add('thump', t.landed)
+      t.landed = 0
+    }
+    if (rests) {
+      this.tumble = null
+      this.fallAccel = undefined
+      const [s0, c0] = sincos(this.heading)
+      this.setLevel(this.env.supportAt(this.x + p.bodyCenter * c0, this.y + p.bodyCenter * s0, this.z + p.step, p.step))
+      // clear of what it fell from
+      const [s, c] = sincos(this.heading)
+      for (let d = 0; d <= 2 * p.bodyRadius; d += 0.005) {
+        for (const dir of [1, -1]) {
+          const lx = this.x + dir * d * c, ly = this.y + dir * d * s
+          if (!Environment.pushOut(lx + p.bodyCenter * c, ly + p.bodyCenter * s, p.bodyRadius, this.boxes).hit) {
+            this.x = lx; this.y = ly
+            return
+          }
+        }
+      }
+    }
   }
 
   // A body-frame point (forward, left) in the world.
@@ -470,7 +532,10 @@ export class CodeBot {
     const g = p.accelPerG / p.gravity
     const [fwd, left] = this.accelBody
     const n = () => p.accelNoise * this.rng.normal()
-    return [Math.round(-left * g + n()), Math.round(fwd * g + n()), Math.round(p.accelPerG + n())]
+    const up = this.fallAccel ?? p.gravity
+    // the chip's range: +-2 g, a landing's jolt clipped there
+    const read = (a) => clamp(Math.round(a * g + n()), -32768, 32767)
+    return [read(-left), read(fwd), read(up)]
   }
 
   press(n, down) {
@@ -495,7 +560,8 @@ export class CodeBot {
   snapshot() {
     return {
       id: this.id, kind: this.kind,
-      x: this.x, y: this.y, z: this.z, heading: this.heading, pitch: this.slope(),
+      x: this.x, y: this.y, z: this.z, heading: this.heading, pitch: this.tumble ? this.tumble.angle : this.slope(),
+      falling: !!this.tumble,
       wheelAngle: [this.wheelAngle[0], this.wheelAngle[1]],
       leds: { ...this.leds }, tone: this.tone, enabled: this.enabled, blocked: this.blocked,
       buttons: [...this.buttons],

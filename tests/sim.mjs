@@ -996,11 +996,16 @@ if (ROOM_IDS.includes('auditorium')) {
     }
     assert.ok(edge && edge.z === stage, 'its middle line sensor never saw the edge from the stage')
     assert.ok(onStage < 3800, `on the stage it read ${onStage}, as over the edge`)
-    assert.ok(bot.z < 0.01, `fell to ${bot.z} m`)
-    // and on the floor it bumps into the stage it fell from
-    bot.setPower(0, -60); bot.setPower(1, -60)
-    world.advance(3e6)
-    assert.ok(bot.z < 0.01 && bot.blocked, `backing up: at ${bot.z} m, blocked ${bot.blocked}`)
+    // a fall of a meter takes a moment; it lands on the floor, on its
+    // wheels or (as a real one can, from that high) on its back
+    for (let i = 0; i < 60 && bot.tumble && !bot.tumble.settled; i++) world.advance(5e4)
+    assert.ok(bot.z < 0.1 && (!bot.tumble || bot.tumble.settled), `fell to ${bot.z} m, falling still: ${!!bot.tumble}`)
+    // on its wheels, it bumps into the stage it fell from
+    if (!bot.tumble) {
+      bot.setPower(0, -60); bot.setPower(1, -60)
+      world.advance(3e6)
+      assert.ok(bot.z < 0.01 && bot.blocked, `backing up: at ${bot.z} m, blocked ${bot.blocked}`)
+    }
   })
 
   await flightTest('auditorium: CodeAIR takes off from the stage, holds its height above it, and lands back on it', async () => {
@@ -1056,6 +1061,77 @@ await test('a ramp is climbed from its low end, nose up, and stops a CodeBot fro
   side.bot.enable(true); side.bot.setPower(0, 80); side.bot.setPower(1, 80)
   side.world.advance(4e6)
   assert.ok(side.bot.blocked && side.bot.z < 0.01, `from the side: at ${side.bot.y}, z ${side.bot.z}`)
+})
+
+await test('a ramp\'s low end stands over the flat props, so a mat stops at its foot', async () => {
+  const { RAMP_TOE } = await import('../src/sim/world/props.js')
+  const { flatLift, FLAT_LAYERS } = await import('../src/sim/view/over-floor.js')
+  // the top flat layer and a course's tape on it (1 mm)
+  assert.ok(RAMP_TOE > flatLift(FLAT_LAYERS) + 0.001 && RAMP_TOE < CB3.step, `toe ${RAMP_TOE} m`)
+  const { world } = propRoom([{ tile: 'ramp', x: 0, y: 0.5 }])
+  const ramp = world.env.propObstacles.find((o) => o.ramp)
+  assert.equal(ramp.min[2], RAMP_TOE)
+})
+
+await test('driven off a ledge as high as itself, a CodeBot tips over it, falls, lands and drives on', async () => {
+  const env = Environment.empty(4)
+  const H = 0.07
+  env.setProps([{ name: 'ledge', min: [-1, -0.5, 0], max: [0, 0.5, H] }])
+  const world = new World(env)
+  const bot = world.add(createDevice('codebot', env, world.rng.fork(), { x: -0.3, y: 0, z: H, heading: 0 }))
+  bot.enable(true); bot.setPower(0, 50); bot.setPower(1, 50)
+  let off = null, down = null, light = Infinity, nose = 0, thumps = 0
+  for (let i = 0; i < 4000 && !(down && !bot.tumble); i++) {
+    world.advance(1000)
+    const s = bot.snapshot()
+    thumps += s.hits.filter((h) => h.kind === 'thump').length
+    if (bot.tumble && off === null) off = world.timeUs
+    if (off === null) continue
+    light = Math.min(light, bot.accelRead()[2] / CB3.accelPerG)
+    nose = Math.min(nose, s.pitch)
+    if (down === null && s.z < 0.005 && Math.abs(s.pitch) < 0.2) down = world.timeUs
+  }
+  // over the edge once its centre of mass is (about a centimetre ahead of its axle)
+  assert.ok(off !== null, 'never went over')
+  assert.ok(nose < -0.3, `nose down at most ${nose} rad`)
+  assert.ok(light < 0.3, `weighed ${light} g at the least, falling`)
+  assert.ok(thumps > 0, 'landed without a sound')
+  const t = (down - off) / 1e6
+  assert.ok(t > 0.12 && t < 1.5, `down on its wheels ${t} s after going over`)
+  assert.ok(!bot.tumble && bot.z < 0.005, `resting at ${bot.z} m`)
+  const x = bot.x
+  world.advance(5e5)
+  assert.ok(bot.x > x + 0.05, `drove on from ${x} to ${bot.x}`)
+})
+
+await test('off a low step, 12 to 25 mm, a CodeBot comes down onto its wheels and drives on at once', async () => {
+  for (const [H, power] of [[0.012, 30], [0.015, 30], [0.02, 30], [0.025, 40]]) {
+    const env = Environment.empty(4)
+    env.setProps([{ name: 'step', min: [-1, -0.5, 0], max: [0, 0.5, H] }])
+    const world = new World(env)
+    const bot = world.add(createDevice('codebot', env, world.rng.fork(), { x: -0.2, y: 0, z: H, heading: 0 }))
+    bot.enable(true); bot.setPower(0, power); bot.setPower(1, power)
+    let off = null, tumbled = 0
+    for (let i = 0; i < 3000; i++) {
+      world.advance(1000)
+      if (bot.tumble) { tumbled++; off ??= world.timeUs }
+    }
+    assert.ok(off !== null && tumbled < 600, `${H * 1000} mm at ${power}: falling ${tumbled} ms`)
+    assert.ok(!bot.tumble && bot.z < 0.002 && bot.x > 0.08, `${H * 1000} mm at ${power}: at ${bot.x} m, ${bot.z} m up`)
+  }
+})
+
+await test('the world\'s arc tangent, from exact operations, agrees with Math.atan2 to 1e-12 all round', async () => {
+  const { atan2 } = await import('../src/sim/world/fmath.js')
+  for (let i = 0; i < 720; i++) {
+    const a = (i / 720) * 2 * Math.PI - Math.PI + 1e-3
+    for (const r of [1e-3, 1, 50]) {
+      const y = r * Math.sin(a), x = r * Math.cos(a)
+      assert.ok(Math.abs(atan2(y, x) - Math.atan2(y, x)) < 1e-12, `at ${a}`)
+    }
+  }
+  assert.equal(atan2(0, -1), Math.PI)
+  assert.equal(atan2(0, 0), 0)
 })
 
 await test('a CodeAIR over a ramp, above its slope there, is not pulled down onto it', async () => {

@@ -975,6 +975,10 @@ function quat([w, x, y, z]) {
   return new THREE.Quaternion(x, y, z, w)
 }
 
+function wrapPi(d) {
+  return d > Math.PI ? d - 2 * Math.PI : d < -Math.PI ? d + 2 * Math.PI : d
+}
+
 function lerpSnap(a, b, f) {
   let dh = b.heading - a.heading
   if (dh > Math.PI) dh -= 2 * Math.PI
@@ -982,7 +986,9 @@ function lerpSnap(a, b, f) {
   const L = (k) => (b[k] === undefined || a[k] === undefined ? b[k] : a[k] + (b[k] - a[k]) * f)
   return {
     ...b,
-    x: L('x'), y: L('y'), z: L('z'), above: L('above'), roll: L('roll'), pitch: L('pitch'), propAngle: L('propAngle'),
+    x: L('x'), y: L('y'), z: L('z'), above: L('above'), roll: L('roll'), propAngle: L('propAngle'),
+    // a CodeBot tumbling over and over: its pitch the short way round
+    pitch: b.pitch === undefined || a.pitch === undefined ? b.pitch : a.pitch + wrapPi(b.pitch - a.pitch) * f,
     heading: a.heading + dh * f,
     wheelAngle: b.wheelAngle && a.wheelAngle ? b.wheelAngle.map((w, i) => a.wheelAngle[i] + (w - a.wheelAngle[i]) * f) : b.wheelAngle,
   }

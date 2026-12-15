@@ -347,10 +347,18 @@ pixel writes do); an image from the top left corner at the largest whole scale t
 boxes and upright cylinders (table legs, pillars), each meeting a device only in its band of
 heights, so a CodeBot drives under a table a CodeAIR hits. The top of any obstacle is also a
 floor (`supportAt`): the auditorium's stage is a box 0.97 m high. CodeBot and CodeAIR carry a
-height. A CodeBot drives over a ledge up to 1 cm; past a higher one, once its body's centre is
-over the drop, it falls and lands on its wheels clear of the ledge (a real one would tumble:
-a simplification), and its line sensors read a drop as black, as a real sensor gets no light
-back. CodeAIR's heights (its setpoints, its state estimate) are from where it took off, and
+height. A CodeBot drives over a ledge up to 1 cm; past a higher one, once its centre of mass
+(about a centimeter ahead of its axle) is over the drop, it tips over the edge and falls
+(`world/tumble.js`): its outline from the side (tyres and skid as circles, the board's ends
+and the motors' as corners) is a rigid body in the plane of its heading, under real gravity,
+meeting the floor and every ledge's edge and face through stiff damped springs with
+friction, its tyres driven by the motors where they touch. It lands nose first, bounces a
+little and drives on once it is down on its wheels and skid. From high enough, or slowly
+off a tall ledge, it can end on its back, where its tyres (proud of its top) may still scoot
+it along; caught with its tyres clear of the floor (high-centred on its gearboxes, whose back
+ends stand about 44 mm up, over a ledge about that high), it stays until the room changes. Sideways it does not tip (a
+simplification). Falling, its accelerometer reads near zero. Its line sensors read a drop as
+black, as a real sensor gets no light back. CodeAIR's heights (its setpoints, its state estimate) are from where it took off, and
 its rangers and ground effect from whatever is under it. Line courses are laid where each
 room has clear floor (its `courseAt`, on the stage in the auditorium).
 
@@ -360,7 +368,9 @@ kept in the browser and in saved layouts, and laid by the worker into the same i
 box, wall, model part or standing card is an oriented box (`ob`: its centre, half sizes and
 turn, with its axis-aligned bounds for the quick tests), a cylinder or pole an upright
 cylinder, a ball stacked cylinders, and a ramp an oriented box whose top rises along it
-(`ramp`), climbed from its low end and a wall from its sides and back. A hoop is twenty thin
+(`ramp`), climbed from its low end and a wall from its sides and back. A ramp's low end is a
+6 mm toe (`RAMP_TOE`), over the flat props' top layer (`view/over-floor.js`), so a mat at
+its foot stops there instead of showing up its slope. A hoop is twenty thin
 pieces round its ring (`thin`: a CodeAIR is turned back by them, never set on top), so its
 middle is open. Every prop's obstacles carry a reflectance from its color (`refl`), which
 scales the proximity sensors' range (a dark box is seen nearer than a pale one) and is what
@@ -371,7 +381,8 @@ sensors, and CodeAIR's rangers meet cards as rectangles (`rayCard`), as they mee
 hand-held ranger card. The first line course starts a CodeBot on it, the first flat helipad a
 CodeAIR. The view's handles (`view/prop-handles.js`) move, turn and size the picked prop; the
 models are built from Firia Labs' simulator's GLBs by `sim/tools/build-props.mjs`, with
-their impostors from its `Impostor*` nodes.
+their impostors from its `Impostor*` nodes (a `COG` marker cube is left out), and the tennis
+ball's felt fully rough with a soft sheen.
 
 If pushable props ever need real 3D physics, `rapier3d-deterministic` is the fallback: it
 documents bit-exact cross-platform results in wasm.

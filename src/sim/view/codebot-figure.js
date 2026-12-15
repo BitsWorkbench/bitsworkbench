@@ -139,9 +139,13 @@ export class CodeBotFigure {
     shadow.position.set(0.045, SHADOW_Y, 0)
     shadow.userData.realism = 'shadows'   // drawn at the levels that have them (realism.js)
     this.root.add(shadow)
+    this.shadow = shadow
   }
 
   update(s) {
+    // falling off an edge, its soft shadow (which turns with it) is left out
+    // (shrunk away: realism.js decides whether it is shown at all)
+    this.shadow.scale.setScalar(s.falling ? 0 : 1)
     this.root.position.set(s.x, s.z ?? 0, -s.y)
     // its heading, then nose up on a ramp
     this.root.rotation.set(0, s.heading, s.pitch ?? 0, 'YZX')
