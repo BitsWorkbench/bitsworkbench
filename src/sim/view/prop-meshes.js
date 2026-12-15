@@ -10,11 +10,7 @@ import { HOOP_TUBE, POST_R, FOOT, WALL_D, POLE_D, SUMO_EDGE, hoopShape } from '.
 import { cardMesh } from './card-mesh.js'
 import { courseMesh } from './course-mesh.js'
 import { simAssetUrl } from '../asset-url.js'
-
-// Flat props lie a little over the floor, each a hair over the last, so
-// overlapping ones do not flicker.
-const LIFT = 0.0012
-const LIFT_EACH = 0.0004
+import { flatLift, overFloor } from './over-floor.js'
 
 export class PropMeshes {
   // scene: three's; loader: a GLTFLoader that reads meshopt; assetsBase: sim-assets/'s URL; touch(): draw again
@@ -33,13 +29,16 @@ export class PropMeshes {
   /** Draw these props (as placed), building again only what changed shape. */
   set(list) {
     const seen = new Set()
-    list.forEach((p, i) => {
+    let layer = 0
+    list.forEach((p) => {
       seen.add(p.id)
-      const key = `${p.kind}|${p.size.join(',')}|${p.color ?? ''}|${PROP_KINDS[p.kind]?.floor ? i : ''}|${p.tilt ?? ''}|${p.text ?? ''}|${p.font ?? ''}|${p.textColor ?? ''}|${p.textBg ?? ''}|${p.image ?? ''}`
+      // its place among the flat props, each over the one before (over-floor.js)
+      const flat = isFlat(p) ? layer++ : ''
+      const key = `${p.kind}|${p.size.join(',')}|${p.color ?? ''}|${flat}|${p.tilt ?? ''}|${p.text ?? ''}|${p.font ?? ''}|${p.textColor ?? ''}|${p.textBg ?? ''}|${p.image ?? ''}`
       let item = this.items.get(p.id)
       if (!item || item.key !== key) {
         if (item) dispose(item.group)
-        item = { group: this._build(p, i), key }
+        item = { group: this._build(p, flat || 0), key, layer: flat || 0 }
         item.group.userData.propId = p.id
         this.root.add(item.group)
         this.items.set(p.id, item)
@@ -62,7 +61,7 @@ export class PropMeshes {
     const next = { ...item.prop, ...p }
     if ((p.size && p.size.join(',') !== item.prop.size.join(',')) || (p.tilt !== undefined && p.tilt !== item.prop.tilt)) {
       dispose(item.group)
-      item.group = this._build(next, 0)
+      item.group = this._build(next, item.layer ?? 0)
       item.group.userData.propId = p.id
       item.key = null
       this.root.add(item.group)
@@ -91,10 +90,10 @@ export class PropMeshes {
     this.root.removeFromParent()
   }
 
-  _build(p, order) {
+  _build(p, layer) {
     const g = new THREE.Group()
     const k = PROP_KINDS[p.kind]
-    const lift = LIFT + order * LIFT_EACH
+    const lift = flatLift(layer)
     const paint = (color) => new THREE.MeshStandardMaterial({ color: new THREE.Color(color), roughness: 0.6 })
     const [w, d, h] = p.size
     const mesh = (geo, mat, y = 0) => {
@@ -133,7 +132,7 @@ export class PropMeshes {
       mesh(new THREE.CylinderGeometry(POLE_D / 2, POLE_D / 2, h, 16), paint(p.color), h / 2)
       mesh(new THREE.SphereGeometry(POLE_D, 16, 8), paint('#e8532f'), h)
     } else if (p.kind === 'tape') {
-      const strip = mesh(new THREE.PlaneGeometry(w, TAPE), flat(new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.5 })), lift)
+      const strip = mesh(new THREE.PlaneGeometry(w, TAPE), overFloor(new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.5 })), lift)
       strip.rotation.x = -Math.PI / 2
     } else if (k.card) {
       // face up, then tipped up by its tilt about its own x; its middle at its height
@@ -142,10 +141,10 @@ export class PropMeshes {
       card.position.y = Math.max(h, lift + 0.0015)
       g.add(card)
     } else if (p.kind === 'sumo') {
-      const disc = mesh(new THREE.PlaneGeometry(w, w), flat(new THREE.MeshStandardMaterial({ map: sumoTexture(), transparent: true, roughness: 0.8 })), lift)
+      const disc = mesh(new THREE.PlaneGeometry(w, w), overFloor(new THREE.MeshStandardMaterial({ map: sumoTexture(), transparent: true, roughness: 0.8 })), lift)
       disc.rotation.x = -Math.PI / 2
     } else if (k.picture) {
-      const sheet = mesh(new THREE.PlaneGeometry(w, w), flat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 })), lift)
+      const sheet = mesh(new THREE.PlaneGeometry(w, w), overFloor(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 })), lift)
       sheet.rotation.x = -Math.PI / 2
       this._picture(k.picture).then((tex) => { sheet.material.map = tex; sheet.material.needsUpdate = true; this.touch() }, () => {})
     } else if (k.model) {
@@ -183,11 +182,10 @@ function place(g, p) {
   g.rotation.set(0, p.yaw, 0)
 }
 
-// A flat material drawn over the floor it lies on, not into it.
-function flat(m) {
-  m.polygonOffset = true
-  m.polygonOffsetFactor = -1
-  return m
+// A prop lying on the floor: a line course, a mat, tape, a card lying flat.
+function isFlat(p) {
+  const k = PROP_KINDS[p.kind]
+  return !!k?.floor || (!!k?.card && (p.tilt ?? 0) < 0.05 && p.size[2] < 0.005)
 }
 
 // A prop's picture taken away: its geometry, materials and own textures
