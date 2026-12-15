@@ -14,6 +14,7 @@
 // up, a quarter turn standing), and may have image (a data URL, or
 // 'preset:<name>'), text, font, textColor and textBg.
 import { CARD_FONTS, CARD_PRESETS, MAX_IMAGE } from './cards.js'
+import { BRAND } from '../brand.js'
 
 // The props panel's groups, in its order.
 export const PROP_GROUPS = ['lines', 'air', 'shapes', 'cards', 'things']
@@ -174,5 +175,5 @@ export function readLayout(data) {
 
 // A layout as written to a file or the browser.
 export function writeLayout({ name = '', room = null, board = null, props }) {
-  return { format: LAYOUT_FORMAT, app: 'BitsWorkbench', kind: 'sim-environment', name, room, board, props }
+  return { format: LAYOUT_FORMAT, app: BRAND.name, kind: 'sim-environment', name, room, board, props }
 }

@@ -1065,7 +1065,7 @@ You just told a machine what to do, and it listened. Keep going!`,
   'props.savedAs': 'Saved as {name}.',
   'props.notSaved': 'This browser would not save it. Download a file instead.',
   'props.loaded': '{name} is in the room.',
-  'props.badFile': 'That file is not a BitsWorkbench environment.',
+  'props.badFile': 'That file is not a {app} environment.',
 
   // CodeX's keys in the bar
   'codex.pad': 'Direction pad',

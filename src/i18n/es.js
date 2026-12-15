@@ -1040,7 +1040,7 @@ Le acabas de decir a una máquina qué hacer, y te hizo caso. ¡Sigue así!`,
   'props.savedAs': 'Guardado como {name}.',
   'props.notSaved': 'Este navegador no quiso guardarlo. Descarga un archivo en su lugar.',
   'props.loaded': '{name} está en la sala.',
-  'props.badFile': 'Ese archivo no es un entorno de BitsWorkbench.',
+  'props.badFile': 'Ese archivo no es un entorno de {app}.',
 
   // La cara del CodeX
   'codex.pad': 'Control de dirección',
