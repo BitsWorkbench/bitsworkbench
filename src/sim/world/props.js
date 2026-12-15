@@ -100,8 +100,8 @@ const LAY = {
     const frame = cardFrame({ x: q.wx, y: q.wy, z: q.z + lift, yaw: q.yaw, tilt, w, h, round: cardRound(q) })
     cards.push({ ...frame, refl: reflectanceOf(q.color) })
     if (tilt < 0.05 && lift < 0.005) {
-      // on the floor: the line sensors see its face; a round one with no face
-      // drawn yet, a disc of its color
+      // on the floor: the line sensors see its face; where no face is drawn
+      // (no OffscreenCanvas, as in Node), a round one is a disc of its color
       const face = assets.face?.(q) ?? null
       if (!face && cardRound(q)) env.floor.addDisc(q.wx, q.wy, Math.min(w, h) / 2, reflectanceOf(q.color))
       else env.floor.addTurnedMat(q.wx, q.wy, w / 2, h / 2, q.yaw, reflectanceOf(q.color), face)

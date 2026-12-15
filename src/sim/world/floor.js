@@ -37,7 +37,7 @@ export class Floor {
     return tape
   }
 
-  // Lay a mat turned by `yaw` about its centre (cx, cy), half sizes hx, hy;
+  // Lay a mat turned by `yaw` about its center (cx, cy), half sizes hx, hy;
   // with `picture` ({ width, height, data }: 8-bit reflectance, rows from its
   // far edge, local +y, to its near one) its reflectance is the picture's;
   // where the picture has `alpha` (as data) below half, the floor under it shows.
@@ -118,7 +118,7 @@ export class Floor {
 }
 
 // A picture mat's reflectance at a point in its own frame (nearest pixel,
-// the spot's centre kept on it); null where the picture is clear.
+// the spot's center kept on it); null where the picture is clear.
 function pictureAt(p, o, lx, ly) {
   const u = Math.min(1, Math.max(0, (lx + o.hx) / (2 * o.hx)))
   const v = Math.min(1, Math.max(0, (o.hy - ly) / (2 * o.hy)))

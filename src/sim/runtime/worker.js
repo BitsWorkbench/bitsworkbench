@@ -81,16 +81,20 @@ async function loadEnv(id, base) {
   return new Environment(desc, { ...desc.floor, width: bmp.width, height: bmp.height, data })
 }
 
-// Fetch what the props laid need and do not have yet.
-// A picture preset's picture (cards.js PICTURE_PRESETS), decoded once; null if it will not load.
+// A picture preset's picture (cards.js PICTURE_PRESETS), decoded once; null
+// if it will not load this time, and asked for again the next time.
 const presetImages = new Map()
 function presetImage(file) {
   if (!presetImages.has(file)) {
-    presetImages.set(file, fetch(simAssetUrl(assetsBase, `props/${file}`)).then((r) => r.blob()).then((b) => createImageBitmap(b)).catch(() => null))
+    presetImages.set(file, fetch(simAssetUrl(assetsBase, `props/${file}`))
+      .then((r) => { if (!r.ok) throw new Error(r.status); return r.blob() })
+      .then((b) => createImageBitmap(b))
+      .catch(() => { presetImages.delete(file); return null }))
   }
   return presetImages.get(file)
 }
 
+// Fetch what the props laid need and do not have yet.
 async function loadPropAssets(list) {
   const kinds = list.map((p) => PROP_KINDS[p.kind]).filter(Boolean)
   if (kinds.some((k) => k.model) && !propAssets.models) {
@@ -131,7 +135,8 @@ async function loadPropAssets(list) {
       alpha = new Uint8Array(W * H)
       for (let i = 0; i < alpha.length; i++) alpha[i] = rgba[i * 4 + 3]
     }
-    faces.set(key, { width: W, height: H, data, alpha })
+    // a face drawn without its preset's picture is not kept: the next lay tries again
+    if (!preset || img) faces.set(key, { width: W, height: H, data, alpha })
   }
   for (const key of faces.keys()) if (!keep.has(key)) faces.delete(key)
 }
