@@ -133,10 +133,16 @@ export class App {
       startSim: ({ room, course, camera }) => {
         const sim = this.device.sim
         if (room) sim.setRoom(room)
+        // a mission's course makes the room the mission's; one with none gives the student theirs back
         if (course !== undefined) sim.setCourse(course)
+        else sim.ownRoom()
         if (camera) sim.setCamera(camera.mode, { turn: camera.turn ?? null, height: camera.height ?? null, distance: camera.distance ?? null })
       },
-      onOpen: (open) => this._showLearnOpen(open),
+      onOpen: (open) => {
+        this._showLearnOpen(open)
+        // the pack closed: the student's own props back in the room
+        if (this.learn?.pane.hidden) this.device.sim?.ownRoom?.()
+      },
       simStage: () => document.querySelector('#sim-host .sim-stage'),
     })
     // A class, where this build has a class service to join (classroom/config.js): loaded only then.

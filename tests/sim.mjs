@@ -24,6 +24,8 @@ import { Engine } from '../src/sim/runtime/engine.js'
 import { World } from '../src/sim/world/world.js'
 import { Environment } from '../src/sim/world/environment.js'
 import { createDevice } from '../src/sim/devices.js'
+import { layProps } from '../src/sim/world/props.js'
+import { newProp, readLayout, PROP_KINDS } from '../src/sim/props.js'
 import { pythonFiles, haveFlight, vmLoader, VM_DIR } from '../src/sim/headless.js'
 
 const haveGym = fs.existsSync(new URL('../public/sim-assets/env/gym/world.json', import.meta.url))
@@ -1013,6 +1015,96 @@ if (ROOM_IDS.includes('auditorium')) {
     assert.ok(Math.abs(r.device.z - stage) < 0.01 && !r.device.motors, `ended at ${r.device.z} m, motors ${r.device.motors}`)
   })
 }
+
+console.log('props')
+
+// A room with nothing in it but its props, a CodeBot at the middle facing +y.
+function propRoom(props) {
+  const env = new Environment({ id: 'props', floor: null, obstacles: [], spawns: [{ x: 0, y: 0, heading: Math.PI / 2 }] })
+  layProps(env, props.map((p, i) => newProp(p.tile, p.x, p.y, p.yaw ?? 0, `t${i}`)).map((p, i) => ({ ...p, ...props[i].set })))
+  const world = new World(env)
+  const bot = world.add(createDevice('codebot', env, world.rng.fork(), env.spawns[0]))
+  return { env, world, bot }
+}
+
+await test('a box turned 45 degrees stops a CodeBot at its corner, and its proximity sensors see it', async () => {
+  const { world, bot } = propRoom([{ tile: 'box', x: 0, y: 0.6, yaw: Math.PI / 4 }])
+  const d = bot.proxDistance(0)
+  assert.ok(d > 0.25 && d < 0.5, `saw it at ${d} m`)
+  bot.enable(true); bot.setPower(0, 60); bot.setPower(1, 60)
+  world.advance(5e6)
+  // a 30 cm box turned 45 degrees: its near corner 21 cm short of its middle
+  const front = bot.y + CB3.bodyCenter + CB3.bodyRadius
+  assert.ok(bot.blocked && front > 0.37 && front < 0.41, `body front at ${front}, blocked ${bot.blocked}`)
+})
+
+await test('proximity sees a white box farther than a black one', async () => {
+  const at = (color) => propRoom([{ tile: 'wall', x: 0, y: 0.5, set: { color, size: [0.6, 0, 0.3] } }]).bot.proxDistance(0)
+  const white = at('#f4f1ea'), black = at('#2b2b2b')
+  assert.ok(white > 0 && (black < 0 || black > white * 1.5), `white seen at ${white} m, black at ${black} m`)
+})
+
+await test('a ramp is climbed from its low end, nose up, and stops a CodeBot from its side', async () => {
+  // its low end toward the robot: the ramp rises along its own +x, turned to +y
+  const up = propRoom([{ tile: 'ramp', x: 0, y: 0.5, yaw: Math.PI / 2 }])
+  up.bot.enable(true); up.bot.setPower(0, 80); up.bot.setPower(1, 80)
+  let pitch = 0, top = 0
+  for (let i = 0; i < 40; i++) { up.world.advance(1e5); pitch = Math.max(pitch, up.bot.snapshot().pitch ?? 0); top = Math.max(top, up.bot.z) }
+  assert.ok(top > 0.05 && pitch > 0.1, `climbed to ${top} m, pitched ${pitch}`)
+  const side = propRoom([{ tile: 'ramp', x: 0, y: 0.5, yaw: 0 }])
+  side.bot.enable(true); side.bot.setPower(0, 80); side.bot.setPower(1, 80)
+  side.world.advance(4e6)
+  assert.ok(side.bot.blocked && side.bot.z < 0.01, `from the side: at ${side.bot.y}, z ${side.bot.z}`)
+})
+
+await test('a CodeAIR over a ramp, above its slope there, is not pulled down onto it', async () => {
+  const { world } = propRoom([{ tile: 'ramp', x: 0, y: 0.5, set: { size: [0.6, 0.3, 0.3] } }])
+  const env = world.env
+  const air = world.add(createDevice('codeair', env, world.rng.fork(), { x: -0.25, y: 0.5, heading: 0 }))
+  air.z = 0.15
+  air.collide()
+  assert.ok(Math.abs(air.z - 0.15) < 1e-9, `moved to ${air.z}`)
+})
+
+await test('a card flat on the floor is its color to the line sensors; standing, it stops a CodeBot', async () => {
+  const flat = propRoom([{ tile: 'card', x: 0, y: 0.5, set: { tilt: 0, size: [0.3, 0.2, 0], color: '#1a1a1a' } }])
+  const on = flat.env.floor.reflectance(0, 0.5, 0.01), off = flat.env.floor.reflectance(0, 0.2, 0.01)
+  assert.ok(on < 0.15 && off > on + 0.2, `read ${on} on the card, ${off} beside it`)
+  const stand = propRoom([{ tile: 'card', x: 0, y: 0.5 }])
+  stand.bot.enable(true); stand.bot.setPower(0, 60); stand.bot.setPower(1, 60)
+  stand.world.advance(5e6)
+  assert.ok(stand.bot.blocked && stand.bot.y < 0.5, `ran on to ${stand.bot.y}`)
+})
+
+await flightTest('a CodeAIR flies through a hoop in line with it, and is stopped by one that is not', async () => {
+  // a 60 cm hoop across its path, at 0.9 m; its middle at h
+  const fly = (h) => air(PRE + 'fly.take_off(0.8)\nfly.forward(1.6)\nfly.land()', { props: [{ ...newProp('hoop', 0.05, 0.9, Math.PI / 2), size: [0.6, 0, h] }] })
+  const through = await fly(0.8)
+  assert.ok(through.trace.at(-1).y > 1.3, `ended at y ${through.trace.at(-1).y}`)
+  // the ring's bottom at its height: it meets the tube and goes no farther
+  const blocked = await fly(0.8 + 0.285)
+  assert.ok(blocked.trace.every((s) => s.y < 0.92), `got to y ${Math.max(...blocked.trace.map((s) => s.y))}`)
+})
+
+await test('a CodeAIR starts on the first helipad, a CodeBot on the first line course', async () => {
+  const props = [newProp('box', 1, 1), newProp('helipad', 0.5, -0.4, 0.3), newProp('oval', -1, 0)]
+  const a = await runHeadless({ kind: 'codeair', env: 'empty', seconds: 0.1, source: 'pass', props })
+  assert.ok(Math.abs(a.device.x - 0.5) < 0.01 && Math.abs(a.device.y + 0.4) < 0.01, `CodeAIR at ${a.device.x}, ${a.device.y}`)
+  const b = await runHeadless({ kind: 'codebot', env: 'empty', seconds: 0.1, source: 'pass', props })
+  assert.ok(Math.abs(b.device.x - (-1 - 0.3)) < 0.01 && Math.abs(b.device.y + 0.5) < 0.01, `CodeBot at ${b.device.x}, ${b.device.y}`)
+})
+
+await test('a layout read back is cleaned: unknown kinds dropped, sizes clamped, a course still loads by name', async () => {
+  const list = readLayout({ format: 1, props: [{ kind: 'box', x: 0, y: 0, size: [9, 0.3, 0.3] }, { kind: 'dragon' }, { kind: 'card', image: 'javascript:alert(1)', text: 'x'.repeat(200) }, { kind: 'oval', x: 0, y: 0 }] }).props
+  assert.deepEqual(list.map((p) => p.kind), ['box', 'card', 'oval'])
+  // crafted records are dropped or cleaned, never thrown on
+  const odd = readLayout({ format: 1, props: [{ kind: 'constructor' }, { kind: 'toString' }, { kind: 'box', color: ['#aabbcc'] }, { kind: 'card', textColor: ['#000000'], textBg: {} }] }).props
+  assert.deepEqual(odd.map((p) => p.kind), ['box', 'card'])
+  assert.equal(odd[0].color, PROP_KINDS.box.color)
+  assert.equal(list[0].size[0], PROP_KINDS.box.dims[0][2])
+  assert.equal(list[1].image, undefined)
+  assert.ok(list[1].text.length <= 80)
+})
 
 console.log('realism')
 

@@ -354,6 +354,25 @@ back. CodeAIR's heights (its setpoints, its state estimate) are from where it to
 its rangers and ground effect from whatever is under it. Line courses are laid where each
 room has clear floor (its `courseAt`, on the stage in the auditorium).
 
+**Props** (`src/sim/props.js`, `world/props.js`). What a user places in a room is a list of
+records (`{ id, kind, x, y, yaw, size, color, ... }`, x and y from the room's `courseAt`),
+kept in the browser and in saved layouts, and laid by the worker into the same impostors: a
+box, wall, model part or standing card is an oriented box (`ob`: its centre, half sizes and
+turn, with its axis-aligned bounds for the quick tests), a cylinder or pole an upright
+cylinder, a ball stacked cylinders, and a ramp an oriented box whose top rises along it
+(`ramp`), climbed from its low end and a wall from its sides and back. A hoop is twenty thin
+pieces round its ring (`thin`: a CodeAIR is turned back by them, never set on top), so its
+middle is open. Every prop's obstacles carry a reflectance from its color (`refl`), which
+scales the proximity sensors' range (a dark box is seen nearer than a pale one) and is what
+the line sensors read on its top. Line courses, tape, the sumo ring and flat cards lay
+reflectance on the floor (`world/floor.js`: turned mats with an optional picture, discs and
+rings); a card's face is drawn once by `src/sim/cards.js` for both the view and the line
+sensors, and CodeAIR's rangers meet cards as rectangles (`rayCard`), as they meet the
+hand-held ranger card. The first line course starts a CodeBot on it, the first flat helipad a
+CodeAIR. The view's handles (`view/prop-handles.js`) move, turn and size the picked prop; the
+models are built from Firia Labs' simulator's GLBs by `sim/tools/build-props.mjs`, with
+their impostors from its `Impostor*` nodes.
+
 If pushable props ever need real 3D physics, `rapier3d-deterministic` is the fallback: it
 documents bit-exact cross-platform results in wasm.
 
@@ -851,7 +870,7 @@ Built, on branch `sim` (pushed to BitsWorkbench/bitsworkbench):
 
 - Line courses on the floor (`world/courses.js`): black 19 mm tape on a white mat, laid on
   any room's floor: an oval, a figure eight (its lines crossing square), the oval with a
-  12 cm gap, and a T. Chosen from the simulator bar for CodeBot (or `course` headless); the
+  12 cm gap, and a T. Placed from the props panel for CodeBot (or `props` headless); the
   robot starts on the line with its sensors over the tape. A follower built from the
   "line sensor sees a line" blocks goes round the three loops.
 

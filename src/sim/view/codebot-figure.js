@@ -142,7 +142,8 @@ export class CodeBotFigure {
 
   update(s) {
     this.root.position.set(s.x, s.z ?? 0, -s.y)
-    this.root.rotation.y = s.heading
+    // its heading, then nose up on a ramp
+    this.root.rotation.set(0, s.heading, s.pitch ?? 0, 'YZX')
     if (this.wheels && s.wheelAngle) {
       this.wheels[0].rotation.z = -s.wheelAngle[0]
       this.wheels[1].rotation.z = -s.wheelAngle[1]

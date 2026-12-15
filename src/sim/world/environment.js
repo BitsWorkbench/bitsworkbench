@@ -6,13 +6,20 @@
 // if it reaches into the robot's height band, so a CodeBot drives under a
 // locker that a CodeAIR hits. The top of an obstacle is also a floor: a
 // stage, a table top (supportAt).
+//
+// Props a student places (world/props.js) add two more: a box turned about
+// the vertical (`ob`: its centre, half sizes and the cosine and sine of its
+// turn), and a ramp, such a box whose top rises from its underside at its
+// back (local -x) to its top at its front (local +x). Their `min` and `max`
+// are the axis-aligned box round them, for the height bands.
 import { Floor } from './floor.js'
 
 export class Environment {
   // world: the parsed world.json; floorMap: the decoded floor image (or null).
   constructor(world, floorMap = null) {
     this.id = world.id
-    this.obstacles = world.obstacles.map((o) => (o.r ? { name: o.name, min: o.min, max: o.max, c: o.c, r: o.r } : { name: o.name, min: o.min, max: o.max }))
+    this.roomObstacles = world.obstacles.map((o) => (o.r ? { name: o.name, min: o.min, max: o.max, c: o.c, r: o.r } : { name: o.name, min: o.min, max: o.max }))
+    this.obstacles = this.roomObstacles
     this.spawns = world.spawns ?? [{ name: 'center', x: 0, y: 0, heading: 0 }]
     this.courseAt = world.courseAt ?? { x: 0, y: 0, z: 0 }
     this.floor = new Floor(floorMap, world.floor?.plain ?? 0.5)
@@ -35,21 +42,48 @@ export class Environment {
     })
   }
 
-  // The obstacles that reach into the band of heights [z0, z1].
+  // The room's own obstacles and the props' (world/props.js), together.
+  setProps(obstacles) {
+    this.propObstacles = obstacles
+    this.obstacles = obstacles.length ? [...this.roomObstacles, ...obstacles] : this.roomObstacles
+  }
+
+  // The obstacles that reach into the band of heights [z0, z1]. A ramp comes
+  // as the part of it that stands above z0 (`above`): below that, it is a
+  // slope to drive up, not a wall.
   obstaclesIn(z0, z1) {
-    return this.obstacles.filter((o) => o.min[2] < z1 && o.max[2] > z0)
+    const out = []
+    for (const o of this.obstacles) {
+      if (!(o.min[2] < z1 && o.max[2] > z0)) continue
+      out.push(o.ramp ? { ...o, above: z0 } : o)
+    }
+    return out
   }
 
   // The height of the floor under (x, y) for something whose underside is
   // at z: the highest top at or below z + step (a step that low is climbed),
   // or the room's floor, 0.
   supportAt(x, y, z, step = 0) {
-    let top = 0
+    return this.surfaceAt(x, y, z, step).top
+  }
+
+  // The same, with the obstacle whose top it is: { top, o } (o null for the room's floor).
+  surfaceAt(x, y, z, step = 0) {
+    let top = 0, under = null
     for (const o of this.obstacles) {
-      const t = o.max[2]
-      if (t > top && t <= z + step + 1e-6 && Environment.contains(o, x, y)) top = t
+      if (!Environment.contains(o, x, y)) continue
+      const t = Environment.top(o, x, y)
+      if (t > top && t <= z + step + 1e-6) { top = t; under = o }
     }
-    return top
+    return { top, o: under }
+  }
+
+  // The height of an obstacle's top over (x, y): a ramp's slope there, else its top.
+  static top(o, x, y) {
+    if (!o.ramp) return o.max[2]
+    const [lx] = local(o.ob, x, y)
+    const f = Math.min(1, Math.max(0, (lx + o.ob.hx) / (2 * o.ob.hx)))
+    return o.min[2] + f * (o.max[2] - o.min[2])
   }
 
   // Whether an obstacle covers (x, y), seen from above.
@@ -57,6 +91,10 @@ export class Environment {
     if (o.r) {
       const dx = x - o.c[0], dy = y - o.c[1]
       return dx * dx + dy * dy <= o.r * o.r
+    }
+    if (o.ob) {
+      const [lx, ly] = local(o.ob, x, y)
+      return Math.abs(lx) <= o.ob.hx && Math.abs(ly) <= o.ob.hy
     }
     return x >= o.min[0] && x <= o.max[0] && y >= o.min[1] && y <= o.max[1]
   }
@@ -70,6 +108,11 @@ export class Environment {
       if (d < 1e-12) return [o.c[0] + o.r, o.c[1]]
       return d <= o.r ? [x, y] : [o.c[0] + (dx / d) * o.r, o.c[1] + (dy / d) * o.r]
     }
+    if (o.ob) {
+      const b = o.ob
+      const [lx, ly] = local(b, x, y)
+      return world(b, Math.min(b.hx, Math.max(-b.hx, lx)), Math.min(b.hy, Math.max(-b.hy, ly)))
+    }
     return [x < o.min[0] ? o.min[0] : x > o.max[0] ? o.max[0] : x, y < o.min[1] ? o.min[1] : y > o.max[1] ? o.max[1] : y]
   }
 
@@ -80,6 +123,33 @@ export class Environment {
     for (let pass = 0; pass < 3; pass++) {
       let moved = false
       for (const b of boxes) {
+        if (b.ob) {
+          // A turned box: the same, in its own frame. A ramp stops only what
+          // meets it where it stands higher than can be climbed (its sides
+          // and front); on it, or at its foot, it is floor.
+          const o = b.ob
+          let [lx, ly] = local(o, x, y)
+          const cx = Math.min(o.hx, Math.max(-o.hx, lx)), cy = Math.min(o.hy, Math.max(-o.hy, ly))
+          let dx = lx - cx, dy = ly - cy
+          const d2 = dx * dx + dy * dy
+          if (d2 >= r * r) continue
+          if (b.ramp && (d2 < 1e-12 || Environment.top(b, ...world(o, cx, cy)) <= (b.above ?? -Infinity) + 1e-6)) continue
+          hit = moved = true
+          if (d2 > 1e-12) {
+            const d = Math.sqrt(d2)
+            lx = cx + (dx / d) * r
+            ly = cy + (dy / d) * r
+          } else {
+            const exits = [
+              [lx + o.hx + r, -1, 0], [o.hx - lx + r, 1, 0],
+              [ly + o.hy + r, 0, -1], [o.hy - ly + r, 0, 1],
+            ].sort((p, q) => p[0] - q[0])
+            lx += exits[0][1] * exits[0][0]
+            ly += exits[0][2] * exits[0][0]
+          }
+          ;[x, y] = world(o, lx, ly)
+          continue
+        }
         if (b.r) {
           // circle against circle: out along the line between the centres
           let dx = x - b.c[0], dy = y - b.c[1]
@@ -118,42 +188,70 @@ export class Environment {
   }
 
   // Distance along a ray in the floor plane (unit direction) to the first
-  // obstacle, or Infinity.
-  static rayCast(ox, oy, dx, dy, boxes, maxDist) {
+  // obstacle, or Infinity. With `out`, out.o is that obstacle.
+  static rayCast(ox, oy, dx, dy, boxes, maxDist, out = null) {
     let best = maxDist
+    let first = null
     for (const b of boxes) {
-      if (b.r) {
-        const fx = ox - b.c[0], fy = oy - b.c[1]
-        const along = fx * dx + fy * dy
-        const c = fx * fx + fy * fy - b.r * b.r
-        if (c <= 0) { best = 0; continue }          // starts inside it
-        const disc = along * along - c
-        if (along >= 0 || disc < 0) continue
-        const t = -along - Math.sqrt(disc)
-        if (t < best) best = t
-        continue
-      }
-      let t0 = 0, t1 = best
-      if (Math.abs(dx) < 1e-12) {
-        if (ox < b.min[0] || ox > b.max[0]) continue
-      } else {
-        let ta = (b.min[0] - ox) / dx, tb = (b.max[0] - ox) / dx
-        if (ta > tb) { const s = ta; ta = tb; tb = s }
-        if (ta > t0) t0 = ta
-        if (tb < t1) t1 = tb
-        if (t0 > t1) continue
-      }
-      if (Math.abs(dy) < 1e-12) {
-        if (oy < b.min[1] || oy > b.max[1]) continue
-      } else {
-        let ta = (b.min[1] - oy) / dy, tb = (b.max[1] - oy) / dy
-        if (ta > tb) { const s = ta; ta = tb; tb = s }
-        if (ta > t0) t0 = ta
-        if (tb < t1) t1 = tb
-        if (t0 > t1) continue
-      }
-      if (t0 < best) best = t0
+      const t = rayOne(b, ox, oy, dx, dy, best)
+      if (t < best) { best = t; first = b }
     }
+    if (out) out.o = best < maxDist ? first : null
     return best < maxDist ? best : Infinity
   }
+}
+
+// Distance along a ray in the floor plane to one obstacle, if it meets it
+// before `best`; else Infinity.
+function rayOne(b, ox, oy, dx, dy, best) {
+  if (b.ob) {
+    // in the box's own frame; a ramp is only its part above the ray's band
+    const o = b.ob
+    const [lx, ly] = local(o, ox, oy)
+    const ldx = dx * o.c + dy * o.s, ldy = -dx * o.s + dy * o.c
+    let x0 = -o.hx
+    if (b.ramp) {
+      const rise = b.max[2] - b.min[2]
+      const f = rise > 0 ? ((b.above ?? b.min[2]) - b.min[2]) / rise : 0
+      if (f >= 1) return Infinity
+      x0 = -o.hx + Math.max(0, f) * 2 * o.hx
+    }
+    return slab(lx, ly, ldx, ldy, x0, -o.hy, o.hx, o.hy, best)
+  }
+  if (b.r) {
+    const fx = ox - b.c[0], fy = oy - b.c[1]
+    const along = fx * dx + fy * dy
+    const c = fx * fx + fy * fy - b.r * b.r
+    if (c <= 0) return 0                          // starts inside it
+    const disc = along * along - c
+    if (along >= 0 || disc < 0) return Infinity
+    return -along - Math.sqrt(disc)
+  }
+  return slab(ox, oy, dx, dy, b.min[0], b.min[1], b.max[0], b.max[1], best)
+}
+
+// A point in a turned box's own frame, and back.
+function local(o, x, y) {
+  const dx = x - o.cx, dy = y - o.cy
+  return [dx * o.c + dy * o.s, -dx * o.s + dy * o.c]
+}
+function world(o, lx, ly) {
+  return [o.cx + lx * o.c - ly * o.s, o.cy + lx * o.s + ly * o.c]
+}
+
+// Distance along a ray (from inside counts as 0) to an axis-aligned box, or Infinity past `most`.
+function slab(ox, oy, dx, dy, x0, y0, x1, y1, most) {
+  let t0 = 0, t1 = most
+  for (const [o, d, lo, hi] of [[ox, dx, x0, x1], [oy, dy, y0, y1]]) {
+    if (Math.abs(d) < 1e-12) {
+      if (o < lo || o > hi) return Infinity
+      continue
+    }
+    let ta = (lo - o) / d, tb = (hi - o) / d
+    if (ta > tb) { const s = ta; ta = tb; tb = s }
+    if (ta > t0) t0 = ta
+    if (tb < t1) t1 = tb
+    if (t0 > t1) return Infinity
+  }
+  return t0
 }

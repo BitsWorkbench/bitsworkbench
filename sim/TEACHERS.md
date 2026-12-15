@@ -40,7 +40,8 @@ Under the picture, from left to right:
   Orbit lets you drag round it (or scroll to zoom); Top looks straight down, the
   best view for line following.
 - **🏫 Room** (CodeBot and CodeAIR): where the board is.
-- **〰️ Line course** (CodeBot): black tape on a white mat, laid on the floor.
+- **Props** (CodeBot and CodeAIR): line courses, drone hoops, shapes, cards and
+  objects to place in the room (below).
 - **Speed**: half speed to watch closely, up to four times to get on with it.
 - **BTN 0, BTN 1**: the board's buttons. Hold them as on the board.
 - **↺**: put the board back at its start.
@@ -62,6 +63,61 @@ The line courses are an **oval**, a **figure eight**, an **oval with a gap**
 (the robot has to choose a way). Each room lays them on clear floor (in the
 auditorium, on the stage), and choosing one puts the CodeBot on the line, ready
 to follow it.
+
+## Building an environment with props
+
+Press **Props** under the picture to open the props panel. On a narrow screen
+it opens along the bottom of the picture. Its tabs:
+
+- **Lines and mats**: the line courses, a strip of tape, a sumo ring (black with
+  a white edge) and a compass map. The first line course a CodeBot gets puts it
+  on the line, ready to follow it.
+- **Drone**: a hoop on a stand to fly through, a pole to fly round, and a
+  helipad. A CodeAIR starts on the first helipad lying flat.
+- **Shapes**: a box, a cylinder, a ball, a ramp and a wall, any size and color.
+- **Cards**: flat or standing boards with a color, a picture and text. They lie
+  on the floor (a CodeBot's line sensors read them), stand up as signs, or hang
+  in the air (to mark a hoop, say).
+- **Objects**: a traffic cone, a tennis ball, a water bottle, a cardboard box,
+  a popcorn bucket and a dumbbell.
+- **Saved**: your saved environments, and files.
+
+Press a tile and the prop appears in front of the board. Then:
+
+- **Move it**: drag it across the floor. With a keyboard, the arrow keys move
+  it 5 cm.
+- **Turn it**: drag the ring round it, or use the turn buttons (15 degrees at a
+  time; Shift and the left or right arrow key do the same).
+- **Size it**: drag its arrows, or type the sizes in the panel.
+- **Color it**: pick a color in the panel. The color matters: the proximity
+  sensors see a pale box from farther away than a dark one, and the line
+  sensors read the top of a dark box as black, as a real CodeBot would.
+- **Remove it** with the panel's Remove button or the Delete key, or make
+  another one like it with Duplicate. Press Done, an empty spot on the floor
+  or Escape to let go of it.
+
+A card has a few more choices: **Flat** or **Standing** (or any tilt between),
+a picture (from a file, pasted from the clipboard, or a ready-made one such as
+the helipad, a target or an arrow), and text with a font, a text color and a
+band behind it. Pictures are made smaller to fit, and saved with the
+environment.
+
+What a robot meets:
+
+- A CodeBot bumps into boxes, walls, cylinders, objects and standing cards, and
+  its proximity sensors see them. It can climb a ramp from its low end.
+- A CodeAIR collides with all of them, flies through a hoop's middle, and its
+  laser rangers see cards and the tops of what it flies over.
+
+The props stay in the room until you change them, even after the page is
+reloaded. To keep a layout, open **Saved**, give it a name and press
+**Save**. **Load** puts a saved layout back, with its room. **Download file** saves
+it as a `.bwbenv.json` file to share with students or another computer, and
+**Open file** loads one. **Clear the room** takes every prop away. Saved layouts are kept in this browser only.
+
+A mission that sets up its own line course uses its own room: what students
+place there is not kept, and their own props come back when they reload the
+page or load a saved environment.
 
 ## What the simulator does not do yet
 

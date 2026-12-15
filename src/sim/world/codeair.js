@@ -19,6 +19,7 @@ import { Crazyflie } from './crazyflie.js'
 import { Radio } from './radio.js'
 import { Infrared } from './infrared.js'
 import { Hits } from './hits.js'
+import { rayCard } from '../cards.js'
 
 // Every number is an estimate until it is measured on a CodeAIR (see
 // sim/DESIGN.md, "Calibration").
@@ -373,13 +374,29 @@ export class CodeAIR {
       if (d2 >= p.radius * p.radius) continue
       const d = Math.sqrt(d2)
       const side = d > 1e-9 ? p.radius - d : Infinity
-      const up = b.max[2] - (this.z + lo)             // to sit on top of it
+      const top = Environment.top(b, cx, cy)
+      const up = top - (this.z + lo)                  // to sit on top of it
       const down = this.z + hi - b.min[2]             // to sit under it
-      if (up <= side && up <= down) {
-        this.z = b.max[2] - lo
+      // over a ramp's slope, short of its top there: not touching it
+      if (b.ramp && up < 0) continue
+      // a hoop's tube (thin) is never sat on or flown under: it turns the drone
+      // back; its middle already over the tube, out across the tube's
+      // thickness (the piece's own x), on the side it came from
+      if (b.thin && d <= 1e-9) {
+        const { cx: ox, cy: oy, hx, c, s } = b.ob
+        const along = (this.x - ox) * c + (this.y - oy) * s
+        const vAlong = this.vx * c + this.vy * s
+        const out = along !== 0 ? Math.sign(along) : -Math.sign(vAlong) || 1
+        const move = out * (hx + p.radius) - along
+        this.x += move * c; this.y += move * s
+        if (vAlong * out < 0) { const k = (1 + p.restitution) * vAlong; this.vx -= k * c; this.vy -= k * s }
+        continue
+      }
+      if (!b.thin && up <= side && up <= down) {
+        this.z = top - lo
         if (this.vz < -0.3) this.knock(-this.vz, 2, p.floorRestitution)
         else if (this.vz < 0) this.vz = 0
-      } else if (down <= side) {
+      } else if (!b.thin && down <= side) {
         this.z = b.min[2] - hi
         if (this.vz > 0) this.knock(this.vz, -2, p.restitution)
       } else {
@@ -467,22 +484,20 @@ export class CodeAIR {
     return Math.min(best, this.cardHit(o, d))
   }
 
-  // Where a ray meets the ranger card, or Infinity: the card is a rectangle
-  // centred on its position, its width along its own x, its height along its
-  // own y, facing along its own z, either side.
+  // Where a ray meets a card, or Infinity: the ranger card in the
+  // student's hand (a rectangle centred on its position, its width along
+  // its own x, its height along its own y, facing along its own z) and the
+  // cards placed in the room (world/props.js), either side.
   cardHit(o, d) {
+    let best = Infinity
     const c = this.card
-    if (!c) return Infinity
-    const [u, v, n] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((a) => rotate(c.q, a))
-    const dn = d[0] * n[0] + d[1] * n[1] + d[2] * n[2]
-    if (Math.abs(dn) < 1e-9) return Infinity
-    const w = [c.x - o[0], c.y - o[1], c.z - o[2]]
-    const t = (w[0] * n[0] + w[1] * n[1] + w[2] * n[2]) / dn
-    if (t < 0) return Infinity
-    const hit = [o[0] + d[0] * t - c.x, o[1] + d[1] * t - c.y, o[2] + d[2] * t - c.z]
-    const [W, H] = this.p.cardSize
-    const along = (a) => hit[0] * a[0] + hit[1] * a[1] + hit[2] * a[2]
-    return Math.abs(along(u)) <= W / 2 && Math.abs(along(v)) <= H / 2 ? t : Infinity
+    if (c) {
+      const [u, v, n] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((a) => rotate(c.q, a))
+      const [w, h] = this.p.cardSize
+      best = rayCard({ x: c.x, y: c.y, z: c.z, u, v, n, w, h }, o, d)
+    }
+    for (const card of this.env.cards ?? []) best = Math.min(best, rayCard(card, o, d))
+    return best
   }
 
   // The ranger card: put it in the room (a position and a quaternion
