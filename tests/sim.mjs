@@ -1344,6 +1344,17 @@ await test('a ball put on a box rests on its top; props laid overlapping come ap
   assert.ok(fastest < 1, `came apart at up to ${fastest} m/s`)
 })
 
+await test('woken at rest, light props with flat bases settle and sleep', async () => {
+  for (const [tile, set] of [['bottle', {}], ['box', { mass: 0.001, immovable: false, size: [0.1, 0.1, 0.1] }], ['cylinder', { mass: 0.001, immovable: false }]]) {
+    const { env } = moverRoom([{ tile, x: 0, y: 0.5, set }])
+    const b = env.movers.bodies[0]
+    b.wakeUp()
+    let fastest = 0
+    for (let t = 0; t < 3000; t++) { env.movers.step(0.001, []); fastest = Math.max(fastest, Math.sqrt(b.v[0] ** 2 + b.v[1] ** 2 + b.v[2] ** 2)) }
+    assert.ok(fastest < 0.05 && b.asleep, `${tile}: up to ${fastest} m/s, asleep ${b.asleep}`)
+  }
+})
+
 await test('a heavy box set on a tennis ball rests on it; a prop whose support is taken away falls', async () => {
   const { env } = moverRoom([{ tile: 'ball', x: 0, y: 0.5 }, { tile: 'box', x: 0, y: 0.5, set: { immovable: false, mass: 2, size: [0.1, 0.1, 0.1] } }])
   const [ball, box] = env.movers.bodies

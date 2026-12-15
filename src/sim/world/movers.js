@@ -43,9 +43,10 @@ const YOUNG_TIME = 0.5
 const MAX_DEPTH = 0.0005
 const SEP_SPEED = 0.3
 // Each contact's spring is as stiff as for at least this mass (kg), and
-// at most STIFF_RATIO times the mass it holds.
+// at most STIFF_RATIO times the mass it holds: a flat base meets the floor
+// at a dozen points at once, which a substep must still follow.
 const STIFF_MASS = 0.1
-const STIFF_RATIO = 100
+const STIFF_RATIO = 4
 // A balloon's skin (kg): what the air it displaces never lifts.
 const BALLOON_SKIN = 0.002
 // Asleep after this long this still; woken by air faster than WAKE_AIR.
