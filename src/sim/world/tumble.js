@@ -15,6 +15,7 @@
 // (the view's root, view/codebot-figure.js), turned nose up by `angle`.
 import { CB3_BODY, cb3Rest } from './codebot.js'
 import { Environment } from './environment.js'
+import { sincos } from './fmath.js'
 
 // The body. (assumed: the centre of mass's height, the inertia; the mass and
 // the centre's place ahead of the axle are the drive model's, codebot.js)
@@ -60,14 +61,16 @@ export class Tumble {
     this.env = env
     this.grip = grip
     this.ox = x; this.oy = y
-    this.c = Math.cos(heading); this.s = Math.sin(heading)
+    const [hs, hc] = sincos(heading)
+    this.s = hs; this.c = hc
     this.m = mass; this.g = gravity
     this.com = [comAhead, COM_UP]
     this.angle = slope
     // the centre, from the origin on the floor under the axle
     const [a, u] = this.turn([0, 0])
     this.p = [-a, z - u]
-    this.vel = [v * Math.cos(slope), v * Math.sin(slope)]
+    const [ss, cs] = sincos(slope)
+    this.vel = [v * cs, v * ss]
     this.spin = 0
     this.still = 0
     this.landed = 0                 // the hardest landing's speed, m/s, for its thump
@@ -75,7 +78,7 @@ export class Tumble {
 
   // A body point (at rest's frame) turned by the angle, from the centre.
   turn([a, u]) {
-    const c = Math.cos(this.angle), s = Math.sin(this.angle)
+    const [s, c] = sincos(this.angle)
     const da = a - this.com[0], du = u - this.com[1]
     return [da * c - du * s, da * s + du * c]
   }
@@ -105,7 +108,7 @@ export class Tumble {
     for (let k = 0; k < SUBSTEPS; k++) {
       let fa = 0, fu = -this.m * this.g, tq = 0, rimPush = 0
       // the body's forward, turned
-      const fw = [Math.cos(this.angle), Math.sin(this.angle)]
+      const [fs, fc] = sincos(this.angle), fw = [fc, fs]
       const push = (r, n, depth, mu, rim = 0) => {
         // the point's velocity (the tyre's rim's, on a tyre), into the floor along n and across it
         const va = this.vel[0] - this.spin * r[1] - rim * fw[0], vu = this.vel[1] + this.spin * r[0] - rim * fw[1]
@@ -210,7 +213,7 @@ export class Tumble {
   // centre, how deep, and which way the body is pushed off it (the outward
   // normal of the nearest side, reversed); or null.
   into([ea, eu]) {
-    const c = Math.cos(-this.angle), s = Math.sin(-this.angle)
+    const [ns, c] = sincos(this.angle), s = -ns
     const da = ea - this.p[0], du = eu - this.p[1]
     // the edge in the body's frame at rest
     const la = da * c - du * s + this.com[0], lu = da * s + du * c + this.com[1]
@@ -218,14 +221,14 @@ export class Tumble {
     let best = null
     for (let i = 0; i < H.length; i++) {
       const [a0, u0] = H[i], [a1, u1] = H[(i + 1) % H.length]
-      const ta = a1 - a0, tu = u1 - u0, len = Math.hypot(ta, tu)
+      const ta = a1 - a0, tu = u1 - u0, len = Math.sqrt(ta * ta + tu * tu)
       // outward normal of a counter-clockwise polygon's side
       const na = tu / len, nu = -ta / len
       const depth = -((la - a0) * na + (lu - u0) * nu)
       if (depth < 0) return null
       if (!best || depth < best.depth) best = { depth, na, nu }
     }
-    const cc = Math.cos(this.angle), ss = Math.sin(this.angle)
+    const [ss, cc] = sincos(this.angle)
     const n = [-(best.na * cc - best.nu * ss), -(best.na * ss + best.nu * cc)]
     return { r: [da, du], n, depth: best.depth }
   }
@@ -233,7 +236,10 @@ export class Tumble {
 
 // Points round a circle [ahead, up, radius].
 function ring([a, u, r], n) {
-  return Array.from({ length: n }, (_, i) => [a + r * Math.cos((2 * Math.PI * i) / n), u + r * Math.sin((2 * Math.PI * i) / n)])
+  return Array.from({ length: n }, (_, i) => {
+    const [s, c] = sincos((2 * Math.PI * i) / n)
+    return [a + r * c, u + r * s]
+  })
 }
 
 // The convex hull, counter-clockwise (Andrew's monotone chain).

@@ -1101,6 +1101,19 @@ await test('driven off a ledge as high as itself, a CodeBot tips over it, falls,
   assert.ok(bot.x > x + 0.05, `drove on from ${x} to ${bot.x}`)
 })
 
+await test('the world\'s arc tangent, from exact operations, agrees with Math.atan2 to 1e-12 all round', async () => {
+  const { atan2 } = await import('../src/sim/world/fmath.js')
+  for (let i = 0; i < 720; i++) {
+    const a = (i / 720) * 2 * Math.PI - Math.PI + 1e-3
+    for (const r of [1e-3, 1, 50]) {
+      const y = r * Math.sin(a), x = r * Math.cos(a)
+      assert.ok(Math.abs(atan2(y, x) - Math.atan2(y, x)) < 1e-12, `at ${a}`)
+    }
+  }
+  assert.equal(atan2(0, -1), Math.PI)
+  assert.equal(atan2(0, 0), 0)
+})
+
 await test('a CodeAIR over a ramp, above its slope there, is not pulled down onto it', async () => {
   const { world } = propRoom([{ tile: 'ramp', x: 0, y: 0.5, set: { size: [0.6, 0.3, 0.3] } }])
   const env = world.env

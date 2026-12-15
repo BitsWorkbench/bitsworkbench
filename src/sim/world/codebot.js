@@ -5,7 +5,7 @@
 // A purpose-built model, not a physics engine: each behaviour is a named
 // parameter below. Pose is the midpoint of the drive axle; heading points
 // forward; the body frame has +x forward and +y to the robot's left.
-import { sincos, wrapAngle, clamp } from './fmath.js'
+import { sincos, wrapAngle, clamp, atan2 } from './fmath.js'
 import { Environment } from './environment.js'
 import { Hits } from './hits.js'
 import { Tumble } from './tumble.js'
@@ -369,7 +369,7 @@ export class CodeBot {
         // nose up as the floor it leaves rises toward the edge (a ramp's top)
         const d = v >= 0 ? 0.05 : -0.05
         const from = this.env.supportAt(x - d * c2, y - d * s2, this.z + 0.04)
-        const slope = Math.atan2(this.z - from, Math.abs(d)) * Math.sign(d)
+        const slope = atan2(this.z - from, Math.abs(d)) * Math.sign(d)
         this.tumble = new Tumble(this.env, { x, y, z: this.z, heading, v, slope, comAhead: a, mass: p.mass, gravity: p.gravity, grip: p.tyreGrip })
         this.omega = 0
       }
@@ -414,7 +414,7 @@ export class CodeBot {
     // what the accelerometer feels, turned with the body: nothing in free
     // fall, the landing's jolt, and gravity the other way up on its back
     const fa = (t.vel[0] - before[0]) / dt, fu = (t.vel[1] - before[1]) / dt + p.gravity
-    const ca = Math.cos(t.angle), sa = Math.sin(t.angle)
+    const [sa, ca] = sincos(t.angle)
     this.accelBody[0] = fa * ca + fu * sa
     this.accelBody[1] = 0
     this.fallAccel = -fa * sa + fu * ca
