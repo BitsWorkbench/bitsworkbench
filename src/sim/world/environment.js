@@ -51,14 +51,14 @@ export class Environment {
   // The obstacles that reach into the band of heights [z0, z1]. A ramp comes
   // as the part of it that stands above z0 (`above`): below that, it is a
   // slope to drive up, not a wall. A prop that moves (world/movers.js) and
-  // takes no more than `push` (N) to move is left out: whatever asks pushes
-  // it aside. One that moves is the same object as it goes, so a list kept
+  // takes no more than `push` (N) to move is left out, unless it is pinned
+  // where it cannot give way: whatever asks pushes it aside. One that moves is the same object as it goes, so a list kept
   // sees it where it is.
   obstaclesIn(z0, z1, push = 0) {
     const out = []
     for (const o of this.obstacles) {
       if (!(o.min[2] < z1 && o.max[2] > z0)) continue
-      if (o.mover && o.resist <= push) continue
+      if (o.mover && o.resist <= push && !o.pinned) continue
       out.push(o.ramp ? (o.mover ? Object.assign(Object.create(o), { above: z0 }) : { ...o, above: z0 }) : o)
     }
     return out

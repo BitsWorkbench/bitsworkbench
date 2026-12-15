@@ -50,6 +50,7 @@ export const RAMP_TOE = 0.006
 // helipad.
 export function layProps(env, props = [], assets = {}) {
   env.setProps([])
+  const before = env.movers
   env.movers = null
   env.floor.clear()
   const moving = []
@@ -81,6 +82,8 @@ export function layProps(env, props = [], assets = {}) {
   }
   if (moving.length) {
     env.movers = new Movers(env, moving, [...env.roomObstacles, ...obstacles])
+    // laid again with the world running: what was not changed stays where it got to
+    if (before) env.movers.keep(before)
     env.setProps([...obstacles, ...env.movers.obstacles()])
   } else env.setProps(obstacles)
   env.cards = cards

@@ -182,8 +182,8 @@ export function cleanProp(p) {
 }
 
 // Whether a prop moves when pushed (world/movers.js): its kind moves and it
-// is not marked Immovable. A shape saved before shapes could move has no
-// mark, and stays put as it did.
+// is not marked Immovable. A shape with no mark stays put; a thing with
+// none moves.
 export function propMoves(p) {
   const k = PROP_KINDS[p?.kind]
   if (!k?.moves) return false
@@ -196,7 +196,7 @@ export function propMass(p) {
   const k = PROP_KINDS[p?.kind]
   if (!k?.moves) return 0
   if (Number.isFinite(p.mass)) return p.mass
-  if (k.moves.mass) return k.moves.mass * p.size[0] ** 3
+  if (k.moves.mass) return Math.min(MASS_RANGE[1], Math.max(MASS_RANGE[0], k.moves.mass * p.size[0] ** 3))
   const [w, d, h] = p.size
   const volume = p.kind === 'sphere' ? (Math.PI / 6) * w ** 3
     : p.kind === 'cylinder' ? (Math.PI / 4) * w * w * h

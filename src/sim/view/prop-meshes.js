@@ -83,7 +83,7 @@ export class PropMeshes {
       if (!item) continue
       const g = item.group
       // drawn again only when one has moved (they sleep, still, mostly)
-      if (g.position.x === m.x && g.position.y === m.z && g.position.z === -m.y && g.quaternion.w === m.q[3] && g.quaternion.x === m.q[0]) continue
+      if (g.position.x === m.x && g.position.y === m.z && g.position.z === -m.y && g.quaternion.x === m.q[0] && g.quaternion.y === m.q[2] && g.quaternion.z === -m.q[1] && g.quaternion.w === m.q[3]) continue
       g.position.set(m.x, m.z, -m.y)
       // the room's x, y, z are three's x, -z, y
       g.quaternion.set(m.q[0], m.q[2], -m.q[1], m.q[3])

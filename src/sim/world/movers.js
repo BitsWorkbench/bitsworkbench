@@ -31,6 +31,11 @@ const ROBOT = { friction: 0.5, restitution: 0.5 }
 // and the substeps a 1 ms tick takes.
 const W = 2 * Math.PI * 50
 const SUBSTEPS = 4
+// Pressed this deep by a robot (m), a prop is pinned for this long (s).
+const PIN_DEPTH = 0.004
+const PIN_TIME = 0.2
+// A balloon's skin (kg): what the air it displaces never lifts.
+const BALLOON_SKIN = 0.002
 // Asleep after this long this still; woken by air faster than WAKE_AIR.
 const SLEEP_SPEED = 0.01, SLEEP_TURN = 0.1, SLEEP_TIME = 0.5, WAKE_AIR = 0.1
 
@@ -59,6 +64,18 @@ export class Movers {
     this.reset()
   }
 
+  // Each body as it was in `old` (Movers), where its prop is unchanged.
+  keep(old) {
+    const was = new Map(old.bodies.map((b) => [b.spec.id, b]))
+    for (const b of this.bodies) {
+      const o = was.get(b.spec.id)
+      if (!o || o.spec.key !== b.spec.key) continue
+      for (const f of ['p', 'v', 'w', 'q', 'R', 'asleep', 'stillFor']) b[f] = o[f]
+      b.bound()
+    }
+    this.setObstacles()
+  }
+
   // Every body back where it was placed, at rest.
   reset() {
     for (const b of this.bodies) b.reset()
@@ -85,6 +102,7 @@ export class Movers {
     const awake = this.bodies.filter((b) => !b.asleep)
     if (!awake.length) return
     const h = dt / SUBSTEPS
+    for (const b of awake) b.pushed = 0
     for (let k = 0; k < SUBSTEPS; k++) {
       for (const b of awake) b.startForces(this.env, fans, h)
       for (const b of awake) {
@@ -104,6 +122,7 @@ export class Movers {
       for (const b of awake) b.integrate(h)
     }
     for (const b of awake) {
+      b.pin(dt)
       b.updateObstacle()
       b.settle(dt)
     }
@@ -153,6 +172,7 @@ class Body {
     this.m = s.mass
     this.com = s.com
     this.inv = s.inertia.map((v) => 1 / v)
+    this.invMost = Math.max(...this.inv)
     this.resist = s.resist
     this.obstacle = { name: 'prop', mover: true, resist: s.resist, refl: s.refl, min: [0, 0, 0], max: [0, 0, 0] }
   }
@@ -166,9 +186,14 @@ class Body {
     this.p = [x + cw[0], y + cw[1], z + cw[2]]
     this.v = [0, 0, 0]
     this.w = [0, 0, 0]
+    this.F = [0, 0, 0]
+    this.T = [0, 0, 0]
     this.asleep = true
     this.stillFor = 0
     this.near = []
+    this.pushed = 0
+    this.pinnedFor = 0
+    this.obstacle.pinned = false
     this.bound()
   }
 
@@ -221,13 +246,14 @@ class Body {
     const speed = Math.sqrt(dot(rel, rel))
     if (speed > 1e-6) {
       const area = this.areaAlong(rel, speed)
-      const k = 0.5 * AIR_DENSITY * s.drag * area * speed
+      // never more than takes it to the air's speed in a substep (a big, light prop)
+      const k = Math.min(0.5 * AIR_DENSITY * s.drag * area * speed, (0.5 * m) / h)
       this.force([-k * rel[0], -k * rel[1], -k * rel[2]], c)
     }
-    // the air against its turning
-    const k = 0.5 * AIR_DENSITY * s.drag * s.spinDrag
+    // the air against its turning, never more than stops it in a substep
     const ws = Math.sqrt(dot(this.w, this.w))
-    for (let i = 0; i < 3; i++) this.T[i] -= k * ws * this.w[i]
+    const k = Math.min(0.5 * AIR_DENSITY * s.drag * s.spinDrag * ws, 0.5 / (this.invMost * h))
+    for (let i = 0; i < 3; i++) this.T[i] -= k * this.w[i]
   }
 
   // Its area seen along a direction of the room.
@@ -276,6 +302,7 @@ class Body {
       const hit = obstacleContact(p.shape, P, r)
       if (!hit) return
       const at = [P[0] - hit.n[0] * r, P[1] - hit.n[1] * r, P[2] - hit.n[2] * r]
+      if (hit.depth > this.pushed) this.pushed = hit.depth
       this.contact(at, hit.n, hit.depth, ROBOT, p.velocityAt(at), r)
     }
     if (sh.spheres) { for (const s of sh.spheres) meet(this.toRoom(s.c), s.r); return }
@@ -287,7 +314,9 @@ class Body {
       for (const [s, c] of RING) {
         const P = [cx + r * c, cy + r * s, z]
         const hit = shapeContact(this, P, 0)
-        if (hit) this.contact(P, [-hit.n[0], -hit.n[1], -hit.n[2]], hit.depth, ROBOT, p.velocityAt(P))
+        if (!hit) continue
+        if (hit.depth > this.pushed) this.pushed = hit.depth
+        this.contact(P, [-hit.n[0], -hit.n[1], -hit.n[2]], hit.depth, ROBOT, p.velocityAt(P))
       }
     }
   }
@@ -358,7 +387,16 @@ class Body {
   }
 
   // Still long enough: asleep.
+  // Pressed deep by a robot, it cannot get out of the way (against a wall,
+  // another prop): for a moment the robot meets it as an obstacle instead.
+  pin(dt) {
+    this.pinnedFor = this.pushed > PIN_DEPTH ? PIN_TIME : Math.max(0, this.pinnedFor - dt)
+    this.obstacle.pinned = this.pinnedFor > 0
+  }
+
   settle(dt) {
+    // a body gone wrong goes back where it was placed rather than poison the room
+    if (!(Number.isFinite(this.p[0] + this.p[1] + this.p[2]) && Number.isFinite(this.v[0] + this.v[1] + this.v[2] + this.w[0] + this.w[1] + this.w[2]))) { this.reset(); return }
     const still = dot(this.v, this.v) < SLEEP_SPEED * SLEEP_SPEED && dot(this.w, this.w) < SLEEP_TURN * SLEEP_TURN
     this.stillFor = still ? this.stillFor + dt : 0
     if (this.stillFor >= SLEEP_TIME) {
@@ -401,6 +439,12 @@ const GRAVITY = 9.80665
 const ZERO = [0, 0, 0]
 
 // Two bodies touching: each one's points (or spheres) into the other's shape.
+// Touching, both are awake (one asleep wakes, its forces from the next tick).
+function wakeBoth(x, y) {
+  if (x.asleep) x.wakeUp()
+  if (y.asleep) y.wakeUp()
+}
+
 function meetBodies(a, b) {
   const pass = (x, y) => {
     const sx = x.shape
@@ -408,13 +452,13 @@ function meetBodies(a, b) {
       for (const s of sx.spheres) {
         const c = x.toRoom(s.c)
         const hit = shapeContact(y, c, s.r)
-        if (hit) x.contact([c[0] - hit.n[0] * s.r, c[1] - hit.n[1] * s.r, c[2] - hit.n[2] * s.r], hit.n, hit.depth, y.spec, null, s.r, y)
+        if (hit) { wakeBoth(x, y); x.contact([c[0] - hit.n[0] * s.r, c[1] - hit.n[1] * s.r, c[2] - hit.n[2] * s.r], hit.n, hit.depth, y.spec, null, s.r, y) }
       }
     } else {
       for (const pt of sx.points) {
         const P = x.toRoom(pt)
         const hit = shapeContact(y, P, 0)
-        if (hit) x.contact(P, hit.n, hit.depth, y.spec, null, 0, y)
+        if (hit) { wakeBoth(x, y); x.contact(P, hit.n, hit.depth, y.spec, null, 0, y) }
       }
     }
   }
@@ -657,9 +701,12 @@ export function moverSpec(q, { mass, model, toe }) {
     friction: phys.friction, restitution: phys.restitution, drag: phys.drag, rolling: phys.rolling ?? 0,
     // the air against its turning: its area, at a lever of its size (A L^3, L from A)
     spinDrag: spinArea(sh),
-    volume: phys.buoyant ? sh.volume : 0, refl: q.refl,
+    // the air it displaces lifts all but its skin's weight, however light it is set
+    volume: phys.buoyant ? Math.max(0, Math.min(sh.volume, (mass - BALLOON_SKIN) / AIR_DENSITY)) : 0, refl: q.refl,
     resist: mass * GRAVITY * (phys.rolling ?? phys.friction * FLOOR.friction),
     place: { x: q.wx, y: q.wy, z: q.z, yaw: q.yaw },
+    // what makes it this prop as placed: another, laid again, starts over
+    key: JSON.stringify([q.kind, q.size, q.wx, q.wy, q.z, q.yaw, mass]),
   }
 }
 
