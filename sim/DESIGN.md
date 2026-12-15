@@ -404,13 +404,16 @@ its rolling resistance) is less is pushed, its surface against the robot's side 
 faces; a heavier one is an obstacle the device stops at, as an immovable prop is, and so
 is a light one pinned where it cannot give way (pressed 4 mm into the robot, against a wall
 or another prop), for as long as the robot stays against it. A prop put on a still one (a
-ball on a box) is laid on its top, and a contact's spring pushes from no deeper than 5 mm,
-so props laid overlapping come apart gently. CodeAIR's
+ball on a box) is laid on its top, moving props laid at one place stack (smaller on
+bigger), and for its first half second awake a prop laid overlapping another comes off it no
+faster than 0.3 m/s. A contact's spring is as stiff as for at least 100 g, so a heavy box
+on a tennis ball presses it about 2 mm. CodeAIR's
 downdraft is a field, never a fluid simulation: a jet straight down from its rotors,
 widening and slowing with the drop, and on the floor under it a wall jet flowing outward,
 thinning with distance and fading to nothing 1.5 m out; each body feels the air's velocity
-at its middle as drag. Balloons scatter from under it; a bottle a few centimeters under it
-and a hand's width to the side tips, while straight overhead the air holds it down. Moved
+at its middle as drag. Balloons scatter from under it; a bottle tips when CodeAIR flies beside it at or below
+its top (within 15 to 20 cm) or just over it a hand's width to the side, while straight
+overhead, or from 30 cm up, the air holds it down. Moved
 props go back where they were placed when the world starts again. A general engine was
 measured and set aside (Rapier adds 1.2 to 1.7 MB gzip and its own tuning); these few
 bodies cost about 10 microseconds a tick.
