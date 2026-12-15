@@ -31,9 +31,14 @@ const ROBOT = { friction: 0.5, restitution: 0.5 }
 // and the substeps a 1 ms tick takes.
 const W = 2 * Math.PI * 50
 const SUBSTEPS = 4
-// Pressed this deep by a robot (m), a prop is pinned for this long (s).
+// Pressed this deep by a robot (m), a prop is pinned: met as an obstacle
+// while the robot stays within PIN_NEAR of it, and this long (s) after.
 const PIN_DEPTH = 0.004
+const PIN_NEAR = 0.003
 const PIN_TIME = 0.2
+// The deepest a contact's spring pushes from (m): what starts deeper (laid
+// overlapping) comes apart gently.
+const MAX_DEPTH = 0.005
 // A balloon's skin (kg): what the air it displaces never lifts.
 const BALLOON_SKIN = 0.002
 // Asleep after this long this still; woken by air faster than WAKE_AIR.
@@ -102,7 +107,10 @@ export class Movers {
     const awake = this.bodies.filter((b) => !b.asleep)
     if (!awake.length) return
     const h = dt / SUBSTEPS
-    for (const b of awake) b.pushed = 0
+    for (const b of awake) {
+      b.pushed = 0
+      b.touched = pushers.some((p) => b.resist <= p.push && overlap(b.box, p.box, PIN_NEAR))
+    }
     for (let k = 0; k < SUBSTEPS; k++) {
       for (const b of awake) b.startForces(this.env, fans, h)
       for (const b of awake) {
@@ -328,6 +336,7 @@ class Body {
   // its rolling resistance.
   contact(P, n, depth, other, vo, r = 0, body = null) {
     const s = this.spec
+    if (depth > MAX_DEPTH) depth = MAX_DEPTH
     const mu = Math.min(10, s.friction * other.friction)
     const e = s.restitution * other.restitution
     const m = body ? (this.m * body.m) / (this.m + body.m) : this.m
@@ -386,18 +395,24 @@ class Body {
     this.bound()
   }
 
-  // Still long enough: asleep.
   // Pressed deep by a robot, it cannot get out of the way (against a wall,
-  // another prop): for a moment the robot meets it as an obstacle instead.
+  // another prop): the robot meets it as an obstacle instead, as long as it
+  // stays against it, and a moment after.
   pin(dt) {
-    this.pinnedFor = this.pushed > PIN_DEPTH ? PIN_TIME : Math.max(0, this.pinnedFor - dt)
+    const held = this.pushed > PIN_DEPTH || (this.obstacle.pinned && this.touched)
+    this.pinnedFor = held ? PIN_TIME : Math.max(0, this.pinnedFor - dt)
     this.obstacle.pinned = this.pinnedFor > 0
   }
 
+  // Still long enough (and not pinned): asleep.
   settle(dt) {
     // a body gone wrong goes back where it was placed rather than poison the room
-    if (!(Number.isFinite(this.p[0] + this.p[1] + this.p[2]) && Number.isFinite(this.v[0] + this.v[1] + this.v[2] + this.w[0] + this.w[1] + this.w[2]))) { this.reset(); return }
-    const still = dot(this.v, this.v) < SLEEP_SPEED * SLEEP_SPEED && dot(this.w, this.w) < SLEEP_TURN * SLEEP_TURN
+    if (!(Number.isFinite(this.p[0] + this.p[1] + this.p[2]) && Number.isFinite(this.v[0] + this.v[1] + this.v[2] + this.w[0] + this.w[1] + this.w[2]))) {
+      this.reset()
+      this.updateObstacle()
+      return
+    }
+    const still = !this.obstacle.pinned && dot(this.v, this.v) < SLEEP_SPEED * SLEEP_SPEED && dot(this.w, this.w) < SLEEP_TURN * SLEEP_TURN
     this.stillFor = still ? this.stillFor + dt : 0
     if (this.stillFor >= SLEEP_TIME) {
       this.asleep = true

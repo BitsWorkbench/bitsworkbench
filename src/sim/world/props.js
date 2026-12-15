@@ -15,6 +15,7 @@
 // what the line sensors see on top of it.
 import { PROP_KINDS, TAPE, startsBoard, propMoves, propMass } from '../props.js'
 import { Movers, moverSpec } from './movers.js'
+import { Environment } from './environment.js'
 import { cardFrame, cardRound, reflectanceOf } from '../cards.js'
 import { COURSES, TAPE_WIDTH, TAPE_REFLECTANCE, MAT_REFLECTANCE } from './courses.js'
 
@@ -81,6 +82,8 @@ export function layProps(env, props = [], assets = {}) {
     placed.push(q)
   }
   if (moving.length) {
+    // each on whatever still prop it was put on (a ball on a box), never inside it
+    for (const s of moving) s.place.z = Math.max(s.place.z, topUnder(obstacles, s.place.x, s.place.y))
     env.movers = new Movers(env, moving, [...env.roomObstacles, ...obstacles])
     // laid again with the world running: what was not changed stays where it got to
     if (before) env.movers.keep(before)
@@ -88,6 +91,19 @@ export function layProps(env, props = [], assets = {}) {
   } else env.setProps(obstacles)
   env.cards = cards
   return { props: placed, starts }
+}
+
+// The highest top of the obstacles over (x, y) (-Infinity: none).
+function topUnder(obstacles, x, y) {
+  let top = -Infinity
+  for (const o of obstacles) {
+    if (o.thin) continue
+    const [cx, cy] = Environment.nearest(o, x, y)
+    if ((cx - x) * (cx - x) + (cy - y) * (cy - y) > 1e-12) continue
+    const t = Environment.top(o, x, y)
+    if (t > top) top = t
+  }
+  return top
 }
 
 // Each kind's laying: obstacles through `add`, mats and tape on env.floor.

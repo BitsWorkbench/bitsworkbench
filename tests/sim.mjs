@@ -1321,6 +1321,43 @@ await test('a ball pinned against a wall stops a CodeBot, and stays on its side 
   assert.ok(ball.y < 0.6 && Math.abs(ball.x) < 0.3, `ball at ${ball.x}, ${ball.y}`)
 })
 
+await test('a ball put on a box rests on its top; props laid overlapping come apart gently', async () => {
+  const on = moverRoom([{ tile: 'box', x: 0, y: 0.5, set: { immovable: true, size: [0.3, 0.3, 0.3] } }, { tile: 'ball', x: 0, y: 0.5 }])
+  const ball = on.env.movers.bodies[0]
+  assert.ok(Math.abs(ball.p[2] - 0.333) < 0.002, `its middle ${ball.p[2]} m up`)
+  let fastest = 0
+  const air = hovering(0, 0.5, 0.6)
+  for (let t = 0; t < 2000; t++) { on.env.movers.step(0.001, [air]); fastest = Math.max(fastest, Math.sqrt(ball.v[0] ** 2 + ball.v[1] ** 2 + ball.v[2] ** 2)) }
+  assert.ok(fastest < 2, `moved at up to ${fastest} m/s`)
+  const both = moverRoom([{ tile: 'box', x: 0, y: 0.5, set: { immovable: false, size: [0.1, 0.1, 0.1] } }, { tile: 'ball', x: 0, y: 0.5 }])
+  both.env.movers.bodies.forEach((b) => b.wakeUp())
+  fastest = 0
+  for (let t = 0; t < 2000; t++) { both.env.movers.step(0.001, []); for (const b of both.env.movers.bodies) fastest = Math.max(fastest, Math.sqrt(b.v[0] ** 2 + b.v[1] ** 2 + b.v[2] ** 2)) }
+  assert.ok(fastest < 2.5, `came apart at up to ${fastest} m/s`)
+})
+
+await test('pinned against a wall, a prop holds a CodeBot steadily: no shuffling, no more thumps', async () => {
+  const env = new Environment({ id: 'props', floor: null, obstacles: [{ name: 'wall', min: [-1, 0.6, 0], max: [1, 0.7, 0.3] }], spawns: [{ x: 0, y: 0, heading: Math.PI / 2 }] })
+  layProps(env, [{ ...newProp('box', 0, 0.45, 0, 'b'), mass: 0.05, immovable: false, size: [0.1, 0.1, 0.1] }], { models: MODELS })
+  const world = new World(env)
+  const bot = world.add(createDevice('codebot', env, world.rng.fork(), env.spawns[0]))
+  bot.enable(true); bot.setPower(0, 60); bot.setPower(1, 60)
+  world.advance(2e6)
+  let flips = 0, pinned = env.movers.bodies[0].obstacle.pinned
+  const n0 = bot.hits.n
+  const y0 = bot.y
+  let lo = y0, hi = y0
+  for (let t = 0; t < 3000; t++) {
+    world.advance(1000)
+    const now = env.movers.bodies[0].obstacle.pinned
+    if (now !== pinned) { flips++; pinned = now }
+    lo = Math.min(lo, bot.y); hi = Math.max(hi, bot.y)
+  }
+  assert.ok(pinned && flips === 0, `pinned ${pinned}, flipped ${flips} times`)
+  const thumps = bot.hits.n - n0
+  assert.ok(hi - lo < 0.002 && thumps === 0, `shuffled ${hi - lo} m, thumped ${thumps} times`)
+})
+
 await test('a balloon set lighter than the air it holds still rests on the floor', async () => {
   const { env } = moverRoom([{ tile: 'balloon', x: 0, y: 0.5, set: { mass: 0.001 } }])
   env.movers.wake([], [])
