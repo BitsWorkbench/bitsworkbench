@@ -7,6 +7,16 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- On a real board over USB, the terminal shows only the student's own
+  program: Run and copying a file to the board no longer show "raw REPL;
+  CTRL-B to exit", the OKs or the soft reboot's lines, and Stop no longer
+  shows a KeyboardInterrupt traceback or CodeBot's line that turns its motors
+  off. With the board's files open, Stop could wait forever and leave
+  CodeBot's motors on; it now always finishes and turns them off.
+- The CodeBot bench checks: the wheel check counts a wheel at full speed
+  (it said "too fast to count" at 75% and 100%), and the buttons check
+  counts a press once even on a switch that bounces, and says when one does.
+
 - In the simulator, **⤵ Step** now shows beside Run before a program runs. It
   starts the program paused at its first line, so a program that finishes in a
   blink (four colors on one light, two messages on the screen) can be watched

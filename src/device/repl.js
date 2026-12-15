@@ -116,13 +116,14 @@ export class Repl {
 
     const payload = submit ? cmd + CTRL_D : cmd
     let timer
+    let mine
     const answer = new Promise((resolve, reject) => {
-      this._pending = { expect, buf: '', resolve, reject }
+      mine = this._pending = { expect, buf: '', resolve, reject }
       timer = setTimeout(() => {
-        if (this._pending) {
-          this._pending = null
-          reject(new ReplTimeout(String(expect)))
-        }
+        // Only its own wait: a later send's (Stop's, after this one was
+        // cancelled) is that send's to end.
+        if (this._pending === mine) this._pending = null
+        reject(new ReplTimeout(String(expect)))
       }, timeout)
     })
     // Nothing awaits `answer` until the write below settles; absorb an early
@@ -134,7 +135,7 @@ export class Repl {
       return await answer
     } finally {
       clearTimeout(timer)
-      this._pending = null
+      if (this._pending === mine) this._pending = null
     }
   }
 
@@ -273,7 +274,10 @@ export class Repl {
       submit: true,
       timeout: 6000,
     })
-    await this.send(CTRL_B, { expect: />>>|\r\n/, timeout: 3000 })
+    // Back at the friendly prompt (the file is written whether or not it comes).
+    await this.send(CTRL_B, { expect: />>> /, timeout: 3000 }).catch((err) => {
+      if (err instanceof ReplAborted) throw err
+    })
     onProgress?.(1)
   }
 }
