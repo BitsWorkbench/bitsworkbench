@@ -8,7 +8,7 @@ adds a line under **Unreleased**.
 ## Unreleased
 
 - In the simulator, props can move. A CodeBot pushes the tennis ball and it
-  rolls on; it knocks the water bottle over; balloons are a new prop, light
+  rolls on; it slides the water bottle along; balloons are a new prop, light
   and bouncy. A box, cylinder, sphere or ramp has a mass you can set, with an
   Immovable checkbox for one that should stay put; a heavy one stops a
   CodeBot as a wall does. CodeAIR's downdraft scatters balloons under it and

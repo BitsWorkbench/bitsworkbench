@@ -319,15 +319,22 @@ class Body {
     }
     this.force(F, P)
     if (body) body.force([-F[0], -F[1], -F[2]], P)
-    // rolling resistance: against its turning across the contact
+    // rolling resistance: against its turning across the contact, and
+    // as much against its spinning about the contact (its patch's friction)
     if (r && s.rolling) {
       const wn = dot(this.w, n)
       const wt = [this.w[0] - wn * n[0], this.w[1] - wn * n[1], this.w[2] - wn * n[2]]
       const sw = Math.sqrt(dot(wt, wt))
+      const most = 1 / (this.inv[0] * this.lastH)
+      const t = s.rolling * fn * r
       if (sw > 1e-6) {
-        const most = sw / (this.inv[0] * this.lastH)
-        const t = Math.min(s.rolling * fn * r, most) / sw
-        this.T[0] -= t * wt[0]; this.T[1] -= t * wt[1]; this.T[2] -= t * wt[2]
+        const tw = Math.min(t, sw * most) / sw
+        this.T[0] -= tw * wt[0]; this.T[1] -= tw * wt[1]; this.T[2] -= tw * wt[2]
+      }
+      const an = wn < 0 ? -wn : wn
+      if (an > 1e-6) {
+        const tn = Math.min(t, an * most) / an * wn
+        this.T[0] -= tn * n[0]; this.T[1] -= tn * n[1]; this.T[2] -= tn * n[2]
       }
     }
   }
