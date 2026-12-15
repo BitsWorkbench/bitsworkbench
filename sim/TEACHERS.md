@@ -72,8 +72,10 @@ it opens along the bottom of the picture. Its tabs:
 - **Lines and mats**: the line courses, a strip of tape, a sumo ring (black with
   a white edge) and a compass map. The first line course a CodeBot gets puts it
   on the line, ready to follow it.
-- **Drone**: a hoop on a stand to fly through, a pole to fly round, and a
-  helipad. A CodeAIR starts on the first helipad lying flat.
+- **Drone**: a hoop on a stand to fly through, a pole to fly round, and the
+  two printed cards CodeAIR's camera model knows: the round helipad and the
+  Cody card, each at its real printed size, so the camera sees them as it
+  would the paper ones. A CodeAIR starts on the first helipad lying flat.
 - **Shapes**: a box, a cylinder, a ball, a ramp and a wall, any size and color.
 - **Cards**: flat or standing boards with a color, a picture and text. They lie
   on the floor (a CodeBot's line sensors read them), stand up as signs, or hang
@@ -98,7 +100,7 @@ Press a tile and the prop appears in front of the board. Then:
 
 A card has a few more choices: **Flat** or **Standing** (or any tilt between),
 a picture (from a file, pasted from the clipboard, or a ready-made one such as
-the helipad, a target or an arrow), and text with a font, a text color and a
+the helipad, Cody, a target or an arrow), and text with a font, a text color and a
 band behind it. Pictures are made smaller to fit, and saved with the
 environment.
 

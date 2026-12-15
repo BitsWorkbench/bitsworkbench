@@ -39,7 +39,8 @@ export class Floor {
 
   // Lay a mat turned by `yaw` about its centre (cx, cy), half sizes hx, hy;
   // with `picture` ({ width, height, data }: 8-bit reflectance, rows from its
-  // far edge, local +y, to its near one) its reflectance is the picture's.
+  // far edge, local +y, to its near one) its reflectance is the picture's;
+  // where the picture has `alpha` (as data) below half, the floor under it shows.
   addTurnedMat(cx, cy, hx, hy, yaw, reflectance = 0.85, picture = null) {
     const c = Math.cos(yaw), s = Math.sin(yaw)
     const ex = Math.abs(c) * hx + Math.abs(s) * hy, ey = Math.abs(s) * hx + Math.abs(c) * hy
@@ -94,7 +95,8 @@ export class Floor {
       const lx = dx * o.c + dy * o.s, ly = -dx * o.s + dy * o.c
       const cover = span(lx - radius, lx + radius, -o.hx, o.hx) * span(ly - radius, ly + radius, -o.hy, o.hy)
       if (!cover) continue
-      r += ((m.picture ? pictureAt(m.picture, o, lx, ly) : m.reflectance) - r) * cover
+      const v = m.picture ? pictureAt(m.picture, o, lx, ly) : m.reflectance
+      if (v !== null) r += (v - r) * cover
     }
     for (const d of this.discs) {
       if (x < d.box[0] - radius || x > d.box[2] + radius || y < d.box[1] - radius || y > d.box[3] + radius) continue
@@ -115,12 +117,15 @@ export class Floor {
   }
 }
 
-// A picture mat's reflectance at a point in its own frame (nearest pixel, the spot's centre kept on it).
+// A picture mat's reflectance at a point in its own frame (nearest pixel,
+// the spot's centre kept on it); null where the picture is clear.
 function pictureAt(p, o, lx, ly) {
   const u = Math.min(1, Math.max(0, (lx + o.hx) / (2 * o.hx)))
   const v = Math.min(1, Math.max(0, (o.hy - ly) / (2 * o.hy)))
   const ix = Math.min(p.width - 1, Math.floor(u * p.width)), iy = Math.min(p.height - 1, Math.floor(v * p.height))
-  return p.data[iy * p.width + ix] / 255
+  const i = iy * p.width + ix
+  if (p.alpha && p.alpha[i] < 128) return null
+  return p.data[i] / 255
 }
 
 // Fraction of [a, b] that lies within [lo, hi].

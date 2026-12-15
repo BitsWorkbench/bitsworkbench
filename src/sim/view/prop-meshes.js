@@ -137,7 +137,7 @@ export class PropMeshes {
       strip.rotation.x = -Math.PI / 2
     } else if (k.card) {
       // face up, then tipped up by its tilt about its own x; its middle at its height
-      const card = cardMesh(w, d, p, () => this.touch())
+      const card = cardMesh(w, d, p, () => this.touch(), (file) => simAssetUrl(this.assetsBase, `props/${file}`))
       card.rotation.x = -Math.PI / 2 + (p.tilt ?? 0)
       card.position.y = Math.max(h, lift + 0.0015)
       g.add(card)

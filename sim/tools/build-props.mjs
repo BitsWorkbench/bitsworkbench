@@ -116,6 +116,12 @@ for (const [id, p] of Object.entries(PICTURES)) {
   console.log(`${id}.webp ${(await fs.stat(path.join(OUT, `${id}.webp`))).size} bytes`)
 }
 
+// The printed cards' pictures (src/sim/cards.js PICTURE_PRESETS), as they are.
+for (const file of await fs.readdir(path.join(ROOT, 'sim/assets/cards'))) {
+  await fs.copyFile(path.join(ROOT, 'sim/assets/cards', file), path.join(OUT, file))
+  console.log(`${file} copied`)
+}
+
 // Impostors from the box round a model: that box, the upright cylinder round
 // it, or a ball as stacked slices (as world/props.js lays a sphere).
 function shapeOf(shape, { min, max }) {

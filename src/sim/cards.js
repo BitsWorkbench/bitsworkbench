@@ -10,9 +10,28 @@
 // in a worker too.
 export const CARD_FONTS = ['sans-serif', 'serif', 'monospace', 'cursive']
 
-// Pictures every card can carry without a file, by name ('preset:<name>'),
-// each drawn here.
-export const CARD_PRESETS = ['helipad', 'target', 'arrow', 'checker']
+// Pictures every card can carry without a file, by name ('preset:<name>'):
+// drawn here, or (PICTURE_PRESETS) a picture from sim-assets/props/.
+export const CARD_PRESETS = ['helipad', 'cody', 'target', 'arrow', 'checker']
+
+// The presets that are pictures: the cards CodeAIR's camera model was taught
+// to find, as printed (sim/assets/cards/), each with its size as printed (m)
+// and, cut out round, `round`. Until its picture has loaded a card draws the
+// same preset by hand, where there is one (the helipad), or its color.
+export const PICTURE_PRESETS = {
+  helipad: { file: 'card-helipad.png', size: [0.2036, 0.2036], round: true },
+  cody: { file: 'card-cody.png', size: [0.1277, 0.1029] },
+}
+
+/** The preset a card carries (its name), or null. */
+export function cardPreset(card) {
+  return /^preset:(\w+)$/.exec(card?.image ?? '')?.[1] ?? null
+}
+
+/** Whether a card is cut out round (its preset's shape): an ellipse filling its size. */
+export function cardRound(card) {
+  return !!PICTURE_PRESETS[cardPreset(card)]?.round
+}
 
 // A picture from a file, as a card keeps it: a data URL no longer than this
 // (it is saved with the environment, in the browser and in its file).
@@ -43,18 +62,33 @@ export function facePixels([w, h]) {
  * OffscreenCanvas), W x H pixels: its color, its picture over it (filling
  * the card, cropped to its shape), and its words over both, as large as fit,
  * on their own band of color if the card has one. `image` is the card's
- * picture, decoded (an ImageBitmap or an image), or null.
+ * picture, decoded (an ImageBitmap or an image): its file's, or its picture
+ * preset's; or null. A round card leaves its corners clear.
  */
 export function drawCard(g, W, H, card, image = null) {
+  const round = cardRound(card)
+  g.save()
+  if (round) {
+    g.clearRect(0, 0, W, H)
+    g.beginPath()
+    g.ellipse(W / 2, H / 2, W / 2, H / 2, 0, 0, 2 * Math.PI)
+    g.clip()
+  }
   g.fillStyle = card.color ?? '#f4f1ea'
   g.fillRect(0, 0, W, H)
-  const preset = /^preset:(\w+)$/.exec(card.image ?? '')?.[1]
-  if (preset) drawPreset(g, W, H, preset)
+  const preset = cardPreset(card)
+  if (preset && !(PICTURE_PRESETS[preset] && image)) drawPreset(g, W, H, preset)
   else if (image) {
     const s = Math.max(W / image.width, H / image.height)
     const w = image.width * s, h = image.height * s
     g.drawImage(image, (W - w) / 2, (H - h) / 2, w, h)
   }
+  drawWords(g, W, H, card)
+  g.restore()
+}
+
+// A card's words, over its face, as large as fit.
+function drawWords(g, W, H, card) {
   const text = (card.text ?? '').trim()
   if (!text) return
   const lines = text.split('\n').slice(0, 4)
@@ -117,12 +151,12 @@ function drawPreset(g, W, H, name) {
  * u along its width, v along its height and n out of its face, from its
  * yaw and its tilt (0 lying face up, a quarter turn standing, its top up).
  */
-export function cardFrame({ x, y, z, yaw, tilt, w, h }) {
+export function cardFrame({ x, y, z, yaw, tilt, w, h, round = false }) {
   const c = Math.cos(yaw), s = Math.sin(yaw), ct = Math.cos(tilt), st = Math.sin(tilt)
   const u = [c, s, 0]
   const v = [-s * ct, c * ct, st]
   const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
-  return { x, y, z, u, v, n, w, h }
+  return { x, y, z, u, v, n, w, h, round }
 }
 
 /** Where a ray (origin o, unit direction d) meets a card (cardFrame), or Infinity. Either face. */
@@ -135,7 +169,9 @@ export function rayCard(c, o, d) {
   if (t < 0) return Infinity
   const hit = [o[0] + d[0] * t - c.x, o[1] + d[1] * t - c.y, o[2] + d[2] * t - c.z]
   const along = (a) => hit[0] * a[0] + hit[1] * a[1] + hit[2] * a[2]
-  return Math.abs(along(u)) <= c.w / 2 && Math.abs(along(v)) <= c.h / 2 ? t : Infinity
+  const a = along(u) / (c.w / 2), b = along(v) / (c.h / 2)
+  const inside = c.round ? a * a + b * b <= 1 : Math.abs(a) <= 1 && Math.abs(b) <= 1
+  return inside ? t : Infinity
 }
 
 /**
