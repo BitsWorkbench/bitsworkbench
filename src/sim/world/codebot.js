@@ -9,6 +9,7 @@ import { sincos, wrapAngle, clamp, atan2 } from './fmath.js'
 import { Environment } from './environment.js'
 import { Hits } from './hits.js'
 import { Tumble } from './tumble.js'
+import { CodeBotPush } from './movers.js'
 
 // Where things are on the CB3, from its 3D model (BotBody.glb, WheelAssy.glb),
 // in mm in the model's frame: z forward, y up, the origin on the board's top
@@ -226,12 +227,13 @@ export class CodeBot {
   // --- the model --------------------------------------------------------
 
   // The floor it is on: the height of its wheels, and so what it can bump
-  // into (whatever reaches above a climbable step and below its top).
+  // into (whatever reaches above a climbable step and below its top, but a
+  // prop light enough to push aside: world/movers.js).
   setLevel(z) {
     // the room changed under it while it lay still off an edge: it may move again
     if (this.tumble) { this.tumble.settled = false; this.tumble.quiet = 0 }
     this.z = z
-    this.boxes = this.env.obstaclesIn(z + this.p.step, z + this.p.height)
+    this.boxes = this.env.obstaclesIn(z + this.p.step, z + this.p.height, CodeBotPush(this.p))
   }
 
   step(dt) {

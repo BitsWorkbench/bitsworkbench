@@ -27,7 +27,10 @@ const OUT = path.join(ROOT, 'public/sim-assets/props')
 // Each model: its source, its size in metres (one of `height` or `unit`,
 // metres per source unit), and its impostors where its source has none
 // (`shape`: the box round it, an upright cylinder round it, or a ball as
-// stacked slices; or `impostors`, given in metres over its base).
+// stacked slices; or `impostors`, given in metres over its base). `felt`:
+// its surface is fuzzy, fully rough with a soft sheen (KHR_materials_sheen),
+// as a tennis ball's felt is. `spheres`: its spherical impostors kept as
+// such too (props.json `spheres`, { c, r }, for world/movers.js).
 const MODELS = {
   // CodeSpace's cone: 20 cm high on a square base
   cone: { source: 'TrafCone.glb', height: 0.2, impostors: [
@@ -37,6 +40,8 @@ const MODELS = {
   // a tennis ball, 6.6 cm across
   ball: { source: 'Tennis1.glb', height: 0.066, shape: 'ball', felt: true },
   bottle: { source: 'WaterBottle.glb', unit: 0.1 },
+  // CodeSpace's balloon: 20 cm across, 26 cm with its knot
+  balloon: { source: 'Balloon.glb', unit: 0.1, spheres: true },
   carton: { source: 'CardboardBox.glb', unit: 0.1 },
   popcorn: { source: 'PopcornBucket.glb', unit: 0.1 },
   dumbbell: { source: 'SimpleDumbbell.glb', unit: 0.1, shape: 'box' },
@@ -92,6 +97,20 @@ for (const [id, m] of Object.entries(MODELS)) {
   if (!impostors.length || m.shape) impostors = shapeOf(m.shape ?? 'box', all)
   const size = [0, 1, 2].map((i) => r4(all.max[i] - all.min[i]))
   manifest[id] = { size, impostors }
+  // its centre of mass's height, where the model marks it (world/movers.js)
+  const cog = nodes.find((n) => COG.test(n.getName()))
+  if (cog) {
+    const cb = getBounds(cog)
+    manifest[id].cog = room(cb.min.map((v, i) => (v + cb.max[i]) / 2))[2]
+  }
+  // its spheres, biggest first
+  if (m.spheres) {
+    manifest[id].spheres = nodes.filter((n) => /^ImpostorSphere/.test(n.getName()) && n.getMesh()).map((n) => {
+      const sb = getBounds(n)
+      const c = room(sb.min.map((v, i) => (v + sb.max[i]) / 2))
+      return { c, r: r4(((sb.max[0] - sb.min[0]) / 2) * u) }
+    }).sort((p, q) => q.r - p.r)
+  }
 
   for (const n of nodes) if (IMPOSTOR.test(n.getName()) || COG.test(n.getName()) || (!n.getMesh() && !n.listChildren().length)) n.dispose()
   if (m.felt) {

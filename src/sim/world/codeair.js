@@ -18,6 +18,7 @@ import { Environment } from './environment.js'
 import { Crazyflie } from './crazyflie.js'
 import { Radio } from './radio.js'
 import { Infrared } from './infrared.js'
+import { CodeAIRPush } from './movers.js'
 import { Hits } from './hits.js'
 import { rayCard } from '../cards.js'
 
@@ -25,6 +26,7 @@ import { rayCard } from '../cards.js'
 // sim/DESIGN.md, "Calibration").
 export const AIR = {
   radius: 0.066,              // the prop guards: 132 mm across
+  mass: 0.04,                 // kg (assumed), for its thrust: its downdraft, what it pushes aside (world/movers.js)
   height: 0.034,              // underside to the top of the prop guards
   tauXY: 0.35,                // s, lag to a horizontal velocity setpoint
   tauZ: 0.1,                  // s, lag to a vertical velocity
@@ -366,7 +368,8 @@ export class CodeAIR {
       if (this.vz < -0.3) this.knock(-this.vz, 2, p.floorRestitution)
       else this.vz = 0
     }
-    const boxes = this.env.obstaclesIn(this.z + lo, this.z + hi)
+    // (a prop light enough to push aside, it pushes: world/movers.js)
+    const boxes = this.env.obstaclesIn(this.z + lo, this.z + hi, CodeAIRPush(p))
     for (const b of boxes) {
       const [cx, cy] = Environment.nearest(b, this.x, this.y)
       const dx = this.x - cx, dy = this.y - cy
