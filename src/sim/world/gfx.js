@@ -11,6 +11,19 @@ import { CODEX_6X8 } from './fonts/codex6x8.js'
 
 const FONT = CODEX_6X8
 
+/**
+ * The part of `text` the CodeX firmware draws at x, y and `scale` in bitmap
+ * `b` (bitmap.c raw_draw_str_unformatted): nothing off the bitmap's top or
+ * left, at scale 0, or without room for a whole line of it above the last
+ * row; else the characters that fit across, the rest left off. It never
+ * wraps, and a newline is a character like any other.
+ */
+export function fits(b, text, x, y, scale) {
+  if (x < 0 || y < 0 || !scale) return ''
+  if (y + FONT.h * scale >= b.height) return ''
+  return [...String(text)].slice(0, Math.max(0, Math.floor((b.width - x) / (FONT.w * scale)))).join('')
+}
+
 export class Gfx {
   constructor(screen) {
     this.screen = screen
@@ -46,7 +59,8 @@ export class Gfx {
   }
 
   text(id, text, x, y, c, scale, bg) {
-    return this.touched(this.get(id).bmp.drawText(FONT, text, x, y, c, scale, bg < 0 ? null : bg))
+    const b = this.get(id).bmp
+    return this.touched(b.drawText(FONT, fits(b, text, x, y, scale), x, y, c, scale, bg < 0 ? null : bg))
   }
 
   image(id, src, x, y, sx, sy, ex, ey, scale) {
@@ -92,31 +106,12 @@ export class Gfx {
 
   // display.show(str), as the C module draws it (canvas.py clears first when
   // it is a new string): white, from the top left corner, at scale 2, over
-  // what is there. Nothing wraps it: the device writes each pixel at
-  // x + width * y in the canvas's memory, so text past the right edge
-  // comes round on the left, a row lower, and past the last row it ends.
+  // what is there, on one line. Like draw_text it never wraps: what does not
+  // fit across is left off (firmware since Nov 2023, bitmap.c
+  // raw_draw_str_unformatted), so 20 characters show.
   showText(id, text) {
     const b = this.get(id).bmp
-    const W = b.width, end = W * b.height, scale = 2
-    let n = 0
-    let x0 = 0
-    for (const ch of text) {
-      const rows = FONT.glyph(ch)
-      for (let r = 0; r < FONT.h; r++) {
-        for (let col = 0; col < FONT.w; col++) {
-          if (!((rows[r] >> (FONT.w - 1 - col)) & 1)) continue
-          const at = x0 + col * scale + W * r * scale
-          for (let yy = 0; yy < scale; yy++) {
-            for (let xx = 0; xx < scale; xx++) {
-              const i = at + xx + W * yy
-              if (i < end) { b.px[i] = 0xffff; n++ }
-            }
-          }
-        }
-      }
-      x0 += FONT.w * scale
-    }
-    return this.touched(n)
+    return this.touched(b.drawText(FONT, fits(b, text, 0, 0, 2), 0, 0, 0xffff, 2))
   }
 
   // display.show(image): cleared, then the image from the top left corner,

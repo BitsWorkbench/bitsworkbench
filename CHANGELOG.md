@@ -23,6 +23,9 @@ adds a line under **Unreleased**.
   when it moves on, so the simulator is in sight again. Coding with CodeX
   (until now Python with CodeX) has its first two missions as guided steps,
   in blocks and in Python; it stays Coming soon on the site.
+- The simulated CodeX shows text too long for its screen as a real one does:
+  `display.show` and `draw_text` leave off what does not fit across, where
+  the simulator used to bring the rest round over the start of the line.
 - A mission's guide shows where to look on the simulated board with a gold
   pin in the 3D world, tied to the part, so it stays there however the view
   turns and shows faintly through the board when the part is round the back.
