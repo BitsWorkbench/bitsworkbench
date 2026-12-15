@@ -380,12 +380,16 @@ export class CodeAIR {
       // over a ramp's slope, short of its top there: not touching it
       if (b.ramp && up < 0) continue
       // a hoop's tube (thin) is never sat on or flown under: it turns the drone
-      // back, the way it came if its middle is already over the tube
+      // back; its middle already over the tube, out across the tube's
+      // thickness (the piece's own x), on the side it came from
       if (b.thin && d <= 1e-9) {
-        const v = Math.hypot(this.vx, this.vy)
-        if (v < 1e-6) continue
-        this.x = cx - (this.vx / v) * p.radius; this.y = cy - (this.vy / v) * p.radius
-        this.vx *= -p.restitution; this.vy *= -p.restitution
+        const { cx: ox, cy: oy, hx, c, s } = b.ob
+        const along = (this.x - ox) * c + (this.y - oy) * s
+        const vAlong = this.vx * c + this.vy * s
+        const out = along !== 0 ? Math.sign(along) : -Math.sign(vAlong) || 1
+        const move = out * (hx + p.radius) - along
+        this.x += move * c; this.y += move * s
+        if (vAlong * out < 0) { const k = (1 + p.restitution) * vAlong; this.vx -= k * c; this.vy -= k * s }
         continue
       }
       if (!b.thin && up <= side && up <= down) {

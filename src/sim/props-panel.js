@@ -41,6 +41,7 @@ export class PropsPanel {
         <span class="sim-props-count"></span>
         <button type="button" class="icon-btn sim-props-close" title="${tHtml('props.close')}" aria-label="${tHtml('props.close')}">✕</button>
       </div>
+      <p class="sim-props-status" role="status" hidden></p>
       <div class="sim-props-body">
       <div class="sim-props-tabs" role="tablist" aria-label="${tHtml('props.kinds')}">${[...PROP_GROUPS, 'saved'].map(tab).join('')}</div>
       <div class="sim-props-add" id="${id}-add" role="tabpanel"></div>
@@ -237,6 +238,7 @@ export class PropsPanel {
     q('.sim-props-clear').addEventListener('click', () => {
       if (this.sim.props.length && confirm(t('props.clearConfirm'))) {
         this.pick(null)
+        this.sim.mission = false
         this.sim.setProps([], { restart: true })
       }
     })
@@ -261,6 +263,9 @@ export class PropsPanel {
 
   open() {
     this.el.hidden = false
+    // a mission's room: what is placed here is not kept
+    if (this.sim.mission) this._say(t('props.missionRoom'), { stay: true })
+    else this.el.querySelector('.sim-props-status').hidden = true
     this._fit()
     this.button.setAttribute('aria-expanded', 'true')
     this.button.setAttribute('aria-pressed', 'true')
@@ -431,6 +436,8 @@ export class PropsPanel {
   /** Lay a saved or imported environment: its room, if this board can be in it, and its props. */
   load(layout) {
     this.pick(null)
+    // a saved room in place of a mission's: the student's own from here
+    this.sim.mission = false
     if (layout.room && ROOMS[layout.room] && layout.room !== this._room()) this.sim.setRoom(layout.room)
     this.sim.setProps(layout.props, { restart: true })
     this._say(t('props.loaded', { name: layout.name || t('props.defaultName') }))
@@ -448,12 +455,13 @@ export class PropsPanel {
   }
 
   // A word in the panel's note, for a moment, and to a screen reader.
-  _say(text) {
-    const note = this.el.querySelector('.sim-props-note')
-    note.textContent = text
-    note.setAttribute('role', 'status')
+  // A word under the head, for a few seconds (`stay`: until the panel closes).
+  _say(text, { stay = false } = {}) {
+    const line = this.el.querySelector('.sim-props-status')
+    line.textContent = text
+    line.hidden = false
     clearTimeout(this._sayTimer)
-    this._sayTimer = setTimeout(() => { note.textContent = t('props.savedNote') }, 4000)
+    if (!stay) this._sayTimer = setTimeout(() => { line.hidden = true }, 5000)
   }
 }
 

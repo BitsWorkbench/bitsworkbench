@@ -55,6 +55,7 @@ function pythonFiles(kind) {
 }
 
 let world, device, engine, env, spawn, assetsBase, props = [], placed = { props: [], starts: {} }
+let roomWanted = null   // a 'room' message that came while 'init' ran
 // What props need from sim-assets/props/: the models' impostors, the picture mats.
 // and each floor card's face as the line sensors see it, by what it shows
 const faces = new Map()
@@ -121,7 +122,12 @@ async function loadPropAssets(list) {
 // Lay the props in the room; where the board starts: on its kind's first
 // start (a CodeBot's line course, a CodeAIR's helipad), else the room's.
 async function lay(kind) {
-  await loadPropAssets(props).catch((err) => console.warn('props', err))
+  // new props while their assets load: load theirs too, then lay the newest
+  let want
+  do {
+    want = props
+    await loadPropAssets(want).catch((err) => console.warn('props', err))
+  } while (want !== props)
   placed = layProps(env, props, propAssets)
   spawn = placed.starts[kind] ?? env.spawns[0]
 }
@@ -189,9 +195,12 @@ self.onmessage = async (e) => {
         build(m.kind, m.seed ?? 1)
         idle(true)
         post({ t: 'ready', snapshot: world.snapshot(), props: placed.props, at: env.courseAt, vm: vm.name })
+        // a room asked for while this started: now
+        if (roomWanted) { const r = roomWanted; roomWanted = null; self.onmessage({ data: r }) }
         break
       case 'room':
-        // A new room puts the robot back at its start.
+        // A new room puts the robot back at its start; while starting, once started.
+        if (!device) { roomWanted = m; break }
         if (engine.running) return
         env = await loadEnv(m.env, assetsBase)
         await lay(device.kind)

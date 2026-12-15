@@ -33,6 +33,7 @@ export class SimDevice extends EventTarget {
     this.cameraMode = 'rotate'     // view/camera-rig.js CAMERA_MODES
     this.cameraOpts = {}           // and where it starts: { turn } for chase
     this.props = loadWorking()     // the props in the room (src/sim/props.js), as the student left them
+    this.mission = false           // the room is a mission's (setCourse): changes to it are not kept
     this.placed = []               // and as the world placed them (world/props.js)
     this.courseAt = { x: 0, y: 0, z: 0 }   // where props are measured from in this room
     this.room = null               // a room from kinds.js ROOMS; null: the board's own
@@ -259,10 +260,19 @@ export class SimDevice extends EventTarget {
   reset() { this._post({ t: 'reset' }) }
   // A room with only this line course (an id from world/courses.js), or
   // nothing; the robot starts again on it. A mission's sim names one
-  // (src/learn/pack.js): its room is the mission's, and the student's own
-  // props stay saved for when they place props again.
+  // (src/learn/pack.js): the room is then the mission's, and nothing done in
+  // it is kept, so the student's own props are there again after a reload,
+  // or at once with ownRoom().
   setCourse(id) {
-    this.setProps(id && PROP_KINDS[id]?.course ? [newProp(id)] : [], { restart: true, keep: false })
+    this.mission = true
+    this.setProps(id && PROP_KINDS[id]?.course ? [newProp(id)] : [], { restart: true })
+  }
+
+  /** The student's own props back in the room (after a mission's), kept again from here. */
+  ownRoom() {
+    if (!this.mission) return
+    this.mission = false
+    this.setProps(loadWorking(), { restart: true, keep: false })
   }
 
   /** The line course laid (its kind's id), or null. */
@@ -276,7 +286,7 @@ export class SimDevice extends EventTarget {
   // event tells the panel.
   setProps(list, { restart = false, keep = true } = {}) {
     this.props = list.map(cleanProp).filter(Boolean).slice(0, MAX_PROPS)
-    const kept = keep ? saveWorking(this.props) : true
+    const kept = keep && !this.mission ? saveWorking(this.props) : true
     this._post({ t: 'props', props: this.props, restart })
     this.dispatchEvent(new CustomEvent('props', { detail: this.props }))
     if (!kept) this.dispatchEvent(new Event('props-unsaved'))

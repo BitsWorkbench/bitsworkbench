@@ -115,6 +115,10 @@ reloaded. To keep a layout, open **Saved**, give it a name and press
 it as a `.bwbenv.json` file to share with students or another computer, and
 **Open file** loads one. **Clear the room** takes every prop away. Saved layouts are kept in this browser only.
 
+A mission that sets up its own line course uses its own room: what students
+place there is not kept, and their own props come back when they reload the
+page or load a saved environment.
+
 ## What the simulator does not do yet
 
 - **Sound files:** a simulated CodeX has the same sounds/ folder as a real one

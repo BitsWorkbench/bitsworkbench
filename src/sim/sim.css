@@ -294,6 +294,7 @@
 .sim-props-env strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sim-props-env small, .sim-props-none, .sim-props-note, .sim-props-hint { color: var(--ink-soft); font-size: 12px; }
 .sim-props-note, .sim-props-hint { margin: 0; line-height: 1.4; }
+.sim-props-status { margin: 0; font-size: 12px; line-height: 1.4; color: var(--ink); background: var(--sky-soft); border-radius: var(--r-sm); padding: 4px 6px; flex: none; }
 .sim-props-saved { display: flex; flex-direction: column; gap: 8px; }
 .sim-props-save { display: flex; flex-direction: column; gap: 4px; }
 .sim-props :focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
