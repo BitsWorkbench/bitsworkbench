@@ -18,8 +18,8 @@
   {
     "id": "LCX",
     "file": "LCX.json",
-    "title": "Python with CodeX",
-    "brief": "Learn Python fundamentals through fun projects with the CodeX.",
+    "title": "Coding with CodeX",
+    "brief": "Learn to code through fun projects with CodeX, in blocks or Python.",
     "board": "codex",
     "avatar": "avatars/LCX.png"
   },
