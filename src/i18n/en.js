@@ -1064,6 +1064,7 @@ You just told a machine what to do, and it listened. Keep going!`,
   'props.savedNote': 'Saved environments stay in this browser. Download a file to keep one or share it.',
   'props.savedAs': 'Saved as {name}.',
   'props.notSaved': 'This browser would not save it. Download a file instead.',
+  'props.roomNotKept': 'The browser is full: these props will not be here after a reload. Download a file to keep them, or use smaller pictures.',
   'props.loaded': '{name} is in the room.',
   'props.badFile': 'That file is not a {app} environment.',
 

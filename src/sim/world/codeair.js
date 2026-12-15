@@ -377,8 +377,17 @@ export class CodeAIR {
       const top = Environment.top(b, cx, cy)
       const up = top - (this.z + lo)                  // to sit on top of it
       const down = this.z + hi - b.min[2]             // to sit under it
-      // a hoop's tube (thin) is never sat on or flown under: it turns the drone back
-      if (b.thin && d <= 1e-9) continue
+      // over a ramp's slope, short of its top there: not touching it
+      if (b.ramp && up < 0) continue
+      // a hoop's tube (thin) is never sat on or flown under: it turns the drone
+      // back, the way it came if its middle is already over the tube
+      if (b.thin && d <= 1e-9) {
+        const v = Math.hypot(this.vx, this.vy)
+        if (v < 1e-6) continue
+        this.x = cx - (this.vx / v) * p.radius; this.y = cy - (this.vy / v) * p.radius
+        this.vx *= -p.restitution; this.vy *= -p.restitution
+        continue
+      }
       if (!b.thin && up <= side && up <= down) {
         this.z = top - lo
         if (this.vz < -0.3) this.knock(-this.vz, 2, p.floorRestitution)

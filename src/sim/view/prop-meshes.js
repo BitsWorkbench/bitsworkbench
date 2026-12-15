@@ -190,11 +190,19 @@ function flat(m) {
   return m
 }
 
+// A prop's picture taken away: its geometry, materials and own textures
+// (a card's face). A model's parts and the shared textures (sumo, picture
+// mats: `this.textures`) stay for the next.
 function dispose(g) {
   g.removeFromParent()
   g.traverse((o) => {
-    if (!o.isMesh || o.userData.shared) return
+    if (!(o.isMesh || o.isLine) || o.userData.shared) return
     o.geometry?.dispose()
+    for (const m of [o.material].flat()) {
+      if (!m) continue
+      if (m.map?.isCanvasTexture && !m.map.userData.shared) m.map.dispose()
+      m.dispose()
+    }
   })
 }
 
@@ -211,6 +219,7 @@ function sumoTexture() {
   g.fillStyle = '#111111'
   g.beginPath(); g.arc(r, r, r * (1 - SUMO_EDGE), 0, 2 * Math.PI); g.fill()
   sumoTex = new THREE.CanvasTexture(c)
+  sumoTex.userData.shared = true
   sumoTex.colorSpace = THREE.SRGBColorSpace
   return sumoTex
 }

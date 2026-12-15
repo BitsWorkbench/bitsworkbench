@@ -118,7 +118,7 @@ function nextId() {
 // range, a color from the list or its kind's. null for anything else. What
 // a file or the browser hands back passes through here before it is laid.
 export function cleanProp(p) {
-  const k = p && PROP_KINDS[p.kind]
+  const k = p && typeof p.kind === 'string' && Object.hasOwn(PROP_KINDS, p.kind) ? PROP_KINDS[p.kind] : null
   if (!k) return null
   const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d)
   const size = [...k.size]
@@ -137,7 +137,7 @@ export function cleanProp(p) {
     yaw: Math.atan2(Math.sin(num(p.yaw)), Math.cos(num(p.yaw))),
     size,
   }
-  const hex = (c, d) => (/^#[0-9a-f]{6}$/i.test(c ?? '') ? c.toLowerCase() : d)
+  const hex = (c, d) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : d)
   if (k.color) out.color = hex(p.color, k.color)
   if (k.card) {
     out.tilt = Math.min(Math.PI / 2, Math.max(0, num(p.tilt, Math.PI / 2)))

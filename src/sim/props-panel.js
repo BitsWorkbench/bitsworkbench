@@ -254,6 +254,7 @@ export class PropsPanel {
     sim.addEventListener('props-placed', () => this.refresh())
     // the camera went back to the robot's start: out again to see the props
     sim.addEventListener('restarted', () => this.isOpen && this.sim.view?.overview?.())
+    sim.addEventListener('props-unsaved', () => this._say(t('props.roomNotKept')))
     sim.addEventListener('prop-picked', (e) => this.pick(e.detail, { fromView: true }))
     this.showTab(this.tab)
   }

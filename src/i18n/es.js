@@ -1039,6 +1039,7 @@ Le acabas de decir a una máquina qué hacer, y te hizo caso. ¡Sigue así!`,
   'props.savedNote': 'Los entornos guardados se quedan en este navegador. Descarga un archivo para conservarlo o compartirlo.',
   'props.savedAs': 'Guardado como {name}.',
   'props.notSaved': 'Este navegador no quiso guardarlo. Descarga un archivo en su lugar.',
+  'props.roomNotKept': 'El navegador está lleno: estos objetos no estarán aquí al recargar. Descarga un archivo para conservarlos, o usa imágenes más pequeñas.',
   'props.loaded': '{name} está en la sala.',
   'props.badFile': 'Ese archivo no es un entorno de {app}.',
 

@@ -1057,6 +1057,15 @@ await test('a ramp is climbed from its low end, nose up, and stops a CodeBot fro
   assert.ok(side.bot.blocked && side.bot.z < 0.01, `from the side: at ${side.bot.y}, z ${side.bot.z}`)
 })
 
+await test('a CodeAIR over a ramp, above its slope there, is not pulled down onto it', async () => {
+  const { world } = propRoom([{ tile: 'ramp', x: 0, y: 0.5, set: { size: [0.6, 0.3, 0.3] } }])
+  const env = world.env
+  const air = world.add(createDevice('codeair', env, world.rng.fork(), { x: -0.25, y: 0.5, heading: 0 }))
+  air.z = 0.15
+  air.collide()
+  assert.ok(Math.abs(air.z - 0.15) < 1e-9, `moved to ${air.z}`)
+})
+
 await test('a card flat on the floor is its color to the line sensors; standing, it stops a CodeBot', async () => {
   const flat = propRoom([{ tile: 'card', x: 0, y: 0.5, set: { tilt: 0, size: [0.3, 0.2, 0], color: '#1a1a1a' } }])
   const on = flat.env.floor.reflectance(0, 0.5, 0.01), off = flat.env.floor.reflectance(0, 0.2, 0.01)
@@ -1088,6 +1097,10 @@ await test('a CodeAIR starts on the first helipad, a CodeBot on the first line c
 await test('a layout read back is cleaned: unknown kinds dropped, sizes clamped, a course still loads by name', async () => {
   const list = readLayout({ format: 1, props: [{ kind: 'box', x: 0, y: 0, size: [9, 0.3, 0.3] }, { kind: 'dragon' }, { kind: 'card', image: 'javascript:alert(1)', text: 'x'.repeat(200) }, { kind: 'oval', x: 0, y: 0 }] }).props
   assert.deepEqual(list.map((p) => p.kind), ['box', 'card', 'oval'])
+  // crafted records are dropped or cleaned, never thrown on
+  const odd = readLayout({ format: 1, props: [{ kind: 'constructor' }, { kind: 'toString' }, { kind: 'box', color: ['#aabbcc'] }, { kind: 'card', textColor: ['#000000'], textBg: {} }] }).props
+  assert.deepEqual(odd.map((p) => p.kind), ['box', 'card'])
+  assert.equal(odd[0].color, PROP_KINDS.box.color)
   assert.equal(list[0].size[0], PROP_KINDS.box.dims[0][2])
   assert.equal(list[1].image, undefined)
   assert.ok(list[1].text.length <= 80)

@@ -180,10 +180,11 @@ self.onmessage = async (e) => {
   try {
     switch (m.t) {
       case 'init':
+        // props sent while this loads come after it, and win (case 'props')
+        props = m.props ?? []
         await useVm(m.vm)
         assetsBase = m.assetsBase
         env = await loadEnv(m.env, assetsBase)
-        props = m.props ?? []
         await lay(m.kind)
         build(m.kind, m.seed ?? 1)
         idle(true)
@@ -204,6 +205,8 @@ self.onmessage = async (e) => {
         // board, which stays where it is; asked to (a line course laid, a
         // helipad), and with no program running, it starts again on it.
         props = m.props ?? []
+        // still starting (init): it lays them when it gets there
+        if (!device) break
         await lay(device.kind)
         const restart = m.restart && !engine.running
         if (restart) {

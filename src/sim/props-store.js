@@ -29,11 +29,16 @@ function write(key, value) {
 
 /** The props in the room when the page was last here: a list of records (none: []). */
 export function loadWorking() {
-  return readLayout(read(NOW_KEY))?.props ?? []
+  try {
+    return readLayout(read(NOW_KEY))?.props ?? []
+  } catch {
+    return []
+  }
 }
 
+/** Keep the props in the room; false if the browser would not (full, or refused). */
 export function saveWorking(props) {
-  write(NOW_KEY, writeLayout({ props }))
+  return write(NOW_KEY, writeLayout({ props }))
 }
 
 /** The saved environments, newest first: [{ name, room, board, props, saved }]. */
@@ -41,7 +46,8 @@ export function listSaved() {
   const all = read(SAVED_KEY)
   if (!Array.isArray(all)) return []
   return all.map((e) => {
-    const l = readLayout(e)
+    let l = null
+    try { l = readLayout(e) } catch { /* not one of ours */ }
     return l && l.name ? { ...l, saved: Number(e.saved) || 0 } : null
   }).filter(Boolean)
 }
