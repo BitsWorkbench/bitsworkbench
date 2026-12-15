@@ -6,7 +6,7 @@
 import * as THREE from 'three'
 import { PROP_KINDS, TAPE } from '../props.js'
 import { COURSES, TAPE_WIDTH } from '../world/courses.js'
-import { HOOP_TUBE, POST_R, FOOT, WALL_D, POLE_D, SUMO_EDGE, hoopShape } from '../world/props.js'
+import { HOOP_TUBE, POST_R, FOOT, WALL_D, POLE_D, SUMO_EDGE, RAMP_TOE, hoopShape } from '../world/props.js'
 import { cardMesh } from './card-mesh.js'
 import { courseMesh } from './course-mesh.js'
 import { simAssetUrl } from '../asset-url.js'
@@ -115,7 +115,9 @@ export class PropMeshes {
     } else if (p.kind === 'sphere') {
       mesh(new THREE.SphereGeometry(w / 2, 32, 16), paint(p.color), w / 2)
     } else if (p.kind === 'ramp') {
-      const s = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(w / 2, h)])
+      // its low end a toe RAMP_TOE high, over the flat props at its foot
+      const top = Math.max(h, RAMP_TOE)
+      const s = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(w / 2, top), new THREE.Vector2(-w / 2, RAMP_TOE)])
       const geo = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false })
       geo.translate(0, 0, -d / 2)
       mesh(geo, paint(p.color))

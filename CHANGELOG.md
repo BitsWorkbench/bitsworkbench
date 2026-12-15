@@ -7,6 +7,13 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- In the simulator, a CodeBot driven off an edge now falls the way a real one
+  does. It tips over once its weight is past the edge, falls, lands nose
+  first and drives on. A big drop can leave it on its back. Before, it
+  dropped to the floor in an instant. A ramp's low end now sits above a line
+  course or mat at its foot, so the mat no longer shows up the ramp's slope.
+  The tennis ball is matte felt instead of shiny, and the water bottle no
+  longer shows a small cube inside it.
 - A CodeBot on USB connects cleanly again. Connecting stopped the robot's own
   program and then turned its motors off with a line its fresh prompt did not
   understand, which raised an error, which turned the motors off again, over

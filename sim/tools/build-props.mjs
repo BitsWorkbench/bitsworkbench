@@ -12,7 +12,7 @@
 //   <name>.webp  each picture mat's picture (the view draws it, the line
 //                sensors read its brightness)
 import { NodeIO, getBounds } from '@gltf-transform/core'
-import { ALL_EXTENSIONS, EXTMeshoptCompression } from '@gltf-transform/extensions'
+import { ALL_EXTENSIONS, EXTMeshoptCompression, KHRMaterialsSheen } from '@gltf-transform/extensions'
 import { dedup, flatten, join, prune, weld, textureCompress, meshopt } from '@gltf-transform/functions'
 import draco3d from 'draco3dgltf'
 import { MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer'
@@ -35,7 +35,7 @@ const MODELS = {
     { c: [0, 0], r: 0.035, min: [-0.035, -0.035, 0], max: [0.035, 0.035, 0.2] },
   ] },
   // a tennis ball, 6.6 cm across
-  ball: { source: 'Tennis1.glb', height: 0.066, shape: 'ball' },
+  ball: { source: 'Tennis1.glb', height: 0.066, shape: 'ball', felt: true },
   bottle: { source: 'WaterBottle.glb', unit: 0.1 },
   carton: { source: 'CardboardBox.glb', unit: 0.1 },
   popcorn: { source: 'PopcornBucket.glb', unit: 0.1 },
@@ -48,6 +48,8 @@ const PICTURES = {
 }
 
 const IMPOSTOR = /^Impostor/
+// A model's centre of mass, where it marks it: a small cube, never drawn.
+const COG = /^COG$/
 const SLICES = 6
 
 await fs.mkdir(OUT, { recursive: true })
@@ -68,7 +70,7 @@ for (const [id, m] of Object.entries(MODELS)) {
   scene.traverse((n) => nodes.push(n))
   // the model alone: no lights or cameras; impostors measured, then dropped
   for (const n of nodes) if (n.getCamera() || n.getExtension?.('KHR_lights_punctual')) n.setCamera(null)
-  const shown = nodes.filter((n) => n.getMesh() && !IMPOSTOR.test(n.getName()))
+  const shown = nodes.filter((n) => n.getMesh() && !IMPOSTOR.test(n.getName()) && !COG.test(n.getName()))
   const b = shown.map((n) => getBounds(n)).reduce((a, c) => ({ min: a.min.map((v, i) => Math.min(v, c.min[i])), max: a.max.map((v, i) => Math.max(v, c.max[i])) }))
   const u = m.unit ?? m.height / (b.max[1] - b.min[1])
   const cx = (b.min[0] + b.max[0]) / 2, cz = (b.min[2] + b.max[2]) / 2, y0 = b.min[1]
@@ -91,7 +93,14 @@ for (const [id, m] of Object.entries(MODELS)) {
   const size = [0, 1, 2].map((i) => r4(all.max[i] - all.min[i]))
   manifest[id] = { size, impostors }
 
-  for (const n of nodes) if (IMPOSTOR.test(n.getName()) || (!n.getMesh() && !n.listChildren().length)) n.dispose()
+  for (const n of nodes) if (IMPOSTOR.test(n.getName()) || COG.test(n.getName()) || (!n.getMesh() && !n.listChildren().length)) n.dispose()
+  if (m.felt) {
+    const sheen = doc.createExtension(KHRMaterialsSheen)
+    for (const mat of doc.getRoot().listMaterials()) {
+      mat.setRoughnessFactor(1).setMetallicFactor(0)
+      mat.setExtension('KHR_materials_sheen', sheen.createSheen().setSheenColorFactor([0.55, 0.6, 0.35]).setSheenRoughnessFactor(0.7))
+    }
+  }
   // one root over everything, in metres, its base's middle at the origin
   const top = doc.createNode('prop').setScale([u, u, u]).setTranslation([-cx * u, -y0 * u, -cz * u])
   for (const n of scene.listChildren()) { scene.removeChild(n); top.addChild(n) }

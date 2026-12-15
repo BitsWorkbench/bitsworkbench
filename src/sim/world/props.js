@@ -35,6 +35,11 @@ const MODEL_REFLECTANCE = 0.6
 const CARD_THICK = 0.003
 // A sphere is this many slices, for the physics.
 const SLICES = 6
+// A ramp's low end stands this high: over the flat props' top layer (a
+// course's mat and its tape, view/over-floor.js), so they stop at its foot
+// rather than showing on up its slope. Lower than a CodeBot's step, so it
+// still drives on.
+export const RAMP_TOE = 0.006
 
 // Lay props in a room: their obstacles in with the room's, their mats and
 // tape on its floor. Returns the props as placed, each with where it stands
@@ -73,7 +78,7 @@ export function layProps(env, props = [], assets = {}) {
 const LAY = {
   box: (q, { add }) => add(turnedBox(q, q.size[0] / 2, q.size[1] / 2, q.z, q.z + q.size[2])),
   wall: (q, { add }) => add(turnedBox(q, q.size[0] / 2, WALL_D / 2, q.z, q.z + q.size[2])),
-  ramp: (q, { add }) => add({ ...turnedBox(q, q.size[0] / 2, q.size[1] / 2, q.z, q.z + q.size[2]), ramp: true }),
+  ramp: (q, { add }) => add({ ...turnedBox(q, q.size[0] / 2, q.size[1] / 2, q.z + RAMP_TOE, q.z + Math.max(q.size[2], RAMP_TOE)), ramp: true }),
   cylinder: (q, { add }) => add(cylinder(q.wx, q.wy, q.size[0] / 2, q.z, q.z + q.size[2])),
   pole: (q, { add }) => {
     add(cylinder(q.wx, q.wy, FOOT.r, q.z, q.z + FOOT.h))
