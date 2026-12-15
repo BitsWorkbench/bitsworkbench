@@ -10,6 +10,7 @@
 // the world's floor, wheels and sensors are where they were.
 
 import * as THREE from 'three'
+import { CARD_THICK } from './card-mesh.js'
 
 // Over the floor's own paint (the gym's court, 1 mm up).
 export const FLAT_LIFT = 0.002
@@ -17,9 +18,9 @@ export const FLAT_LIFT = 0.002
 // share the top layer.
 export const FLAT_EACH = 0.0004
 export const FLAT_LAYERS = 6
-// A board's soft shadow: over the highest flat prop (a card lying flat is
-// thicker, and a board meets it as the floor: its shadow goes under).
-export const SHADOW_Y = FLAT_LIFT + FLAT_LAYERS * FLAT_EACH + 0.0005
+// A board's soft shadow: over the top of the highest flat prop, a card lying
+// flat (CARD_THICK) or a course's tape (1 mm over its mat) included.
+export const SHADOW_Y = FLAT_LIFT + FLAT_LAYERS * FLAT_EACH + Math.max(CARD_THICK, 0.001) + 0.0005
 
 // The height a flat prop lies at, by its place among the flat props.
 export function flatLift(layer) {

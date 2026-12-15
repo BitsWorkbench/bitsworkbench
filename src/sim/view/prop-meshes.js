@@ -38,7 +38,7 @@ export class PropMeshes {
       let item = this.items.get(p.id)
       if (!item || item.key !== key) {
         if (item) dispose(item.group)
-        item = { group: this._build(p, flat || 0), key }
+        item = { group: this._build(p, flat || 0), key, layer: flat || 0 }
         item.group.userData.propId = p.id
         this.root.add(item.group)
         this.items.set(p.id, item)
@@ -61,7 +61,7 @@ export class PropMeshes {
     const next = { ...item.prop, ...p }
     if ((p.size && p.size.join(',') !== item.prop.size.join(',')) || (p.tilt !== undefined && p.tilt !== item.prop.tilt)) {
       dispose(item.group)
-      item.group = this._build(next, 0)
+      item.group = this._build(next, item.layer ?? 0)
       item.group.userData.propId = p.id
       item.key = null
       this.root.add(item.group)
