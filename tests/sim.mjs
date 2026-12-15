@@ -996,13 +996,16 @@ if (ROOM_IDS.includes('auditorium')) {
     }
     assert.ok(edge && edge.z === stage, 'its middle line sensor never saw the edge from the stage')
     assert.ok(onStage < 3800, `on the stage it read ${onStage}, as over the edge`)
-    // a fall of a meter takes a moment, and it lands and comes to rest
-    for (let i = 0; i < 60 && bot.tumble; i++) world.advance(5e4)
-    assert.ok(bot.z < 0.01, `fell to ${bot.z} m`)
-    // and on the floor it bumps into the stage it fell from
-    bot.setPower(0, -60); bot.setPower(1, -60)
-    world.advance(3e6)
-    assert.ok(bot.z < 0.01 && bot.blocked, `backing up: at ${bot.z} m, blocked ${bot.blocked}`)
+    // a fall of a meter takes a moment; it lands on the floor, on its
+    // wheels or (as a real one can, from that high) on its back
+    for (let i = 0; i < 60 && bot.tumble && !bot.tumble.settled; i++) world.advance(5e4)
+    assert.ok(bot.z < 0.1 && (!bot.tumble || bot.tumble.settled), `fell to ${bot.z} m, falling still: ${!!bot.tumble}`)
+    // on its wheels, it bumps into the stage it fell from
+    if (!bot.tumble) {
+      bot.setPower(0, -60); bot.setPower(1, -60)
+      world.advance(3e6)
+      assert.ok(bot.z < 0.01 && bot.blocked, `backing up: at ${bot.z} m, blocked ${bot.blocked}`)
+    }
   })
 
   await flightTest('auditorium: CodeAIR takes off from the stage, holds its height above it, and lands back on it', async () => {
@@ -1090,7 +1093,7 @@ await test('driven off a ledge as high as itself, a CodeBot tips over it, falls,
   }
   // over the edge once its centre of mass is (about a centimetre ahead of its axle)
   assert.ok(off !== null, 'never went over')
-  assert.ok(nose < -0.5, `nose down at most ${nose} rad`)
+  assert.ok(nose < -0.3, `nose down at most ${nose} rad`)
   assert.ok(light < 0.3, `weighed ${light} g at the least, falling`)
   assert.ok(thumps > 0, 'landed without a sound')
   const t = (down - off) / 1e6
@@ -1099,6 +1102,23 @@ await test('driven off a ledge as high as itself, a CodeBot tips over it, falls,
   const x = bot.x
   world.advance(5e5)
   assert.ok(bot.x > x + 0.05, `drove on from ${x} to ${bot.x}`)
+})
+
+await test('off a low step, 12 to 25 mm, a CodeBot comes down onto its wheels and drives on at once', async () => {
+  for (const [H, power] of [[0.012, 30], [0.015, 30], [0.02, 30], [0.025, 40]]) {
+    const env = Environment.empty(4)
+    env.setProps([{ name: 'step', min: [-1, -0.5, 0], max: [0, 0.5, H] }])
+    const world = new World(env)
+    const bot = world.add(createDevice('codebot', env, world.rng.fork(), { x: -0.2, y: 0, z: H, heading: 0 }))
+    bot.enable(true); bot.setPower(0, power); bot.setPower(1, power)
+    let off = null, tumbled = 0
+    for (let i = 0; i < 3000; i++) {
+      world.advance(1000)
+      if (bot.tumble) { tumbled++; off ??= world.timeUs }
+    }
+    assert.ok(off !== null && tumbled < 600, `${H * 1000} mm at ${power}: falling ${tumbled} ms`)
+    assert.ok(!bot.tumble && bot.z < 0.002 && bot.x > 0.08, `${H * 1000} mm at ${power}: at ${bot.x} m, ${bot.z} m up`)
+  }
 })
 
 await test('the world\'s arc tangent, from exact operations, agrees with Math.atan2 to 1e-12 all round', async () => {

@@ -2,10 +2,10 @@
 // the plane of its heading, falling under gravity, tipping over the edge
 // and landing on whatever it meets, until it comes to rest again.
 //
-// Its outline is the CB3's (codebot.js CB3_BODY): the tyres and the skid as
-// circles, the board's front and the motors' ends as corners. The floor under
-// it, along its heading, is the room's (Environment.supportAt), with every
-// ledge in it a corner the body can rest on and pivot over. Contacts are
+// Its outline is the CB3's (codebot.js CB3_BODY), as its parts: the tyres
+// and the skid as circles, the board, the battery holder under it and the
+// motors as boxes. The floor under it, along its heading, is the room's,
+// with every ledge in it a corner the body can rest on and pivot over. Contacts are
 // stiff springs with damping and friction, stepped in short substeps, so a
 // landing bounces a little and settles as a real one does.
 //
@@ -25,6 +25,9 @@ const PITCH_INERTIA = 8e-4          // kg m^2 about the centre: a 0.4 kg box 145
 const STIFF = 4e4                   // N/m, each
 const DAMP = 120                    // N s/m, each: a drop bounces a little
 const SLIP = 200                    // N s/m: friction's grip, up to its share of the load
+// Lying still off its wheels (on its back, its side or its nose) this long,
+// it stays there: it no longer moves.
+const SETTLE_TIME = 0.3
 const BODY_FRICTION = 0.35          // the board and plastic on the floor
 const SUBSTEPS = 4
 // Down again: not bouncing or turning, this long, on its wheels and skid.
@@ -35,21 +38,25 @@ const SPAN = [-0.16, 0.2], SAMPLE = 0.0025, LEDGE = 0.003
 // (deeper, it is on top of it).
 const FACE = 0.03
 
-// The outline at rest: circles [ahead, up, radius], corners [ahead, up],
-// and the whole as a convex polygon (the circles as many corners), for the
-// ledges it meets. Made on first use (codebot.js, which this reads, also
-// reads this).
+// The outline at rest, [ahead, up] in metres: the tyres and the skid as
+// circles [ahead, up, radius]; every part as a convex polygon (counter-
+// clockwise; the circles as many corners), for the ledges it meets; and the
+// boxes' corners, for the floor. Made on first use (codebot.js, which this
+// reads, also reads this).
 let OUTLINE = null
 function outline() {
   if (OUTLINE) return OUTLINE
   const tyre = [0, CB3_BODY.tyreRadius / 1000, CB3_BODY.tyreRadius / 1000]
   const skid = [...cb3Rest(CB3_BODY.skid), CB3_BODY.skidRadius / 1000]
-  const corners = [
-    cb3Rest([60.5, 0]), cb3Rest([60.5, -1.8]),         // the board's front edge, top and underside
-    cb3Rest([-50, 0]),                                 // the board's back edge
-    cb3Rest([-84.5, -2.7]), cb3Rest([-84.5, -22.7]),   // the motors' ends
+  // boxes in the model's side view (z, y in mm, codebot.js CB3_BODY)
+  const box = (z0, z1, y0, y1) => [[z0, y0], [z1, y0], [z1, y1], [z0, y1]].map((q) => cb3Rest(q))
+  const boxes = [
+    box(-50, 60.5, -1.8, 5),                           // the board and what stands on it
+    box(-17, CB3_BODY.skid[0], -9.95 - 5.7, -1.8),     // the battery holder, back to its rounded front edge (the skid)
+    box(-84.5, -24, -22.7, -2.7),                      // the gearboxes and motors
   ]
-  OUTLINE = { tyre, skid, corners, hull: hull([...corners, ...ring(tyre, 16), ...ring(skid, 8)]) }
+  const parts = [...boxes, ring(tyre, 16), ring(skid, 8)].map((q) => hull(q))
+  OUTLINE = { tyre, skid, corners: boxes.flat(), parts, tyrePart: boxes.length, points: parts.flat() }
   return OUTLINE
 }
 
@@ -73,6 +80,7 @@ export class Tumble {
     this.vel = [v * cs, v * ss]
     this.spin = 0
     this.still = 0
+    this.settled = false            // lying still off its wheels: it stays
     this.landed = 0                 // the hardest landing's speed, m/s, for its thump
   }
 
@@ -83,9 +91,17 @@ export class Tumble {
     return [da * c - du * s, da * s + du * c]
   }
 
-  // The floor's height `ahead` along the heading, for a point at height z.
+  // The floor's height `ahead` along the heading, for a point at height z:
+  // the highest top at or below it of the obstacles near it, or the room's floor.
   ground(ahead, z) {
-    return this.env.supportAt(this.ox + ahead * this.c, this.oy + ahead * this.s, z)
+    const x = this.ox + ahead * this.c, y = this.oy + ahead * this.s
+    let top = 0
+    for (const o of this.near) {
+      if (!Environment.contains(o, x, y)) continue
+      const t = Environment.top(o, x, y)
+      if (t > top && t <= z + 1e-6) top = t
+    }
+    return top
   }
 
   // Where the body's origin (the floor under its axle, at rest) is now: { ahead, up, angle }.
@@ -94,24 +110,27 @@ export class Tumble {
     return { ahead: this.p[0] + a, up: this.p[1] + u, angle: this.angle }
   }
 
-  // Step dt seconds. `wheels`: { speed (rad/s, forward), radius, inertia
-  // (kg m^2, the two together) }: on the floor, the tyres grip it, so the
+  // Step dt seconds. `wheels`: { speed (rad/s, forward), inertia (kg m^2,
+  // the two together) }: on the floor, the tyres grip it, so the
   // motors still drive, and the floor turns them; their speed comes back
   // changed. Returns true once it is down on its wheels and skid again (it
   // drives on), false while it falls, bounces or lies on its nose or back.
   step(dt, wheels) {
+    if (this.settled) return false
     const h = dt / SUBSTEPS
-    const ledges = this.ledges()
     this.near = this.nearby()
-    const { tyre, skid, corners, hull: H } = outline()
+    const ledges = this.ledges()
+    const { tyre, skid, corners, points, tyrePart } = outline()
     let onTyre = false, onSkid = false
     for (let k = 0; k < SUBSTEPS; k++) {
-      let fa = 0, fu = -this.m * this.g, tq = 0, rimPush = 0
-      // the body's forward, turned
-      const [fs, fc] = sincos(this.angle), fw = [fc, fs]
-      const push = (r, n, depth, mu, rim = 0) => {
-        // the point's velocity (the tyre's rim's, on a tyre), into the floor along n and across it
-        const va = this.vel[0] - this.spin * r[1] - rim * fw[0], vu = this.vel[1] + this.spin * r[0] - rim * fw[1]
+      let fa = 0, fu = -this.m * this.g, tq = 0, wheelTurn = 0
+      const spin = -wheels.speed
+      // `tyre`: where on a tyre it touches, from the axle (turned), or null
+      const push = (r, n, depth, mu, tyre = null) => {
+        // the point's velocity into the floor along n and across it; on a
+        // tyre, the rim's, which the wheel turns about the axle besides
+        let va = this.vel[0] - this.spin * r[1], vu = this.vel[1] + this.spin * r[0]
+        if (tyre) { va -= spin * tyre[1]; vu += spin * tyre[0] }
         const vn = va * n[0] + vu * n[1]
         const fn = Math.max(0, STIFF * depth - DAMP * vn)
         if (fn === 0) return
@@ -122,20 +141,20 @@ export class Tumble {
         const ga = n[0] * fn + t[0] * ft, gu = n[1] * fn + t[1] * ft
         fa += ga; fu += gu
         tq += r[0] * gu - r[1] * ga
-        if (rim) rimPush += ga * fw[0] + gu * fw[1]
+        // and back on the wheel, about its axle
+        if (tyre) wheelTurn += tyre[0] * gu - tyre[1] * ga
       }
       // circles and corners on the floor under them
-      const rim = wheels.speed * wheels.radius
       for (const [circle, mu, which] of [[tyre, this.grip, 0], [skid, BODY_FRICTION, 1]]) {
         const r = this.turn(circle)
         const ca = this.p[0] + r[0], cu = this.p[1] + r[1]
         const depth = this.ground(ca, cu) - (cu - circle[2])
         if (depth <= 0) continue
         if (which === 0) onTyre = true; else onSkid = true
-        push([r[0], r[1] - circle[2]], [0, 1], depth, mu, which === 0 ? rim : 0)
+        push([r[0], r[1] - circle[2]], [0, 1], depth, mu, which === 0 ? [0, -circle[2]] : null)
       }
       // into a ledge's face: back out the way it came
-      for (const pt of H) {
+      for (const pt of points) {
         const r = this.turn(pt)
         const side = this.face(this.p[0] + r[0], this.p[1] + r[1])
         if (side) push(r, [side.dir, 0], side.depth, BODY_FRICTION)
@@ -148,10 +167,16 @@ export class Tumble {
       // a ledge's edge into the body: out through the nearest side
       for (const e of ledges) {
         const hit = this.into(e)
-        if (hit) push(hit.r, hit.n, hit.depth, BODY_FRICTION)
+        if (!hit) continue
+        if (hit.part !== tyrePart) push(hit.r, hit.n, hit.depth, BODY_FRICTION)
+        else {
+          onTyre = true
+          const ax = this.turn([tyre[0], tyre[1]])
+          push(hit.r, hit.n, hit.depth, this.grip, [hit.r[0] - ax[0], hit.r[1] - ax[1]])
+        }
       }
       // the floor's push on the tyres turns the wheels back
-      wheels.speed -= (rimPush * wheels.radius * h) / wheels.inertia
+      wheels.speed -= (wheelTurn * h) / wheels.inertia
       this.vel[0] += (fa / this.m) * h
       this.vel[1] += (fu / this.m) * h
       this.spin += (tq / PITCH_INERTIA) * h
@@ -164,12 +189,14 @@ export class Tumble {
     else if (this.angle < -Math.PI) this.angle += 2 * Math.PI
     const still = Math.abs(this.vel[1]) < STILL_SPEED && Math.abs(this.spin) < STILL_TURN
     this.still = still ? this.still + dt : 0
+    // off its wheels and not moving at all: there it stays
+    if (!onTyre && this.still >= SETTLE_TIME && Math.abs(this.vel[0]) < STILL_SPEED) this.settled = true
     return this.still >= STILL_TIME && onTyre && onSkid
   }
 
   // The room's obstacles within reach of it.
   nearby() {
-    const x = this.ox + this.p[0] * this.c, y = this.oy + this.p[0] * this.s, R = 0.25
+    const x = this.ox + this.p[0] * this.c, y = this.oy + this.p[0] * this.s, R = 0.3
     return this.env.obstacles.filter((o) => o.min[0] < x + R && o.max[0] > x - R && o.min[1] < y + R && o.max[1] > y - R && o.min[2] < this.p[1] + R && o.max[2] > this.p[1] - R)
   }
 
@@ -209,28 +236,34 @@ export class Tumble {
     return out
   }
 
-  // A ledge's edge (a point) inside the body's outline: where, from the
-  // centre, how deep, and which way the body is pushed off it (the outward
-  // normal of the nearest side, reversed); or null.
+  // A ledge's edge (a point) inside one of the body's parts: where, from
+  // the centre, how deep, which way the body is pushed off it (the outward
+  // normal of that part's nearest side, reversed), and which part; or null.
   into([ea, eu]) {
     const [ns, c] = sincos(this.angle), s = -ns
     const da = ea - this.p[0], du = eu - this.p[1]
     // the edge in the body's frame at rest
     const la = da * c - du * s + this.com[0], lu = da * s + du * c + this.com[1]
-    const { hull: H } = outline()
     let best = null
-    for (let i = 0; i < H.length; i++) {
-      const [a0, u0] = H[i], [a1, u1] = H[(i + 1) % H.length]
-      const ta = a1 - a0, tu = u1 - u0, len = Math.sqrt(ta * ta + tu * tu)
-      // outward normal of a counter-clockwise polygon's side
-      const na = tu / len, nu = -ta / len
-      const depth = -((la - a0) * na + (lu - u0) * nu)
-      if (depth < 0) return null
-      if (!best || depth < best.depth) best = { depth, na, nu }
+    const { parts } = outline()
+    for (let k = 0; k < parts.length; k++) {
+      const H = parts[k]
+      let near = null
+      for (let i = 0; i < H.length; i++) {
+        const [a0, u0] = H[i], [a1, u1] = H[(i + 1) % H.length]
+        const ta = a1 - a0, tu = u1 - u0, len = Math.sqrt(ta * ta + tu * tu)
+        // outward normal of a counter-clockwise polygon's side
+        const na = tu / len, nu = -ta / len
+        const depth = -((la - a0) * na + (lu - u0) * nu)
+        if (depth < 0) { near = null; break }
+        if (!near || depth < near.depth) near = { depth, na, nu }
+      }
+      if (near && (!best || near.depth > best.depth)) best = { ...near, part: k }
     }
+    if (!best) return null
     const [ss, cc] = sincos(this.angle)
     const n = [-(best.na * cc - best.nu * ss), -(best.na * ss + best.nu * cc)]
-    return { r: [da, du], n, depth: best.depth }
+    return { r: [da, du], n, depth: best.depth, part: best.part }
   }
 }
 

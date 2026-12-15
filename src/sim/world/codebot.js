@@ -397,7 +397,7 @@ export class CodeBot {
       this.wheel[i] = Math.abs(this.wheel[i]) <= stop ? 0 : this.wheel[i] - Math.sign(this.wheel[i]) * stop
     }
     // the two wheels as one, in the plane it falls in
-    const wheels = { speed: (this.wheel[0] + this.wheel[1]) / 2, radius: p.wheelRadius, inertia: 2 * p.wheelInertia }
+    const wheels = { speed: (this.wheel[0] + this.wheel[1]) / 2, inertia: 2 * p.wheelInertia }
     const before = [...t.vel]
     const rests = t.step(dt, wheels)
     const dw = wheels.speed - (this.wheel[0] + this.wheel[1]) / 2
@@ -425,7 +425,8 @@ export class CodeBot {
     if (rests) {
       this.tumble = null
       this.fallAccel = undefined
-      this.setLevel(this.env.supportAt(this.x, this.y, this.z + p.step, p.step))
+      const [s0, c0] = sincos(this.heading)
+      this.setLevel(this.env.supportAt(this.x + p.bodyCenter * c0, this.y + p.bodyCenter * s0, this.z + p.step, p.step))
       // clear of what it fell from
       const [s, c] = sincos(this.heading)
       for (let d = 0; d <= 2 * p.bodyRadius; d += 0.005) {
@@ -528,7 +529,9 @@ export class CodeBot {
     const [fwd, left] = this.accelBody
     const n = () => p.accelNoise * this.rng.normal()
     const up = this.fallAccel ?? p.gravity
-    return [Math.round(-left * g + n()), Math.round(fwd * g + n()), Math.round(up * g + n())]
+    // the chip's range: +-2 g, a landing's jolt clipped there
+    const read = (a) => clamp(Math.round(a * g + n()), -32768, 32767)
+    return [read(-left), read(fwd), read(up)]
   }
 
   press(n, down) {
@@ -554,6 +557,7 @@ export class CodeBot {
     return {
       id: this.id, kind: this.kind,
       x: this.x, y: this.y, z: this.z, heading: this.heading, pitch: this.tumble ? this.tumble.angle : this.slope(),
+      falling: !!this.tumble,
       wheelAngle: [this.wheelAngle[0], this.wheelAngle[1]],
       leds: { ...this.leds }, tone: this.tone, enabled: this.enabled, blocked: this.blocked,
       buttons: [...this.buttons],
