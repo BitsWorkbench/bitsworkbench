@@ -89,11 +89,15 @@ export function libraryName(taken) {
 export function earlierCopies(name, board, taken) {
   const [, stem, ext] = name.match(/^(.*?)(\.[^.]*)?$/)
   const tag = String(board || 'board').replace(/\W/g, '').toLowerCase() || 'board'
+  const prefix = `${stem}_${tag}`.toLowerCase()
+  const end = (ext ?? '').toLowerCase()
   const own = (n) => {
     if (sameName(n, name)) return 0
-    const m = n.toLowerCase().match(/^(.*)_([a-z0-9_]+?)(\d*)(\.[^.]*)?$/)
-    if (!m || m[1] !== stem.toLowerCase() || m[2] !== tag || (m[4] ?? '') !== (ext ?? '').toLowerCase()) return -1
-    return m[3] ? Number(m[3]) : 1
+    const low = n.toLowerCase()
+    if (!low.startsWith(prefix) || !low.endsWith(end)) return -1
+    const rest = low.slice(prefix.length, low.length - end.length)
+    if (rest === '') return 1
+    return /^\d+$/.test(rest) && Number(rest) >= 2 ? Number(rest) : -1
   }
   return taken
     .map((n) => [n, own(n)])

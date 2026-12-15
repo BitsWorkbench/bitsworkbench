@@ -2026,8 +2026,9 @@ export class App {
   async _viewBoardFile(name, bytes) {
     const text = this._boardText(name, bytes)
     if (text === null) return
+    // Where a copy would go, by name only: no folder is asked for until one is made.
     const f = this.openFile
-    const there = f && (await this._storeFor(f, true))
+    const there = f && f.store !== 'browser' && this.stores[f.store]
     const place = this._placeName({ store: there ? f.store : 'browser', folder: there ? f.folder : null })
     if (await this._showText(name, text, place)) await this._copyFromBoard(name, bytes, false)
   }
@@ -2057,7 +2058,8 @@ export class App {
         const taken = entries.map((e) => e.name)
         // A copy made before and not changed since is this copy: each click
         // does not make another (log_codebot2.txt, log_codebot3.txt ...).
-        for (const n of earlierCopies(name, this.device.targetId, taken)) {
+        // (Not in a class: each read there is a request, and marks the file seen.)
+        for (const n of storeKind === 'class' ? [] : earlierCopies(name, this.device.targetId, taken)) {
           if ((await store.read(at(n)).catch(() => null)) === text) return { path: at(n), same: true }
         }
         const path = at(copyName(name, this.device.targetId, taken))
