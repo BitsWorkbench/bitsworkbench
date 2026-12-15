@@ -751,10 +751,11 @@ export class SimView {
     // started over (time going back) or a device more or fewer starts afresh.
     const last = this._snaps[this._snaps.length - 1]
     if (last && (frame.t < last.t || frame.devices.length !== last.devices.length)) this._snaps = []
-    if (!last || frame.t !== last.t) this._snaps.push({ t: frame.t, at, devices: frame.devices })
+    if (!last || frame.t !== last.t) this._snaps.push({ t: frame.t, at, devices: frame.devices, movers: frame.movers })
     if (this._snaps.length > SNAPS) this._snaps.shift()
-    // Frames keep coming while nothing moves; only a change needs drawing.
-    const key = JSON.stringify(frame.devices)
+    // Frames keep coming while nothing moves; only a change needs drawing
+    // (a device's, or a prop's that moves)
+    const key = JSON.stringify(frame.devices) + (frame.movers ? JSON.stringify(frame.movers) : '')
     if (key !== this._lastKey) { this._lastKey = key; this._touch() }
   }
 
