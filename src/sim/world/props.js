@@ -14,7 +14,7 @@
 // its color): how much of the proximity sensors' light it sends back, and
 // what the line sensors see on top of it.
 import { PROP_KINDS, TAPE, startsBoard } from '../props.js'
-import { cardFrame, reflectanceOf } from '../cards.js'
+import { cardFrame, cardRound, reflectanceOf } from '../cards.js'
 import { COURSES, TAPE_WIDTH, TAPE_REFLECTANCE, MAT_REFLECTANCE } from './courses.js'
 
 const WHITE = 0.85
@@ -97,11 +97,14 @@ const LAY = {
   card: (q, { env, add, assets, cards }) => {
     const [w, h, lift] = q.size
     const tilt = q.tilt ?? 0
-    const frame = cardFrame({ x: q.wx, y: q.wy, z: q.z + lift, yaw: q.yaw, tilt, w, h })
+    const frame = cardFrame({ x: q.wx, y: q.wy, z: q.z + lift, yaw: q.yaw, tilt, w, h, round: cardRound(q) })
     cards.push({ ...frame, refl: reflectanceOf(q.color) })
     if (tilt < 0.05 && lift < 0.005) {
-      // on the floor: the line sensors see its face
-      env.floor.addTurnedMat(q.wx, q.wy, w / 2, h / 2, q.yaw, reflectanceOf(q.color), assets.face?.(q) ?? null)
+      // on the floor: the line sensors see its face; where no face is drawn
+      // (no OffscreenCanvas, as in Node), a round one is a disc of its color
+      const face = assets.face?.(q) ?? null
+      if (!face && cardRound(q)) env.floor.addDisc(q.wx, q.wy, Math.min(w, h) / 2, reflectanceOf(q.color))
+      else env.floor.addTurnedMat(q.wx, q.wy, w / 2, h / 2, q.yaw, reflectanceOf(q.color), face)
       return { x: q.wx, y: q.wy, z: q.z, heading: q.yaw + Math.PI / 2 }
     }
     if (tilt > 1.2) {

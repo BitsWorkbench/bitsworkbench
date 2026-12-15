@@ -26,6 +26,7 @@ import { Environment } from '../src/sim/world/environment.js'
 import { createDevice } from '../src/sim/devices.js'
 import { layProps } from '../src/sim/world/props.js'
 import { newProp, readLayout, PROP_KINDS } from '../src/sim/props.js'
+import { PICTURE_PRESETS, rayCard } from '../src/sim/cards.js'
 import { pythonFiles, haveFlight, vmLoader, VM_DIR } from '../src/sim/headless.js'
 
 const haveGym = fs.existsSync(new URL('../public/sim-assets/env/gym/world.json', import.meta.url))
@@ -1092,6 +1093,29 @@ await test('a CodeAIR starts on the first helipad, a CodeBot on the first line c
   assert.ok(Math.abs(a.device.x - 0.5) < 0.01 && Math.abs(a.device.y + 0.4) < 0.01, `CodeAIR at ${a.device.x}, ${a.device.y}`)
   const b = await runHeadless({ kind: 'codebot', env: 'empty', seconds: 0.1, source: 'pass', props })
   assert.ok(Math.abs(b.device.x - (-1 - 0.3)) < 0.01 && Math.abs(b.device.y + 0.5) < 0.01, `CodeBot at ${b.device.x}, ${b.device.y}`)
+})
+
+await test('the printed helipad is round: rays and the floor past its edge miss it; Cody is a card as printed', async () => {
+  const helipad = newProp('helipad', 0, 0.5)
+  assert.deepEqual(helipad.size.slice(0, 2), PICTURE_PRESETS.helipad.size)
+  const { env } = propRoom([{ tile: 'helipad', x: 0, y: 0.5, set: { color: '#111111' } }])
+  const r = PICTURE_PRESETS.helipad.size[0] / 2
+  // straight down onto its middle, and onto a corner of the square round it
+  const down = (x, y) => rayCard(env.cards[0], [x, y, 0.5], [0, 0, -1])
+  assert.ok(Number.isFinite(down(0, 0.5)))
+  assert.equal(down(r * 0.9, 0.5 + r * 0.9), Infinity)
+  assert.ok(env.floor.reflectance(0, 0.5, 0.005) < 0.1, 'its middle reads dark')
+  assert.ok(env.floor.reflectance(r * 0.9, 0.5 + r * 0.9, 0.005) > 0.4, 'its corner reads the floor')
+  // a picture with see-through corners: the floor shows there
+  const picture = { width: 2, height: 2, data: new Uint8Array([20, 20, 20, 20]), alpha: new Uint8Array([0, 255, 255, 255]) }
+  env.floor.clear()
+  env.floor.addTurnedMat(0, 0.5, 0.1, 0.1, 0, 0.5, picture)
+  assert.ok(env.floor.reflectance(-0.05, 0.55, 0.001) > 0.4, 'the clear corner reads the floor')
+  assert.ok(env.floor.reflectance(0.05, 0.45, 0.001) < 0.1)
+  const cody = newProp('cody', 0, 0)
+  assert.deepEqual(cody.size.slice(0, 2), PICTURE_PRESETS.cody.size)
+  assert.equal(cody.image, 'preset:cody')
+  assert.equal(readLayout({ format: 1, props: [cody] }).props[0].image, 'preset:cody')
 })
 
 await test('a layout read back is cleaned: unknown kinds dropped, sizes clamped, a course still loads by name', async () => {

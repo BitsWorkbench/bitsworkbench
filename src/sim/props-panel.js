@@ -6,7 +6,7 @@
 // While it is open, the props in the view are the student's to pick, drag,
 // turn and size (view/prop-handles.js).
 import { PROP_KINDS, PROP_TILES, PROP_GROUPS, PROP_COLORS, DIM_INDEX, newProp, startsBoard } from './props.js'
-import { CARD_FONTS, CARD_PRESETS, imageForCard } from './cards.js'
+import { CARD_FONTS, CARD_PRESETS, PICTURE_PRESETS, cardPreset, imageForCard } from './cards.js'
 import { ROOMS, KINDS } from './kinds.js'
 import { listSaved, saveNamed, deleteNamed, layoutFile, readLayoutFile, fileName } from './props-store.js'
 import { t, tHtml, fixed } from '../i18n/index.js'
@@ -188,7 +188,13 @@ export class PropsPanel {
       const v = Number(e.target.value)
       if (e.target.value !== '' && Number.isFinite(v)) this._tilt(v)
     })
-    q('.sim-props-preset').addEventListener('change', (e) => this.picked && this.sim.updateProp(this.picked, { image: e.target.value }))
+    q('.sim-props-preset').addEventListener('change', (e) => {
+      const p = this._prop()
+      if (!p) return
+      // a printed card's picture: the card as printed, at its height still
+      const printed = PICTURE_PRESETS[e.target.value.replace(/^preset:/, '')]
+      this.sim.updateProp(p.id, { image: e.target.value, ...(printed ? { size: [...printed.size, p.size[2]] } : {}) })
+    })
     const imgFile = q('.sim-props-imgfile')
     imgFile.addEventListener('change', async () => {
       const f = imgFile.files?.[0]
@@ -381,8 +387,10 @@ export class PropsPanel {
     this.el.classList.toggle('has-pick', !!p)
     if (!p) return
     const k = PROP_KINDS[p.kind]
-    edit.querySelector('.sim-props-icon').textContent = k.icon
-    edit.querySelector('.sim-props-what').textContent = t(`props.kind.${p.kind}`)
+    // a printed card goes by its own name (the tile's that makes it)
+    const printed = PICTURE_PRESETS[cardPreset(p)] && PROP_TILES[cardPreset(p)]
+    edit.querySelector('.sim-props-icon').textContent = printed ? printed.icon : k.icon
+    edit.querySelector('.sim-props-what').textContent = t(`props.kind.${printed ? cardPreset(p) : p.kind}`)
     const dims = edit.querySelector('.sim-props-dims')
     const want = k.dims.map(([w]) => w).join()
     if (dims.dataset.for !== `${p.kind}:${want}`) {

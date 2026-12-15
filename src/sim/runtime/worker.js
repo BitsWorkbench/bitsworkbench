@@ -24,7 +24,7 @@ import { files as FLIGHT_FILES } from 'virtual:sim-flight'
 import { BroadcastAir } from './broadcast-air.js'
 import { layProps } from '../world/props.js'
 import { PROP_KINDS } from '../props.js'
-import { drawCard, facePixels } from '../cards.js'
+import { drawCard, facePixels, cardPreset, cardRound, PICTURE_PRESETS } from '../cards.js'
 import { simAssetUrl } from '../asset-url.js'
 
 // MicroPython: the JSPI build, bundled with this worker; or, where the page
@@ -81,6 +81,19 @@ async function loadEnv(id, base) {
   return new Environment(desc, { ...desc.floor, width: bmp.width, height: bmp.height, data })
 }
 
+// A picture preset's picture (cards.js PICTURE_PRESETS), decoded once; null
+// if it will not load this time, and asked for again the next time.
+const presetImages = new Map()
+function presetImage(file) {
+  if (!presetImages.has(file)) {
+    presetImages.set(file, fetch(simAssetUrl(assetsBase, `props/${file}`))
+      .then((r) => { if (!r.ok) throw new Error(r.status); return r.blob() })
+      .then((b) => createImageBitmap(b))
+      .catch(() => { presetImages.delete(file); return null }))
+  }
+  return presetImages.get(file)
+}
+
 // Fetch what the props laid need and do not have yet.
 async function loadPropAssets(list) {
   const kinds = list.map((p) => PROP_KINDS[p.kind]).filter(Boolean)
@@ -109,12 +122,21 @@ async function loadPropAssets(list) {
     const [W, H] = facePixels(p.size)
     const c = new OffscreenCanvas(W, H)
     const g = c.getContext('2d', { willReadFrequently: true })
-    const img = p.image && !p.image.startsWith('preset:') ? await createImageBitmap(await (await fetch(p.image)).blob()).catch(() => null) : null
+    const preset = PICTURE_PRESETS[cardPreset(p)]
+    const img = preset ? await presetImage(preset.file)
+      : p.image && !p.image.startsWith('preset:') ? await createImageBitmap(await (await fetch(p.image)).blob()).catch(() => null) : null
     drawCard(g, W, H, p, img)
     const rgba = g.getImageData(0, 0, W, H).data
     const data = new Uint8Array(W * H)
     for (let i = 0; i < data.length; i++) data[i] = Math.round((rgba[i * 4] + rgba[i * 4 + 1] + rgba[i * 4 + 2]) / 3)
-    faces.set(key, { width: W, height: H, data })
+    // a card cut out round: the floor shows past its edge
+    let alpha = null
+    if (cardRound(p)) {
+      alpha = new Uint8Array(W * H)
+      for (let i = 0; i < alpha.length; i++) alpha[i] = rgba[i * 4 + 3]
+    }
+    // a face drawn without its preset's picture is not kept: the next lay tries again
+    if (!preset || img) faces.set(key, { width: W, height: H, data, alpha })
   }
   for (const key of faces.keys()) if (!keep.has(key)) faces.delete(key)
 }

@@ -13,7 +13,7 @@
 // auditorium). A card (cards.js) also has its tilt (radians: 0 lying face
 // up, a quarter turn standing), and may have image (a data URL, or
 // 'preset:<name>'), text, font, textColor and textBg.
-import { CARD_FONTS, CARD_PRESETS, MAX_IMAGE } from './cards.js'
+import { CARD_FONTS, CARD_PRESETS, MAX_IMAGE, PICTURE_PRESETS } from './cards.js'
 import { BRAND } from '../brand.js'
 
 // The props panel's groups, in its order.
@@ -69,7 +69,9 @@ export const PROP_KINDS = {
 const STAND = Math.PI / 2
 export const PROP_TILES = {
   ...Object.fromEntries(Object.entries(PROP_KINDS).filter(([id]) => id !== 'card').map(([id, k]) => [id, { group: k.group, icon: k.icon, kind: id }])),
-  helipad: { group: 'air', icon: '🅷', kind: 'card', make: { size: [0.45, 0.45, 0], tilt: 0, image: 'preset:helipad', color: '#3a3d42' } },
+  // the cards CodeAIR's camera model knows, as printed (cards.js PICTURE_PRESETS)
+  helipad: { group: 'air', icon: '🅷', kind: 'card', make: { size: [...PICTURE_PRESETS.helipad.size, 0], tilt: 0, image: 'preset:helipad', color: '#ffffff' } },
+  cody: { group: 'air', icon: '🤖', kind: 'card', make: { size: [...PICTURE_PRESETS.cody.size, 0], tilt: 0, image: 'preset:cody', color: '#ffffff' } },
   target: { group: 'air', icon: '🎯', kind: 'card', make: { size: [0.4, 0.4, 0], tilt: 0, image: 'preset:target' } },
   marker: { group: 'air', icon: '🪧', kind: 'card', make: { size: [0.25, 0.25, 1.0], tilt: STAND, image: 'preset:arrow', color: '#f2b134' } },
   card: { group: 'cards', icon: '🃏', kind: 'card', make: { size: [0.3, 0.2, 0.1], tilt: STAND, color: '#2f80d1' } },
