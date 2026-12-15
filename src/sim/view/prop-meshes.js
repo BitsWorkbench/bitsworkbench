@@ -59,14 +59,15 @@ export class PropMeshes {
   preview(p) {
     const item = this.items.get(p.id)
     if (!item) return
+    const next = { ...item.prop, ...p }
     if ((p.size && p.size.join(',') !== item.prop.size.join(',')) || (p.tilt !== undefined && p.tilt !== item.prop.tilt)) {
       dispose(item.group)
-      item.group = this._build(p, 0)
+      item.group = this._build(next, 0)
       item.group.userData.propId = p.id
       item.key = null
       this.root.add(item.group)
     }
-    item.prop = { ...item.prop, ...p }
+    item.prop = next
     place(item.group, item.prop)
     this.touch()
   }

@@ -14,6 +14,10 @@ import { t, tHtml, fixed } from '../i18n/index.js'
 let made = 0
 const deg = (r) => Math.round((r * 180) / Math.PI)
 const cm = (m) => Math.round(m * 1000) / 10
+// a layout file: room for every card's picture (cards.js MAX_IMAGE)
+const MAX_FILE = 25e6
+// a phone's width (sim.css): the panel over the editor
+const PHONE = '(max-width: 600px)'
 
 export class PropsPanel {
   // stage: the element the panel sits over; button: the bar's Props button; sim: the SimDevice
@@ -37,6 +41,7 @@ export class PropsPanel {
         <span class="sim-props-count"></span>
         <button type="button" class="icon-btn sim-props-close" title="${tHtml('props.close')}" aria-label="${tHtml('props.close')}">✕</button>
       </div>
+      <div class="sim-props-body">
       <div class="sim-props-tabs" role="tablist" aria-label="${tHtml('props.kinds')}">${[...PROP_GROUPS, 'saved'].map(tab).join('')}</div>
       <div class="sim-props-add" id="${id}-add" role="tabpanel"></div>
       <div class="sim-props-saved" id="${id}-saved" role="tabpanel" hidden>
@@ -102,6 +107,7 @@ export class PropsPanel {
           <button type="button" class="sim-chip sim-props-del">${tHtml('props.delete')}</button>
           <button type="button" class="sim-chip sim-props-done">${tHtml('props.done')}</button>
         </div>
+      </div>
       </div>
       <p class="sim-props-hint">${tHtml('props.hint')}</p>`
     stage.appendChild(el)
@@ -223,7 +229,7 @@ export class PropsPanel {
       const f = file.files?.[0]
       file.value = ''
       if (!f) return
-      const layout = f.size < 1e6 ? readLayoutFile(await f.text()) : null
+      const layout = f.size < MAX_FILE ? readLayoutFile(await f.text()) : null
       if (!layout) return this._say(t('props.badFile'))
       this.load(layout)
       if (layout.name) q('.sim-props-name').value = layout.name
@@ -242,6 +248,7 @@ export class PropsPanel {
     button.setAttribute('aria-expanded', 'false')
     button.setAttribute('aria-controls', id)
     button.addEventListener('click', () => (el.hidden ? this.open() : this.close()))
+    addEventListener('resize', () => this.isOpen && this._fit())
 
     sim.addEventListener('props', () => this.refresh())
     sim.addEventListener('props-placed', () => this.refresh())
@@ -253,6 +260,7 @@ export class PropsPanel {
 
   open() {
     this.el.hidden = false
+    this._fit()
     this.button.setAttribute('aria-expanded', 'true')
     this.button.setAttribute('aria-pressed', 'true')
     this.sim.placeProps(true, this.picked)
@@ -270,6 +278,18 @@ export class PropsPanel {
     this.button.setAttribute('aria-pressed', 'false')
     this.sim.placeProps(false)
     if (focus) this.button.focus()
+  }
+
+  // On a phone the view is a strip under the editor: the panel sits over
+  // the editor, from the top of the page's work area down to the view.
+  _fit() {
+    const phone = matchMedia(PHONE).matches
+    const area = phone && this.stage.closest('.workarea')
+    if (!area) { this.el.style.top = this.el.style.maxHeight = ''; return }
+    const top = area.getBoundingClientRect().top + 8
+    const room = this.stage.getBoundingClientRect().top - 8 - top
+    this.el.style.top = `${Math.max(8, top)}px`
+    this.el.style.maxHeight = `${Math.max(220, room)}px`
   }
 
   get isOpen() {

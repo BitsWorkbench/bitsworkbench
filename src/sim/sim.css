@@ -247,13 +247,15 @@
 .sim-props-btn[aria-pressed='true'] { background: var(--sky); border-color: var(--sky); color: #fff; }
 .sim-props {
   position: absolute; left: 8px; top: 8px; z-index: 9;
-  width: min(320px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto;
+  width: min(320px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: hidden;
   background: var(--surface); color: var(--ink);
   border: 2px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-lg);
   padding: 8px 10px 10px; font-size: 13px;
   display: flex; flex-direction: column; gap: 8px;
 }
 .sim-props[hidden], .sim-props [hidden] { display: none; }
+/* the head stays; what is under it scrolls */
+.sim-props-body { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
 .sim-props-head { display: flex; align-items: center; gap: 8px; }
 .sim-props h2 { font-family: var(--font-display); font-weight: 600; font-size: 16px; margin: 0; }
 .sim-props-count { color: var(--ink-soft); font-size: 12px; margin-right: auto; }
@@ -298,7 +300,7 @@
 .sim-props .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 /* A narrow or short view (a Chromebook's side panel, a phone): along the
    view's foot instead, half its height at most, one row of props to add. */
-.sim-stage:has(> .sim-props) { container: sim-stage / size; }
+.sim-stage { container: sim-stage / inline-size; }
 @container sim-stage (max-width: 700px) {
   .sim-props {
     left: 4px; right: 4px; top: auto; bottom: 4px; width: auto;
@@ -311,7 +313,18 @@
   /* a prop picked: its controls in place of the props to add */
   .sim-props.has-pick .sim-props-add { display: none; }
 }
-@container sim-stage (max-height: 420px) {
+/* A phone: the view is a strip under the editor, too short to hold the
+   panel, so it sits over the editor above it. */
+@media (max-width: 600px) {
+  .sim-stage { container-type: normal; }   /* a container would hold the fixed panel inside it */
+  .sim-props {
+    /* top and height set to the room over the editor (props-panel.js _fit) */
+    position: fixed; z-index: 100; left: 8px; right: 8px; top: 8px; bottom: auto; width: auto;
+  }
+  .sim-props-hint { display: none; }
+  .sim-props.has-pick .sim-props-add { display: none; }
+}
+@media (max-height: 500px) {
   .sim-props { max-height: 62%; }
   .sim-props-tabs { display: none; }
   .sim-props:not(.has-pick) .sim-props-tabs { display: flex; }
