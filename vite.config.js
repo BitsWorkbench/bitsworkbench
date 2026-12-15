@@ -56,9 +56,12 @@ const simAssetRevs = () => ({
     if (id !== '\0virtual:sim-asset-revs') return null
     const root = `${publicDir}/sim-assets/`
     const revs = {}
-    for (const room of fs.existsSync(root + 'env') ? fs.readdirSync(root + 'env') : []) {
-      for (const file of fs.readdirSync(`${root}env/${room}`)) {
-        const p = `env/${room}/${file}`
+    const dirs = (fs.existsSync(root + 'env') ? fs.readdirSync(root + 'env') : []).map((room) => `env/${room}`)
+    // and the props' models and pictures (sim/tools/build-props.mjs)
+    if (fs.existsSync(root + 'props')) dirs.push('props')
+    for (const dir of dirs) {
+      for (const file of fs.readdirSync(`${root}${dir}`)) {
+        const p = `${dir}/${file}`
         revs[p] = createHash('sha256').update(fs.readFileSync(root + p)).digest('hex').slice(0, 10)
       }
     }
