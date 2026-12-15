@@ -401,7 +401,11 @@ until something touches it. A CodeBot and a CodeAIR are upright cylinders moving
 device, each with the most it can push (a CodeBot its tyres' grip on its weight, a CodeAIR
 the most it leans into a push): a prop whose resistance (its weight times its friction on the floor, or
 its rolling resistance) is less is pushed, its surface against the robot's side and the robot's side against its
-faces; a heavier one is an obstacle the device stops at, as an immovable prop is. CodeAIR's
+faces; a heavier one is an obstacle the device stops at, as an immovable prop is, and so
+is a light one pinned where it cannot give way (pressed 4 mm into the robot, against a wall
+or another prop), for as long as the robot stays against it. A prop put on a still one (a
+ball on a box) is laid on its top, and a contact's spring pushes from no deeper than 5 mm,
+so props laid overlapping come apart gently. CodeAIR's
 downdraft is a field, never a fluid simulation: a jet straight down from its rotors,
 widening and slowing with the drop, and on the floor under it a wall jet flowing outward,
 thinning with distance and fading to nothing 1.5 m out; each body feels the air's velocity
