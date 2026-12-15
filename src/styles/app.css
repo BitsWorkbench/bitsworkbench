@@ -268,6 +268,11 @@ kbd {
 .blocks-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 /* Isolated: what lies over the program (the veil below) stays under menus and panels elsewhere. */
 .editor-body { position: relative; isolation: isolate; flex: 1 1 auto; min-height: 0; display: flex; }
+/* A block's menu open (a picture, a colour): it may run past the editor, as on
+   a phone where the simulator is below, so nothing clips it and it lies over
+   the simulator and its controls (sim.css) while open. */
+.injectionDiv:has(> .blocklyDropDownDiv[style*='visibility: visible']) { overflow: visible; }
+.editor-body:has(.blocklyDropDownDiv[style*='visibility: visible']) { z-index: 7; }
 /* Another tab is editing: a veil over this one's program, which it only shows. */
 .tab-elsewhere {
   position: absolute;

@@ -31,6 +31,22 @@ const KEEP_MARGIN = 16 // around a place the bubble keeps clear of: room for a f
 
 /** The area two boxes share (0 when they do not meet). */
 const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y))
+
+/**
+ * What a student has open on a block to change it: Blockly's dropdown (a
+ * menu, a picture list, a colour), its editor in place (a number, a text),
+ * and the app's own prompt for a value on a phone. The bubble keeps clear of
+ * them, so the choices are all in sight.
+ */
+function openEditors() {
+  return ['.blocklyDropDownDiv', '.blocklyWidgetDiv', 'dialog.value-prompt[open]']
+    .map((sel) => document.querySelector(sel))
+    .filter((el) => el && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden')
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.height > 0)
+    .map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }))
+}
+
 const grow = (b, m) => ({ x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m })
 
 export class Coach extends EventTarget {
@@ -314,7 +330,7 @@ export class Coach extends EventTarget {
     if (prefer) sides.sort((a, b) => (b[0] === prefer.side) - (a[0] === prefer.side))
     // What the bubble must not cover: the place itself, and what the step keeps clear (where its block goes).
     // (Beside the place the bubble sits 14px off it, its arrow between; around the rest, a fingertip's room.)
-    const keep = [box, ...(this.avoid?.() ?? []).map((k) => grow(k, KEEP_MARGIN))].filter(Boolean)
+    const keep = [box, ...(this.avoid?.() ?? []).map((k) => grow(k, KEEP_MARGIN)), ...openEditors().map((k) => grow(k, KEEP_MARGIN))].filter(Boolean)
     // Beside the place first, the arrow pointing at it; else beside what is kept clear, on its far side
     // from the place, or in a corner of the screen; those point at nothing.
     const away = keep.slice(1).flatMap((k) => around(k).map(([, l, tp]) => ['none', l, tp]))

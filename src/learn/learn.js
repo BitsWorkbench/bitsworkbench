@@ -187,9 +187,9 @@ export class Learn {
       this._hud()
     })
     this.journey.addEventListener('place', () => {
-      // On to a step about something else: the toolbox opened for the last one makes way (it covers the simulator).
-      const s = this.journey.steps?.[this.journey.index]
-      if (!/^(toolbox|rail)$/.test(s?.point || '')) this.toolbox.close()
+      // On to another step: the toolbox opened for the last one makes way (it covers the simulator), and a
+      // step about the toolbox starts with it shut, so opening it is one click on 🧰.
+      this.toolbox.close()
       if (this.guided) this._drawRail()
       this._hud()
     })
@@ -720,6 +720,7 @@ export class Learn {
     const place = await this.library.place(id)
     this.journey.stop()
     this.guided = isGuided(pack)
+    this.journey.guided = this.guided
     this.tutorial.show(pack, place)
     this._save({ id })
     this._setOpen(true)

@@ -409,7 +409,13 @@ export class Journey extends EventTarget {
     this.dispatchEvent(new CustomEvent('progress'))
   }
 
+  /**
+   * The strip over the simulator: the journey's title, a dot per step, the
+   * count. Not in a guided pack (`guided`), whose mission bar shows where the
+   * student is; a journey in a pack with a drawer has no bar, so it keeps it.
+   */
   _strip() {
+    if (this.guided) return this.coach.strip({ over: null })
     const done = new Set(this.steps.map((s, i) => (this.done.has(s.id) ? i : -1)).filter((i) => i >= 0))
     this.coach.strip({ title: this.item.title, index: this.index, count: this.steps.length, done, over: this.side().sim })
   }

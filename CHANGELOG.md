@@ -31,6 +31,13 @@ adds a line under **Unreleased**.
   turns and shows faintly through the board when the part is round the back.
   It replaces the box drawn over the picture and the magnified copy of the
   screen: the student comes close to read the screen itself.
+- In a guided mission pack the guide stays out of the way: a block's menu or
+  field editor (a picture, a number, words, a colour) opens over the guide's
+  bubble and over the simulator, where a phone used to cut the menu off; the
+  list of goals rises above the simulator's controls when they are open; and
+  the strip with the pack's title and step count is gone, as the mission bar
+  already shows where the student is. Opening the toolbox starts with it shut
+  and the 🧰 button pointed at.
 - CodeBot's sensor missions as blocks: a new **🔧 CodeBot extras** library
   reads both proximity sensors at once, at a power and sensitivity, and how
   close something is on each side; checks all five line sensors at once

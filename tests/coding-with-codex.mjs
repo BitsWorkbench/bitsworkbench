@@ -194,12 +194,9 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       return true
     }
     if (d.event === 'toolbox') {
-      // Closed with 🧰 (on a phone the bubble sits over ✕), then opened with it again.
-      if (await page.isVisible('#toolbox-pane')) {
-        await tap('#learn-rail .rail-toolbox')
-        await pause(300)
-        check(await page.isHidden('#toolbox-pane'), `${id}: 🧰 closes the toolbox`)
-      }
+      // The step starts with the toolbox shut and the ring on 🧰: one click opens it.
+      check(await page.isHidden('#toolbox-pane'), `${id}: the toolbox is shut when the step starts`)
+      check(await page.evaluate(() => { const r = document.querySelector('.journey-ring'), b = document.querySelector('#learn-rail .rail-toolbox'); if (!r || r.hidden || !b) return false; const a = r.getBoundingClientRect(), c = b.getBoundingClientRect(); return a.left <= c.left && a.right >= c.right && a.top <= c.top && a.bottom >= c.bottom }), `${id}: the ring is on 🧰`)
       return tap('#learn-rail .rail-toolbox')
     }
     if (d.event === 'sim-tool') return tap(`#sim-host .sim-tog[data-ov="${d.name}"]`)
@@ -275,6 +272,30 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
         await tapAt(p)
         const item = page.locator('.blocklyDropDownDiv .blocklyMenuItem', { hasText: /^music$/i }).first()
         await item.waitFor({ timeout: 5000 })
+        await pause(700) // the coach looks again four times a second
+        await snap(`${id}-menu`)
+        // The guide steps aside for the open menu: every picture in it is on top, none under the bubble.
+        const covered = await page.evaluate(() => {
+          const b = document.querySelector('.journey-bubble')?.getBoundingClientRect()
+          const items = [...document.querySelectorAll('.blocklyDropDownDiv .blocklyMenuItem')]
+          return items.filter((el) => {
+            const r = el.getBoundingClientRect()
+            const menu = document.querySelector('.blocklyDropDownDiv').getBoundingClientRect()
+            const x = r.left + r.width / 2, y = r.top + r.height / 2
+            // Only those in sight in the menu (it scrolls).
+            if (r.height === 0 || y < menu.top || y > menu.bottom) return false
+            const hit = document.elementFromPoint(x, y)
+            const under = b && x > b.left && x < b.right && y > b.top && y < b.bottom
+            return under || !hit?.closest('.blocklyDropDownDiv')
+          }).map((el) => el.textContent)
+        })
+        check(covered.length === 0, `${id}: the bubble keeps clear of the open picture menu (${covered.join(', ') || 'none covered'})`)
+        if (covered.length) console.log('    over the menu:', await page.evaluate((name) => {
+          const el = [...document.querySelectorAll('.blocklyDropDownDiv .blocklyMenuItem')].find((e) => e.textContent === name)
+          const r = el.getBoundingClientRect(), m = document.querySelector('.blocklyDropDownDiv').getBoundingClientRect()
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+          return JSON.stringify({ item: [r.top, r.bottom], menu: [m.top, m.bottom], hit: hit?.className?.baseVal ?? hit?.className, parent: hit?.parentElement?.className })
+        }, covered[0]))
         await item.scrollIntoViewIfNeeded()
         await (touch ? item.tap() : item.click())
         return true
