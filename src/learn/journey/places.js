@@ -182,7 +182,8 @@ export class Places {
       case 'part': {
         const view = this.sim()
         const box = view?.partBox?.(new RegExp(arg))
-        return box && { box, el: view.renderer?.domElement }
+        // In the 3D world: the simulator marks it (sim/view/marker.js), never a ring drawn over the picture.
+        return box && { box, el: view.renderer?.domElement, inWorld: true }
       }
       default:
         return null

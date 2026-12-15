@@ -8,9 +8,16 @@
  *                           in Python, an arrow at the line where the card
  *                           goes (`pyTo`, else `to`), marked as a drop line
  *   beam <place> > <place>  once met: a line of light from one place to
- *                           another (to each part, for `part:`)
- *   zoom <place>            once met: a magnifier on the board's screen
- *   pulse <place>           once met: each part glows and sends out rings
+ *                           another (to each part, for `part:`, which is
+ *                           marked in the 3D world too)
+ *   zoom <place>            once met: a marker in the 3D world on the
+ *                           board's screen (the student comes close to read)
+ *   pulse <place>           once met: a marker in the 3D world on each part
+ *
+ * A step that points at a part (`part:`) marks it in the 3D world too, from
+ * the step's start until the next: the simulator's own marker (sim/view/
+ * marker.js), on the part however the camera turns, never a box drawn over
+ * the picture.
  *   morph                   once met: each of the student's blocks lights in
  *                           turn, one line of the program each
  *
@@ -37,18 +44,36 @@ export class Effects {
     this.layer.setAttribute('aria-hidden', 'true')
     document.body.append(this.layer)
     this.timers = []
+    this.marked = []
   }
 
   get reduced() {
     return document.documentElement.dataset.motion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches
   }
 
-  /** Everything drawn goes, and anything waiting to be drawn. */
-  clear() {
+  /** Everything drawn goes, and anything waiting to be drawn; the marks in the 3D world too, unless `marks` is false. */
+  clear({ marks = true } = {}) {
     for (const t of this.timers) clearTimeout(t)
     this.timers = []
     clearInterval(this.slotTimer)
     this.layer.replaceChildren()
+    if (marks) this.mark(null)
+  }
+
+  /**
+   * Mark the parts a `part:` place names in the 3D world, beside any marked
+   * already for this step; null takes every mark away.
+   */
+  mark(place) {
+    if (!place) this.marked = []
+    else if (place.startsWith('part:') && !this.marked.includes(place.slice(5))) this.marked = [...this.marked, place.slice(5)]
+    else return
+    this.keepMarks()
+  }
+
+  /** The simulator's marks as this step's: cheap when they are already. */
+  keepMarks() {
+    this.places.sim()?.mark?.(this.marked.length ? new RegExp(this.marked.map((r) => `(?:${r})`).join('|')) : null)
   }
 
   /** Does a step have a "Show me" (a ghost to play again)? */
@@ -135,7 +160,7 @@ export class Effects {
 
   /** A step is met: the effects that answer it. */
   met(step) {
-    this.clear()
+    this.clear({ marks: false })
     for (const fx of step.fx || []) {
       const n = name(fx)
       if (!WAITING.includes(n) && this[n] && this._plays(fx)) this._later(() => this[n](arg(fx)), 120)
@@ -204,6 +229,8 @@ export class Effects {
   /** A line of light from one place to another, or to each of several parts. */
   beam(text) {
     const [fromPlace, toPlace] = text.split(' > ').map((s) => s.trim())
+    // A part it lands on is marked in the 3D world, where the student looks once the light has gone.
+    this.mark(toPlace)
     const from = this.places.boxes(fromPlace)[0]
     const ends = this.places.boxes(toPlace)
     if (!from || !ends.length) return
@@ -222,47 +249,14 @@ export class Effects {
     }, 2800)
   }
 
-  /** A magnifier on what the board's screen shows, beside it, joined to it by a dotted line. */
+  /** The board's screen, marked in the 3D world: the student looks there, and comes close to read it. */
   zoom(place) {
-    const at = this.places.boxes(place)[0]
-    const view = this.places.sim()
-    const sim = this.places.resolve('sim')?.box
-    if (!at || !view?.screenImage || !sim) return
-    // Beside the screen, inside the simulator: the left if it fits, else the side with more room.
-    const roomL = at.x - sim.x - 16
-    const roomR = sim.x + sim.w - (at.x + at.w) - 16
-    const onLeft = roomL >= 110 || roomL > roomR
-    const d = Math.max(90, Math.min(160, onLeft ? roomL : roomR, sim.h - 40))
-    const left = onLeft ? at.x - d - 12 : at.x + at.w + 12
-    const top = Math.max(sim.y + 30, Math.min(at.y + at.h / 2 - d / 2, sim.y + sim.h - d - 6))
-    const [cx, cy] = centre(at)
-    this._svg(`<line class="journey-fx-tether" x1="${onLeft ? left + d : left}" y1="${top + d / 2}" x2="${cx}" y2="${cy}"/>
-      <rect class="journey-fx-tether" x="${at.x}" y="${at.y}" width="${at.w}" height="${at.h}" rx="4"/>`)
-    const lens = this._add('div', 'journey-fx-lens', { x: left, y: top, w: d, h: d })
-    const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = 2 * d
-    lens.append(canvas)
-    const draw = () => magnify(view.screenImage(), canvas)
-    draw()
-    // The program may still be drawing: the lens follows the screen for a while.
-    const live = setInterval(() => (lens.isConnected ? draw() : clearInterval(live)), 250)
-    this._later(() => clearInterval(live), 6000)
-    if (!this.reduced) lens.animate([{ transform: 'scale(0.6)', opacity: 0 }, { transform: 'scale(1.06)', opacity: 1, offset: 0.7 }, { transform: 'scale(1)', opacity: 1 }], { duration: 380, easing: 'ease-out' })
+    this.mark(place)
   }
 
-  /** Each part glows; with motion, rings go out from it. */
+  /** Each part, marked in the 3D world. */
   pulse(place) {
-    for (const b of this.places.boxes(place)) {
-      const [x, y] = centre(b)
-      const r = Math.max(13, Math.min(b.w, b.h))
-      this._add('div', 'journey-fx-glow', { x: x - r, y: y - r, w: r * 2, h: r * 2 })
-      if (this.reduced) continue
-      for (const delay of [0, 700]) {
-        const wave = this._add('div', 'journey-fx-wave', { x: x - 7, y: y - 7, w: 14, h: 14 })
-        wave.animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(4.2)', opacity: 0 }], { duration: 1400, delay, iterations: 2, easing: 'ease-out', fill: 'both' })
-      }
-    }
-    this._later(() => this.layer.querySelectorAll('.journey-fx-glow').forEach((g) => g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, fill: 'forwards' })), 3400)
+    this.mark(place)
   }
 
   /** Each of the student's blocks lights in turn: one block, one line of Python. */
@@ -333,43 +327,3 @@ export class Effects {
 }
 
 
-/**
- * Draw the lit part of a screen's picture, as large as fits in a circle, into
- * `canvas`: a student's few words sit in a corner of a dark screen, and a
- * magnifier on the whole screen would show only the dark.
- */
-function magnify(image, canvas) {
-  const { width: W, height: H, data } = image
-  let x0 = W, y0 = H, x1 = -1, y1 = -1
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const o = (y * W + x) * 4
-      if (data[o] + data[o + 1] + data[o + 2] > 60) {
-        if (x < x0) x0 = x
-        if (x > x1) x1 = x
-        if (y < y0) y0 = y
-        if (y > y1) y1 = y
-      }
-    }
-  }
-  // Nothing lit: the whole screen. Else a square centred on what is, with a margin.
-  let side = W, sx = 0, sy = 0
-  if (x1 >= 0) {
-    side = Math.min(W, Math.max(48, x1 - x0 + 1, y1 - y0 + 1) * 1.15)
-    sx = (x0 + x1) / 2 - side / 2
-    sy = (y0 + y1) / 2 - side / 2
-  }
-  const src = document.createElement('canvas')
-  src.width = W
-  src.height = H
-  src.getContext('2d').putImageData(image, 0, 0)
-  const ctx = canvas.getContext('2d')
-  ctx.imageSmoothingEnabled = false
-  ctx.fillStyle = '#000'
-  ctx.fillRect(0, 0, canvas.width, canvas.height)
-  // The circle's inscribed square holds the picture, so no corner of it is cut off.
-  const inner = canvas.width / Math.SQRT2
-  const pad = (canvas.width - inner) / 2
-  const k = inner / side
-  ctx.drawImage(src, pad - sx * k, pad - sy * k, W * k, H * k)
-}

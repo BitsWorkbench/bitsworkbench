@@ -220,6 +220,8 @@ export class Journey extends EventTarget {
     this._strip()
     if (s.ask) return this._ask()
     this.coach.step({ ...this._view(s), tip: this._panTip(s), fresh })
+    // A part it points at is marked where it is, in the 3D world.
+    for (const p of [s.point, ...(s.also ?? [])]) if (p) this.effects?.mark(p)
     if (fresh) this.coach.announce(`${t('journey.stepOf', { n: i + 1, m: this.steps.length })}. ${this._plain(s.say)}`)
     // A block in a category: open it, so the ring lands on the block itself.
     // (Not in Python: its palette's cards cover the code a step may ask to click first; the ring is on the category instead.)
@@ -332,6 +334,8 @@ export class Journey extends EventTarget {
     if (slot && this.effects?.slotSize) slot.box = { ...slot.box, ...this.effects.slotSize }
     this._atSlot = !!slot
     const found = own || slot || (s.palette ? this.places.resolve(`palette:${s.palette}`) : null)
+    // A simulator opened (or made anew, for another board) since the step began has its marks too.
+    this.effects?.keepMarks?.()
     // Gone from the screen (the simulator closed, a block scrolled away): put it back, now and then.
     // Never while something is dragged: the blocks area must not slide under the student's hand.
     if (!found && s.point && !this.coach?.good && !this.coach?.passing && Date.now() - (this._staged ?? 0) > 1500) {

@@ -284,7 +284,7 @@ export class Coach extends EventTarget {
     // A met step's place can go (the block the student changed no longer matches): the bubble stays where it was.
     const box = found?.box ?? (this.good ? this.lastBox : null)
     if (found?.box) this.lastBox = found.box
-    ring.hidden = !found?.box || this.good
+    ring.hidden = !found?.box || this.good || !!found.inWorld
     if (box) {
       Object.assign(ring.style, { left: `${box.x - 5}px`, top: `${box.y - 5}px`, width: `${box.w + 10}px`, height: `${box.h + 10}px` })
     }

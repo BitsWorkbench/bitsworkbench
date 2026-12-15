@@ -262,7 +262,7 @@ Each step is either something to do or a question:
 | `skippable` | `true`: the student may skip it (any step that needs sight, such as turning the camera). |
 | `onward` | `true`: once met, straight on to the next step, with no Next to press (a step that only opens the way to the next, such as opening a category of the palette). Its `cheer` is not shown. |
 | `show` | A card beside the simulator once met: `{ "card": "picture", "asset": "...", "caption": "..." }`, `compare` (the program as Python) or `callout`. |
-| `fx` | Effects: `ghost` (while the step waits, the `point` block flies to `to`, with a hand; "Show me" plays it again), and once met `beam <place> > <place>` (a line of light, to each part of a `part:`), `zoom <place>` (a magnifier on the board's screen), `pulse <place>` (each part glows), `morph` (each of the student's blocks lights in turn). Under reduced motion they stand still. |
+| `fx` | Effects: `ghost` (while the step waits, the `point` block flies to `to`, with a hand; "Show me" plays it again), and once met `beam <place> > <place>` (a line of light, to each part of a `part:`), `zoom <place>` (a marker on the board's screen, in the 3D world), `pulse <place>` (a marker on each part, in the 3D world), `morph` (each of the student's blocks lights in turn). Under reduced motion they stand still. |
 | `mode` | `blocks` or `python`: a step only that mode plays. |
 
 **Places** name things on screen, never selectors: `run`, `stop`, `pause`, `step` (shown once a
@@ -276,7 +276,10 @@ matches, `field:` its text field and `after:` the place just under it; `start`, 
 program, just under its start block, where a block goes in above the rest (blocks only; a block
 dragged off the end of a program goes alone, so a step that trashes a to do block afterwards
 puts the new block at `start`); `part:` and a regular
-expression, the simulated board's parts by the names `pick` uses; `connect` (the connection
+expression, the simulated board's parts by the names `pick` uses, marked in the 3D world (a pin
+over each that faces the camera and stays on the part however the view turns, faint through the
+board when the part is behind it, never a box drawn over the picture or a copy of what the part
+shows); `connect` (the connection
 button), `files` (the open file's button, which opens the files list); `toolbox` (the toolbox
 button at the foot of the mission bar), `rail` (the mission bar's objectives), `goals` (the goals
 over the simulator); `sim-tool:` and `rotate`, `light`, `buttons` or `screen`, one of the

@@ -23,6 +23,11 @@ adds a line under **Unreleased**.
   when it moves on, so the simulator is in sight again. Coding with CodeX
   (until now Python with CodeX) has its first two missions as guided steps,
   in blocks and in Python; it stays Coming soon on the site.
+- A mission's guide shows where to look on the simulated board with a gold
+  pin in the 3D world, tied to the part, so it stays there however the view
+  turns and shows faintly through the board when the part is round the back.
+  It replaces the box drawn over the picture and the magnified copy of the
+  screen: the student comes close to read the screen itself.
 - CodeBot's sensor missions as blocks: a new **🔧 CodeBot extras** library
   reads both proximity sensors at once, at a power and sensitivity, and how
   close something is on each side; checks all five line sensors at once

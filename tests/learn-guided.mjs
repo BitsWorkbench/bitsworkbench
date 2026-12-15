@@ -165,10 +165,12 @@ for (const [name, width, height, touch] of SIZES) {
   check((await state()).sim, 'the simulator closed during a mission comes back')
   // The simulator back, its 3D view is built again: under the software renderer the
   // tests run on (no GPU), that holds the page's main thread for 8 to 15 seconds in
-  // one task, and the ring's timer runs only after it. Allow for it.
-  const ringBack = await page.waitForFunction(() => !document.querySelector('.journey-ring').hidden, null, { timeout: 30000 }).then(() => true, () => false)
-  if (!ringBack) console.log(await page.evaluate(() => { const j = window.openCodeBot.learn.journey; return JSON.stringify({ i: j.index, point: j.steps[j.index]?.point, found: !!j._locate(j.steps[j.index]), view: !!window.openCodeBot.device.sim.view, good: j.coach?.good, folded: j.coach?.folded }) }))
-  check(ringBack, 'and the ring is on the board again')
+  // one task, and the coach looks again only after it. Allow for it. The step points at
+  // a part of the board: it is marked in the 3D world, never ringed over the picture.
+  const markBack = await page.waitForFunction(() => (window.openCodeBot.device.sim?.view?.marker?.marks.length ?? 0) > 0, null, { timeout: 30000 }).then(() => true, () => false)
+  if (!markBack) console.log(await page.evaluate(() => { const j = window.openCodeBot.learn.journey; return JSON.stringify({ i: j.index, point: j.steps[j.index]?.point, found: !!j._locate(j.steps[j.index]), view: !!window.openCodeBot.device.sim.view, good: j.coach?.good, folded: j.coach?.folded }) }))
+  check(markBack, 'and its part is marked on the board again, in the 3D world')
+  check(await page.evaluate(() => document.querySelector('.journey-ring').hidden), 'with no ring drawn over the picture')
 
   // Unlock: only the next one.
   await page.click('#learn-rail [data-rail-chapter="2"]')

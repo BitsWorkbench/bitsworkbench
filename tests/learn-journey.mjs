@@ -188,7 +188,8 @@ for (const [name, width, height, touch, motion = 'no-preference'] of SIZES) {
   check(await bubble().evaluate((b) => b.classList.contains('good')), 'running meets it')
   await page.waitForTimeout(400)
   check(await page.locator('.journey-fx-beam path').count() >= 1, 'a beam from the block to the screen')
-  check(await page.locator('.journey-fx-lens canvas').count() === 1, 'and a magnifier on the screen')
+  check(await page.evaluate((() => window.openCodeBot.device.sim.view.marker?.marks.length ?? 0)) === 1, 'and a marker on the screen, in the 3D world')
+  check(await page.locator('.journey-fx-lens').count() === 0, 'with no copy of the screen drawn over the picture')
   await next()
 
   // 3: the field, by its ring; a hint on request
@@ -242,7 +243,7 @@ for (const [name, width, height, touch, motion = 'no-preference'] of SIZES) {
   await page.waitForTimeout(900)
   check(await bubble().evaluate((b) => b.classList.contains('good')), 'adding the block meets it')
   check(await page.locator('.journey-fx-ghost').count() === 0, 'the ghost goes once it is met')
-  check(await page.locator('.journey-fx-glow').count() === 4, 'each NeoPixel glows')
+  check(await page.evaluate((() => window.openCodeBot.device.sim.view.marker?.marks.length ?? 0)) === 4, 'each NeoPixel is marked in the 3D world')
   check(await page.locator('.journey-fx-morph').count() === 2, 'each block lights in turn')
   check((await page.locator('.journey-card .journey-code').innerText()).includes('pixels.fill(RED)'), 'the compare card shows the program as Python')
   await page.waitForTimeout(300)
