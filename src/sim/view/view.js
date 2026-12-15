@@ -16,6 +16,7 @@ import { UPRIGHT } from '../world/codex.js'
 import { worldAxes } from './axes.js'
 import { t } from '../../i18n/index.js'
 import { PropMeshes } from './prop-meshes.js'
+import { paintRoom } from './over-floor.js'
 import { PropHandles } from './prop-handles.js'
 import { CameraRig } from './camera-rig.js'
 import { Handles } from './handles.js'
@@ -211,7 +212,10 @@ export class SimView {
     })
     this.room = room
     // The rooms are modelled at 1 unit = 10 cm; the showroom is built in metres.
-    if (id !== 'showroom') room.scale.setScalar(0.1)
+    if (id !== 'showroom') {
+      room.scale.setScalar(0.1)
+      paintRoom(room)
+    }
     this.scene.background = id === 'showroom' ? room.userData.sky : new THREE.Color(SKY)
     this.scene.environment = id === 'showroom' ? this._studio() : null
     this.compass = room.userData.compass ? (this.compass ?? this._compass()) : null

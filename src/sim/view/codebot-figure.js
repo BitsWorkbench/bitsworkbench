@@ -8,6 +8,7 @@ import * as THREE from 'three'
 import { CB3_BODY, CB3_PITCH } from '../world/codebot.js'
 import { Led, reflect, wear } from './led.js'
 import { Keys } from './keys.js'
+import { SHADOW, SHADOW_Y, overFloor } from './over-floor.js'
 import { Parts, loadParts } from './parts.js'
 
 const U = 0.1                 // model units to metres
@@ -132,10 +133,10 @@ export class CodeBotFigure {
     g.fillRect(0, 0, 64, 64)
     const shadow = new THREE.Mesh(
       new THREE.PlaneGeometry(0.22, 0.16),
-      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }),
+      overFloor(new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }), SHADOW),
     )
     shadow.rotation.x = -Math.PI / 2
-    shadow.position.set(0.045, 0.0015, 0)
+    shadow.position.set(0.045, SHADOW_Y, 0)
     shadow.userData.realism = 'shadows'   // drawn at the levels that have them (realism.js)
     this.root.add(shadow)
   }
