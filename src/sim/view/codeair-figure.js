@@ -10,6 +10,7 @@
 import * as THREE from 'three'
 import { Led, boxIn, neoPixel, reflect, wear, yawIn } from './led.js'
 import { Keys } from './keys.js'
+import { SHADOW, SHADOW_Y, overFloor } from './over-floor.js'
 import { Parts, loadParts } from './parts.js'
 import { CameraEye } from './codeair-camera.js'
 
@@ -102,7 +103,7 @@ export class CodeAIRFigure {
     g.fillRect(0, 0, 64, 64)
     this.shadow = new THREE.Mesh(
       new THREE.PlaneGeometry(0.16, 0.16),
-      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }),
+      overFloor(new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }), SHADOW),
     )
     this.shadow.rotation.x = -Math.PI / 2
     this.shadow.userData.realism = 'shadows'
@@ -121,7 +122,7 @@ export class CodeAIRFigure {
     this.tilt.rotation.set(s.roll, 0, -s.pitch)
     // the shadow stays on what is below, softer and wider the higher it flies
     const above = s.above ?? s.z
-    this.shadow.position.y = 0.0015 - above
+    this.shadow.position.y = SHADOW_Y - above
     const k = 1 + above * 1.5
     this.shadow.scale.set(k, k, 1)
     this.shadow.material.opacity = 1 / k

@@ -16,7 +16,9 @@ import { CodeXFigure, DEVICE_AXES } from './codex-figure.js'
 import { UPRIGHT } from '../world/codex.js'
 import { worldAxes } from './axes.js'
 import { t } from '../../i18n/index.js'
-import { courseMesh } from './course-mesh.js'
+import { PropMeshes } from './prop-meshes.js'
+import { paintRoom } from './over-floor.js'
+import { PropHandles } from './prop-handles.js'
 import { CameraRig } from './camera-rig.js'
 import { Handles } from './handles.js'
 import { PRESETS, AutoRealism, guessLevel, gpuName } from './realism.js'
@@ -59,7 +61,10 @@ export class SimView {
   // key, in all since the last time (a mission's `orbit` event).
   // `hand`, for a board a hand can take (CodeAIR): { hold(pose), release(),
   // card(c) }, which the handles (handles.js) call as the student drags.
-  constructor(host, { assetsBase, buttons = null, onPick = null, onOrbit = null, hand = null }) {
+  // `propHand`, for a room a student places props in: { select(id),
+  // edit(id, patch, done), remove(id) }, which the props' handles
+  // (prop-handles.js) call while placing is on (placeProps).
+  constructor(host, { assetsBase, buttons = null, onPick = null, onOrbit = null, hand = null, propHand = null }) {
     this.host = host
     this.onOrbit = onOrbit
     this.assetsBase = assetsBase
@@ -119,6 +124,8 @@ export class SimView {
     canvas.setAttribute('role', 'img')
     canvas.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown + -' + (buttons?.onOrient || hand ? ' Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+PageUp Shift+PageDown Home' : ''))
     const key = (e) => {
+      // a prop picked, the arrow keys move it (prop-handles.js key)
+      if (this.propHandles?.key(e)) return
       // with the handles shown, the arrow keys move the drone or the card (handles.js key)
       if (this.handles?.key(e)) return
       if (this.buttons && this._buttonKey(e)) return
@@ -146,6 +153,9 @@ export class SimView {
     if (buttons) this._bindPointer(canvas)
     // registered after the keys' and the camera's, but on the host, so a press on a handle comes to it first
     this.handles = hand ? new Handles(this, hand) : null
+    // the props in the room, and the handles that place them
+    this.props = new PropMeshes(this.scene, this.loader, assetsBase, () => this._touch())
+    this.propHandles = propHand ? new PropHandles(this, this.props, propHand) : null
     this._changedAt = 0           // when the picture last had reason to change
     // The LED tuner's key chord, anywhere in the app (led-tuner.js).
     this._onTunerKey = (e) => {
@@ -203,7 +213,10 @@ export class SimView {
     })
     this.room = room
     // The rooms are modelled at 1 unit = 10 cm; the showroom is built in metres.
-    if (id !== 'showroom') room.scale.setScalar(0.1)
+    if (id !== 'showroom') {
+      room.scale.setScalar(0.1)
+      paintRoom(room)
+    }
     this.scene.background = id === 'showroom' ? room.userData.sky : new THREE.Color(SKY)
     this.scene.environment = id === 'showroom' ? this._studio() : null
     this.compass = room.userData.compass ? (this.compass ?? this._compass()) : null
@@ -277,13 +290,13 @@ export class SimView {
 
   // Draw what CodeAIR's camera sees: the card, not the handles over it.
   _unhanded(draw) {
-    const handles = this.handles?.gizmo.root
-    const shown = handles?.visible
-    if (handles) handles.visible = false
+    const parts = [this.handles?.gizmo.root, this.propHandles?.gizmo?.root, this.propHandles?.outline].filter(Boolean)
+    const shown = parts.map((p) => p.visible)
+    for (const p of parts) p.visible = false
     try {
       return draw()
     } finally {
-      if (handles) handles.visible = shown
+      parts.forEach((p, i) => { p.visible = shown[i] })
     }
   }
 
@@ -397,12 +410,44 @@ export class SimView {
     return this._studioTex
   }
 
-  // The line course on the floor (its shape from world/courses.js), or none.
-  setCourse(shape) {
-    this.course?.removeFromParent()
-    this.course = shape ? courseMesh(shape) : null
-    if (this.course) this.scene.add(this.course)
+  // The props in the room, as the world placed them (world/props.js).
+  setProps(list) {
+    this.props.set(list ?? [])
+    this.propHandles?.update()
+  }
+
+  /** Placing props by hand on or off; `picked`, the prop picked (its id) or none. */
+  placeProps(on, picked = null) {
+    this.propHandles?.setEditing(!!on)
+    this.propHandles?.pick(picked)
     this._touch()
+  }
+
+  /**
+   * Step the camera back to see the floor round the robot (the props panel
+   * opening): a camera nearer than this comes out to it, from higher up,
+   * looking the way it did. Chase keeps following, from farther back.
+   */
+  overview(distance = 2.2) {
+    const c = this.controls
+    if (this.rig.mode === 'chase') {
+      this.rig.chase.radius = Math.max(this.rig.chase.radius, distance * 0.7)
+      this.rig.chase.height = Math.max(this.rig.chase.height, distance * 0.55)
+    } else if (this.rig.mode === 'rotate') {
+      const off = this.camera.position.clone().sub(c.target)
+      if (off.length() >= distance) return
+      const s = new THREE.Spherical().setFromVector3(off)
+      s.radius = distance
+      s.phi = Math.min(s.phi, 0.95)
+      this.camera.position.copy(c.target).add(new THREE.Vector3().setFromSpherical(s))
+      c.update()
+    }
+    this._touch()
+  }
+
+  /** Where the props' handles are on the page, for the tests (prop-handles.js points). */
+  propHandlePoints() {
+    return this.propHandles?.points() ?? null
   }
 
   async addDevice(snap) {
@@ -775,6 +820,8 @@ export class SimView {
     this._eye()?.dispose()
     this.lcdEl?.remove()
     this.handles?.dispose()
+    this.propHandles?.dispose()
+    this.props.dispose()
   }
 
   /** The move arrows and rotation rings over the drone (handles.js); hidden, the hand lets go. */
@@ -845,6 +892,7 @@ export class SimView {
     if (devices) {
       for (const s of devices) this.figures.get(s.id)?.update(s)
       this.handles?.update(devices[0])
+      this.propHandles?.update()
       if (this.lcdOn) {
         const b = [...this.figures.values()].find((f) => f.backlight)?.backlight()
         if (b !== this._lcdBright) this._lcdDraw()

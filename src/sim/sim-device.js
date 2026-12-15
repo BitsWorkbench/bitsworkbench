@@ -13,6 +13,8 @@ import { Speaker } from './sound.js'
 import { reloadIfStale } from '../ui/new-build.js'
 import { ConsoleFilter } from '../device/console-filter.js'
 import { crlf } from './crlf.js'
+import { PROP_KINDS, PROP_TILES, MAX_PROPS, newProp, cleanProp, startsBoard } from './props.js'
+import { loadWorking, saveWorking } from './props-store.js'
 
 const enc = new TextEncoder()
 
@@ -30,7 +32,10 @@ export class SimDevice extends EventTarget {
     this.viewHost = null
     this.cameraMode = 'rotate'     // view/camera-rig.js CAMERA_MODES
     this.cameraOpts = {}           // and where it starts: { turn } for chase
-    this.course = null             // a line course on the floor (world/courses.js)
+    this.props = loadWorking()     // the props in the room (src/sim/props.js), as the student left them
+    this.mission = false           // the room is a mission's (setCourse): changes to it are not kept
+    this.placed = []               // and as the world placed them (world/props.js)
+    this.courseAt = { x: 0, y: 0, z: 0 }   // where props are measured from in this room
     this.room = null               // a room from kinds.js ROOMS; null: the board's own
     this.supported = 'WebAssembly' in globalThis && typeof Worker !== 'undefined'
     // The program's output, as a board's would reach the page: the embedded
@@ -93,7 +98,7 @@ export class SimDevice extends EventTarget {
     const kind = KINDS[targetId]
     const room = kind.view === '3d' ? (this.room ?? kind.env) : kind.env
     const ready = new Promise((resolve) => (this._ready = resolve))
-    this.worker.postMessage({ t: 'init', kind: targetId, env: room, assetsBase, course: this.course, vm: simulatorVm() })
+    this.worker.postMessage({ t: 'init', kind: targetId, env: room, assetsBase, props: this.props, vm: simulatorVm() })
     this.speaker = new Speaker()
     this._roomMusic(room)
 
@@ -117,7 +122,7 @@ export class SimDevice extends EventTarget {
     }
     const snap = await ready
     for (const d of snap.devices) await this.view?.addDevice(d)
-    this.view?.setCourse?.(this._course)
+    this.view?.setProps?.(this.placed)
     this.view?.push(snap)
 
     this.firmware = { version: 'simulator', date: '' }
@@ -144,7 +149,13 @@ export class SimDevice extends EventTarget {
         const hand = kind.view === '3d' && this.targetId === 'codeair'
           ? { hold: (pose) => this.hold(pose), release: () => this.release(), card: (c) => this.setCard(c) }
           : null
-        this.view = new SimView(this.viewHost, { assetsBase, onPick, onOrbit, hand, buttons: { keys: {}, onButton: (n, down) => this.press(n, down) } })
+        // the props a student places, by hand while the props panel is open
+        const propHand = {
+          select: (id) => this.dispatchEvent(new CustomEvent('prop-picked', { detail: id })),
+          edit: (id, patch, done) => this.updateProp(id, patch, { done }),
+          remove: (id) => this.removeProp(id),
+        }
+        this.view = new SimView(this.viewHost, { assetsBase, onPick, onOrbit, hand, propHand, buttons: { keys: {}, onButton: (n, down) => this.press(n, down) } })
         this.view.setCamera(this.cameraMode, this.cameraOpts)
         await this.view.loadRoom(room).catch((err) => console.warn('room', err))
       }
@@ -247,11 +258,95 @@ export class SimDevice extends EventTarget {
   // The ranger card: { x, y, z, q: [w, x, y, z] }, or null to take it out.
   setCard(card) { this._post({ t: 'input', what: 'card', card }) }
   reset() { this._post({ t: 'reset' }) }
-  // Lay a line course (an id from world/courses.js, or null for none); the
-  // robot starts again on it.
+  // A room with only this line course (an id from world/courses.js), or
+  // nothing; the robot starts again on it. A mission's sim names one
+  // (src/learn/pack.js): the room is then the mission's, and nothing done in
+  // it is kept, so the student's own props are there again after a reload,
+  // or at once with ownRoom().
   setCourse(id) {
-    this.course = id || null
-    this._post({ t: 'course', course: this.course })
+    this.mission = true
+    this.setProps(id && PROP_KINDS[id]?.course ? [newProp(id)] : [], { restart: true })
+  }
+
+  /** The student's own props back in the room (after a mission's), kept again from here. */
+  ownRoom() {
+    if (!this.mission) return
+    this.mission = false
+    this.setProps(loadWorking(), { restart: true, keep: false })
+  }
+
+  /** The line course laid (its kind's id), or null. */
+  get course() {
+    return this.props.find((p) => PROP_KINDS[p.kind]?.course)?.kind ?? null
+  }
+
+  // The props in the room (src/sim/props.js records): kept in the browser,
+  // and laid by the world. `restart`: the board starts again where they put
+  // it (on a line course, a helipad), unless a program runs. The `props`
+  // event tells the panel.
+  setProps(list, { restart = false, keep = true } = {}) {
+    this.props = list.map(cleanProp).filter(Boolean).slice(0, MAX_PROPS)
+    const kept = keep && !this.mission ? saveWorking(this.props) : true
+    this._post({ t: 'props', props: this.props, restart })
+    this.dispatchEvent(new CustomEvent('props', { detail: this.props }))
+    if (!kept) this.dispatchEvent(new Event('props-unsaved'))
+  }
+
+  /**
+   * A prop of this kind, put where the camera looks (a line course where
+   * the room lays one, if none is laid yet). Returns its record. A line
+   * course for a CodeBot, a helipad for a CodeAIR, starts it there.
+   */
+  addProp(tile) {
+    const k = PROP_KINDS[PROP_TILES[tile]?.kind]
+    if (!k || this.props.length >= MAX_PROPS) return null
+    let [x, y, yaw] = [0, 0, 0]
+    const firstCourse = k.course && !this.course
+    const d = this.lastFrame?.devices[0]
+    if (!firstCourse && d) {
+      // in front of the board, where it would meet it; from where props are measured
+      const ahead = 0.4 + (k.model ? 0.1 : k.course ? 1.4 : (k.size[0] ?? 0.3) / 2)
+      x = d.x + ahead * Math.cos(d.heading) - this.courseAt.x
+      y = d.y + ahead * Math.sin(d.heading) - this.courseAt.y
+      // facing the board: a hoop to fly through, a card's face toward it
+      if (!k.course) yaw = Math.atan2(Math.sin(d.heading - (k.card ? Math.PI / 2 : 0)), Math.cos(d.heading - (k.card ? Math.PI / 2 : 0)))
+    }
+    const p = newProp(tile, x, y, yaw)
+    // the first line course for a CodeBot, helipad for a CodeAIR: it starts there
+    const starts = startsBoard(p) === this.targetId && !this.props.some((q) => startsBoard(q) === this.targetId)
+    this.setProps([...this.props, p], { restart: starts })
+    return p
+  }
+
+  /** Change a prop: any of { x, y, yaw, size, color } and a card's { tilt, image, text, font, textColor, textBg } ('' takes one away). `done`: the end of a drag (until then the browser is not written). */
+  updateProp(id, patch, { done = true } = {}) {
+    const list = this.props.map((p) => {
+      if (p.id !== id) return p
+      const q = { ...p }
+      for (const f of ['x', 'y', 'yaw', 'size', 'color', 'tilt', 'image', 'text', 'font', 'textColor', 'textBg']) if (patch[f] !== undefined) q[f] = patch[f]
+      return q
+    })
+    this.setProps(list, { keep: done })
+  }
+
+  removeProp(id) {
+    this.setProps(this.props.filter((p) => p.id !== id))
+    this.dispatchEvent(new CustomEvent('prop-picked', { detail: null }))
+  }
+
+  /** The same prop again, a little to the side. Returns its record. */
+  duplicateProp(id) {
+    const p = this.props.find((q) => q.id === id)
+    if (!p || this.props.length >= MAX_PROPS) return null
+    const copy = { ...p, ...newProp(p.kind, p.x + 0.15, p.y - 0.15, p.yaw), size: [...p.size] }
+    for (const f of ['color', 'tilt', 'image', 'text', 'font', 'textColor', 'textBg']) if (p[f] !== undefined) copy[f] = p[f]
+    this.setProps([...this.props, copy])
+    return copy
+  }
+
+  /** Placing props by hand on or off, and the prop picked. */
+  placeProps(on, picked = null) {
+    this.view?.placeProps?.(on, picked)
   }
   // Move a 3D board to another room (an id from kinds.js ROOMS); it starts
   // again at the room's start, on the course if one is laid.
@@ -318,14 +413,21 @@ export class SimDevice extends EventTarget {
   _onMessage(m) {
     switch (m.t) {
       // vm: which MicroPython build runs ('jspi' or 'asyncify'), for support.
-      case 'ready': this._course = m.course; this.vm = m.vm; this._ready?.(m.snapshot); break
-      // The robot back at its start, in a new room or on a new course: the
-      // camera goes with it, at the frame that follows (the worker's first
-      // there; frames still on their way from the old room come before).
-      case 'course': this.view?.setCourse?.(m.course); this._moved = true; break
+      case 'ready': this.placed = m.props; this.courseAt = m.at ?? this.courseAt; this.vm = m.vm; this._ready?.(m.snapshot); break
+      // The props as placed; with `moved`, the robot back at its start (a new
+      // room, a line course laid): the camera goes with it, at the frame that
+      // follows (the worker's first there; frames still on their way from the
+      // old room come before).
+      case 'props':
+        this.placed = m.props
+        this.courseAt = m.at ?? this.courseAt
+        this.view?.setProps?.(m.props)
+        if (m.moved) this._moved = true
+        this.dispatchEvent(new CustomEvent('props-placed', { detail: m.props }))
+        break
       case 'frame': {
         this.view?.push(m.snapshot)
-        if (this._moved) { this._moved = false; this.view?.setCamera?.(this.cameraMode, this.cameraOpts) }
+        if (this._moved) { this._moved = false; this.view?.setCamera?.(this.cameraMode, this.cameraOpts); this.dispatchEvent(new Event('restarted')) }
         this.describer?.frame(m.snapshot, this._roomName())
         this.lastFrame = m.snapshot
         this.speaker?.frame(m.snapshot.devices[0])

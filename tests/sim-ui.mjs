@@ -681,7 +681,7 @@ await page.screenshot({ path: `${SHOT_DIR}/ocb-sim.png` })
 }
 
 // A line course from the picker, and a follower on it, at 4x.
-await page.selectOption('.sim-course', 'oval')
+await page.evaluate(() => window.openCodeBot.device.sim.setCourse('oval'))
 await page.waitForFunction(() => {
   const d = window.openCodeBot.device.sim.lastFrame?.devices[0]
   return d && Math.abs(d.x + 0.3) < 0.01 && Math.abs(d.y + 0.5) < 0.01

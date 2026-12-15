@@ -48,6 +48,11 @@ export function cb3Rest([z, y], body = CB3_BODY, pitch = CB3_PITCH) {
 const LINE_HEIGHT = 0.0055     // the sensors' faces above the floor: measured on a CB3
 const LINE_AHEAD = cb3Rest(CB3_BODY.lineSensor)[0] - LINE_HEIGHT * Math.tan(CB3_PITCH)
 
+// What the rooms' own walls and furniture send back to the proximity
+// sensors, a share of the light: the range table (CB3.proxTable) was
+// measured against such. A prop's color sends back more or less.
+const PROX_REFLECTANCE = 0.6
+
 // Physical parameters. Positions are from the CB3 3D model (above). The drive is a DC
 // gearmotor model from the hardware: botcore's H-bridge (sign and 1 kHz PWM,
 // standby to disable), the gearmotors' no-load speed and stall torque, the
@@ -351,7 +356,9 @@ export class CodeBot {
     // falls, and lands on its wheels. (A real one would tumble; this one
     // carries on, a simplification.) Onto a step it can climb, it climbs.
     const ground = this.env.supportAt(x + p.bodyCenter * c2, y + p.bodyCenter * s2, this.z, p.step)
-    if (ground < this.z) {
+    // Down a slope (a ramp's), a step at a time: it rolls on down.
+    if (ground < this.z && ground >= this.z - p.step) this.setLevel(ground)
+    else if (ground < this.z) {
       // It tips off forward (or back, reversing), and lands clear of the ledge.
       this.hits.add('thump', Math.sqrt(2 * p.gravity * (this.z - ground)))
       this.setLevel(ground)
@@ -399,8 +406,10 @@ export class CodeBot {
   lineRead(n, gain = 1) {
     const p = this.p
     const [wx, wy] = this.toWorld(...p.lineSensors[n])
-    const over = this.env.supportAt(wx, wy, this.z, p.step) < this.z - p.step
-    const r = over ? 0 : this.env.floor.reflectance(wx, wy, p.lineSpot)
+    const under = this.env.surfaceAt(wx, wy, this.z, p.step)
+    const over = under.top < this.z - p.step
+    // on the floor, its mats and tape; up on a prop, the prop's color
+    const r = over ? 0 : under.o?.refl !== undefined ? under.o.refl : this.env.floor.reflectance(wx, wy, p.lineSpot)
     const lit = Math.max(p.lineSaturated, p.lineDark - p.lineSpan * r * gain)
     return Math.round(clamp(lit + p.lineNoise * this.rng.normal(), 0, 4095))
   }
@@ -410,7 +419,10 @@ export class CodeBot {
     return Math.round(clamp(this.p.lineDark + this.p.lineNoise * this.rng.normal(), 0, 4095))
   }
 
-  // Distance (m) from proximity sensor n to the nearest obstacle in its beam.
+  // Distance (m) from proximity sensor n to the nearest obstacle in its
+  // beam, as its light finds it: a dark surface sends back less, so it
+  // seems farther; a pale one, nearer (an obstacle's `refl` against the
+  // rooms' own, PROX_REFLECTANCE).
   proxDistance(n) {
     const p = this.p
     const [fwd, left] = p.proxSensors[n]
@@ -418,10 +430,12 @@ export class CodeBot {
     const h = this.z + p.proxHeight
     const boxes = this.env.obstaclesIn(h - 0.005, h + 0.005)
     let best = Infinity
+    const hit = {}
     for (let i = 0; i < p.proxRays; i++) {
       const a = this.heading + p.proxHalfAngle * ((2 * i) / (p.proxRays - 1) - 1)
       const [s, c] = sincos(a)
-      const d = Environment.rayCast(ox, oy, c, s, boxes, 1.0)
+      let d = Environment.rayCast(ox, oy, c, s, boxes, 1.0, hit)
+      if (hit.o?.refl !== undefined) d *= Math.sqrt(PROX_REFLECTANCE / Math.max(0.02, hit.o.refl))
       if (d < best) best = d
     }
     return best
@@ -470,10 +484,18 @@ export class CodeBot {
     return w
   }
 
+  // Nose up (radians) on a ramp: the slope under it along its heading; 0 on level floor.
+  slope() {
+    if (!this.env.propObstacles?.some((o) => o.ramp)) return 0
+    const [s, c] = sincos(this.heading), d = 0.05
+    const at = (k) => this.env.supportAt(this.x + k * d * c, this.y + k * d * s, this.z + 0.04)
+    return Math.atan2(at(1) - at(-1), 2 * d)
+  }
+
   snapshot() {
     return {
       id: this.id, kind: this.kind,
-      x: this.x, y: this.y, z: this.z, heading: this.heading,
+      x: this.x, y: this.y, z: this.z, heading: this.heading, pitch: this.slope(),
       wheelAngle: [this.wheelAngle[0], this.wheelAngle[1]],
       leds: { ...this.leds }, tone: this.tone, enabled: this.enabled, blocked: this.blocked,
       buttons: [...this.buttons],

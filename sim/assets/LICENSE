@@ -16,6 +16,16 @@ https://creativecommons.org/licenses/by-nc/4.0/
   CodeAIR.glb      CodeAIR, revision C (CodeSpace's CodeAir_revC-2.glb)
   CodeX.glb        CodeX (CodeSpace's CodeXBody.glb); for now only the
                    device icon is drawn from it (sim/tools/render-icons.mjs)
+  props/           the props a student places in a room
+                   (sim/tools/build-props.mjs), from CodeSpace:
+                   TrafCone.glb, Tennis1.glb, WaterBottle.glb
+                   (WaterBottle-label.glb), CardboardBox.glb,
+                   PopcornBucket.glb, SimpleDumbbell.glb, and Map1.glb
+                   (its compass map)
+  cards/           the cards CodeAIR's camera model is taught to find,
+                   as printed: card-helipad.png (the helipad, cut out
+                   round) and card-cody.png (Cody), rendered from their
+                   print files (src/sim/cards.js PICTURE_PRESETS)
 
 Attribution: "Firia Labs (firialabs.com)".
 
