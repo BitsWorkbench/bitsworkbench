@@ -26,6 +26,7 @@ export class CircuitPythonBoard {
     this.goodbye = '' // what main.py prints as it is stopped (an except or finally block)
     this.splitReplies = false // the raw REPL's way out comes in two reads, the banner a moment later
     this.rawDelay = 0 // ms before each raw REPL reply (a slow write to flash)
+    this.debugger = false // main.py halts at the debugger's <<< prompt after a soft reboot, until 'c'
   }
 
   say(text) {
@@ -59,6 +60,14 @@ export class CircuitPythonBoard {
   }
 
   char(ch) {
+    if (this.mode === 'debug') {
+      if (ch === '\x03') this.interruptMain()
+      else if (ch === '\r' && this.debugLine === 'c') {
+        this.mode = 'running'
+        this.say(this.main ?? 'Press BTN-0 to go\r\n')
+      } else if (ch !== '\r') this.debugLine = (this.debugLine ?? '') + ch
+      return
+    }
     if (this.mode === 'running') {
       if (ch === '\x03') this.interruptMain()
       else this.buffered += ch
@@ -83,6 +92,13 @@ export class CircuitPythonBoard {
       this.say('\r\n>>> ')
     } else if (ch === '\x04') {
       this.say('\r\nsoft reboot\r\n\r\nAuto-reload is on. Simply save files over USB to run them or enter REPL to disable.\r\n\r\nmain.py output:\r\n')
+      if (this.debugger) {
+        // Its debugger's prompt, after a while (wanted: 'c' to go on).
+        this.mode = 'debug'
+        this.debugLine = ''
+        setTimeout(() => this.say('<<< '), 400)
+        return
+      }
       this.mode = 'running'
       this.say(this.main ?? 'Press BTN-0 to go\r\n')
     } else if (ch === '\r') {

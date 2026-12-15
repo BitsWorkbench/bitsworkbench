@@ -277,7 +277,9 @@ export class DeviceManager extends EventTarget {
     if (this._muted) {
       if (this._parking && this._parkAnswered(text)) {
         this._parking = false
-        this._parkHeld = null
+        // What it held before the mute (a crash's traceback) still shows; the
+        // park's own echo and answer came while muted, and go with the rest.
+        this._releasePark()
       }
       return
     }
@@ -639,6 +641,8 @@ export class DeviceManager extends EventTarget {
         // These builds halt at a debug prompt on restart; tell them to go.
         try {
           await this.repl.waitFor(/<<< /, 4000)
+          // Stop came first (it ends the wait as well): the board is Stop's now.
+          if (this._stopping) return false
           // The debugger's own chatter is bracketed, and we have missed the
           // opening marker, so mute until it closes.
           this.filter.suppressDebug(true)
@@ -653,6 +657,7 @@ export class DeviceManager extends EventTarget {
         }
       }
 
+      if (this._stopping) return false
       this.busy = false
       this._setState(State.RUNNING, t('usb.running'))
       return true
@@ -697,6 +702,8 @@ export class DeviceManager extends EventTarget {
       this._setState(State.READY, t('usb.saved', { file: name }))
       return true
     } catch (err) {
+      // Stopped by Stop: nothing went wrong to say.
+      if (err instanceof ReplAborted && this._stopping) return false
       console.error(err)
       // CircuitPython's drive is read-only to code while a computer has it mounted.
       const readOnly = /Errno 30|Read-only|EROFS/i.test(err.message || '')
@@ -704,7 +711,8 @@ export class DeviceManager extends EventTarget {
       return false
     } finally {
       this._muted = false
-      this.busy = false
+      // Stop under way holds the board until it is done.
+      if (!this._stopping) this.busy = false
     }
   }
 
@@ -855,8 +863,9 @@ export class DeviceManager extends EventTarget {
       this._quietHeld = ''
       this.busy = false
     }
-    // At the friendly prompt again, the raw REPL's markers are long gone.
-    if (stopped) this._raw = null
+    // At the friendly prompt again, the raw REPL's markers are long gone; with
+    // no answer at all, nothing is known of them, and everything shows.
+    this._raw = null
     if (stopped) {
       this.parkActuators()
       this._setState(State.READY, t('usb.stoppedReady'))

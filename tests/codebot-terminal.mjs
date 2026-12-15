@@ -173,6 +173,61 @@ console.log('Stop while Run is still sending the program, with the Files panel o
   c.manager._clearBootTimers()
 }
 
+console.log('Stop while Run waits for the debugger to start the program')
+{
+  const c = connect({ filesPanel: true })
+  await settled(c)
+  await sleep(300)
+  c.board.debugger = true
+  const sent = []
+  const send = c.manager.link.send
+  c.manager.link.send = async (data) => {
+    sent.push(typeof data === 'string' ? data : String.fromCharCode(...data))
+    return send(data)
+  }
+  const listedBefore = c.listings.length
+  const run = c.manager.run('print("never")\n')
+  await until(() => c.board.mode === 'debug', 6000)
+  const from = sent.length
+  let busyListing = false
+  const watch = setInterval(() => {
+    if (c.manager._stopping && c.manager._filesJob) busyListing = true
+  }, 5)
+  const stopped = await within(c.manager.stop(), 8000)
+  clearInterval(watch)
+  check('Stop finishes, and stops it', stopped === true, String(stopped))
+  check('Run does not carry on: no go to the debugger after Stop', !sent.slice(from).includes('c\r'), JSON.stringify(sent.slice(from)))
+  check('and says it did not start', (await within(run, 4000)) === false)
+  check('no listing of the files cuts in while it stops', !busyListing)
+  check('the board is at rest after', await settled(c), c.manager.state)
+  check('and the files are listed then', await until(() => c.listings.length > listedBefore), JSON.stringify(c.listings))
+  c.manager._clearBootTimers()
+}
+
+console.log('Stop while a file is being copied to the board')
+{
+  const c = connect({ filesPanel: true })
+  await settled(c)
+  await sleep(300)
+  c.board.rawDelay = 150
+  const notices = []
+  c.manager.addEventListener('notice', (e) => notices.push(e.detail))
+  const copy = c.manager.writeFile('my_library.py', 'x = 1\n')
+  await sleep(250)
+  let busyListing = false
+  const watch = setInterval(() => {
+    if (c.manager._stopping && c.manager._filesJob) busyListing = true
+  }, 5)
+  const stopped = await within(c.manager.stop(), 8000)
+  clearInterval(watch)
+  await within(copy, 4000)
+  check('Stop finishes', stopped === true, String(stopped))
+  check('no listing of the files cuts in while it stops', !busyListing)
+  check('and no error is shown for the copy Stop ended', !notices.some((n) => n.kind === 'error'), JSON.stringify(notices))
+  check('the board is at rest after', await settled(c), c.manager.state)
+  c.manager._clearBootTimers()
+}
+
 console.log('A park answered late, after its wait is over')
 {
   const c = connect()
