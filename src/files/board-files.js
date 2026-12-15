@@ -80,3 +80,24 @@ export function libraryName(taken) {
     if (!taken.some((t) => sameName(t, name))) return name
   }
 }
+
+/**
+ * The copies of the board's `name` that copyName may have made before, among
+ * `taken`: its own name, then helpers_codebot.py, helpers_codebot2.py and on,
+ * in that order.
+ */
+export function earlierCopies(name, board, taken) {
+  const [, stem, ext] = name.match(/^(.*?)(\.[^.]*)?$/)
+  const tag = String(board || 'board').replace(/\W/g, '').toLowerCase() || 'board'
+  const own = (n) => {
+    if (sameName(n, name)) return 0
+    const m = n.toLowerCase().match(/^(.*)_([a-z0-9_]+?)(\d*)(\.[^.]*)?$/)
+    if (!m || m[1] !== stem.toLowerCase() || m[2] !== tag || (m[4] ?? '') !== (ext ?? '').toLowerCase()) return -1
+    return m[3] ? Number(m[3]) : 1
+  }
+  return taken
+    .map((n) => [n, own(n)])
+    .filter(([, i]) => i >= 0)
+    .sort((a, b) => a[1] - b[1])
+    .map(([n]) => n)
+}

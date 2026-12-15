@@ -28,12 +28,15 @@ export class BoardSection {
    * @param {{ device: object,
    *           place: () => string,
    *           copyOff: (name: string, bytes: Uint8Array, open: boolean) => Promise<void>,
+   *           view: (name: string, bytes: Uint8Array) => Promise<void>,
    *           newLibrary: () => Promise<void>,
    *           confirmDelete: (name: string) => Promise<boolean>,
    *           listed: (names: string[]) => void,
    *           renamed: (from: string, to: string) => void,
    *           removed: (name: string) => void }} actions
    *   place: where a copy goes, by name ("This browser", a folder's name);
+   *   copyOff: a Python file is copied and opened (open), any file copied;
+   *   view: a file that is not a program (log.txt) shown as it is;
    *   listed, renamed, removed: what the board now holds, for Run's memory.
    */
   constructor(actions) {
@@ -172,8 +175,8 @@ export class BoardSection {
       const label = own ? esc(e.name) : tHtml('boardFiles.mainNote')
       return `<li>
         <div class="files-row">
-          <button type="button" class="files-item${py ? '' : ' is-other'}" data-act="${py ? 'open' : 'copy'}" data-name="${attr(e.name)}"
-            title="${attr(py ? t('boardFiles.openNamed', { name: e.name, place }) : t('boardFiles.copyNamed', { name: e.name, place }))}">
+          <button type="button" class="files-item${py ? '' : ' is-other'}" data-act="${py ? 'open' : 'view'}" data-name="${attr(e.name)}"
+            title="${attr(py ? t('boardFiles.openNamed', { name: e.name, place }) : t('boardFiles.viewNamed', { name: e.name }))}">
             <span aria-hidden="true">${py ? '🐍' : '📄'}</span> ${label}</button>
           <span class="files-actions">
             ${a('copy', '📥', t('boardFiles.copyTo', { place }), t('boardFiles.copyNamed', { name: e.name, place }))}${
@@ -208,9 +211,11 @@ export class BoardSection {
       return this.render()
     }
     if (!name || this._running) return
-    if (act === 'open' || act === 'copy') {
+    if (act === 'open' || act === 'copy' || act === 'view') {
       const bytes = await this.device.readFile(name).catch(() => null)
-      if (bytes) await this.copyOff(name, bytes, act === 'open')
+      if (!bytes) return
+      if (act === 'view') await this.view(name, bytes)
+      else await this.copyOff(name, bytes, act === 'open')
       return
     }
     if (act === 'rename') {

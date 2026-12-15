@@ -7,6 +7,12 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- In the Files panel, a file on the board that is not a program, such as a
+  log.txt a program wrote, opens to show what is in it, with a button to copy
+  it; a copy in this browser shows the same way. Clicking a file on the board
+  again no longer makes another copy each time: the copy made before is
+  opened, or kept, while it is unchanged.
+
 - In the simulator, **⤵ Step** now shows beside Run before a program runs. It
   starts the program paused at its first line, so a program that finishes in a
   blink (four colors on one light, two messages on the screen) can be watched

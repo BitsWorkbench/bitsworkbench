@@ -114,7 +114,17 @@ await runNow()
 await ended()
 check(await shown(['main.py', 'helpers.py']), `a file the program removed is gone from the drive (${await names()})`)
 
-// Copy off the board: under a name a program can still import, into the open file's folder.
+// Copy off the board: under a name a program can still import, into the open
+// file's folder. The folder's own helpers.py and main.py are changed first:
+// a copy the same as one already there is not made again (below).
+await page.evaluate(async ([main, helpers]) => {
+  const app = window.openCodeBot
+  await app.stores.browser.write('proj/other.py', 'print("other")\n')
+  await app._openRef({ store: 'browser', path: 'proj/other.py' })
+  await app.stores.browser.write('proj/main.py', main + '# mine\n')
+  await app.stores.browser.write('proj/helpers.py', helpers + '# mine\n')
+}, [MAIN, HELPERS])
+await page.waitForFunction(() => window.openCodeBot.openFile?.path === 'proj/other.py')
 await clearToasts()
 await rowAct('helpers.py', 'copy')
 await page.waitForFunction(() => document.querySelector('.toast')?.innerText.includes('helpers_codex.py'), null, { timeout: 5000 }).catch(() => {})
@@ -124,6 +134,74 @@ check((await toasts()).some((t) => /helpers_codex\.py/.test(t)), 'and says where
 await rowAct('main.py', 'item')
 await page.waitForFunction(() => window.openCodeBot.openFile?.path === 'proj/main_codex.py', null, { timeout: 5000 }).catch(() => {})
 check((await page.evaluate(() => window.openCodeBot.openFile?.path)) === 'proj/main_codex.py', 'opening main.py copies it beside the open file and opens the copy')
+
+// Again (Kathy, Dec 15: six clicks made six copies, none opened): the copy
+// made before, unchanged, is the one opened or kept; no other is made.
+const proj = () => page.evaluate(async () => (await window.openCodeBot.stores.browser.list('proj')).map((e) => e.name).sort())
+const projHas = async (name) => {
+  for (let i = 0; i < 50; i++) {
+    if ((await proj()).includes(name)) return true
+    await page.waitForTimeout(100)
+  }
+  return false
+}
+await page.evaluate(() => window.openCodeBot._openRef({ store: 'browser', path: 'proj/other.py' }))
+await page.waitForFunction(() => window.openCodeBot.openFile?.path === 'proj/other.py', null, { timeout: 5000 }).catch(() => {})
+await rowAct('main.py', 'item')
+await page.waitForFunction(() => window.openCodeBot.openFile?.path === 'proj/main_codex.py', null, { timeout: 5000 }).catch(() => {})
+check((await page.evaluate(() => window.openCodeBot.openFile?.path)) === 'proj/main_codex.py', 'opening main.py again opens the copy made before')
+await clearToasts()
+await rowAct('helpers.py', 'copy')
+await page.waitForFunction(() => document.querySelector('.toast')?.innerText.includes('here already'), null, { timeout: 5000 }).catch(() => {})
+check((await toasts()).some((t) => /helpers_codex\.py is here already/.test(t)), 'copying helpers.py again says its copy is here already')
+check(!(await proj()).some((n) => /_codex2/.test(n)), `and no second copy is made (${await proj()})`)
+
+// A file that is not a program (a log the program wrote) is shown as it is.
+await page.evaluate(async (main) => {
+  const app = window.openCodeBot
+  await app.stores.browser.write('proj/main.py', main)
+  await app._openRef({ store: 'browser', path: 'proj/main.py' })
+  app.pythonEditor.value = 'f = open("notes.txt", "w")\nf.write("ran 1\\nran 2\\n")\nf.close()\nprint("done")\n'
+}, MAIN)
+await runNow()
+await ended()
+check(await shown(['main.py', 'helpers.py', 'notes.txt']), `the program wrote notes.txt (${await names()})`)
+const modal = () => page.evaluate(() => {
+  const d = document.getElementById('modal')
+  return d?.open ? { title: d.querySelector('h2')?.textContent, text: d.querySelector('.file-view')?.textContent ?? '', ok: d.querySelector('button[value="ok"]')?.textContent } : null
+})
+await rowAct('notes.txt', 'item')
+await page.waitForFunction(() => document.getElementById('modal')?.open, null, { timeout: 5000 }).catch(() => {})
+let shownFile = await modal()
+check(shownFile?.title === 'notes.txt' && shownFile.text === 'ran 1\nran 2\n', `clicking notes.txt shows what is in it (${JSON.stringify(shownFile)})`)
+check(!(await proj()).includes('notes.txt'), 'and copies nothing by itself')
+check(/^Copy to /.test(shownFile?.ok || ''), `with a button to copy it (${shownFile?.ok})`)
+await page.click('#modal button[value="ok"]')
+check(await projHas('notes.txt'), `that button copies it (${await proj()})`)
+await rowAct('notes.txt', 'item')
+await page.waitForFunction(() => document.getElementById('modal')?.open, null, { timeout: 5000 }).catch(() => {})
+await clearToasts()
+await page.click('#modal button[value="ok"]')
+await page.waitForFunction(() => document.querySelector('.toast')?.innerText.includes('here already'), null, { timeout: 5000 }).catch(() => {})
+check(!(await proj()).some((n) => /^notes_/.test(n)), `copying it again makes no second copy (${await proj()})`)
+// The copy, in this browser's files: shown too, not a dead row.
+// (Not awaited: it resolves when the dialog closes.)
+await page.evaluate(() => {
+  window.openCodeBot._viewEntry({ store: 'browser', path: 'proj/notes.txt' })
+})
+await page.waitForFunction(() => document.getElementById('modal')?.open, null, { timeout: 5000 }).catch(() => {})
+shownFile = await modal()
+check(shownFile?.text === 'ran 1\nran 2\n' && shownFile.ok === 'Close', `the copy in this browser shows the same, with only Close (${JSON.stringify(shownFile)})`)
+await page.click('#modal button[value="ok"]')
+// Off the drive again, for what follows (from other.py: main.py keeps its program).
+await page.evaluate(async () => {
+  const app = window.openCodeBot
+  await app._openRef({ store: 'browser', path: 'proj/other.py' })
+  app.pythonEditor.value = 'import os\nos.remove("notes.txt")\nprint("done")\n'
+})
+await runNow()
+await ended()
+await shown(['main.py', 'helpers.py'])
 
 // Delete: asked first; Run then copies helpers.py again.
 await page.evaluate(async (main) => {

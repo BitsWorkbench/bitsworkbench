@@ -818,7 +818,7 @@ kbd {
 }
 .files-item:hover { background: rgba(76, 77, 79, 0.08); }
 .files-item.is-current { background: var(--green-soft); font-weight: 700; }
-.files-item.is-other { color: var(--ink-soft); cursor: default; }
+.files-item.is-other { color: var(--ink-soft); }
 .files-empty { color: var(--ink-soft); padding: 3px 6px; }
 /* Over a library (app.js _refreshLibrary): what the file is, and how to make it a program again. */
 .library-note { flex: 0 0 auto; margin: 0; padding: 8px 12px; background: var(--green-soft); color: var(--ink); border-bottom: 1px solid var(--line); font-size: 13.5px; line-height: 1.45; }
@@ -1143,6 +1143,13 @@ kbd {
 .modal p, .modal li { line-height: 1.6; }
 .modal ul { padding-left: 20px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+/* A text file shown as it is (a board's log.txt): scrolls inside the dialog. */
+.file-view {
+  max-height: 60vh; overflow: auto; margin: 0; padding: 10px 12px;
+  background: var(--paper-2); border: 1px solid var(--line); border-radius: var(--r-xs);
+  font: 13px/1.45 var(--font-mono);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
 .modal-choices { flex-wrap: wrap; }
 /* A choice that is not the main one is still a button, outlined, at the same size. */
 .modal-choices .btn-ghost { font-size: 15px; padding: 0 18px; color: var(--green-deep); box-shadow: inset 0 0 0 2px var(--green-strong); }
