@@ -1273,14 +1273,14 @@ await test('a CodeBot pushes a light box, and a heavy or immovable one stops it'
 })
 
 await test('CodeAIR\'s downdraft pushes on what is under it, scatters balloons and tips a bottle close by', async () => {
-  // a 22 cm bottle, CodeAIR 3 cm over its top and 12 cm to its side
-  const { env } = moverRoom([{ tile: 'bottle', x: 0.12, y: 0 }, { tile: 'balloon', x: -0.3, y: 0 }, { tile: 'balloon', x: 0, y: 0.35 }])
+  // a 22 cm bottle, CodeAIR 20 cm up beside its shoulder and 8 cm to its side
+  const { env } = moverRoom([{ tile: 'bottle', x: 0.08, y: 0 }, { tile: 'balloon', x: -0.3, y: 0 }, { tile: 'balloon', x: 0, y: 0.35 }])
   const fan = [{ x: 0, y: 0, z: 0.3, v0: 4.95, floor: 0 }]
   const below = airAt(fan, 0.05, 0, 0.1, env), far = airAt(fan, 2, 0, 0.1, env)
   assert.ok(below[2] < -0.1, `down at ${below[2]} m/s below it`)
   assert.ok(Math.abs(far[0]) + Math.abs(far[1]) + Math.abs(far[2]) < 1e-3, `${far} m/s 2 m away`)
   const before = env.movers.snapshot()
-  const air = hovering(0, 0, 0.25)
+  const air = hovering(0, 0, 0.2)
   for (let t = 0; t < 3000; t++) env.movers.step(0.001, [air])
   const after = env.movers.snapshot()
   const up = (m) => 1 - 2 * (m.q[0] ** 2 + m.q[1] ** 2)
@@ -1290,7 +1290,7 @@ await test('CodeAIR\'s downdraft pushes on what is under it, scatters balloons a
     assert.ok(r1 > r0 + 0.1, `balloon ${i} from ${r0} m to ${r1} m`)
   }
   // high above, a bottle stays standing
-  const high = moverRoom([{ tile: 'bottle', x: 0.12, y: 0 }])
+  const high = moverRoom([{ tile: 'bottle', x: 0.08, y: 0 }])
   const above = hovering(0, 0, 0.8)
   for (let t = 0; t < 3000; t++) high.env.movers.step(0.001, [above])
   assert.ok(up(high.env.movers.snapshot()[0]) > 0.99, 'tipped from 80 cm up')
@@ -1308,17 +1308,18 @@ await test('a big, light prop stays sound: under CodeAIR, against a CodeBot, ove
   assert.ok(ok(over.env), JSON.stringify(over.env.movers.snapshot()))
 })
 
-await test('a ball pinned against a wall stops a CodeBot, and stays on its side of the wall', async () => {
+await test('a ball pushed into a wall rides up on CodeBot\'s low nose, and stays on its side of the wall', async () => {
   const env = new Environment({ id: 'props', floor: null, obstacles: [{ name: 'wall', min: [-1, 0.6, 0], max: [1, 0.7, 0.3] }], spawns: [{ x: 0, y: 0, heading: Math.PI / 2 }] })
   layProps(env, [newProp('ball', 0, 0.4, 0, 'b')], { models: MODELS })
   const world = new World(env)
   const bot = world.add(createDevice('codebot', env, world.rng.fork(), env.spawns[0]))
   bot.enable(true); bot.setPower(0, 60); bot.setPower(1, 60)
   world.advance(4e6)
-  const ball = world.snapshot().movers[0]
-  const front = bot.y + CB3.bodyCenter + CB3.bodyRadius
-  assert.ok(bot.blocked && front < 0.6 - 0.05, `body front at ${front}, blocked ${bot.blocked}`)
-  assert.ok(ball.y < 0.6 && Math.abs(ball.x) < 0.3, `ball at ${ball.x}, ${ball.y}`)
+  // the board's front edge is 4 mm off the floor, under the ball's middle:
+  // pressed to the wall, the ball goes up onto it, and the robot stops at the wall
+  const [x, y, z] = env.movers.bodies[0].p
+  assert.ok(bot.blocked && bot.y < 0.6, `robot at ${bot.y}, blocked ${bot.blocked}`)
+  assert.ok(y < 0.6 - 0.03 && z > 0.04 && Math.abs(x) < 0.05, `ball's middle at ${x}, ${y}, ${z}`)
 })
 
 await test('a ball put on a box rests on its top; props laid overlapping come apart gently', async () => {

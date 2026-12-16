@@ -18,8 +18,8 @@
 // Frames: x east, y north, z up, metres. A body's own frame is its prop's as
 // placed: its origin at the middle of its base, its x along the prop's yaw,
 // its z up; `q` turns that frame into the room's.
-import { Environment } from './environment.js'
 import { sincos, atan2 } from './fmath.js'
+import { touch, touchPlane, placeHull, boundOf, cylinderHull, turnedHull, boxHull, extrude } from './convex.js'
 
 const AIR_DENSITY = 1.2                 // kg/m^3
 // The floor's and the obstacles' own friction and restitution, as BotSim's
@@ -215,9 +215,14 @@ class Body {
   }
 
   reset() {
-    const { x, y, z, yaw } = this.spec.place
+    const { x, y, z, yaw, tilt } = this.spec.place
     const [s, c] = sincos(yaw / 2)
     this.q = [0, 0, s, c]
+    // laid on a slope: turned from upright to its normal, the shortest way
+    if (tilt) {
+      const t = [-tilt[1], tilt[0], 0, 1 + tilt[2]], n = Math.sqrt(dot4(t, t))
+      this.q = qmul([t[0] / n, t[1] / n, t[2] / n, t[3] / n], this.q)
+    }
     this.R = rotation(this.q)
     const cw = mul(this.R, this.com)
     this.p = [x + cw[0], y + cw[1], z + cw[2]]
@@ -243,13 +248,6 @@ class Body {
     return [this.p[0] + r[0], this.p[1] + r[1], this.p[2] + r[2]]
   }
 
-  // A point of the room in its own frame.
-  toLocal(P) {
-    const d = [P[0] - this.p[0], P[1] - this.p[1], P[2] - this.p[2]]
-    const l = mulT(this.R, d)
-    return [l[0] + this.com[0], l[1] + this.com[1], l[2] + this.com[2]]
-  }
-
   // Its middle (the middle of the box round its shape), where the air pushes.
   centre() { return this.toRoom(this.shape.middle) }
 
@@ -260,13 +258,16 @@ class Body {
     return [this.v[0] + c[0], this.v[1] + c[1], this.v[2] + c[2]]
   }
 
-  // The box round it in the room, for the quick tests.
+  // Its solids as it lies now (world/convex.js), and the box round them for
+  // the quick tests.
   bound() {
-    const sh = this.shape
+    const t0 = this.toRoom([0, 0, 0])
+    this.solids = this.shape.parts.map((s) => (s.v ? placeHull(s, this.R, t0) : { c: this.toRoom(s.c), r: s.r }))
     const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity]
-    const add = (P, r) => { for (let i = 0; i < 3; i++) { if (P[i] - r < min[i]) min[i] = P[i] - r; if (P[i] + r > max[i]) max[i] = P[i] + r } }
-    if (sh.spheres) for (const s of sh.spheres) add(this.toRoom(s.c), s.r)
-    else for (const pt of sh.points) add(this.toRoom(pt), 0)
+    for (const s of this.solids) {
+      const b = boundOf(s)
+      for (let i = 0; i < 3; i++) { if (b.min[i] < min[i]) min[i] = b.min[i]; if (b.max[i] > max[i]) max[i] = b.max[i] }
+    }
     this.box = { min, max }
   }
 
@@ -310,52 +311,28 @@ class Body {
 
   // The room: its floor and the obstacles near it.
   meetStill(near) {
-    const sh = this.shape
-    if (sh.spheres) {
-      for (const s of sh.spheres) {
-        const c = this.toRoom(s.c)
-        if (c[2] < s.r) this.contact([c[0], c[1], c[2] - s.r], [0, 0, 1], s.r - c[2], FLOOR, null, s.r)
-        for (const o of near) {
-          const hit = obstacleContact(o, c, s.r)
-          if (hit) this.contact([c[0] - hit.n[0] * s.r, c[1] - hit.n[1] * s.r, c[2] - hit.n[2] * s.r], hit.n, hit.depth, FLOOR, null, s.r)
-        }
-      }
-      return
+    const hits = []
+    // each solid once (a sphere prop's slices are one ball)
+    const solids = [...new Set(near.map(stillSolid))]
+    for (const s of this.solids) {
+      touchPlane(s, UP, 0, hits)
+      const b = boundOf(s)
+      for (const os of solids) if (overlap(b, os.box ??= boundOf(os), 0.001)) touch(s, os, hits)
     }
-    for (const pt of sh.points) {
-      const P = this.toRoom(pt)
-      if (P[2] < 0) this.contact(P, [0, 0, 1], -P[2], FLOOR, null)
-      for (const o of near) {
-        const hit = obstacleContact(o, P, 0)
-        if (hit) this.contact(P, hit.n, hit.depth, FLOOR, null)
-      }
-    }
+    for (const h of hits) this.contact(h.p, h.n, h.depth, FLOOR, null, h.r)
   }
 
-  // A robot, as a moving upright cylinder.
+  // A robot, by its own solids (a CodeBot's board, battery, gearboxes and tyres).
   meetPusher(p) {
     if (!overlap(this.box, p.box, 0)) return
-    const sh = this.shape
-    const meet = (P, r) => {
-      const hit = obstacleContact(p.shape, P, r)
-      if (!hit) return
-      const at = [P[0] - hit.n[0] * r, P[1] - hit.n[1] * r, P[2] - hit.n[2] * r]
-      if (hit.depth > this.pushed) this.pushed = hit.depth
-      this.contact(at, hit.n, hit.depth, ROBOT, p.velocityAt(at), r)
+    const hits = []
+    for (const s of this.solids) {
+      const b = boundOf(s)
+      for (let i = 0; i < p.solids.length; i++) if (overlap(b, p.bounds[i], 0)) touch(s, p.solids[i], hits)
     }
-    if (sh.spheres) { for (const s of sh.spheres) meet(this.toRoom(s.c), s.r); return }
-    for (const pt of sh.points) meet(this.toRoom(pt), 0)
-    // and the robot's round side against this body's flat faces, which its
-    // corners alone never meet: points round it, low, halfway and high
-    const { c: [cx, cy], r, min: [, , z0], max: [, , z1] } = p.shape
-    for (const z of [z0 + 0.004, (z0 + z1) / 2, z1 - 0.002]) {
-      for (const [s, c] of RING) {
-        const P = [cx + r * c, cy + r * s, z]
-        const hit = shapeContact(this, P, 0)
-        if (!hit) continue
-        if (hit.depth > this.pushed) this.pushed = hit.depth
-        this.contact(P, [-hit.n[0], -hit.n[1], -hit.n[2]], hit.depth, ROBOT, p.velocityAt(P))
-      }
+    for (const h of hits) {
+      if (h.depth > this.pushed) this.pushed = h.depth
+      this.contact(h.p, h.n, h.depth, ROBOT, p.velocityAt(h.p), h.r)
     }
   }
 
@@ -486,6 +463,7 @@ class Body {
 }
 
 const GRAVITY = 9.80665
+const UP = [0, 0, 1]
 const ZERO = [0, 0, 0]
 
 // Two bodies touching: each one's points (or spheres) into the other's shape.
@@ -496,147 +474,78 @@ function wakeBoth(x, y) {
 }
 
 function meetBodies(a, b) {
-  const pass = (x, y) => {
-    const sx = x.shape
-    if (sx.spheres) {
-      for (const s of sx.spheres) {
-        const c = x.toRoom(s.c)
-        const hit = shapeContact(y, c, s.r)
-        if (hit) { wakeBoth(x, y); x.contact([c[0] - hit.n[0] * s.r, c[1] - hit.n[1] * s.r, c[2] - hit.n[2] * s.r], hit.n, hit.depth, y.spec, null, s.r, y) }
-      }
-    } else {
-      for (const pt of sx.points) {
-        const P = x.toRoom(pt)
-        const hit = shapeContact(y, P, 0)
-        if (hit) { wakeBoth(x, y); x.contact(P, hit.n, hit.depth, y.spec, null, 0, y) }
-      }
+  const hits = [], back = []
+  for (const sa of a.solids) {
+    const ba = boundOf(sa)
+    for (const sb of b.solids) {
+      if (!overlap(ba, boundOf(sb), 0)) continue
+      // a ball against a hull is met as the ball, for its rolling
+      if (sa.v && !sb.v) touch(sb, sa, back)
+      else touch(sa, sb, hits)
     }
   }
-  pass(a, b)
-  // a sphere against a sphere is met once
-  if (!(a.shape.spheres && b.shape.spheres)) pass(b, a)
+  if (!hits.length && !back.length) return
+  wakeBoth(a, b)
+  for (const h of hits) a.contact(h.p, h.n, h.depth, b.spec, null, h.r, b)
+  for (const h of back) b.contact(h.p, h.n, h.depth, a.spec, null, h.r, a)
 }
 
-// A point P (or a sphere's centre, radius r) against a body's shape: the
-// depth it is in and the way out (in the room), or null.
-function shapeContact(body, P, r) {
-  const l = body.toLocal(P)
-  const sh = body.shape
-  let hit = null
-  if (sh.spheres) {
-    for (const s of sh.spheres) {
-      const d = [l[0] - s.c[0], l[1] - s.c[1], l[2] - s.c[2]]
-      const n = Math.sqrt(dot(d, d))
-      const depth = s.r + r - n
-      if (depth > 0 && (!hit || depth > hit.depth)) hit = { depth, n: n > 1e-9 ? [d[0] / n, d[1] / n, d[2] / n] : [0, 0, 1] }
-    }
-  } else if (sh.cylinder) {
-    const { r: R, h } = sh.cylinder
-    const d = Math.sqrt(l[0] * l[0] + l[1] * l[1])
-    const outs = [[R + r - d, d > 1e-9 ? [l[0] / d, l[1] / d, 0] : [1, 0, 0]], [h + r - l[2], [0, 0, 1]], [l[2] + r, [0, 0, -1]]]
-    hit = deepest(outs)
-  } else {
-    // a convex solid by its faces' planes: { n, d } with n.x <= d inside
-    const outs = sh.planes.map((p) => [p.d + r - dot(p.n, l), p.n])
-    hit = deepest(outs)
+/**
+ * One of the room's obstacles (world/environment.js) as a solid
+ * (world/convex.js), made once: an axis-aligned box, a turned box, an
+ * upright cylinder, a ramp (a wedge from the floor under it, `base`, its
+ * low end `min[2]` high), or a ball (a sphere prop's slices share one).
+ */
+export function stillSolid(o) {
+  if (o.solid) return o.solid
+  if (o.ball) o.solid = o.ball.solid ??= { c: o.ball.c, r: o.ball.r }
+  else if (o.r) o.solid = cylinderHull(o.c[0], o.c[1], o.r, o.min[2], o.max[2])
+  else {
+    const b = o.ob ?? { cx: (o.min[0] + o.max[0]) / 2, cy: (o.min[1] + o.max[1]) / 2, hx: (o.max[0] - o.min[0]) / 2, hy: (o.max[1] - o.min[1]) / 2, c: 1, s: 0 }
+    const z0 = o.ramp ? o.base ?? o.min[2] : o.min[2]
+    // its outline seen from the side, along its x, pulled out across its y
+    const side = o.ramp ? [[-b.hx, z0], [b.hx, z0], [b.hx, o.max[2]], [-b.hx, o.min[2]]] : [[-b.hx, z0], [b.hx, z0], [b.hx, o.max[2]], [-b.hx, o.max[2]]]
+    const at = (x, z, y) => [b.cx + x * b.c - y * b.s, b.cy + x * b.s + y * b.c, z]
+    o.solid = extrude(side.filter((p, i) => i < 3 || p[1] > z0 || !o.ramp), -b.hy, b.hy, at)
   }
-  if (!hit) return null
-  return { depth: hit.depth, n: mul(body.R, hit.n) }
+  return o.solid
 }
-
-// Inside all of them (every depth positive): out the shallowest way.
-function deepest(outs) {
-  let best = null
-  for (const [depth, n] of outs) {
-    if (depth <= 0) return null
-    if (!best || depth < best.depth) best = { depth, n }
-  }
-  return best
-}
-
-// A point P (or a sphere's centre, radius r) against one of the room's
-// obstacles (world/environment.js: an axis-aligned box, a turned box, a
-// ramp, an upright cylinder): the depth it is in and the way out, or null.
-export function obstacleContact(o, P, r) {
-  const [x, y, z] = P
-  if (z + r <= o.min[2] || z - r >= o.max[2]) return null
-  // its outline seen from above: the nearest point of it, and which way out of it across
-  let lx, ly, inside
-  let nx = 0, ny = 0, side = Infinity
-  if (o.r) {
-    const dx = x - o.c[0], dy = y - o.c[1], d = Math.sqrt(dx * dx + dy * dy)
-    inside = d <= o.r
-    if (inside) { side = o.r - d; if (d > 1e-9) { nx = dx / d; ny = dy / d } else nx = 1 }
-  } else {
-    const ob = o.ob ?? { cx: (o.min[0] + o.max[0]) / 2, cy: (o.min[1] + o.max[1]) / 2, hx: (o.max[0] - o.min[0]) / 2, hy: (o.max[1] - o.min[1]) / 2, c: 1, s: 0 }
-    const dx = x - ob.cx, dy = y - ob.cy
-    lx = dx * ob.c + dy * ob.s; ly = -dx * ob.s + dy * ob.c
-    inside = Math.abs(lx) <= ob.hx && Math.abs(ly) <= ob.hy
-    if (inside) {
-      // the nearest side, in the box's frame, then turned back
-      const faces = [[ob.hx - lx, 1, 0], [ob.hx + lx, -1, 0], [ob.hy - ly, 0, 1], [ob.hy + ly, 0, -1]]
-      let f = faces[0]
-      for (const g of faces) if (g[0] < f[0]) f = g
-      // a ramp's low end is no wall
-      side = f[0]
-      nx = f[1] * ob.c - f[2] * ob.s; ny = f[1] * ob.s + f[2] * ob.c
-    }
-  }
-  if (inside) {
-    const top = Environment.top(o, x, y)
-    let upDepth = top - z + r, upN = [0, 0, 1]
-    if (o.ramp) {
-      // the slope's own normal: rising along the ramp's x
-      const rise = (o.max[2] - o.min[2]) / (2 * o.ob.hx)
-      const n = 1 / Math.sqrt(1 + rise * rise)
-      upN = [-rise * o.ob.c * n, -rise * o.ob.s * n, n]
-      upDepth = (top - z) * n + r
-    }
-    if (upDepth <= 0) return null
-    const down = z + r - o.min[2]
-    const across = side + r
-    if (upDepth <= across && upDepth <= down) return { depth: upDepth, n: upN }
-    if (down <= across && o.min[2] > 0.001) return { depth: down, n: [0, 0, -1] }
-    if (o.ramp && upDepth <= across) return { depth: upDepth, n: upN }
-    return { depth: across, n: [nx, ny, 0] }
-  }
-  if (r === 0) return null
-  // outside its outline: the nearest point of its solid
-  const [qx, qy] = Environment.nearest(o, x, y)
-  const top = Environment.top(o, qx, qy)
-  const qz = z < o.min[2] ? o.min[2] : z > top ? top : z
-  const d = [x - qx, y - qy, z - qz]
-  const n = Math.sqrt(dot(d, d))
-  if (n >= r || n < 1e-9) return null
-  return { depth: r - n, n: [d[0] / n, d[1] / n, d[2] / n] }
-}
-
-// sixteen ways round a robot's side
-const RING = Array.from({ length: 16 }, (_, i) => sincos((2 * Math.PI * i) / 16))
 
 // --- the robots and the air ------------------------------------------------
 
-// A robot as a pusher: an upright cylinder moving with it, and the most it
-// can push (N): a prop whose `resist` is more stops it instead.
+// A robot as a pusher: its solids as it is now, the box round them, and the
+// most it can push (N): a prop whose `resist` is more stops it instead. A
+// CodeBot is its own parts (world/codebot.js `solids`); a CodeAIR an
+// upright cylinder round its guards.
 function pusherOf(d) {
   if (d.kind === 'codebot') {
-    const p = d.p
+    const solids = d.solids()
     const [s, c] = sincos(d.heading)
-    const cx = d.x + p.bodyCenter * c, cy = d.y + p.bodyCenter * s
-    const shape = { c: [cx, cy], r: p.bodyRadius, min: [cx - p.bodyRadius, cy - p.bodyRadius, d.z], max: [cx + p.bodyRadius, cy + p.bodyRadius, d.z + p.height] }
     const vx = d.v * c, vy = d.v * s, om = d.omega
-    return {
-      shape, box: shape, push: CodeBotPush(p),
+    return withBounds({
+      solids, push: CodeBotPush(d.p),
       velocityAt: (P) => [vx - om * (P[1] - d.y), vy + om * (P[0] - d.x), 0],
-    }
+    })
   }
   if (d.kind === 'codeair') {
-    const p = d.p, r = p.radius
-    const shape = { c: [d.x, d.y], r, min: [d.x - r, d.y - r, d.z], max: [d.x + r, d.y + r, d.z + p.height] }
+    const p = d.p
     const v = [d.vx, d.vy, d.vz]
-    return { shape, box: shape, push: CodeAIRPush(p), velocityAt: () => v }
+    const key = `${p.radius} ${p.height}`
+    if (AIRFRAMES.get(key) === undefined) AIRFRAMES.set(key, cylinderHull(0, 0, p.radius, 0, p.height))
+    return withBounds({ solids: [placeHull(AIRFRAMES.get(key), IDENTITY, [d.x, d.y, d.z])], push: CodeAIRPush(p), velocityAt: () => v })
   }
   return null
+}
+
+const AIRFRAMES = new Map()
+const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+
+function withBounds(p) {
+  p.bounds = p.solids.map(boundOf)
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity]
+  for (const b of p.bounds) for (let i = 0; i < 3; i++) { if (b.min[i] < min[i]) min[i] = b.min[i]; if (b.max[i] > max[i]) max[i] = b.max[i] }
+  p.box = { min, max }
+  return p
 }
 
 // What a CodeBot can push (N): its tyres' grip on its weight on them.
@@ -717,6 +626,10 @@ function ln(x) {
 // --- maths -----------------------------------------------------------------
 
 function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+// The quaternion product a b (turn by b, then by a).
+function qmul([ax, ay, az, aw], [bx, by, bz, bw]) {
+  return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz]
+}
 function dot4(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] }
 function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
 // A 3x3 matrix (row by row) times a vector, and its transpose times one.
@@ -767,16 +680,15 @@ function spinArea(sh) {
 
 // Each kind that moves: its friction, restitution and drag (BotSim's, where
 // it had the kind), rolling resistance (a share of its load), and its shape
-// from its size: spheres { c, r }, an upright cylinder, or a convex solid
-// by its corners and faces. `round` and `boxy` say how its obstacle is
-// shaped while it stands as placed.
+// from its size: its solids (`parts`, world/convex.js: spheres { c, r } and
+// hulls) in its own frame. `round`, `upright` and `boxy` say how its
+// obstacle is shaped while it stands as placed.
 export const MOVES = {
   // BotSim's tennis ball: friction 0.7, restitution 0.7. It had no rolling
   // resistance; a felt ball on a gym floor has some.
   ball: { friction: 0.7, restitution: 0.7, drag: 0.5, rolling: 0.03, shape: (size, model) => balls(model.size[2] * size[0] / 2, true) },
-  // BotSim's water bottle: friction 0.2, restitution 0.8, its centre of mass
-  // where the model's COG marker is (props.json `cog`).
-  bottle: { friction: 0.5, restitution: 0.8, drag: 1.0, shape: (size, model) => cylinder(model.size[0] * size[0] / 2, model.size[2] * size[0], (model.cog ?? model.size[2] / 2) * size[0]) },
+  // BotSim's water bottle: restitution 0.8; its outline turned (BOTTLE).
+  bottle: { friction: 0.5, restitution: 0.8, drag: 1.0, shape: (size, model) => bottle(model, size[0]) },
   // BotSim's balloon: friction 0.1, restitution 0.9; its three spheres (the
   // model's impostors). Light, it floats on the air it pushes aside.
   balloon: {
@@ -785,7 +697,7 @@ export const MOVES = {
   },
   sphere: { friction: 0.5, restitution: 0.5, drag: 0.5, rolling: 0.01, shape: (size) => balls(size[0] / 2, false) },
   cylinder: { friction: 0.5, restitution: 0.4, drag: 1.0, shape: (size) => cylinder(size[0] / 2, size[2], size[2] / 2) },
-  box: { friction: 0.5, restitution: 0.4, drag: 1.0, shape: (size) => solid(boxCorners(size[0] / 2, size[1] / 2, size[2]), [size[0] / 2, size[1] / 2]) },
+  box: { friction: 0.5, restitution: 0.4, drag: 1.0, shape: (size) => box(size[0] / 2, size[1] / 2, size[2]) },
   ramp: { friction: 0.5, restitution: 0.4, drag: 1.0, shape: (size, model, toe) => wedge(size[0] / 2, size[1] / 2, size[2], toe) },
 }
 
@@ -793,7 +705,7 @@ export const MOVES = {
 function balls(r, hollow) {
   const k = hollow ? 2 / 3 : 2 / 5
   return {
-    spheres: [{ c: [0, 0, r], r }], com: [0, 0, r], middle: [0, 0, r], round: { c: [0, 0, r], r },
+    parts: [{ c: [0, 0, r], r }], com: [0, 0, r], middle: [0, 0, r], round: { c: [0, 0, r], r },
     areas: [Math.PI * r * r], volume: (4 / 3) * Math.PI * r * r * r,
     inertia: (m) => [k * m * r * r, k * m * r * r, k * m * r * r],
   }
@@ -801,48 +713,55 @@ function balls(r, hollow) {
 
 // The balloon's three spheres, from the model's impostors (props.json), scaled.
 function balloon(model, s) {
-  const spheres = model.spheres.map((b) => ({ c: b.c.map((v) => v * s), r: b.r * s }))
-  const main = spheres[0]
+  const parts = model.spheres.map((b) => ({ c: b.c.map((v) => v * s), r: b.r * s }))
+  const main = parts[0]
   const r = main.r
   return {
-    spheres, com: main.c, middle: main.c, round: { c: main.c, r },
-    areas: [Math.PI * r * r], volume: spheres.reduce((a, b) => a + (4 / 3) * Math.PI * b.r ** 3, 0) * 0.85,
+    parts, com: main.c, middle: main.c, round: { c: main.c, r },
+    areas: [Math.PI * r * r], volume: parts.reduce((a, b) => a + (4 / 3) * Math.PI * b.r ** 3, 0) * 0.85,
     inertia: (m) => [(2 / 3) * m * r * r, (2 / 3) * m * r * r, (2 / 3) * m * r * r],
   }
 }
 
 // An upright cylinder, radius r, height h, its centre of mass cog up.
 function cylinder(r, h, cog) {
-  const points = []
-  for (let i = 0; i < 12; i++) {
-    const [s, c] = sincos((2 * Math.PI * i) / 12)
-    points.push([r * c, r * s, 0], [r * c, r * s, h])
-  }
-  points.push([0, 0, 0], [0, 0, h])
   return {
-    cylinder: { r, h }, points, com: [0, 0, cog], middle: [0, 0, h / 2], upright: r,
+    parts: [turnedHull([{ z: 0, r }, { z: h, r }])], com: [0, 0, cog], middle: [0, 0, h / 2], upright: r,
     areas: [2 * r * h, 2 * r * h, Math.PI * r * r], volume: Math.PI * r * r * h,
     inertia: (m) => [(m * (3 * r * r + h * h)) / 12, (m * (3 * r * r + h * h)) / 12, (m * r * r) / 2],
   }
 }
 
-function boxCorners(hx, hy, h) {
-  const out = []
-  for (const x of [-hx, hx]) for (const y of [-hy, hy]) for (const z of [0, h]) out.push([x, y, z])
-  return out
+// The water bottle's outline, measured from its model (WaterBottle.glb, the
+// same as BotSim's) at its full size: { z, r } in metres from the base up,
+// the widest at each height. Its body (BOTTLE) stands on its foot, rounded
+// in to a 29.8 mm rim, is 73 mm across, and narrows at the shoulder to the
+// neck; the neck and cap (BOTTLE_NECK) are a cylinder of their own, since
+// the outline turns back up there and one solid must be convex.
+const BOTTLE = [{ z: 0, r: 0.0298 }, { z: 0.028, r: 0.0366 }, { z: 0.148, r: 0.0363 }, { z: 0.193, r: 0.0154 }]
+const BOTTLE_NECK = [{ z: 0.193, r: 0.0154 }, { z: 0.2215, r: 0.0154 }]
+// A nearly empty plastic bottle: its centre of mass this share of its
+// height up (its thick cap and neck high, its thin walls all the way up).
+export const BOTTLE_COM = 0.55
+
+function bottle(model, s) {
+  const k = (model.size[2] * s) / BOTTLE_NECK[1].z
+  const scale = (rings) => rings.map((q) => ({ z: q.z * k, r: q.r * k }))
+  const body = scale(BOTTLE), h = BOTTLE_NECK[1].z * k, r = body[2].r
+  return {
+    parts: [turnedHull(body), turnedHull(scale(BOTTLE_NECK))], com: [0, 0, BOTTLE_COM * h], middle: [0, 0, h / 2],
+    upright: Math.max(...body.map((q) => q.r)),
+    areas: [2 * r * h, 2 * r * h, Math.PI * r * r], volume: Math.PI * r * r * h,
+    // a thin shell: its wall's mass is far from its middle
+    inertia: (m) => [m * (r * r / 2 + h * h / 12), m * (r * r / 2 + h * h / 12), m * r * r],
+  }
 }
 
 // A box on the floor.
-function solid(corners, boxy) {
-  const [hx, hy] = boxy
-  const h = corners[corners.length - 1][2]
+function box(hx, hy, h) {
   return {
-    planes: [
-      { n: [1, 0, 0], d: hx }, { n: [-1, 0, 0], d: hx }, { n: [0, 1, 0], d: hy }, { n: [0, -1, 0], d: hy },
-      { n: [0, 0, 1], d: h }, { n: [0, 0, -1], d: 0 },
-    ],
-    points: withEdges(corners, 2 * Math.max(hx, hy, h) * 1.01),
-    com: [0, 0, h / 2], middle: [0, 0, h / 2], boxy,
+    parts: [boxHull(-hx, hx, -hy, hy, 0, h)],
+    com: [0, 0, h / 2], middle: [0, 0, h / 2], boxy: [hx, hy],
     areas: [4 * hy * h, 4 * hx * h, 4 * hx * hy], volume: 8 * hx * hy * h / 2,
     inertia: (m) => [(m * (4 * hy * hy + h * h)) / 12, (m * (4 * hx * hx + h * h)) / 12, (m * (4 * hx * hx + 4 * hy * hy)) / 12],
   }
@@ -850,38 +769,11 @@ function solid(corners, boxy) {
 
 // A ramp: rising along its x from its toe (at -hx) to h (at +hx).
 function wedge(hx, hy, h, toe) {
-  const corners = [
-    [-hx, -hy, 0], [-hx, hy, 0], [hx, -hy, 0], [hx, hy, 0],
-    [-hx, -hy, toe], [-hx, hy, toe], [hx, -hy, h], [hx, hy, h],
-  ]
-  // its slope's plane: n.(x, z) = d through (-hx, toe) and (hx, h)
-  const sx = -(h - toe), sz = 2 * hx, sl = Math.sqrt(sx * sx + sz * sz)
-  const n = [sx / sl, 0, sz / sl]
+  const side = toe > 0 ? [[-hx, 0], [hx, 0], [hx, h], [-hx, toe]] : [[-hx, 0], [hx, 0], [hx, h]]
   return {
-    planes: [
-      { n: [1, 0, 0], d: hx }, { n: [-1, 0, 0], d: hx }, { n: [0, 1, 0], d: hy }, { n: [0, -1, 0], d: hy },
-      { n: [0, 0, -1], d: 0 }, { n, d: n[0] * -hx + n[2] * toe },
-    ],
-    points: withEdges(corners, 2 * Math.max(hx, hy) * 1.01),
+    parts: [extrude(side, -hy, hy, (x, z, y) => [x, y, z])],
     com: [hx / 3, 0, (h + toe) / 3], middle: [0, 0, h / 2], boxy: [hx, hy], ramp: toe,
     areas: [2 * hy * h, hx * (h + toe), 4 * hx * hy], volume: 2 * hx * 2 * hy * (h + toe) / 2,
     inertia: (m) => [(m * (4 * hy * hy + h * h)) / 12, (m * (4 * hx * hx + h * h)) / 12, (m * (4 * hx * hx + 4 * hy * hy)) / 12],
   }
-}
-
-// Corners and the middles of the edges between them (pairs nearer than `most`
-// that differ along one axis only).
-function withEdges(corners, most) {
-  const out = corners.map((c) => [...c])
-  for (let i = 0; i < corners.length; i++) {
-    for (let j = i + 1; j < corners.length; j++) {
-      const a = corners[i], b = corners[j]
-      const differ = [0, 1, 2].filter((k) => a[k] !== b[k]).length
-      if (differ === 1 || (differ === 2 && a[1] === b[1] && a[2] !== b[2] && a[0] !== b[0])) {
-        const d = Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2)
-        if (d < most) out.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2])
-      }
-    }
-  }
-  return out
 }

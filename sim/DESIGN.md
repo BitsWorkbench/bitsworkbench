@@ -182,8 +182,10 @@ volts by the H-bridge, coasting at power 0; the battery sagging with the current
 body's mass and turning inertia with the motors' rotors seen through the gears; the
 gears' friction, the tyres' rolling resistance and the front skid's sliding as friction
 that stops motion but never reverses it, which makes the deadband; the tyres' grip, past
-which a wheel spins over the floor; the body as a circle or oriented box against wall
-segments and prop shapes, pushed out along the contact normal; pressed head on against
+which a wheel spins over the floor; the body as its parts seen from above (the board, its
+nose, the battery holder, the gearboxes and the tyres, each a rectangle between its own
+heights: `CB3_PARTS`, `Environment.pushOutParts`) against wall segments and prop shapes,
+pushed out along the axis of least overlap; pressed head on against
 something, the body stays put and the motors push on through the tyres, so the wheels
 stall, or at 50% power and more spin on, as on the real robot. Constants from the CB3 itself: positions are measured from the
 CB3's 3D model (the axle, the skid, the sensors; "Calibration" lists them), and the robot
@@ -386,19 +388,30 @@ ball's felt fully rough with a soft sheen.
 
 **Moving props** (`world/movers.js`). A prop that moves (the tennis ball, the water bottle,
 balloons, and a box, cylinder, sphere or ramp not marked Immovable) is a small rigid body:
-its mass (as set, else its kind's, else its volume at 100 kg/m³), its centre of mass (the
-bottle's from its model's `COG` marker, 10 cm up), its turning inertia from its shape, and a
-quaternion pose, on the world's 1 ms tick. Its shape is spheres (the ball, a balloon's three
-from its model), an upright cylinder, or a convex solid by its corners and faces' planes. It
-meets the floor, the room's obstacles, the immovable props and the other movers through
+its mass (as set, else its kind's, else its volume at 100 kg/m³), its centre of mass, its
+turning inertia from its shape, and a quaternion pose, on the world's 1 ms tick. Its shape is
+exact solids (`world/convex.js`): spheres (the ball, a balloon's three from its model) and
+convex hulls (a box, a ramp's wedge, a cylinder, the bottle's outline turned), and the room's
+obstacles and the still props are the same (a ramp a wedge from the floor, a sphere a sphere).
+Two hulls meet along the axis of least overlap among their faces' normals and their edges'
+crosses (the separating axis test, exact for convex solids): on a face, the other's touching
+face clipped to it, at most four contacts spanning it; across edges, the point where they
+cross. A round hull keeps its circles (drawn with corners within half a millimetre of
+them), and against a flat face touches where they do, so a bottle stands on its rim and rolls
+smoothly. A prop laid on a ramp lies along its slope. It meets the floor, the room's
+obstacles, the immovable props and the other movers through
 stiff damped springs (stiffness from its mass at 50 Hz, damping from its restitution) with
 friction capped at mu times the normal force, both combined by multiplying, as Ammo does in
 Firia Labs' earlier simulator, whose friction, restitution and mass ratios to the CodeBot
 are used (its 52.5 mass units for a CodeBot are 0.40 kg here: the ball 23 g, the bottle
 2.3 g, a balloon 7.6 g). Air drag acts on each body's area along its motion, a balloon's
 buoyancy carries all but a little of its weight, and a body at rest for a moment sleeps
-until something touches it. A CodeBot and a CodeAIR are upright cylinders moving with the
-device, each with the most it can push (a CodeBot its tyres' grip on its weight, a CodeAIR
+until something touches it. A CodeBot is its parts as solids moving with it (BotSim's CodeBot
+was a board, a battery pack, two motors and two wheels; these are the CB3 model's: the board,
+what stands on it, its nose, the battery holder with its rounded skid, the gearboxes and the
+tyres, `CB3_PARTS`), pitched as it rests or tumbles; its board's front edge, 4 mm off the floor,
+goes under a ball and lifts it. A CodeAIR is an upright cylinder round its guards. Each robot
+has the most it can push (a CodeBot its tyres' grip on its weight, a CodeAIR
 the most it leans into a push): a prop whose resistance (its weight times its friction on the floor, or
 its rolling resistance) is less is pushed, its surface against the robot's side and the robot's side against its
 faces; a heavier one is an obstacle the device stops at, as an immovable prop is, and so
@@ -414,10 +427,24 @@ widening and slowing with the drop, and on the floor under it a wall jet flowing
 thinning with distance and fading to nothing 1.5 m out; each body feels the air's velocity
 at its middle as drag. Balloons scatter from under it; a bottle tips when CodeAIR flies at or a few centimeters
 over its top, 10 to 15 cm to its side, while straight overhead, or from 30 cm up, the air
-holds it down. Moved
+holds it down, and taking off from the floor within about 20 cm of it blows it over. Moved
 props go back where they were placed when the world starts again. A general engine was
 measured and set aside (Rapier adds 1.2 to 1.7 MB gzip and its own tuning); these few
-bodies cost about 10 microseconds a tick.
+bodies cost about 10 microseconds a tick, and a few tens while they touch.
+
+**The water bottle** is a nearly empty plastic bottle, meant to tip readily, as BotSim's did.
+Its solid is its model's outline turned (`BOTTLE` in `world/movers.js`), with its neck and cap
+a second, narrower solid on top: it stands on its foot's 29.8 mm rim, rounded in from its
+73 mm body, and narrows at the shoulder to the neck. It weighs what an empty half-litre bottle
+with its cap does, 12 g (`EMPTY_BOTTLE_KG` in `props.js`), and its centre of mass is 55% of
+its height up (12.2 cm of 22.2 cm; an empty bottle's sits near half its height or above, its
+shoulder and cap being the thickest plastic; BotSim's `COG` marker is at 10.0 cm), with a thin
+shell's inertia. BotSim's bottle toppled so easily mostly because BotSim's world ran at a
+tenth of real gravity (9.8 units a second squared, with a unit of 10 cm); under real gravity,
+a CodeBot driving into it at 60% power or more knocks it over, a slower one pushes it along,
+and a CodeAIR taking off or hovering within about 10 cm of it blows it over
+(`tests/sim-colliders.mjs`). Its friction stays a plastic bottle's on the floor: less lets a
+push slide it rather than tip it.
 
 ## 3. Sensors, from their physical counterparts
 
