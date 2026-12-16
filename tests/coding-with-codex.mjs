@@ -514,8 +514,15 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       const f = editable[nth]
       if (!f) return null
       b.workspace.scrollBoundsIntoView?.(b.getBoundingRectangle())
-      const r = f.getSvgRoot().getBoundingClientRect()
-      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+      // Under the trash or the zoom buttons (a phone's narrow blocks area), the blocks are panned aside
+      // first, as a student does, until a tap on the field reaches it.
+      const middle = () => { const r = f.getSvgRoot().getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } }
+      for (let i = 0; i < 4; i++) {
+        const m = middle(), hit = document.elementFromPoint(m.x, m.y)
+        if (!hit?.closest('.blocklyTrash, .blocklyZoom')) break
+        b.workspace.scroll(b.workspace.scrollX - 60, b.workspace.scrollY)
+      }
+      return middle()
     }, { spec, nth, FIND })
     if (!box) return false
     const under = process.env.OCB_DEBUG ? await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.outerHTML.slice(0, 160), box) : ''
