@@ -45,6 +45,20 @@ adds a line under **Unreleased**.
   only while working on that pack's paid missions. Leaving the pack, or the
   page, gives it back at once, so the next class finds the seats free; a tab
   left in the background lets it go after a few minutes.
+- In the simulator, props can move. A CodeBot pushes the tennis ball and it
+  rolls on; it slides the water bottle along; balloons are a new prop, light
+  and bouncy. A box, cylinder, sphere or ramp has a mass you can set, with an
+  Immovable checkbox for one that should stay put; a heavy one stops a
+  CodeBot as a wall does. CodeAIR's downdraft scatters balloons under it and
+  can tip a bottle it flies close to. Shapes in layouts saved before this
+  stay put, as they did.
+- In the simulator, a CodeBot driven off an edge now falls the way a real one
+  does. It tips over once its weight is past the edge, falls, lands nose
+  first and drives on. A big drop can leave it on its back. Before, it
+  dropped to the floor in an instant. A ramp's low end now sits above a line
+  course or mat at its foot, so the mat no longer shows up the ramp's slope.
+  The tennis ball is matte felt instead of shiny, and the water bottle no
+  longer shows a small cube inside it.
 - A CodeBot on USB connects cleanly again. Connecting stopped the robot's own
   program and then turned its motors off with a line its fresh prompt did not
   understand, which raised an error, which turned the motors off again, over

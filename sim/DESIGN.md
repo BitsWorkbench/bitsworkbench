@@ -347,15 +347,77 @@ pixel writes do); an image from the top left corner at the largest whole scale t
 boxes and upright cylinders (table legs, pillars), each meeting a device only in its band of
 heights, so a CodeBot drives under a table a CodeAIR hits. The top of any obstacle is also a
 floor (`supportAt`): the auditorium's stage is a box 0.97 m high. CodeBot and CodeAIR carry a
-height. A CodeBot drives over a ledge up to 1 cm; past a higher one, once its body's centre is
-over the drop, it falls and lands on its wheels clear of the ledge (a real one would tumble:
-a simplification), and its line sensors read a drop as black, as a real sensor gets no light
-back. CodeAIR's heights (its setpoints, its state estimate) are from where it took off, and
+height. A CodeBot drives over a ledge up to 1 cm; past a higher one, once its centre of mass
+(about a centimeter ahead of its axle) is over the drop, it tips over the edge and falls
+(`world/tumble.js`): its outline from the side (tyres and skid as circles, the board's ends
+and the motors' as corners) is a rigid body in the plane of its heading, under real gravity,
+meeting the floor and every ledge's edge and face through stiff damped springs with
+friction, its tyres driven by the motors where they touch. It lands nose first, bounces a
+little and drives on once it is down on its wheels and skid. From high enough, or slowly
+off a tall ledge, it can end on its back, where its tyres (proud of its top) may still scoot
+it along; caught with its tyres clear of the floor (high-centred on its gearboxes, whose back
+ends stand about 44 mm up, over a ledge about that high), it stays until the room changes. Sideways it does not tip (a
+simplification). Falling, its accelerometer reads near zero. Its line sensors read a drop as
+black, as a real sensor gets no light back. CodeAIR's heights (its setpoints, its state estimate) are from where it took off, and
 its rangers and ground effect from whatever is under it. Line courses are laid where each
 room has clear floor (its `courseAt`, on the stage in the auditorium).
 
-If pushable props ever need real 3D physics, `rapier3d-deterministic` is the fallback: it
-documents bit-exact cross-platform results in wasm.
+**Props** (`src/sim/props.js`, `world/props.js`). What a user places in a room is a list of
+records (`{ id, kind, x, y, yaw, size, color, ... }`, x and y from the room's `courseAt`),
+kept in the browser and in saved layouts, and laid by the worker into the same impostors: a
+box, wall, model part or standing card is an oriented box (`ob`: its centre, half sizes and
+turn, with its axis-aligned bounds for the quick tests), a cylinder or pole an upright
+cylinder, a ball stacked cylinders, and a ramp an oriented box whose top rises along it
+(`ramp`), climbed from its low end and a wall from its sides and back. A ramp's low end is a
+6 mm toe (`RAMP_TOE`), over the flat props' top layer (`view/over-floor.js`), so a mat at
+its foot stops there instead of showing up its slope. A hoop is twenty thin
+pieces round its ring (`thin`: a CodeAIR is turned back by them, never set on top), so its
+middle is open. Every prop's obstacles carry a reflectance from its color (`refl`), which
+scales the proximity sensors' range (a dark box is seen nearer than a pale one) and is what
+the line sensors read on its top. Line courses, tape, the sumo ring and flat cards lay
+reflectance on the floor (`world/floor.js`: turned mats with an optional picture, discs and
+rings); a card's face is drawn once by `src/sim/cards.js` for both the view and the line
+sensors, and CodeAIR's rangers meet cards as rectangles (`rayCard`), as they meet the
+hand-held ranger card. The first line course starts a CodeBot on it, the first flat helipad a
+CodeAIR. The view's handles (`view/prop-handles.js`) move, turn and size the picked prop; the
+models are built from Firia Labs' simulator's GLBs by `sim/tools/build-props.mjs`, with
+their impostors from its `Impostor*` nodes (a `COG` marker cube is left out), and the tennis
+ball's felt fully rough with a soft sheen.
+
+**Moving props** (`world/movers.js`). A prop that moves (the tennis ball, the water bottle,
+balloons, and a box, cylinder, sphere or ramp not marked Immovable) is a small rigid body:
+its mass (as set, else its kind's, else its volume at 100 kg/m³), its centre of mass (the
+bottle's from its model's `COG` marker, 10 cm up), its turning inertia from its shape, and a
+quaternion pose, on the world's 1 ms tick. Its shape is spheres (the ball, a balloon's three
+from its model), an upright cylinder, or a convex solid by its corners and faces' planes. It
+meets the floor, the room's obstacles, the immovable props and the other movers through
+stiff damped springs (stiffness from its mass at 50 Hz, damping from its restitution) with
+friction capped at mu times the normal force, both combined by multiplying, as Ammo does in
+Firia Labs' earlier simulator, whose friction, restitution and mass ratios to the CodeBot
+are used (its 52.5 mass units for a CodeBot are 0.40 kg here: the ball 23 g, the bottle
+2.3 g, a balloon 7.6 g). Air drag acts on each body's area along its motion, a balloon's
+buoyancy carries all but a little of its weight, and a body at rest for a moment sleeps
+until something touches it. A CodeBot and a CodeAIR are upright cylinders moving with the
+device, each with the most it can push (a CodeBot its tyres' grip on its weight, a CodeAIR
+the most it leans into a push): a prop whose resistance (its weight times its friction on the floor, or
+its rolling resistance) is less is pushed, its surface against the robot's side and the robot's side against its
+faces; a heavier one is an obstacle the device stops at, as an immovable prop is, and so
+is a light one pinned where it cannot give way (pressed 4 mm into the robot, against a wall
+or another prop), for as long as the robot stays against it. A prop put on a still one (a
+ball on a box) is laid on its top, moving props laid at one place stack (smaller on
+bigger), and for its first half second awake a prop laid overlapping another comes off it no
+faster than 0.3 m/s. A contact's spring is as stiff as for at least 100 g (and no more than four times
+the mass it holds, so a light prop's flat base stays steady), so a heavy box on a tennis
+ball presses it a few millimeters. CodeAIR's
+downdraft is a field, never a fluid simulation: a jet straight down from its rotors,
+widening and slowing with the drop, and on the floor under it a wall jet flowing outward,
+thinning with distance and fading to nothing 1.5 m out; each body feels the air's velocity
+at its middle as drag. Balloons scatter from under it; a bottle tips when CodeAIR flies at or a few centimeters
+over its top, 10 to 15 cm to its side, while straight overhead, or from 30 cm up, the air
+holds it down. Moved
+props go back where they were placed when the world starts again. A general engine was
+measured and set aside (Rapier adds 1.2 to 1.7 MB gzip and its own tuning); these few
+bodies cost about 10 microseconds a tick.
 
 ## 3. Sensors, from their physical counterparts
 
@@ -851,7 +913,7 @@ Built, on branch `sim` (pushed to BitsWorkbench/bitsworkbench):
 
 - Line courses on the floor (`world/courses.js`): black 19 mm tape on a white mat, laid on
   any room's floor: an oval, a figure eight (its lines crossing square), the oval with a
-  12 cm gap, and a T. Chosen from the simulator bar for CodeBot (or `course` headless); the
+  12 cm gap, and a T. Placed from the props panel for CodeBot (or `props` headless); the
   robot starts on the line with its sensors over the tape. A follower built from the
   "line sensor sees a line" blocks goes round the three loops.
 
