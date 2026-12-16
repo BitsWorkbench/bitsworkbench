@@ -21,6 +21,19 @@ export const PROP_GROUPS = ['lines', 'air', 'shapes', 'cards', 'things']
 
 // Colors a shape or a hoop can be painted.
 export const PROP_COLORS = ['#e8532f', '#f2b134', '#3aa655', '#2f80d1', '#8e5bd1', '#f4f1ea', '#3b3b3b']
+// A balloon's colors, as BotSim's: red, blue, green, yellow.
+const BALLOON_COLORS = ['#e02020', '#2050e0', '#20b040', '#f0d020']
+
+// The masses of the props that move (world/movers.js) are BotSim's, CodeSpace's
+// simulator's, as shares of its CodeBot (52.5 of its units: a body of 40,
+// wheels of 5, a caster of 2.5), made kilograms by ours (0.40 kg): one of its
+// units is this many kilograms.
+const BOTSIM_KG = 0.40 / 52.5
+// A shape's density as placed (kg/m^3): a light one, foam or card, so a small
+// one is pushed about and a big one holds a CodeBot back.
+const SHAPE_DENSITY = 100
+// A shape's or a thing's mass (kg) as a student may set it.
+export const MASS_RANGE = [0.001, 50]
 
 // The kinds, in the panel's order within each group. Each has:
 //   group     its panel group
@@ -30,11 +43,16 @@ export const PROP_COLORS = ['#e8532f', '#f2b134', '#3aa655', '#2f80d1', '#8e5bd1
 //             thing's diameter; `scale` for a model, a share of its size
 //   size      its size as placed
 //   color     its color as placed, for a kind that can be painted
+//   colors    the quick colors offered for it, if not PROP_COLORS
 //   floor     flat on the floor: no obstacle, the line sensors see it
 //   course    a line course from world/courses.js
 //   model     a model from sim-assets/props/ (sim/tools/build-props.mjs)
 //   card      a card (cards.js): its size is [width, height, how high its
 //             middle is]
+//   moves     it moves when pushed, blown or dropped (world/movers.js),
+//             unless marked Immovable: `mass` (kg, at its placed size; a
+//             model's goes with its scale cubed) or `density` (kg/m^3, a
+//             shape's mass from its volume)
 export const PROP_KINDS = {
   oval: { group: 'lines', icon: '⭕', course: 'oval', floor: true, dims: [], size: [] },
   eight: { group: 'lines', icon: '♾️', course: 'eight', floor: true, dims: [], size: [] },
@@ -47,17 +65,18 @@ export const PROP_KINDS = {
   hoop: { group: 'air', icon: '🛟', dims: [['w', 0.2, 1.5], ['h', 0.15, 2.5]], size: [0.5, 0, 0.8], color: '#e8532f' },
   pole: { group: 'air', icon: '🚩', dims: [['h', 0.2, 2.5]], size: [0, 0, 1.2], color: '#f2b134' },
 
-  box: { group: 'shapes', icon: '🟧', dims: [['w', 0.02, 3], ['d', 0.02, 3], ['h', 0.01, 2.5]], size: [0.3, 0.3, 0.3], color: '#e8532f' },
-  cylinder: { group: 'shapes', icon: '🛢️', dims: [['w', 0.02, 2], ['h', 0.01, 2.5]], size: [0.2, 0.2, 0.3], color: '#2f80d1' },
-  sphere: { group: 'shapes', icon: '⚽', dims: [['w', 0.03, 2]], size: [0.25, 0.25, 0.25], color: '#3aa655' },
-  ramp: { group: 'shapes', icon: '📐', dims: [['w', 0.1, 3], ['d', 0.05, 2], ['h', 0.01, 1]], size: [0.6, 0.3, 0.12], color: '#f2b134' },
+  box: { group: 'shapes', icon: '🟧', dims: [['w', 0.02, 3], ['d', 0.02, 3], ['h', 0.01, 2.5]], size: [0.3, 0.3, 0.3], color: '#e8532f', moves: { density: SHAPE_DENSITY } },
+  cylinder: { group: 'shapes', icon: '🛢️', dims: [['w', 0.02, 2], ['h', 0.01, 2.5]], size: [0.2, 0.2, 0.3], color: '#2f80d1', moves: { density: SHAPE_DENSITY } },
+  sphere: { group: 'shapes', icon: '⚽', dims: [['w', 0.03, 2]], size: [0.25, 0.25, 0.25], color: '#3aa655', moves: { density: SHAPE_DENSITY } },
+  ramp: { group: 'shapes', icon: '📐', dims: [['w', 0.1, 3], ['d', 0.05, 2], ['h', 0.01, 1]], size: [0.6, 0.3, 0.12], color: '#f2b134', moves: { density: SHAPE_DENSITY, fixed: true } },
   wall: { group: 'shapes', icon: '🧱', dims: [['w', 0.1, 5], ['h', 0.02, 1.5]], size: [1, 0.03, 0.15], color: '#f4f1ea' },
 
   card: { group: 'cards', icon: '🃏', card: true, dims: [['w', 0.03, 3], ['d', 0.03, 3], ['h', 0, 3]], size: [0.3, 0.2, 0.1], color: '#f4f1ea' },
 
   cone: { group: 'things', icon: '🚧', model: 'cone', dims: [['scale', 0.25, 5]], size: [1] },
-  ball: { group: 'things', icon: '🎾', model: 'ball', dims: [['scale', 0.25, 10]], size: [1] },
-  bottle: { group: 'things', icon: '🧴', model: 'bottle', dims: [['scale', 0.25, 5]], size: [1] },
+  ball: { group: 'things', icon: '🎾', model: 'ball', dims: [['scale', 0.25, 10]], size: [1], moves: { mass: 3.0 * BOTSIM_KG } },
+  bottle: { group: 'things', icon: '🧴', model: 'bottle', dims: [['scale', 0.25, 5]], size: [1], moves: { mass: 0.3 * BOTSIM_KG } },
+  balloon: { group: 'things', icon: '🎈', model: 'balloon', dims: [['scale', 0.25, 3]], size: [1], colors: BALLOON_COLORS, color: BALLOON_COLORS[0], moves: { mass: 1.0 * BOTSIM_KG } },
   carton: { group: 'things', icon: '📦', model: 'carton', dims: [['scale', 0.1, 3]], size: [0.5] },
   popcorn: { group: 'things', icon: '🍿', model: 'popcorn', dims: [['scale', 0.25, 4]], size: [1] },
   dumbbell: { group: 'things', icon: '🏋️', model: 'dumbbell', dims: [['scale', 0.25, 3]], size: [1] },
@@ -106,7 +125,7 @@ export const LAYOUT_FORMAT = 1
 export function newProp(tile, x = 0, y = 0, yaw = 0, id = nextId()) {
   const t = PROP_TILES[tile] ?? { kind: tile }
   const k = PROP_KINDS[t.kind]
-  const p = { id, kind: t.kind, x, y, yaw, size: [...k.size], ...(k.color ? { color: k.color } : {}), ...(k.card ? { tilt: STAND } : {}), ...(t.make ?? {}) }
+  const p = { id, kind: t.kind, x, y, yaw, size: [...k.size], ...(k.color ? { color: k.color } : {}), ...(k.card ? { tilt: STAND } : {}), ...(k.moves ? { immovable: !!k.moves.fixed } : {}), ...(t.make ?? {}) }
   if (t.make?.size) p.size = [...t.make.size]
   return p
 }
@@ -141,6 +160,11 @@ export function cleanProp(p) {
   }
   const hex = (c, d) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : d)
   if (k.color) out.color = hex(p.color, k.color)
+  if (k.moves) {
+    if (typeof p.immovable === 'boolean') out.immovable = p.immovable
+    const m = Number(p.mass)
+    if (p.mass !== undefined && p.mass !== null && Number.isFinite(m)) out.mass = Math.min(MASS_RANGE[1], Math.max(MASS_RANGE[0], m))
+  }
   if (k.card) {
     out.tilt = Math.min(Math.PI / 2, Math.max(0, num(p.tilt, Math.PI / 2)))
     // a standing card's foot never goes into the floor
@@ -155,6 +179,30 @@ export function cleanProp(p) {
     if (!out.textBg) delete out.textBg
   }
   return out
+}
+
+// Whether a prop moves when pushed (world/movers.js): its kind moves and it
+// is not marked Immovable. A shape with no mark stays put; a thing with
+// none moves.
+export function propMoves(p) {
+  const k = PROP_KINDS[p?.kind]
+  if (!k?.moves) return false
+  return p.immovable === undefined ? k.group !== 'shapes' : !p.immovable
+}
+
+// A prop's mass (kg): as set, else its kind's (a model's with its scale
+// cubed; a shape's from its volume and density).
+export function propMass(p) {
+  const k = PROP_KINDS[p?.kind]
+  if (!k?.moves) return 0
+  if (Number.isFinite(p.mass)) return p.mass
+  if (k.moves.mass) return Math.min(MASS_RANGE[1], Math.max(MASS_RANGE[0], k.moves.mass * p.size[0] ** 3))
+  const [w, d, h] = p.size
+  const volume = p.kind === 'sphere' ? (Math.PI / 6) * w ** 3
+    : p.kind === 'cylinder' ? (Math.PI / 4) * w * w * h
+    : p.kind === 'ramp' ? (w * d * h) / 2
+    : w * d * h
+  return Math.min(MASS_RANGE[1], Math.max(MASS_RANGE[0], volume * k.moves.density))
 }
 
 // Props laid at most in a room: enough for any course a class builds, few

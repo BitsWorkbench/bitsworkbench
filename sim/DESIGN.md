@@ -384,8 +384,40 @@ models are built from Firia Labs' simulator's GLBs by `sim/tools/build-props.mjs
 their impostors from its `Impostor*` nodes (a `COG` marker cube is left out), and the tennis
 ball's felt fully rough with a soft sheen.
 
-If pushable props ever need real 3D physics, `rapier3d-deterministic` is the fallback: it
-documents bit-exact cross-platform results in wasm.
+**Moving props** (`world/movers.js`). A prop that moves (the tennis ball, the water bottle,
+balloons, and a box, cylinder, sphere or ramp not marked Immovable) is a small rigid body:
+its mass (as set, else its kind's, else its volume at 100 kg/m³), its centre of mass (the
+bottle's from its model's `COG` marker, 10 cm up), its turning inertia from its shape, and a
+quaternion pose, on the world's 1 ms tick. Its shape is spheres (the ball, a balloon's three
+from its model), an upright cylinder, or a convex solid by its corners and faces' planes. It
+meets the floor, the room's obstacles, the immovable props and the other movers through
+stiff damped springs (stiffness from its mass at 50 Hz, damping from its restitution) with
+friction capped at mu times the normal force, both combined by multiplying, as Ammo does in
+Firia Labs' earlier simulator, whose friction, restitution and mass ratios to the CodeBot
+are used (its 52.5 mass units for a CodeBot are 0.40 kg here: the ball 23 g, the bottle
+2.3 g, a balloon 7.6 g). Air drag acts on each body's area along its motion, a balloon's
+buoyancy carries all but a little of its weight, and a body at rest for a moment sleeps
+until something touches it. A CodeBot and a CodeAIR are upright cylinders moving with the
+device, each with the most it can push (a CodeBot its tyres' grip on its weight, a CodeAIR
+the most it leans into a push): a prop whose resistance (its weight times its friction on the floor, or
+its rolling resistance) is less is pushed, its surface against the robot's side and the robot's side against its
+faces; a heavier one is an obstacle the device stops at, as an immovable prop is, and so
+is a light one pinned where it cannot give way (pressed 4 mm into the robot, against a wall
+or another prop), for as long as the robot stays against it. A prop put on a still one (a
+ball on a box) is laid on its top, moving props laid at one place stack (smaller on
+bigger), and for its first half second awake a prop laid overlapping another comes off it no
+faster than 0.3 m/s. A contact's spring is as stiff as for at least 100 g (and no more than four times
+the mass it holds, so a light prop's flat base stays steady), so a heavy box on a tennis
+ball presses it a few millimeters. CodeAIR's
+downdraft is a field, never a fluid simulation: a jet straight down from its rotors,
+widening and slowing with the drop, and on the floor under it a wall jet flowing outward,
+thinning with distance and fading to nothing 1.5 m out; each body feels the air's velocity
+at its middle as drag. Balloons scatter from under it; a bottle tips when CodeAIR flies at or a few centimeters
+over its top, 10 to 15 cm to its side, while straight overhead, or from 30 cm up, the air
+holds it down. Moved
+props go back where they were placed when the world starts again. A general engine was
+measured and set aside (Rapier adds 1.2 to 1.7 MB gzip and its own tuning); these few
+bodies cost about 10 microseconds a tick.
 
 ## 3. Sensors, from their physical counterparts
 

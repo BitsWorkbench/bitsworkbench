@@ -5,7 +5,7 @@
 // environments; a prop picked shows its sizes, its turn and its color.
 // While it is open, the props in the view are the student's to pick, drag,
 // turn and size (view/prop-handles.js).
-import { PROP_KINDS, PROP_TILES, PROP_GROUPS, PROP_COLORS, DIM_INDEX, newProp, startsBoard } from './props.js'
+import { PROP_KINDS, PROP_TILES, PROP_GROUPS, PROP_COLORS, DIM_INDEX, MASS_RANGE, newProp, startsBoard, propMass, propMoves } from './props.js'
 import { CARD_FONTS, CARD_PRESETS, PICTURE_PRESETS, cardPreset, imageForCard } from './cards.js'
 import { ROOMS, KINDS } from './kinds.js'
 import { listSaved, saveNamed, deleteNamed, layoutFile, readLayoutFile, fileName } from './props-store.js'
@@ -73,10 +73,15 @@ export class PropsPanel {
           <input id="${id}-yaw" type="number" class="sim-props-yaw" step="15" min="-180" max="180"><span aria-hidden="true">°</span>
           <button type="button" class="icon-btn sim-props-right" title="${tHtml('props.turnRight')}" aria-label="${tHtml('props.turnRight')}">⟳</button>
         </div>
+        <div class="sim-props-row sim-props-mass">
+          <label for="${id}-mass">${tHtml('props.mass')}</label>
+          <input id="${id}-mass" type="number" class="sim-props-massn" min="${MASS_RANGE[0] * 1000}" max="${MASS_RANGE[1] * 1000}" step="any"><span aria-hidden="true">g</span>
+          <label class="sim-props-fixed"><input type="checkbox" class="sim-props-immovable"> ${tHtml('props.immovable')}</label>
+        </div>
         <div class="sim-props-row sim-props-colors">
           <label for="${id}-color">${tHtml('props.color')}</label>
           <input type="color" id="${id}-color" class="sim-props-color" data-field="color">
-          <span class="sim-props-swatches" role="group" aria-label="${tHtml('props.colorQuick')}">${PROP_COLORS.map((c, i) => `<button type="button" class="sim-props-swatch" data-color="${c}" style="background:${c}" aria-pressed="false" aria-label="${tHtml('props.colorN', { n: i + 1 })}"></button>`).join('')}</span>
+          <span class="sim-props-swatches" role="group" aria-label="${tHtml('props.colorQuick')}">${swatches(PROP_COLORS)}</span>
         </div>
         <div class="sim-props-card">
           <div class="sim-props-row">
@@ -164,6 +169,17 @@ export class PropsPanel {
       if (['cylinder', 'sphere'].includes(p.kind)) size[1] = size[0]
       if (p.kind === 'sphere') size[2] = size[0]
       this.sim.updateProp(p.id, { size })
+    })
+    // grams as shown; cleared, its kind's own again
+    q('.sim-props-massn').addEventListener('change', (e) => {
+      const p = this._prop()
+      const v = Number(e.target.value)
+      if (!p) return
+      if (e.target.value === '') this.sim.updateProp(p.id, { mass: null })
+      else if (Number.isFinite(v) && v > 0) this.sim.updateProp(p.id, { mass: v / 1000 })
+    })
+    q('.sim-props-immovable').addEventListener('change', (e) => {
+      if (this.picked) this.sim.updateProp(this.picked, { immovable: e.target.checked })
     })
     q('.sim-props-colors').addEventListener('click', (e) => {
       const c = e.target.dataset.color
@@ -408,12 +424,22 @@ export class PropsPanel {
       const v = p.size[DIM_INDEX[input.dataset.dim]]
       input.value = input.dataset.dim === 'scale' ? Math.round(v * 100) : fixed(cm(v), 1)
     }
+    const set = (sel, v) => { const i = edit.querySelector(sel); if (document.activeElement !== i) i.value = v }
     const yaw = edit.querySelector('.sim-props-yaw')
     if (document.activeElement !== yaw) yaw.value = deg(p.yaw)
+    const mass = edit.querySelector('.sim-props-mass')
+    mass.hidden = !k.moves
+    if (k.moves) {
+      const g = propMass(p) * 1000
+      set('.sim-props-massn', fixed(g, g < 10 ? 1 : 0))
+      edit.querySelector('.sim-props-immovable').checked = !propMoves(p)
+    }
     const colors = edit.querySelector('.sim-props-colors')
     colors.hidden = !k.color
+    const quick = colors.querySelector('.sim-props-swatches')
+    const offered = (k.colors ?? PROP_COLORS).join()
+    if (quick.dataset.for !== offered) { quick.dataset.for = offered; quick.innerHTML = swatches(k.colors ?? PROP_COLORS) }
     for (const s of colors.querySelectorAll('.sim-props-swatch')) s.setAttribute('aria-pressed', String(s.dataset.color === p.color))
-    const set = (sel, v) => { const i = edit.querySelector(sel); if (document.activeElement !== i) i.value = v }
     set('.sim-props-color[data-field="color"]', p.color ?? '#ffffff')
     const card = edit.querySelector('.sim-props-card')
     card.hidden = !k.card
@@ -475,4 +501,9 @@ export class PropsPanel {
 
 function escape(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+}
+
+// The quick color buttons for a list of colors.
+function swatches(colors) {
+  return colors.map((c, i) => `<button type="button" class="sim-props-swatch" data-color="${c}" style="background:${c}" aria-pressed="false" aria-label="${tHtml('props.colorN', { n: i + 1 })}"></button>`).join('')
 }

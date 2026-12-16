@@ -323,7 +323,10 @@ export class SimDevice extends EventTarget {
     const list = this.props.map((p) => {
       if (p.id !== id) return p
       const q = { ...p }
-      for (const f of ['x', 'y', 'yaw', 'size', 'color', 'tilt', 'image', 'text', 'font', 'textColor', 'textBg']) if (patch[f] !== undefined) q[f] = patch[f]
+      for (const f of ['x', 'y', 'yaw', 'size', 'color', 'tilt', 'image', 'text', 'font', 'textColor', 'textBg', 'immovable']) if (patch[f] !== undefined) q[f] = patch[f]
+      // a mass cleared (null): its kind's again
+      if (patch.mass === null) delete q.mass
+      else if (patch.mass !== undefined) q.mass = patch.mass
       return q
     })
     this.setProps(list, { keep: done })

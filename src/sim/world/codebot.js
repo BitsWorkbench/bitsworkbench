@@ -9,6 +9,7 @@ import { sincos, wrapAngle, clamp, atan2 } from './fmath.js'
 import { Environment } from './environment.js'
 import { Hits } from './hits.js'
 import { Tumble } from './tumble.js'
+import { CodeBotPush } from './movers.js'
 
 // Where things are on the CB3, from its 3D model (BotBody.glb, WheelAssy.glb),
 // in mm in the model's frame: z forward, y up, the origin on the board's top
@@ -226,12 +227,29 @@ export class CodeBot {
   // --- the model --------------------------------------------------------
 
   // The floor it is on: the height of its wheels, and so what it can bump
-  // into (whatever reaches above a climbable step and below its top).
+  // into (whatever reaches above a climbable step and below its top, but a
+  // prop light enough to push aside: world/movers.js).
   setLevel(z) {
     // the room changed under it while it lay still off an edge: it may move again
     if (this.tumble) { this.tumble.settled = false; this.tumble.quiet = 0 }
     this.z = z
-    this.boxes = this.env.obstaclesIn(z + this.p.step, z + this.p.height)
+    // the still ones kept; the props that move judged as it meets them (solid)
+    this.still = this.env.obstaclesIn(z + this.p.step, z + this.p.height).filter((o) => !o.mover)
+    this.movers = this.env.obstacles.filter((o) => o.mover)
+  }
+
+  // What it bumps into now: the still obstacles, and the props that move in
+  // its band of heights that it cannot push aside (too heavy, or pinned).
+  get boxes() {
+    if (!this.movers.length) return this.still
+    const z0 = this.z + this.p.step, z1 = this.z + this.p.height, push = CodeBotPush(this.p)
+    const out = [...this.still]
+    for (const o of this.movers) {
+      if (!(o.min[2] < z1 && o.max[2] > z0)) continue
+      if (o.resist <= push && !o.pinned) continue
+      out.push(o.ramp ? Object.assign(Object.create(o), { above: z0 }) : o)
+    }
+    return out
   }
 
   step(dt) {
@@ -346,8 +364,11 @@ export class CodeBot {
       y = out.y - p.bodyCenter * s2
       // What really happened: the body moved only so far, and a wheel still
       // gripping the floor turned only as far as it did (a spinning one spins on).
+      // Stopped, never thrown back: out of something it was found deep in
+      // (a prop pinned against a wall) it is set back, but does not drive away.
       const dx = x - this.x, dy = y - this.y
       v = (dx * c0 + dy * s0) / dt
+      v = v0 >= 0 ? Math.max(0, Math.min(v, v0)) : Math.min(0, Math.max(v, v0))
       const half = (om * p.track) / 2
       if (!this.slipping[0]) wheel[0] = (v - half) / r
       if (!this.slipping[1]) wheel[1] = (v + half) / r

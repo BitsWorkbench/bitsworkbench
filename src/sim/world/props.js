@@ -13,7 +13,9 @@
 // Every obstacle a prop makes carries its reflectance (`refl`, 0 to 1, from
 // its color): how much of the proximity sensors' light it sends back, and
 // what the line sensors see on top of it.
-import { PROP_KINDS, TAPE, startsBoard } from '../props.js'
+import { PROP_KINDS, TAPE, startsBoard, propMoves, propMass } from '../props.js'
+import { Movers, moverSpec } from './movers.js'
+import { Environment } from './environment.js'
 import { cardFrame, cardRound, reflectanceOf } from '../cards.js'
 import { COURSES, TAPE_WIDTH, TAPE_REFLECTANCE, MAT_REFLECTANCE } from './courses.js'
 
@@ -42,12 +44,17 @@ const SLICES = 6
 export const RAMP_TOE = 0.006
 
 // Lay props in a room: their obstacles in with the room's, their mats and
-// tape on its floor. Returns the props as placed, each with where it stands
-// in the room (wx, wy: m; z, the floor under it), and where a CodeBot starts
-// on the first line course and a CodeAIR on the first helipad.
+// tape on its floor, and those that move as bodies (world/movers.js:
+// env.movers, which the world steps). Returns the props as placed, each with
+// where it stands in the room (wx, wy: m; z, the floor under it), and where
+// a CodeBot starts on the first line course and a CodeAIR on the first
+// helipad.
 export function layProps(env, props = [], assets = {}) {
   env.setProps([])
+  const before = env.movers
+  env.movers = null
   env.floor.clear()
+  const moving = []
   const at = env.courseAt ?? { x: 0, y: 0, z: 0 }
   const obstacles = []
   const cards = []
@@ -61,6 +68,12 @@ export function layProps(env, props = [], assets = {}) {
     const z = env.supportAt(wx, wy, (at.z ?? 0) + 0.02)
     const q = { ...p, wx, wy, z }
     const refl = reflectanceOf(p.color, MODEL_REFLECTANCE)
+    // one that moves: a body, laid with the rest below (a model, once its size is known)
+    if (propMoves(p) && (!k.model || assets.models?.[k.model])) {
+      moving.push(moverSpec({ ...q, refl }, { mass: propMass(p), model: assets.models?.[k.model], toe: RAMP_TOE }))
+      placed.push(q)
+      continue
+    }
     const add = (o) => obstacles.push({ ...o, refl })
     const lay = LAY[p.kind] ?? (k.model ? layModel : null)
     const start = lay?.(q, { env, add, assets, k, cards })
@@ -68,9 +81,30 @@ export function layProps(env, props = [], assets = {}) {
     if (start && board && !starts[board]) starts[board] = start
     placed.push(q)
   }
-  env.setProps(obstacles)
+  if (moving.length) {
+    // each on whatever still prop it was put on (a ball on a box), never inside it
+    for (const s of moving) s.place.z = Math.max(s.place.z, topUnder(obstacles, s.place.x, s.place.y))
+    env.movers = new Movers(env, moving, [...env.roomObstacles, ...obstacles])
+    env.movers.stack()
+    // laid again with the world running: what was not changed stays where it got to
+    if (before) env.movers.keep(before)
+    env.setProps([...obstacles, ...env.movers.obstacles()])
+  } else env.setProps(obstacles)
   env.cards = cards
   return { props: placed, starts }
+}
+
+// The highest top of the obstacles over (x, y) (-Infinity: none).
+function topUnder(obstacles, x, y) {
+  let top = -Infinity
+  for (const o of obstacles) {
+    if (o.thin) continue
+    const [cx, cy] = Environment.nearest(o, x, y)
+    if ((cx - x) * (cx - x) + (cy - y) * (cy - y) > 1e-12) continue
+    const t = Environment.top(o, x, y)
+    if (t > top) top = t
+  }
+  return top
 }
 
 // Each kind's laying: obstacles through `add`, mats and tape on env.floor.

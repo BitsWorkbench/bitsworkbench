@@ -751,10 +751,11 @@ export class SimView {
     // started over (time going back) or a device more or fewer starts afresh.
     const last = this._snaps[this._snaps.length - 1]
     if (last && (frame.t < last.t || frame.devices.length !== last.devices.length)) this._snaps = []
-    if (!last || frame.t !== last.t) this._snaps.push({ t: frame.t, at, devices: frame.devices })
+    if (!last || frame.t !== last.t) this._snaps.push({ t: frame.t, at, devices: frame.devices, movers: frame.movers })
     if (this._snaps.length > SNAPS) this._snaps.shift()
-    // Frames keep coming while nothing moves; only a change needs drawing.
-    const key = JSON.stringify(frame.devices)
+    // Frames keep coming while nothing moves; only a change needs drawing
+    // (a device's, or a prop's that moves)
+    const key = JSON.stringify(frame.devices) + (frame.movers ? JSON.stringify(frame.movers) : '')
     if (key !== this._lastKey) { this._lastKey = key; this._touch() }
   }
 
@@ -849,7 +850,7 @@ export class SimView {
     const snaps = this._snaps
     const newest = snaps[snaps.length - 1]
     if (!newest) return null
-    if (snaps.length < 2) return newest.devices
+    if (snaps.length < 2) { this._movers = newest.movers ?? null; return newest.devices }
     const first = snaps[0]
     const pace = newest.at > first.at ? (newest.t - first.t) / (newest.at - first.at) : 1000
     const gap = (newest.t - first.t) / (snaps.length - 1)
@@ -864,6 +865,8 @@ export class SimView {
     while (i > 0 && snaps[i - 1].t > t) i--
     const a = snaps[Math.max(0, i - 1)], b = snaps[i]
     const f = b.t > a.t ? Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t))) : 1
+    // the props that move: the nearer snapshot's (they move slowly beside a robot)
+    this._movers = (f < 0.5 ? a : b).movers ?? null
     return b.devices.map((d, k) => lerpSnap(a.devices[k], d, f))
   }
 
@@ -880,6 +883,7 @@ export class SimView {
     // a board that stays put (CodeX): the camera is the student's
     if (devices) {
       for (const s of devices) this.figures.get(s.id)?.update(s)
+      if (this._movers) this.props.move(this._movers)
       this.handles?.update(devices[0])
       this.propHandles?.update()
       if (this.lcdOn) {

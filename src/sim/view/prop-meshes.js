@@ -71,6 +71,27 @@ export class PropMeshes {
     this.touch()
   }
 
+  /**
+   * Where the props that move are now (the world's snapshot `movers`: each
+   * { id, x, y, z, q }, its frame's origin and turn in the room): drawn there,
+   * over where they were placed.
+   */
+  move(poses) {
+    let moved = false
+    for (const m of poses) {
+      const item = this.items.get(m.id)
+      if (!item) continue
+      const g = item.group
+      // drawn again only when one has moved (they sleep, still, mostly)
+      if (g.position.x === m.x && g.position.y === m.z && g.position.z === -m.y && g.quaternion.x === m.q[0] && g.quaternion.y === m.q[2] && g.quaternion.z === -m.q[1] && g.quaternion.w === m.q[3]) continue
+      g.position.set(m.x, m.z, -m.y)
+      // the room's x, y, z are three's x, -z, y
+      g.quaternion.set(m.q[0], m.q[2], -m.q[1], m.q[3])
+      moved = true
+    }
+    if (moved) this.touch()
+  }
+
   /** The prop under a ray (a THREE.Raycaster), nearest first: its id, or null. */
   at(ray) {
     const hit = ray.intersectObject(this.root, true)[0]
@@ -154,6 +175,15 @@ export class PropMeshes {
         const m = model.clone(true)
         // (its geometry is the loaded model's, kept for the next one)
         m.traverse((o) => { o.userData.shared = true })
+        // a model painted its prop's color (a balloon): its own materials
+        if (k.colors) {
+          m.traverse((o) => {
+            if (!o.isMesh) return
+            o.material = o.material.clone()
+            o.material.color.set(p.color)
+            o.userData.ownMaterial = true
+          })
+        }
         m.scale.setScalar(w)
         g.add(m)
         this.touch()
@@ -196,6 +226,7 @@ function isFlat(p) {
 function dispose(g) {
   g.removeFromParent()
   g.traverse((o) => {
+    if (o.userData.ownMaterial) o.material.dispose()
     if (!(o.isMesh || o.isLine) || o.userData.shared) return
     o.geometry?.dispose()
     for (const m of [o.material].flat()) {
