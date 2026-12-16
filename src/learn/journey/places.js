@@ -395,13 +395,15 @@ export class Places {
    * Does a tap at the middle of an element of the blocks reach it? Not when the trash, the zoom
    * buttons or something beside the blocks area (the objectives' rail) is over it there. The guide's
    * own bubble and rings do not count: they move out of its way; nor does an open category's blocks,
-   * which close as soon as a block is lifted out of them (a drop onto a field happens with them shut).
+   * which close as soon as a block is lifted out of them (a drop onto a field happens with them shut);
+   * nor the field's own editor, a menu or a tooltip open over it (the student is typing into it), nor
+   * the blocks area's scrollbars.
    */
   _reachable(el, box) {
     const hit = document.elementFromPoint(box.x + box.w / 2, box.y + box.h / 2)
     if (!hit || el.contains(hit)) return !!hit
     if (hit.closest('.blocklyTrash, .blocklyZoom')) return false
-    if (hit.closest('[class*="journey"], .blocklyFlyout')) return true
+    if (hit.closest('[class*="journey"], .blocklyFlyout, .blocklyWidgetDiv, .blocklyDropDownDiv, .blocklyTooltipDiv, dialog[open], .blocklyScrollbarHorizontal, .blocklyScrollbarVertical')) return true
     return !!this.workspace.getParentSvg?.()?.contains(hit)
   }
 

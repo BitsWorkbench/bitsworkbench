@@ -174,7 +174,15 @@ export function generateWithLines(workspace, targetId) {
   let pending = null
   for (const line of marked.split('\n')) {
     const m = /^\s*#@@'(.*)'$/.exec(line)
-    if (m) { pending = m[1]; continue }
+    // break and continue mark their line twice, their own id and then their loop's (Blockly's
+    // generator, for a loop's highlighting): the line is theirs, not the loop's around them.
+    if (m) {
+      const around = pending && workspace.getBlockById(pending)?.getSurroundParent?.()
+      let inside = false
+      for (let b = around; b && !inside; b = b.getSurroundParent()) inside = b.id === m[1]
+      if (!inside) pending = m[1]
+      continue
+    }
     out.push(line)
     if (pending) { blockAt[out.length] = pending; pending = null; continue }
     // A line with no marker belongs to the block of the nearest line above

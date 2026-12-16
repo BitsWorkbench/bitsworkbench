@@ -5,7 +5,9 @@
  * opened the trash instead of the field (Coding with CodeX's "change by 0.2").
  * On a Pixel 7, in blocks, with CodeX, a step on the last number of a long
  * block slides the blocks until that number is clear of those buttons; a tap
- * on it opens its editor. Run after `npm run build`.
+ * on it opens its editor, and the guide keeps the field while the editor is
+ * open over it (on a phone and on a Chromebook). And `block:break` is the
+ * break block, not the loop around it. Run after `npm run build`.
  */
 import { spawn } from 'node:child_process'
 import { chromium, devices } from 'playwright'
@@ -93,6 +95,8 @@ try {
   if (at) await page.touchscreen.tap(at.centre.x, at.centre.y)
   const opened = await page.waitForSelector('dialog.value-prompt input', { timeout: 4000 }).then(() => true, () => false)
   check(opened, 'tapping it opens its editor')
+  const kept = () => page.evaluate(() => { const j = window.openCodeBot.learn.journey; return !!j.places.resolve(j.steps[j.index].point)?.field })
+  check(await kept(), 'while its editor is open over it, the guide still has the field')
   if (opened) {
     await page.keyboard.press('Control+A')
     await page.keyboard.type('80')
@@ -101,6 +105,45 @@ try {
   const met = await page.waitForFunction(() => document.querySelector('.journey-bubble')?.classList.contains('good'), null, { timeout: 10000 }).then(() => true, () => false)
   check(met, 'and 80 meets the step')
   await context.close()
+
+  // On a Chromebook, Blockly's own editor opens in place over the field: the guide keeps it while it is open.
+  const desk = await browser.newContext({ viewport: { width: 1366, height: 768 } })
+  const dp = await desk.newPage()
+  dp.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
+  await dp.goto(BASE, { waitUntil: 'networkidle' })
+  await dp.evaluate(() => localStorage.setItem('opencodebot.welcome.v1', 'off'))
+  await dp.reload({ waitUntil: 'networkidle' })
+  await dp.waitForFunction(() => !!window.openCodeBot)
+  await dp.setInputFiles('#pack-input', { name: 'field.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(PACK)) })
+  await dp.click('#learn-drawer .pack-card.is-fresh')
+  await dp.waitForSelector('.journey-centre:not([hidden]) [data-journey="begin"]', { timeout: 30000 })
+  await dp.click('.journey-centre [data-journey="begin"]')
+  await dp.waitForSelector('.journey-bubble:not([hidden])', { timeout: 20000 })
+  await dp.waitForTimeout(2000)
+  const c = await dp.evaluate(() => { const j = window.openCodeBot.learn.journey; const r = j.places.resolve(j.steps[j.index].point); return r && { x: r.box.x + r.box.w / 2, y: r.box.y + r.box.h / 2 } })
+  if (c) await dp.mouse.click(c.x, c.y)
+  const editing = await dp.waitForSelector('.blocklyHtmlInput', { timeout: 4000 }).then(() => true, () => false)
+  const deskKept = await dp.evaluate(() => { const j = window.openCodeBot.learn.journey; return !!j.places.resolve(j.steps[j.index].point)?.field })
+  check(editing && deskKept, `on a Chromebook, with the field's editor open, the guide still has the field (editor ${editing}, kept ${deskKept})`)
+  await dp.keyboard.press('Escape')
+
+  // break marks its line twice, its own and its loop's: a step on `block:break` points at break, not
+  // at the loop around it (Coding with CodeX's "drag break out of loop to the trash" ringed the loop).
+  const brk = await dp.evaluate(() => {
+    const places = window.openCodeBot.learn.journey.places
+    const ws = places.workspace
+    const start = ws.getTopBlocks(false).find((b) => b.getInput('DO') && !b.previousConnection)
+    const loop = ws.newBlock('ocb_forever')
+    const stop = ws.newBlock('controls_flow_statements')
+    for (const b of [loop, stop]) { b.initSvg(); b.render() }
+    start.getInput('DO').connection.targetBlock().nextConnection.connect(loop.previousConnection)
+    loop.getInput('DO').connection.connect(stop.previousConnection)
+    const found = places.programBlock('break')?.type ?? null
+    loop.dispose(false)
+    return found
+  })
+  check(brk === 'controls_flow_statements', `block:break is the break block, not its loop (${brk})`)
+  await desk.close()
 } finally {
   await browser.close()
   server?.kill()
