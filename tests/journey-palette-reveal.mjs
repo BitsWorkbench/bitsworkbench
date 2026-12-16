@@ -8,7 +8,8 @@
  *     points at the block, not at the category;
  *   - the student scrolls it back under the fold: it comes back up;
  *   - a step on a category under the categories' fold: they scroll until it
- *     is whole in sight, and the step points at it.
+ *     is whole in sight, clear of the buttons over their foot, and the step
+ *     points at it.
  *
  * Run it after `npm run build`.
  */
@@ -154,6 +155,16 @@ await page.evaluate(([cat]) => {
 await page.waitForTimeout(2500)
 at = await where()
 check(!!at.box && inside(at.box, at.toolbox) && at.box.y + at.box.h <= at.vh, `the step on "${cat}", the last category, points at it whole in sight (${show(at.box)}, the categories ${show(at.toolbox)})`)
+// Clear of the palette's size button, which floats over the categories' foot: a touch on the category reaches it.
+const hit = (selector) => page.evaluate(([selector]) => {
+  const j = window.openCodeBot.learn.journey
+  const at = j._locate(j.steps[j.index])
+  if (!at?.box) return null
+  const el = document.elementFromPoint(at.box.x + at.box.w / 2, at.box.y + at.box.h / 2)
+  return el?.closest(selector) ? 'the category' : el?.outerHTML.slice(0, 80) ?? 'nothing'
+}, [selector])
+let under = await hit('.blocklyToolboxCategory, .blocklyTreeRow')
+check(under === 'the category', `a touch on "${cat}" reaches it, not a button over it (${under})`)
 
 // In Python, the last of its palette's categories, under their fold the same way.
 await page.click('#btn-view')
@@ -174,6 +185,8 @@ const py = await page.evaluate(() => {
   return { box: at?.box ?? null, cats: { x: r.left, y: r.top, w: r.width, h: r.height }, vh: innerHeight }
 })
 check(!!py.box && inside(py.box, py.cats) && py.box.y + py.box.h <= py.vh, `in Python, the step on "${pyCat}", the last category, points at it whole in sight (${show(py.box)}, the categories ${show(py.cats)})`)
+under = await hit('.py-cat')
+check(under === 'the category', `in Python, a touch on "${pyCat}" reaches it, not a button over it (${under})`)
 
 await browser.close()
 if (problems.length) {

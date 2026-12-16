@@ -1506,6 +1506,7 @@ kbd {
   background: rgba(20, 22, 30, 0.8); color: #fff; font-size: 12px; font-weight: 700; border-radius: 0 0 12px 12px;
 }
 .journey-strip-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+.journey-strip-where { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .journey-dots { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 .journey-dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, 0.3); }
 .journey-dots i.done { background: #7bd389; }

@@ -7,6 +7,26 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- In a guided mission, the guide's bubble is headed by the objective the step
+  works toward ("Objective 4: Name that number"), the same number and title as
+  the objective on the right and in the goals list, in place of "Step 12 of
+  19", a count the student could not see anywhere else. Making a variable now
+  counts as soon as it is made: the guide no longer waited, with no next
+  instruction, after **Create variable** until the variable was used. A new
+  **set** block from the Variables palette holds a 0 to change, and an empty
+  slot in **create text with** no longer writes extra Python (a program with
+  one shows `print('')` where it showed `print(str('') + str(''))`). On a
+  phone, what the guide points at is where a tap reaches it: a category is
+  scrolled clear of the palette's size button, and a number at the end of a
+  long block is slid clear of the trash, the zoom buttons and the edge of the
+  blocks area (tapping it opened the trash). A step about **break out of
+  loop** points at it, not at the whole loop around it. A step that puts a
+  block inside an empty **if** shows the outline of the block there.
+- Coding with CodeX: every step of missions 3 to 6 is one thing to do, which
+  the guide sees and answers with the next. Steps that asked for two or three
+  changes at once (add a block, then change its color, then its wait) are
+  split, and the guide points at the block each step changes.
+
 - In the Files panel, a file on the board that is not a program, such as a
   log.txt a program wrote, opens to show what is in it, with a button to copy
   it; a copy in this browser shows the same way. Clicking a file on the board

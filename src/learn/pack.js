@@ -21,9 +21,9 @@ export const FORMAT = 3
 const SINCE = { palette: 2, toolbox: 3, svg: 3, fieldNth: 3 }
 export const BOARDS = ['codebot', 'codex', 'codeair']
 export const SECTIONS = ['Blocks', 'Python', 'Concept', 'Caution', 'Peek', 'Remix', 'Run', 'Debug', 'Touch', 'ConsoleData', 'CheckTheTrek']
-export const EVENTS = ['edited', 'file-created', 'trek-used', 'stepped', 'switched', 'orbit', 'palette', 'toolbox', 'tool', 'goals', 'sim-tool', 'started']
+export const EVENTS = ['edited', 'file-created', 'trek-used', 'stepped', 'switched', 'orbit', 'palette', 'toolbox', 'tool', 'goals', 'sim-tool', 'started', 'variable']
 /** Events that may name what they are about (`"name"`); file-created must. */
-const NAMED_EVENTS = ['file-created', 'palette', 'tool', 'sim-tool']
+const NAMED_EVENTS = ['file-created', 'palette', 'tool', 'sim-tool', 'variable']
 /** A toolbox entry's kinds, each a heading of the toolbox (docs/mission-packs.md, "The toolbox"). */
 export const TOOL_KINDS = ['python', 'board', 'computing', 'app']
 
@@ -546,11 +546,11 @@ class Checker {
     if (typeof v !== 'string') return this.problem(at, 'should be a place')
     let [kind, arg] = v.split(/:(.*)/s)
     if (!PLACES.includes(kind)) return this.problem(at, `should start with one of ${PLACES.join(', ')}`)
-    // field:2:pattern, the block's second value (src/learn/journey/places.js placeParts).
-    const nth = kind === 'field' && /^(\d+):(.*)$/s.exec(arg ?? '')
+    // field:2:pattern, the block's second value; block:2: and after:2:, the second block that matches (src/learn/journey/places.js placeParts).
+    const nth = ['field', 'block', 'after'].includes(kind) && /^(\d+):(.*)$/s.exec(arg ?? '')
     if (nth) {
-      if (Number(nth[1]) < 1) this.problem(at, 'field: counts its values from 1')
-      if (Number.isInteger(this.version) && this.version < SINCE.fieldNth) this.problem(at, `field:${nth[1]}: needs format ${SINCE.fieldNth} or later (the pack says ${this.version})`)
+      if (Number(nth[1]) < 1) this.problem(at, `${kind}: counts its ${kind === 'field' ? 'values' : 'matches'} from 1`)
+      if (Number.isInteger(this.version) && this.version < SINCE.fieldNth) this.problem(at, `${kind}:${nth[1]}: needs format ${SINCE.fieldNth} or later (the pack says ${this.version})`)
       arg = nth[2]
     }
     if (['palette', 'palette-item', 'block', 'field', 'after', 'part', 'sim-tool'].includes(kind) && !arg) return this.problem(at, `${kind} needs what it names, after a colon`)

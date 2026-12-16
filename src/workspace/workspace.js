@@ -173,6 +173,13 @@ export class BlockWorkspace extends EventTarget {
       move: { scrollbars: true, drag: true, wheel: true },
       plugins: { metricsManager: ClearOfFlyout },
     })
+    // Variables: Blockly's own, with a number in **set x to** (as **change x by** has), so the
+    // value is there to click and type: an empty slot writes `x = 0`, and plugging a 0 in changes nothing a guide could see.
+    this.workspace.registerToolboxCategoryCallback(Blockly.VARIABLE_CATEGORY_NAME, (ws) =>
+      Blockly.Variables.flyoutCategory(ws).map((item) =>
+        item.kind === 'block' && item.type === 'variables_set' && !item.inputs?.VALUE ? { ...item, inputs: { ...item.inputs, VALUE: { shadow: { type: 'math_number', fields: { NUM: 0 } } } } } : item,
+      ),
+    )
 
     this.workspace.addChangeListener((event) => {
       if (event.isUiEvent) return
