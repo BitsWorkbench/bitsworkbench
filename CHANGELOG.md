@@ -65,12 +65,26 @@ adds a line under **Unreleased**.
   only while working on that pack's paid missions. Leaving the pack, or the
   page, gives it back at once, so the next class finds the seats free; a tab
   left in the background lets it go after a few minutes.
+- In the simulator, a CodeAIR's downdraft is now as strong as a real one's,
+  from its weight and rotors, and blows along the floor in a thin layer. It
+  blows a new tent card prop across the floor and rolls a paper cup that is
+  lying on its side, and balloons still scatter. Standing things stay up, as
+  they would: the air pushes at their base or presses down on them. The new
+  paper cup and the water bottle go over when a guard hits them.
+
+- In the simulator, a CodeAIR now meets walls, boxes and props with its real
+  shape: its four round prop guards, its body and battery, its arms and its
+  feet. A guard touches a wall where you would expect, a thin post can come in
+  between the front guards, and on a ramp it lands flat on its feet along the
+  slope instead of sitting level. It knocks the water bottle over when a guard
+  hits it; its downdraft alone no longer does, which came from the old, rounder
+  outline. Flying it is unchanged.
 - In the simulator, props can move. A CodeBot pushes the tennis ball and it
   rolls on; it slides the water bottle along; balloons are a new prop, light
   and bouncy. A box, cylinder, sphere or ramp has a mass you can set, with an
   Immovable checkbox for one that should stay put; a heavy one stops a
-  CodeBot as a wall does. CodeAIR's downdraft scatters balloons under it and
-  can tip a bottle it flies close to. Shapes in layouts saved before this
+  CodeBot as a wall does. CodeAIR's downdraft scatters balloons under it.
+  Shapes in layouts saved before this
   stay put, as they did.
 - In the simulator, a CodeBot driven off an edge now falls the way a real one
   does. It tips over once its weight is past the edge, falls, lands nose

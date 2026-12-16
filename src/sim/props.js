@@ -27,8 +27,18 @@ const BALLOON_COLORS = ['#e02020', '#2050e0', '#20b040', '#f0d020']
 // The masses of the props that move (world/movers.js) are BotSim's, CodeSpace's
 // simulator's, as shares of its CodeBot (52.5 of its units: a body of 40,
 // wheels of 5, a caster of 2.5), made kilograms by ours (0.40 kg): one of its
-// units is this many kilograms.
+// units is this many kilograms. The water bottle is a real empty one instead:
+// 12 g with its cap (BotSim's came to 2.3 g).
 const BOTSIM_KG = 0.40 / 52.5
+const EMPTY_BOTTLE_KG = 0.012
+// A paper hot cup, an 8 oz Solo 378W as sold: 3 1/8 in across its rim, 2 in
+// across its base, 3 3/4 in high (m), and 8 g (a case of 1,000 ships at
+// 18.55 lb). Light and wide at the top, a CodeAIR's downdraft tips it.
+export const PAPER_CUP = { top: 0.0397, base: 0.0254, h: 0.0953, kg: 0.008 }
+// A tent card: a 3 by 5 in index card (110 lb stock, 199 g/m^2: 1.9 g)
+// folded across its middle and stood as a tent, its sides 60 degrees apart.
+// `w` along its fold, `side` each half from fold to foot (m).
+export const TENT_CARD = { w: 0.127, side: 0.0381, kg: 0.0019, apart: Math.PI / 3 }
 // A shape's density as placed (kg/m^3): a light one, foam or card, so a small
 // one is pushed about and a big one holds a CodeBot back.
 const SHAPE_DENSITY = 100
@@ -75,7 +85,9 @@ export const PROP_KINDS = {
 
   cone: { group: 'things', icon: '🚧', model: 'cone', dims: [['scale', 0.25, 5]], size: [1] },
   ball: { group: 'things', icon: '🎾', model: 'ball', dims: [['scale', 0.25, 10]], size: [1], moves: { mass: 3.0 * BOTSIM_KG } },
-  bottle: { group: 'things', icon: '🧴', model: 'bottle', dims: [['scale', 0.25, 5]], size: [1], moves: { mass: 0.3 * BOTSIM_KG } },
+  bottle: { group: 'things', icon: '🧴', model: 'bottle', dims: [['scale', 0.25, 5]], size: [1], moves: { mass: EMPTY_BOTTLE_KG } },
+  tent: { group: 'things', icon: '⛺', dims: [['scale', 0.5, 4]], size: [1], color: '#f4f1ea', moves: { mass: TENT_CARD.kg } },
+  cup: { group: 'things', icon: '🥤', dims: [['scale', 0.5, 4]], size: [1], color: '#f4f1ea', moves: { mass: PAPER_CUP.kg } },
   balloon: { group: 'things', icon: '🎈', model: 'balloon', dims: [['scale', 0.25, 3]], size: [1], colors: BALLOON_COLORS, color: BALLOON_COLORS[0], moves: { mass: 1.0 * BOTSIM_KG } },
   carton: { group: 'things', icon: '📦', model: 'carton', dims: [['scale', 0.1, 3]], size: [0.5] },
   popcorn: { group: 'things', icon: '🍿', model: 'popcorn', dims: [['scale', 0.25, 4]], size: [1] },

@@ -98,6 +98,7 @@ const TIMED = [
   ['my-blocks', 5],
   ['value-prompt', 32],
   ['sim', 23],
+  ['sim-colliders', 10],
   ['step-branch', 138],
   ['codeair-floor', 4],
   ['free-missions', 2],
