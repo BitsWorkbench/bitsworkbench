@@ -546,7 +546,15 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
 
   /** A choice made in a dropdown on the block (or a block in its slots) whose options include `label`. */
   const choose = async (spec, label, nth = 0) => {
-    const box = await page.evaluate(({ spec, label, nth, FIND }) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (await chooseOnce(spec, label, nth, attempt > 0)) return true
+      await page.keyboard.press('Escape').catch(() => {})
+      await pause(300)
+    }
+    return false
+  }
+  const chooseOnce = async (spec, label, nth, centered) => {
+    const box = await page.evaluate(({ spec, label, nth, FIND, centered }) => {
       const b = eval(FIND)(spec)
       if (!b) return null
       const found = []
@@ -560,11 +568,19 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       walk(b)
       const f = found[nth]
       if (!f) return null
-      b.workspace.scrollBoundsIntoView?.(b.getBoundingRectangle())
+      if (centered) b.workspace.centerOnBlock?.(b.id)
+      else b.workspace.scrollBoundsIntoView?.(b.getBoundingRectangle())
       const r = f.getSvgRoot().getBoundingClientRect()
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
-    }, { spec, label, nth, FIND })
+    }, { spec, label, nth, FIND, centered })
     if (!box) return false
+    await pause(200)
+    // Only where the menu is on top: not under the trash, the zoom buttons or the guide's bubble.
+    const under = await page.evaluate(({ x, y }) => {
+      const el = document.elementFromPoint(x, y)
+      return el?.closest('.blocklyDropdownText, .blocklyFieldRect, .blocklyEditableField, .blocklyDropdownField, g.blocklyDraggable') ? null : (el?.outerHTML.slice(0, 120) ?? 'nothing')
+    }, box)
+    if (under && !centered) { console.log('    menu covered by', under); return false }
     await tapAt(box)
     const item = page.locator('.blocklyDropDownDiv .blocklyMenuItem', { hasText: new RegExp(`^${label}$`, 'i') }).first()
     if (!(await item.waitFor({ timeout: 4000 }).then(() => true, () => false))) return false
