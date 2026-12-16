@@ -101,7 +101,7 @@ const SUPPORT = 0.7
 // Every number is an estimate until it is measured on a CodeAIR (see
 // sim/DESIGN.md, "Calibration").
 export const AIR = {
-  mass: 0.04,                // kg (assumed), for its thrust: its downdraft, what it pushes aside (world/movers.js)
+  mass: 0.055,               // kg (Firia's published weight), for its thrust: its downdraft, what it pushes aside (world/movers.js)
   height: 0.034,              // underside to the top of the prop guards
   tauXY: 0.35,                // s, lag to a horizontal velocity setpoint
   tauZ: 0.1,                  // s, lag to a vertical velocity

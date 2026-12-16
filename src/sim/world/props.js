@@ -13,7 +13,7 @@
 // Every obstacle a prop makes carries its reflectance (`refl`, 0 to 1, from
 // its color): how much of the proximity sensors' light it sends back, and
 // what the line sensors see on top of it.
-import { PROP_KINDS, TAPE, startsBoard, propMoves, propMass } from '../props.js'
+import { PROP_KINDS, TAPE, PAPER_CUP, startsBoard, propMoves, propMass } from '../props.js'
 import { Movers, moverSpec } from './movers.js'
 import { Environment } from './environment.js'
 import { sincos } from './fmath.js'
@@ -155,6 +155,8 @@ const LAY = {
   // the props that move meet it from the floor under it, `base`
   ramp: (q, { add }) => add({ ...turnedBox(q, q.size[0] / 2, q.size[1] / 2, q.z + RAMP_TOE, q.z + Math.max(q.size[2], RAMP_TOE)), ramp: true, base: q.z }),
   cylinder: (q, { add }) => add(cylinder(q.wx, q.wy, q.size[0] / 2, q.z, q.z + q.size[2])),
+  // as wide as its rim (the props that move meet its own shape, world/movers.js)
+  cup: (q, { add }) => add(cylinder(q.wx, q.wy, PAPER_CUP.top * q.size[0], q.z, q.z + PAPER_CUP.h * q.size[0])),
   pole: (q, { add }) => {
     add(cylinder(q.wx, q.wy, FOOT.r, q.z, q.z + FOOT.h))
     add(cylinder(q.wx, q.wy, POLE_D / 2, q.z, q.z + q.size[2]))
