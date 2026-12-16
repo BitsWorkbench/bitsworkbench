@@ -252,3 +252,94 @@
 }
 .goals-hud-box[data-done='true'] { background: #3fa34d; border-color: #3fa34d; }
 .goals-hud-boxes li[aria-current='step'] .goals-hud-box { box-shadow: 0 0 0 2px #f5c542; }
+
+/* The props panel (props-panel.js): over the view's left side; on a phone
+   or a short view, along the view's foot, half its height at most, so the
+   room stays in sight above it while props are placed. */
+.sim-props-btn { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px 2px 6px; }
+.sim-props-btn[aria-pressed='true'] { background: var(--sky); border-color: var(--sky); color: #fff; }
+.sim-props {
+  position: absolute; left: 8px; top: 8px; z-index: 9;
+  width: min(320px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: hidden;
+  background: var(--surface); color: var(--ink);
+  border: 2px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-lg);
+  padding: 8px 10px 10px; font-size: 13px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.sim-props[hidden], .sim-props [hidden] { display: none; }
+/* the head stays; what is under it scrolls */
+.sim-props-body { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.sim-props-head { display: flex; align-items: center; gap: 8px; }
+.sim-props h2 { font-family: var(--font-display); font-weight: 600; font-size: 16px; margin: 0; }
+.sim-props-count { color: var(--ink-soft); font-size: 12px; margin-right: auto; }
+.sim-props-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; flex: none; }
+.sim-props-tab { flex: none; min-height: 32px; }
+.sim-props-tab[aria-selected='true'] { background: var(--sky-soft); border-color: var(--sky); font-weight: 600; }
+.sim-props-add { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.sim-props-tile {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 64px; padding: 6px 4px; font: inherit; font-size: 12px; line-height: 1.2; text-align: center;
+  border: 1px solid var(--line-strong); border-radius: var(--r-md, 10px); background: var(--paper); color: var(--ink); cursor: pointer;
+}
+.sim-props-tile:hover { border-color: var(--sky); background: var(--sky-soft); }
+.sim-props-tile-icon { font-size: 24px; line-height: 1; }
+.sim-props-edit { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
+.sim-props-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sim-props-picked { font-size: 14px; }
+.sim-props-icon { font-size: 20px; }
+.sim-props-dims { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.sim-props-dim { display: inline-flex; align-items: center; gap: 4px; }
+.sim-props input[type='number'] { width: 5.5em; font: inherit; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 4px; background: var(--paper); }
+.sim-props-turn .icon-btn { min-width: 36px; min-height: 36px; font-size: 18px; }
+.sim-props select, .sim-props textarea, .sim-props-name { font: inherit; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 4px; background: var(--paper); color: var(--ink); }
+.sim-props-name { flex: 1; min-width: 0; }
+.sim-props-textrow { display: flex; flex-direction: column; gap: 2px; }
+.sim-props-textrow textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.sim-props-card { display: flex; flex-direction: column; gap: 6px; }
+.sim-props input[type='color'] { width: 36px; height: 30px; padding: 0 2px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--paper); }
+.sim-props-swatches { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.sim-props-swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line-strong); cursor: pointer; padding: 0; }
+.sim-props-swatch[aria-pressed='true'] { outline: 3px solid var(--sky); outline-offset: 1px; }
+.sim-props .sim-chip { min-height: 32px; }
+.sim-props-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.sim-props-list li { display: flex; align-items: center; gap: 4px; }
+.sim-props-env { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.sim-props-env strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sim-props-env small, .sim-props-none, .sim-props-note, .sim-props-hint { color: var(--ink-soft); font-size: 12px; }
+.sim-props-note, .sim-props-hint { margin: 0; line-height: 1.4; }
+.sim-props-status { margin: 0; font-size: 12px; line-height: 1.4; color: var(--ink); background: var(--sky-soft); border-radius: var(--r-sm); padding: 4px 6px; flex: none; }
+.sim-props-saved { display: flex; flex-direction: column; gap: 8px; }
+.sim-props-save { display: flex; flex-direction: column; gap: 4px; }
+.sim-props :focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
+.sim-props .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+/* A narrow or short view (a Chromebook's side panel, a phone): along the
+   view's foot instead, half its height at most, one row of props to add. */
+.sim-stage { container: sim-stage / inline-size; }
+@container sim-stage (max-width: 700px) {
+  .sim-props {
+    left: 4px; right: 4px; top: auto; bottom: 4px; width: auto;
+    max-height: 50%; padding: 6px 8px; gap: 6px; border-radius: var(--r-md, 10px);
+  }
+  .sim-props-hint { display: none; }
+  .sim-props-add { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 74px; overflow-x: auto; flex: none; }
+  .sim-props-tile { min-height: 54px; }
+  .sim-props-tile-icon { font-size: 20px; }
+  /* a prop picked: its controls in place of the props to add */
+  .sim-props.has-pick .sim-props-add { display: none; }
+}
+/* A phone: the view is a strip under the editor, too short to hold the
+   panel, so it sits over the editor above it. */
+@media (max-width: 600px) {
+  .sim-stage { container-type: normal; }   /* a container would hold the fixed panel inside it */
+  .sim-props {
+    /* top and height set to the room over the editor (props-panel.js _fit) */
+    position: fixed; z-index: 100; left: 8px; right: 8px; top: 8px; bottom: auto; width: auto;
+  }
+  .sim-props-hint { display: none; }
+  .sim-props.has-pick .sim-props-add { display: none; }
+}
+@media (max-height: 500px) {
+  .sim-props { max-height: 62%; }
+  .sim-props-tabs { display: none; }
+  .sim-props:not(.has-pick) .sim-props-tabs { display: flex; }
+}

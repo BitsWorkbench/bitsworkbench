@@ -255,7 +255,8 @@ export class Learn {
     }
     this.runOn = how
     if (!(await this._prepare(device))) return
-    if (this.tutorial.pack !== pack || this.tutorial.place?.mission !== mi) return
+    // another mission, or the pack closed, while the board got ready: this one does not start
+    if (this.tutorial.pack !== pack || this.tutorial.place?.mission !== mi || !this.isOpen) return
     if (this.runOn === 'sim' && this.tutorial.objective?.sim) this.startSim(this.tutorial.objective.sim)
     if (!(await this.journey.start(pack, this.tutorial.objective, this.tutorial.mode, { now }))) return
     this._save({ journey: true })

@@ -57,7 +57,7 @@ const pose = () => page.evaluate(() => {
 })
 const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < 0.005 && Math.abs(a.heading - b.heading) < 0.01
 const settle = () => page.waitForTimeout(800)
-const course = await page.evaluate(() => [...document.querySelector('.sim-course').options].map((o) => o.value).find(Boolean))
+const course = 'oval'   // a line course (props.js), as a mission's sim names one
 // As a guided mission's `sim` does (app.js startSim): a room, then a course, not waited on.
 const place = (room, course) => page.evaluate(([room, course]) => {
   const sim = window.openCodeBot.device.sim

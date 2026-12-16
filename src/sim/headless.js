@@ -13,6 +13,7 @@ import { Engine } from './runtime/engine.js'
 import { KINDS as BOARDS, driveFiles } from './kinds.js'
 import { Lockstep, LockstepAir } from './runtime/lockstep.js'
 import { layCourse } from './world/courses.js'
+import { layProps } from './world/props.js'
 import { fetchedFlight } from '../../sim/tools/flight-library.mjs'
 import { recordedSounds } from '../../sim/tools/codex-sounds.mjs'
 import { ConsoleFilter } from '../device/console-filter.js'
@@ -77,7 +78,8 @@ export const haveFlight = () => !!fetchedFlight()
 
 // opts: source, kind ('codebot'), env (id or Environment), course (a line
 // course id from world/courses.js, laid on the floor; the robot starts on it),
-// seconds (simulated deadline), seed, spawn {x, y, heading}, trace (report
+// props (records as src/sim/props.js has them, in place of a course; with
+// propAssets, what their models and pictures need: world/props.js), seconds (simulated deadline), seed, spawn {x, y, heading}, trace (report
 // main.py's lines, as for stepping), setup(world, device) before the
 // run, inputs [{ t: seconds, fn(world, device) }], traceEveryMs, speed
 // (simulated seconds per wall second; flat out by default).
@@ -114,7 +116,8 @@ async function prepare(opts, seconds = 10, lockstep = null) {
   if ((opts.kind ?? 'codebot') === 'codex' && !opts.env) opts = { ...opts, env: 'empty' }
   const env = opts.env instanceof Environment ? opts.env : await loadEnvironment(opts.env)
   const world = new World(env, { seed: opts.seed ?? 1 })
-  const onCourse = layCourse(env, opts.course)
+  // props (src/sim/props.js records; `propAssets` what models and pictures they need), or a course
+  const onCourse = opts.props ? layProps(env, opts.props, opts.propAssets).starts[opts.kind ?? 'codebot'] : layCourse(env, opts.course)
   const spawn = opts.spawn ?? onCourse ?? env.spawns[0]
   const device = world.add(createDevice(opts.kind ?? 'codebot', env, world.rng.fork(), spawn))
   opts.setup?.(world, device)
