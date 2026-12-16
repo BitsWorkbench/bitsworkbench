@@ -1,7 +1,8 @@
 // The simulator's colliders: props that move meet ramps, boxes and other
-// shapes as they are drawn (world/convex.js), CodeBot meets props and the
-// room by its own parts (codebot.js CB3_PARTS), and the water bottle stands
-// and tips as an empty plastic bottle does. No browser:
+// shapes as they are drawn (world/convex.js), CodeBot and CodeAIR meet props
+// and the room by their own parts (codebot.js CB3_PARTS, codeair.js
+// AIR_PARTS), and the water bottle stands and tips as an empty plastic bottle
+// does. No browser:
 //
 //   node tests/sim-colliders.mjs
 import assert from 'node:assert/strict'
@@ -285,14 +286,119 @@ await test('a CodeBot driving into a bottle at 60% power or more knocks it over;
   }
 })
 
-await test('a CodeAIR taking off within 10 cm of a bottle blows it over', async () => {
-  for (const d of [0.08, 0.1]) {
+console.log('CodeAIR by its parts')
+
+// A CodeAIR in a room with these obstacles (and props), at (x, y) turned to
+// heading, its underside z up, level.
+function airIn(obstacles, { x = 0, y = 0, z = 0.2, heading = 0 } = {}, props = []) {
+  const env = new Environment({ id: 'p', floor: null, obstacles, spawns: [{ x, y, heading }] })
+  if (props.length) layProps(env, props.map((p, i) => ({ ...newProp(p.kind, p.x, p.y, p.yaw ?? 0, p.id ?? `p${i}`), ...p.set })), { models: MODELS })
+  const world = new World(env)
+  const air = world.add(createDevice('codeair', env, world.rng.fork(), env.spawns[0]))
+  air.z = z
+  return { env, world, air }
+}
+
+// Moved toward +x a millimetre at a time, meeting the room each time: where it stops.
+function approach(air, to) {
+  while (air.x < to) {
+    const was = air.x
+    air.x += 0.001
+    air.collide()
+    if (air.x <= was + 1e-6) break
+  }
+  return air.x
+}
+
+// How deep its parts are in a still obstacle (m).
+function airDepth(air, o) {
+  let d = 0
+  for (const s of air.solids()) d = Math.max(d, overlapDepth(s, stillSolid(o)))
+  return d
+}
+
+await test('a guard touching a wall stops at the guard: 64.7 mm out ahead, 78.2 mm out on the diagonal', async () => {
+  const wall = { name: 'wall', min: [0.3, -1, 0], max: [0.4, 1, 1] }
+  for (const [heading, reach] of [[0, 0.0647], [Math.PI / 4, 0.0782], [Math.PI / 2, 0.0647]]) {
+    const { air } = airIn([wall], { heading })
+    const x = approach(air, 0.3)
+    assert.ok(Math.abs(0.3 - x - reach) < 0.001, `turned ${Math.round(heading * 180 / Math.PI)} degrees it stopped ${((0.3 - x) * 1000).toFixed(1)} mm from the wall`)
+    assert.ok(airDepth(air, wall) < 0.0005, `${(airDepth(air, wall) * 1000).toFixed(2)} mm into the wall`)
+  }
+})
+
+await test('a thin post ahead comes in between the front guards to the brace that joins them', async () => {
+  // the brace's front at 52.4 mm, the post's radius 5 mm
+  const post = { name: 'post', min: [0.295, -0.005, 0], max: [0.305, 0.005, 1], c: [0.3, 0], r: 0.005 }
+  const { air } = airIn([post])
+  const x = approach(air, 0.3)
+  assert.ok(Math.abs(0.3 - x - 0.0574) < 0.001, `stopped ${((0.3 - x) * 1000).toFixed(1)} mm from the post's middle`)
+  assert.ok(airDepth(air, post) < 0.0005, `${(airDepth(air, post) * 1000).toFixed(2)} mm into the post`)
+})
+
+await test('flying under a box it stops at its guards\' tops; over one, it rests on the cage\'s feet', async () => {
+  const shelf = { name: 'shelf', min: [-0.5, -0.5, 0.3], max: [0.5, 0.5, 0.35] }
+  const under = airIn([shelf], { z: 0.29 })
+  under.air.collide()
+  assert.ok(Math.abs(under.air.z + 0.0329 - 0.3) < 0.0005, `its top at ${(under.air.z + 0.0329).toFixed(4)} m under a shelf at 0.3 m`)
+  const box = { name: 'box', min: [-0.5, -0.5, 0], max: [0.5, 0.5, 0.1] }
+  const over = airIn([box], { z: 0.095 })
+  over.air.collide()
+  assert.ok(Math.abs(over.air.z - 0.1) < 0.0005, `its underside at ${over.air.z.toFixed(4)} m on a 0.1 m box`)
+})
+
+// Dropped from 8 cm onto a ramp rising along +x, turned to heading: how it ends.
+function dropOnRamp(heading) {
+  const { env, world, air } = airIn([], { x: 0, y: 0.5, heading }, [{ kind: 'ramp', x: 0, y: 0.5, set: { size: [0.6, 0.3, 0.1] } }])
+  const ramp = env.obstacles.find((o) => o.ramp)
+  air.hold({ x: 0, y: 0.5, z: 0.13, roll: 0, pitch: 0 })
+  world.advance(5e5)
+  air.release()
+  let deepest = 0
+  for (let t = 0; t < 40; t++) { world.advance(5e4); deepest = Math.max(deepest, airDepth(air, ramp)) }
+  // the cage's four feet, and the slope under each
+  const feet = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, l]) => {
+    const [x, y, z] = air.toWorld([a * AIR.feet[0], l * AIR.feet[1], 0])
+    return air.z + z - Environment.top(ramp, air.x + x, air.y + y)
+  })
+  return { air, deepest, feet }
+}
+
+await test('dropped onto a ramp it settles flat on its four feet along the slope, and stays there', async () => {
+  const slope = Math.atan((0.1 - RAMP_TOE) / 0.6)
+  // facing up the slope its nose rises (pitch is nose down); facing across it, its right side
+  for (const [heading, roll, pitch] of [[0, 0, -slope], [Math.PI / 2, -slope, 0], [Math.PI, 0, slope]]) {
+    const { air, deepest, feet } = dropOnRamp(heading)
+    const deg = (a) => (a * 180 / Math.PI).toFixed(2)
+    assert.ok(Math.abs(air.roll - roll) < 0.005 && Math.abs(air.pitch - pitch) < 0.005, `turned ${deg(heading)}: roll ${deg(air.roll)}, pitch ${deg(air.pitch)} on a ${deg(slope)} degree slope`)
+    assert.ok(feet.every((f) => Math.abs(f) < 0.0005), `turned ${deg(heading)}: its feet ${feet.map((f) => (f * 1000).toFixed(2)).join(', ')} mm off the slope`)
+    assert.ok(deepest < 0.001, `turned ${deg(heading)}: ${(deepest * 1000).toFixed(2)} mm into the ramp as it landed`)
+    assert.ok(Math.hypot(air.x, air.y - 0.5) < 0.005, `turned ${deg(heading)}: it slid to (${air.x.toFixed(3)}, ${air.y.toFixed(3)})`)
+  }
+})
+
+await test('taking off beside a bottle, its guards knock it over where they reach it (9 cm away), and miss it at 10 cm', async () => {
+  for (const [d, over] of [[0.09, true], [0.1, false]]) {
     const { env, body } = room([{ kind: 'bottle', x: d, y: 0, id: 'b' }])
     for (let t = 0; t < 3000; t++) {
       const z = Math.min(0.5, 0.01 + 0.3 * t / 1000)
       env.movers.step(0.001, [{ kind: 'codeair', x: 0, y: 0, z, vx: 0, vy: 0, vz: z < 0.5 ? 0.3 : 0, rotors: [1.1, 1.1, 1.1, 1.1], p: AIR }])
     }
-    assert.ok(lean(body('b')) > 60, `${d * 100} cm away it leans ${lean(body('b')).toFixed(0)} degrees`)
+    assert.equal(lean(body('b')) > 60, over, `${d * 100} cm away it leans ${lean(body('b')).toFixed(0)} degrees`)
+  }
+})
+
+await test('a light box is bumped by the guard that reaches it: turned 45 degrees its guard does, square on none does', async () => {
+  // the box's near face 74 mm ahead of where the drone stops: a guard reaches
+  // 78.2 mm along its diagonal, but only 62 mm ahead across the box's width
+  for (const [heading, bumped] of [[Math.PI / 4, true], [0, false]]) {
+    const { env, body } = room([{ kind: 'box', x: 0.094, y: 0, id: 'box', set: { immovable: false, size: [0.04, 0.04, 0.05], mass: 0.02 } }])
+    for (let t = 0; t <= 300; t++) {
+      const x = -0.03 + 0.0001 * Math.min(t, 300)
+      env.movers.step(0.001, [{ kind: 'codeair', x, y: 0, z: 0, heading, vx: t < 300 ? 0.1 : 0, vy: 0, vz: 0, rotors: [0, 0, 0, 0], p: AIR }])
+    }
+    const b = body('box'), moved = Math.hypot(b.p[0] - 0.094, b.p[1])
+    assert.equal(moved > 0.002, bumped, `turned ${Math.round(heading * 180 / Math.PI)} degrees the box moved ${(moved * 1000).toFixed(1)} mm`)
   }
 })
 
