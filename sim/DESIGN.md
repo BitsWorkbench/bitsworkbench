@@ -394,11 +394,12 @@ their impostors from its `Impostor*` nodes (a `COG` marker cube is left out), an
 ball's felt fully rough with a soft sheen.
 
 **Moving props** (`world/movers.js`). A prop that moves (the tennis ball, the water bottle,
-balloons, and a box, cylinder, sphere or ramp not marked Immovable) is a small rigid body:
+balloons, the paper cup, the tent card, and a box, cylinder, sphere or ramp not marked Immovable) is a small rigid body:
 its mass (as set, else its kind's, else its volume at 100 kg/m³), its centre of mass, its
 turning inertia from its shape, and a quaternion pose, on the world's 1 ms tick. Its shape is
 exact solids (`world/convex.js`): spheres (the ball, a balloon's three from its model) and
-convex hulls (a box, a ramp's wedge, a cylinder, the bottle's outline turned), and the room's
+convex hulls (a box, a ramp's wedge, a cylinder, the bottle's outline turned, the cup's
+tapered side, the tent card's two leaning sheets), and the room's
 obstacles and the still props are the same (a ramp a wedge from the floor, a sphere a sphere).
 Two hulls meet along the axis of least overlap among their faces' normals and their edges'
 crosses (the separating axis test, exact for convex solids): on a face, the other's touching
@@ -407,7 +408,9 @@ cross. A round hull keeps its circles (drawn with corners within half a millimet
 them), and against a flat face touches where they do, so a bottle stands on its rim and rolls
 smoothly. A prop laid on a ramp lies along its slope. It meets the floor, the room's
 obstacles, the immovable props and the other movers through
-stiff damped springs (stiffness from its mass at 50 Hz, damping from its restitution) with
+stiff damped springs (stiffness from its mass at 50 Hz, damping from its restitution, never
+more than a substep can follow at that point: a light thing that turns easily, as a tent
+card does about its foot, moves less than its mass there) with
 friction capped at mu times the normal force, both combined by multiplying, as Ammo does in
 Firia Labs' earlier simulator, whose friction, restitution and mass ratios to the CodeBot
 are used (its 52.5 mass units for a CodeBot are 0.40 kg here: the ball 23 g, the bottle
@@ -429,15 +432,45 @@ ball on a box) is laid on its top, moving props laid at one place stack (smaller
 bigger), and for its first half second awake a prop laid overlapping another comes off it no
 faster than 0.3 m/s. A contact's spring is as stiff as for at least 100 g (and no more than four times
 the mass it holds, so a light prop's flat base stays steady), so a heavy box on a tennis
-ball presses it a few millimeters. CodeAIR's
-downdraft is a field, never a fluid simulation: a jet straight down from its rotors,
-widening and slowing with the drop, and on the floor under it a wall jet flowing outward,
-thinning with distance and fading to nothing 1.5 m out; each body feels the air's velocity
-at its middle as drag. Balloons scatter from under it; the empty bottle is too heavy for
-it to tip, from any height or side, and goes over only when a guard strikes it. Moved
+ball presses it a few millimeters.
+
+**CodeAIR's downdraft** is a field, never a fluid simulation, set by its thrust: its weight,
+55 g (Firia's published figure; `AIR.mass`), held up by four 28 mm rotors (measured on its
+model). Momentum theory gives the air 4.8 m/s through the disks at a hover, speeding up to
+twice that within a rotor's radius below as the stream narrows to half their area; below,
+the jet widens (by 0.2 of the drop) and slows to keep its momentum, fastest in its middle
+(an e^-(r/w)^2 profile, √2 its mean). On the floor it turns outward: fastest about a jet's
+width out (an impinging jet's stagnation region), then a wall jet slowing as r^-1.125
+(measured near r^-1.1: Poreh, Tsuei and Cermak 1967, and later confined-impingement
+studies) in a thin layer, half as fast 0.09 r up, fading to nothing 1.5 m out. The air
+pushes on a body's faces, cut and joined into panels about 4 cm across: each facing the air
+by the air's momentum into it, ρ(u·n)² (Newton's impact rule, scaled so a cylinder side-on
+has its drag coefficient), with the layer along the floor averaged over each panel's height;
+a ball by its drag. So a jet on part of a body turns it, and a jet on a slope (a bottle's
+shoulder) pushes it aside. A prop asleep wakes when the air could push it with a fifth of
+what slides it (looked for every 8 ticks), so props far off sleep through a flight.
+
+What it does, honestly: balloons scatter, a tent card (1.9 g) is blown along the floor from
+40 cm away, and a paper cup lying on its side rolls away. Standing things stay: the layer
+along the floor is about a centimetre thick, so it pushes at the very base, which slides
+a light thing before it can tip it; it would tip only something whose base is under about
+5 mm across. Above or beside a standing prop, the jet presses down on it. The empty 12 g
+bottle needs 3.5 mN·m to tip on its 29.8 mm rim; the air gives it at most about half that
+(CodeAIR hovering just over its shoulder, the jet on the slope), so no hover tips it, while
+a 4 g one goes over there. The 8 g paper cup stands too: the jet lands on its open top and
+holds it down, and the floor layer pushes its base with 12 mN, less than the 31 mN it takes
+to slide it. Both go over when a guard strikes them (`tests/sim-colliders.mjs`). Moved
 props go back where they were placed when the world starts again. A general engine was
 measured and set aside (Rapier adds 1.2 to 1.7 MB gzip and its own tuning); these few
-bodies cost about 10 microseconds a tick, and a few tens while they touch.
+bodies cost about 10 microseconds a tick, and a few tens while they touch, and about
+another 20 while a CodeAIR's air blows on one.
+
+**The paper cup and the tent card** are real ones. The cup is an 8 oz paper hot cup (a
+Solo 378W): 3 1/8 in across its rim, 2 in across its base, 3 3/4 in high, 8 g (a case of
+1,000 ships at 18.55 lb), its centre of mass 49% of its height up, where its paper's is
+(`PAPER_CUP` in `props.js`). The tent card is a 3 by 5 in index card (110 lb stock, 199
+g/m²: 1.9 g) folded across its middle and stood with its halves 60 degrees apart
+(`TENT_CARD`); its sheets are a millimetre thick as solids, so a contact never misses one.
 
 **The water bottle** is a nearly empty plastic bottle, meant to tip readily, as BotSim's did.
 Its solid is its model's outline turned (`BOTTLE` in `world/movers.js`), with its neck and cap

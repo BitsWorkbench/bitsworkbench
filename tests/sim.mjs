@@ -1272,21 +1272,31 @@ await test('a CodeBot pushes a light box, and a heavy or immovable one stops it'
   assert.ok(fixed.bot.blocked && fixed.box === undefined, 'an immovable box is no mover')
 })
 
-await test('CodeAIR\'s downdraft pushes on what is under it and scatters balloons; a bottle beside it, clear of its guards, stands', async () => {
-  // a 22 cm bottle, CodeAIR 20 cm up beside its cap and 8 cm to its side:
-  // its guards clear the cap, and an empty bottle is too heavy for the air
-  const { env } = moverRoom([{ tile: 'bottle', x: 0.08, y: 0 }, { tile: 'balloon', x: -0.3, y: 0 }, { tile: 'balloon', x: 0, y: 0.35 }])
-  const fan = [{ x: 0, y: 0, z: 0.3, v0: 4.95, floor: 0 }]
-  const below = airAt(fan, 0.05, 0, 0.1, env), far = airAt(fan, 2, 0, 0.1, env)
-  assert.ok(below[2] < -0.1, `down at ${below[2]} m/s below it`)
+await test('CodeAIR\'s downdraft: its thrust\'s momentum straight down, then a thin layer out along the floor; it scatters balloons', async () => {
+  // a 55 g CodeAIR hovering: 4.8 m/s through its four 28 mm rotors
+  // (momentum theory), its stream twice that below, fastest in its middle
+  const v = Math.sqrt((0.055 * 9.81) / (2 * 1.2 * 4 * Math.PI * 0.028 ** 2))
+  assert.ok(Math.abs(v - 4.78) < 0.01, `${v} m/s through the disks`)
+  assert.equal(AIR.mass, 0.055)
+  const fan = [{ x: 0, y: 0, z: 0.3, v, floor: 0 }]
+  const under = -airAt(fan, 0, 0, 0.2, null)[2]
+  assert.ok(under > 7 && under < 2 * Math.SQRT2 * v, `${under} m/s 10 cm under it`)
+  // out along the floor: fastest about a jet's width out, then slowing near
+  // r^-1.1 (here r^-1.125, and fading to nothing 1.5 m out)
+  const out = (r, z = 0.003) => airAt(fan, r, 0, z, null)[0]
+  assert.ok(out(0.2) > out(0.1) && out(0.2) > out(0.3), `${out(0.1)}, ${out(0.2)}, ${out(0.3)} m/s 10, 20, 30 cm out`)
+  const fall = out(0.6) / out(0.3), edge = ((1 - 0.36 / 2.25) / (1 - 0.09 / 2.25)) ** 2
+  assert.ok(Math.abs(fall / edge - 2 ** -1.125) < 0.01, `${fall} from 30 to 60 cm`)
+  // a thin layer: half as fast about 0.09 r up
+  assert.ok(out(0.2, 0.05) < 0.1 * out(0.2, 0.01), `${out(0.2, 0.01)} m/s 1 cm up, ${out(0.2, 0.05)} at 5 cm`)
+  const far = airAt(fan, 2, 0, 0.1, null)
   assert.ok(Math.abs(far[0]) + Math.abs(far[1]) + Math.abs(far[2]) < 1e-3, `${far} m/s 2 m away`)
+  const { env } = moverRoom([{ tile: 'balloon', x: -0.3, y: 0 }, { tile: 'balloon', x: 0, y: 0.35 }])
   const before = env.movers.snapshot()
   const air = hovering(0, 0, 0.2)
   for (let t = 0; t < 3000; t++) env.movers.step(0.001, [air])
   const after = env.movers.snapshot()
-  const up = (m) => 1 - 2 * (m.q[0] ** 2 + m.q[1] ** 2)
-  assert.ok(up(after[0]) > 0.99, `the bottle leans to ${up(after[0])}`)
-  for (const i of [1, 2]) {
+  for (const i of [0, 1]) {
     const r0 = Math.hypot(before[i].x, before[i].y), r1 = Math.hypot(after[i].x, after[i].y)
     assert.ok(r1 > r0 + 0.1, `balloon ${i} from ${r0} m to ${r1} m`)
   }

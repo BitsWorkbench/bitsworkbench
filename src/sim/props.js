@@ -35,6 +35,10 @@ const EMPTY_BOTTLE_KG = 0.012
 // across its base, 3 3/4 in high (m), and 8 g (a case of 1,000 ships at
 // 18.55 lb). Light and wide at the top, a CodeAIR's downdraft tips it.
 export const PAPER_CUP = { top: 0.0397, base: 0.0254, h: 0.0953, kg: 0.008 }
+// A tent card: a 3 by 5 in index card (110 lb stock, 199 g/m^2: 1.9 g)
+// folded across its middle and stood as a tent, its sides 60 degrees apart.
+// `w` along its fold, `side` each half from fold to foot (m).
+export const TENT_CARD = { w: 0.127, side: 0.0381, kg: 0.0019, apart: Math.PI / 3 }
 // A shape's density as placed (kg/m^3): a light one, foam or card, so a small
 // one is pushed about and a big one holds a CodeBot back.
 const SHAPE_DENSITY = 100
@@ -82,6 +86,7 @@ export const PROP_KINDS = {
   cone: { group: 'things', icon: '🚧', model: 'cone', dims: [['scale', 0.25, 5]], size: [1] },
   ball: { group: 'things', icon: '🎾', model: 'ball', dims: [['scale', 0.25, 10]], size: [1], moves: { mass: 3.0 * BOTSIM_KG } },
   bottle: { group: 'things', icon: '🧴', model: 'bottle', dims: [['scale', 0.25, 5]], size: [1], moves: { mass: EMPTY_BOTTLE_KG } },
+  tent: { group: 'things', icon: '⛺', dims: [['scale', 0.5, 4]], size: [1], color: '#f4f1ea', moves: { mass: TENT_CARD.kg } },
   cup: { group: 'things', icon: '🥤', dims: [['scale', 0.5, 4]], size: [1], color: '#f4f1ea', moves: { mass: PAPER_CUP.kg } },
   balloon: { group: 'things', icon: '🎈', model: 'balloon', dims: [['scale', 0.25, 3]], size: [1], colors: BALLOON_COLORS, color: BALLOON_COLORS[0], moves: { mass: 1.0 * BOTSIM_KG } },
   carton: { group: 'things', icon: '📦', model: 'carton', dims: [['scale', 0.1, 3]], size: [0.5] },

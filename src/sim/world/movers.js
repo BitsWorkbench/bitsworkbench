@@ -21,7 +21,7 @@
 import { sincos, atan2 } from './fmath.js'
 import { touch, touchPlane, placeHull, boundOf, cylinderHull, turnedHull, boxHull, extrude } from './convex.js'
 import { airSolids, airSolidsAt, reach } from './codeair.js'
-import { PAPER_CUP } from '../props.js'
+import { PAPER_CUP, TENT_CARD } from '../props.js'
 
 const AIR_DENSITY = 1.2                 // kg/m^3
 // The floor's and the obstacles' own friction and restitution, as BotSim's
@@ -328,7 +328,7 @@ class Body {
     for (const q of this.panels) {
       const c = q.c
       const P = [R[0] * c[0] + R[1] * c[1] + R[2] * c[2] + t[0], R[3] * c[0] + R[4] * c[1] + R[5] * c[2] + t[1], R[6] * c[0] + R[7] * c[1] + R[8] * c[2] + t[2]]
-      const u = airAt(fans, P[0], P[1], P[2], env)
+      const u = airAt(fans, P[0], P[1], P[2], env, spanOf(q, R))
       if (!q.r && u[0] * u[0] + u[1] * u[1] + u[2] * u[2] < STILL_AIR * STILL_AIR) continue
       wind.push({ q, P, u, n: q.r ? null : mul(R, q.n) })
     }
@@ -343,7 +343,7 @@ class Body {
     let push = 0
     for (const q of this.panels) {
       const P = this.toRoom(q.c)
-      const u = airAt(fans, P[0], P[1], P[2], env)
+      const u = airAt(fans, P[0], P[1], P[2], env, spanOf(q, this.R))
       const a = q.r ? 0.5 * Math.PI * q.r * q.r : IMPACT * q.a
       push += a * this.spec.drag * AIR_DENSITY * (u[0] * u[0] + u[1] * u[1] + u[2] * u[2])
     }
@@ -425,7 +425,9 @@ class Body {
     // a substep cannot follow it
     const M = Math.min(Math.max(m, STIFF_MASS), STIFF_RATIO * m)
     const k = M * W * W
-    const c = 2 * damping(e) * W * Math.sqrt(M * m)
+    // damped, but never more than a substep can follow at P: there a light
+    // thing that turns easily (a card tent's foot) moves far less than m
+    const c = Math.min(2 * damping(e) * W * Math.sqrt(M * m), this.massAt(P, n, m) / this.lastH)
     const va = this.velocityAt(P)
     const vb = body ? body.velocityAt(P) : vo ?? ZERO
     const rel = [va[0] - vb[0], va[1] - vb[1], va[2] - vb[2]]
@@ -461,6 +463,13 @@ class Body {
         this.T[0] -= tn * n[0]; this.T[1] -= tn * n[1]; this.T[2] -= tn * n[2]
       }
     }
+  }
+
+  // The mass a push along n at P moves (of m, as it turns too), at least:
+  // 1 / (1/m + |r x n|^2 / I), I its least inertia.
+  massAt(P, n, m) {
+    const rn = cross([P[0] - this.p[0], P[1] - this.p[1], P[2] - this.p[2]], n)
+    return 1 / (1 / m + dot(rn, rn) * this.invMost)
   }
 
   integrate(h) {
@@ -665,7 +674,7 @@ function streamAt(f, below) {
  * CodeAIRs flying (`fans`, fanOf): straight down under each, and outward
  * along the floor round where it lands.
  */
-export function airAt(fans, x, y, z, env) {
+export function airAt(fans, x, y, z, env, span = 0) {
   const u = [0, 0, 0]
   for (const f of fans) {
     const dx = x - f.x, dy = y - f.y
@@ -691,8 +700,7 @@ export function airAt(fans, x, y, z, env) {
     const peak = q <= 1 ? q : 1 / (q * Math.sqrt(Math.sqrt(Math.sqrt(q))))
     const edge = 1 - r2 / (AIR_REACH * AIR_REACH)
     const half = WALL_RISE * Math.max(r, d)
-    const eta = up / half
-    const k = (PEAK * s.u * peak * edge * edge * fade(0.69 * eta * eta)) / r
+    const k = (PEAK * s.u * peak * edge * edge * layer(up, span, half)) / r
     u[0] += k * dx; u[1] += k * dy
   }
   return u
@@ -714,7 +722,8 @@ function panelsOf(sh) {
       return
     }
     const x = cross(e[0], sub3(c, a))
-    out.push({ c: [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3], n, a: Math.sqrt(dot(x, x)) / 2, part })
+    const lo = [0, 1, 2].map((i) => Math.min(a[i], b[i], c[i])), hi = [0, 1, 2].map((i) => Math.max(a[i], b[i], c[i]))
+    out.push({ c: [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3], n, a: Math.sqrt(dot(x, x)) / 2, part, lo, hi })
   }
   // a face against another solid (a bottle's neck on its body) is out of the air
   const within = (P, own) => sh.parts.some((s) => s !== own && (s.v
@@ -724,11 +733,9 @@ function panelsOf(sh) {
     part++
     if (!s.v) { out.push({ c: s.c, r: s.r }); continue }
     for (const f of s.faces) {
-      const m0 = [0, 0, 0]
-      for (const i of f.idx) for (let j = 0; j < 3; j++) m0[j] += s.v[i][j] / f.idx.length
-      if (within([m0[0] + 1e-4 * f.n[0], m0[1] + 1e-4 * f.n[1], m0[2] + 1e-4 * f.n[2]], s)) continue
       const m = [0, 0, 0]
       for (const i of f.idx) for (let j = 0; j < 3; j++) m[j] += s.v[i][j] / f.idx.length
+      if (within([m[0] + 1e-4 * f.n[0], m[1] + 1e-4 * f.n[1], m[2] + 1e-4 * f.n[2]], s)) continue
       for (let i = 0; i < f.idx.length; i++) cut(m, s.v[f.idx[i]], s.v[f.idx[(i + 1) % f.idx.length]], f.n)
     }
   }
@@ -738,18 +745,39 @@ function panelsOf(sh) {
   for (const q of out) {
     if (q.r) { joined.set(joined.size, q); continue }
     const key = [q.part, Math.round(atan2(q.n[1], q.n[0]) / (Math.PI / 4)) & 7, Math.round(q.n[2] * 2), ...q.c.map((v) => Math.floor(v / PANEL))].join()
-    const j = joined.get(key) ?? { c: [0, 0, 0], n: [0, 0, 0], a: 0 }
-    for (let i = 0; i < 3; i++) { j.c[i] += q.c[i] * q.a; j.n[i] += q.n[i] * q.a }
+    const j = joined.get(key) ?? { c: [0, 0, 0], n: [0, 0, 0], a: 0, lo: [...q.lo], hi: [...q.hi] }
+    for (let i = 0; i < 3; i++) {
+      j.c[i] += q.c[i] * q.a; j.n[i] += q.n[i] * q.a
+      j.lo[i] = Math.min(j.lo[i], q.lo[i]); j.hi[i] = Math.max(j.hi[i], q.hi[i])
+    }
     j.a += q.a
     joined.set(key, j)
   }
   return [...joined.values()].map((j) => {
     if (j.r) return j
     const l = Math.sqrt(dot(j.n, j.n))
-    return { c: j.c.map((v) => v / j.a), n: j.n.map((v) => v / l), a: l }
+    // and how far it reaches from its middle each way, for the air over it
+    return { c: j.c.map((v) => v / j.a), n: j.n.map((v) => v / l), a: l, half: [0, 1, 2].map((i) => (j.hi[i] - j.lo[i]) / 2) }
   })
 }
+// How far a panel reaches up and down from its middle, turned by R.
+function spanOf(q, R) {
+  return q.r ?? Math.abs(R[6]) * q.half[0] + Math.abs(R[7]) * q.half[1] + Math.abs(R[8]) * q.half[2]
+}
 function sub3(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]] }
+
+// The outward layer's share of its speed at `up` over the floor, half as
+// fast WALL_RISE r up: over a face reaching `span` up and down from there,
+// the share that pushes it as hard (the root of its mean square, the part
+// above the floor, by Simpson's rule).
+function layer(up, span, half) {
+  const at = (y) => fade((0.69 * y * y) / (half * half))
+  if (span < 0.1 * half) return at(up)
+  const lo = Math.max(0, up - span), hi = up + span, m = (lo + hi) / 2
+  const a = at(lo), b = at((lo + m) / 2), c = at(m), d = at((m + hi) / 2), e = at(hi)
+  const mean = (a * a + 4 * b * b + 2 * c * c + 4 * d * d + e * e) / 12
+  return Math.sqrt((mean * (hi - lo)) / (2 * span))
+}
 
 // e^-x, near enough, from exact operations: 1 / (1 + x + x^2/2 + x^3/6).
 function fade(x) {
@@ -843,6 +871,8 @@ export const MOVES = {
     friction: 0.1, restitution: 0.9, drag: 0.5, buoyant: true,
     shape: (size, model) => balloon(model, size[0]),
   },
+  // A tent card (TENT_CARD): card on the floor, hardly a bounce.
+  tent: { friction: 0.4, restitution: 0.2, drag: 1.0, shape: (size) => tent(size[0]) },
   // A paper cup: its card on the floor, hardly a bounce (PAPER_CUP).
   cup: { friction: 0.5, restitution: 0.3, drag: 1.0, shape: (size) => cup(size[0]) },
   sphere: { friction: 0.5, restitution: 0.5, drag: 0.5, rolling: 0.01, shape: (size) => balls(size[0] / 2, false) },
@@ -921,6 +951,22 @@ function cup(s) {
     areas: [2 * r * h, 2 * r * h, Math.PI * top * top], volume: Math.PI * r * r * h,
     // a thin shell, as the bottle's
     inertia: (m) => [m * (r * r / 2 + h * h / 12), m * (r * r / 2 + h * h / 12), m * r * r],
+  }
+}
+
+// A tent card (TENT_CARD) at a scale: its two halves, each a sheet
+// CARD_SKIN thick (thicker than card, so a contact never misses it),
+// leaning together to its fold along its own y.
+const CARD_SKIN = 0.001
+function tent(s) {
+  const [s2, c2] = sincos(TENT_CARD.apart / 2)
+  const b = TENT_CARD.side * s2 * s, h = TENT_CARD.side * c2 * s, hw = (TENT_CARD.w / 2) * s, t = CARD_SKIN / 2
+  const half = (k) => extrude([[k * (b + t), 0], [k * (b - t), 0], [k * t, h], [-k * t, h]].map(([x, z]) => [x, z]), -hw, hw, (x, z, y) => [x, y, z])
+  return {
+    parts: [half(-1), half(1)], com: [0, 0, h / 2], middle: [0, 0, h / 2], boxy: [b, hw],
+    areas: [2 * hw * h, b * h, 4 * b * hw], volume: 0,
+    // its two sheets, each spread from its fold to its foot
+    inertia: (m) => [m * (hw * hw / 3 + h * h / 12), m * (b * b / 3 + h * h / 12), m * (b * b / 3 + hw * hw / 3)],
   }
 }
 
