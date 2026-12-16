@@ -20,7 +20,8 @@ adds a line under **Unreleased**.
   scrolled clear of the palette's size button, and a number at the end of a
   long block is slid clear of the trash, the zoom buttons and the edge of the
   blocks area (tapping it opened the trash). A step about **break out of
-  loop** points at it, not at the whole loop around it.
+  loop** points at it, not at the whole loop around it. A step that puts a
+  block inside an empty **if** shows the outline of the block there.
 - Coding with CodeX: every step of missions 3 to 6 is one thing to do, which
   the guide sees and answers with the next. Steps that asked for two or three
   changes at once (add a block, then change its color, then its wait) are

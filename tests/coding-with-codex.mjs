@@ -176,6 +176,7 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     if (kind === 'after') { const m = /^(\d+):(.*)$/s.exec(arg); target = (m ? places.programBlock(m[2], Number(m[1])) : places.programBlock(arg))?.nextConnection }
     else if (kind === 'field') target = places.resolve(s.to)?.field?.getSourceBlock()?.outputConnection?.targetConnection
     else if (kind === 'start') target = (ws.getTopBlocks(false).find((b) => b.type === 'ocb_on_start') ?? places.resolve('start')?.block)?.getInput('DO').connection
+    else if (kind === 'block') target = places.programBlock(arg)?.inputList.find((i) => i.connection?.type === 3 && !i.connection.targetBlock())?.connection
     if (!target) return null
     let drop = screen(ws, target)
     // WORKAROUND, out when the engine's blocksArea() allows for the open flyout (core-gaps): a
@@ -325,6 +326,7 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       else if (to.after) target = (typeof to.after === 'string' ? places.programBlock(...(/^(\d+):(.*)$/s.exec(to.after) ? [/^(\d+):(.*)$/s.exec(to.after)[2], Number(/^(\d+):(.*)$/s.exec(to.after)[1])] : [to.after])) : find(to.after))?.nextConnection
       else if (to.input) target = find(to.block ?? to)?.getInput(to.input)?.connection
       else if (to.field) target = places.resolve(to.field)?.field?.getSourceBlock()?.outputConnection?.targetConnection
+      else if (to.inside) target = places.programBlock(to.inside)?.inputList.find((i) => i.connection?.type === 3 && !i.connection.targetBlock())?.connection
       if (!target) return
       const div = ws.getInjectionDiv().getBoundingClientRect()
       const o = ws.getOriginOffsetInPixels()
@@ -358,7 +360,7 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     }
     // Where to grab it, now that the blocks area has slid: a point given, or the block's own, on top.
     const grip = from.x !== undefined ? from : (await aim(from, { trash: true }))?.grip
-    if (!grip) return false
+    if (!grip) { console.log('    drag gave up: nothing to grab', JSON.stringify(from)); return false }
     // A block of the program out of sight once its place is in sight (a copy made at the top of a long
     // program, on a phone): carried toward its place in hops, as a student does, a screen at a time.
     if (!from.palette && from.x === undefined && hops < 6 && !to.trash && !to.spot) {
@@ -423,6 +425,9 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
         // The slot whose value holds the field: what is dropped there takes the value's place.
         const held = places.resolve(to.field)?.field?.getSourceBlock()
         target = held && held !== dragged ? held.outputConnection?.targetConnection : null
+      } else if (to.inside) {
+        // A block's first empty statement slot (into an empty if).
+        target = places.programBlock(to.inside)?.inputList.find((i) => i.connection?.type === 3 && !i.connection.targetBlock())?.connection
       } else target = find(to.block ?? to)?.getInput(to.input)?.connection
       if (!target) return { error: 'no place to go' }
       // The lifted block's own connection, where the drag has it now.
@@ -442,7 +447,7 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       await pause(400)
       return liveDrag(from, to, hops, true)
     }
-    if (a.error) { await pointer('up', at); return false }
+    if (a.error) { console.log('    drag gave up:', a.error, JSON.stringify({ from, to })); await pointer('up', at); return false }
     const end = a.trash ?? { x: at.x + a.dx, y: at.y + a.dy }
     const lifted = at
     for (let i = 1; i <= 12; i++) { at = { x: lifted.x + ((end.x - lifted.x) * i) / 12, y: lifted.y + ((end.y - lifted.y) * i) / 12 }; await pointer('move', at); await pause(40) }
@@ -806,7 +811,6 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     LCX_Heartbeat_speed: async () => (await typeField({ type: 'ocb_wait', nth: 0 }, 0.5)) && typeField({ type: 'ocb_wait', nth: 1 }, 0.5),
     LCX_Heartbeat_waspressed: () => drop('sensors', 'buttons.was_pressed(...)', { type: 'controls_if', input: 'IF0' }),
     LCX_Heartbeat_break: () => drop('loops', 'break', { type: 'controls_if', input: 'DO0' }),
-    LCX_Heartbeat_slower: () => drop('variables', 'delay += ...', { type: 'controls_if', input: 'DO0' }),
     LCX_Heartbeat_point2: () => typeField({ type: 'math_change' }, 0.2),
     LCX_Heartbeat_trashbreak: () => move({ type: 'controls_flow_statements' }, { trash: true }),
     LCX_Heartbeat_faster: () => duplicate({ type: 'controls_if' }, { after: { type: 'controls_if' } }),
@@ -996,12 +1000,26 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
         }
         if (!check(!!p, `${id}: the block to drag is in the palette, with somewhere to go`)) return false
         const [kind, arg] = s.to.split(/:(.*)/s)
-        const to = kind === 'start' ? { start: true } : kind === 'after' ? { after: arg } : kind === 'field' ? { field: s.to } : { place: s.to }
+        const to = kind === 'start' ? { start: true } : kind === 'after' ? { after: arg } : kind === 'field' ? { field: s.to } : kind === 'block' ? { inside: arg } : { place: s.to }
         if (to.place) {
           await drag(p.grip, p.hand)
           return true
         }
-        return liveDrag({ palette: s.palette, item: s.point.slice('palette-item:'.length) }, to)
+        // As a student tries again when a block lands short of its place: once more from the palette, or the
+        // block left loose moved on from where it lies.
+        const tops = () => page.evaluate(() => window.openCodeBot.workspace.workspace.getTopBlocks(false).map((b) => b.id))
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const before = await tops()
+          const done = await liveDrag({ palette: s.palette, item: s.point.slice('palette-item:'.length) }, to)
+          if (await met(id, 2500)) return true
+          const loose = (await tops()).find((t) => !before.includes(t))
+          if (loose) {
+            await liveDrag({ id: loose }, to)
+            if (await met(id, 2500)) return true
+          }
+          console.log(`    ${id}: try ${attempt + 1} did not meet the step (${done ? 'let go' : 'gave up'}${loose ? ', left loose' : ''})`)
+        }
+        return false
       }
       if (/_(done|todo)$/.test(id)) return move('block:pass', { trash: true })
     } else if (PYTHON[id]) return PYTHON[id]()
