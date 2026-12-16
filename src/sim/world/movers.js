@@ -231,6 +231,8 @@ class Body {
     this.resist = s.resist
     this.obstacle = { name: 'prop', mover: true, resist: s.resist, refl: s.refl, min: [0, 0, 0], max: [0, 0, 0] }
     this.panels = panelsOf(s.shape)
+    // a substep's length, for contacts met before its first (woken mid-tick)
+    this.lastH = 0.001 / SUBSTEPS
     this.reach = Math.max(...this.panels.map((q) => Math.sqrt(dot(q.c, q.c)) + (q.r ?? 0)))
   }
 
@@ -318,28 +320,35 @@ class Body {
     this.force([-k * rel[0], -k * rel[1], -k * rel[2]], P)
   }
 
-  // The air at each of its panels this tick, those it blows on (null in
-  // still air, or where it blows on none).
+  // The air at each of its panels this tick (null in still air, out of
+  // every fan's reach, or where it blows on none faster than STILL_AIR: then
+  // the still air's drag on it as a whole).
   feel(fans, env) {
     this.wind = null
-    if (!fans.length) return
+    if (!this.reached(fans)) return
     const R = this.R, t = this.toRoom([0, 0, 0])
     const wind = []
+    let blows = false
     for (const q of this.panels) {
       const c = q.c
       const P = [R[0] * c[0] + R[1] * c[1] + R[2] * c[2] + t[0], R[3] * c[0] + R[4] * c[1] + R[5] * c[2] + t[1], R[6] * c[0] + R[7] * c[1] + R[8] * c[2] + t[2]]
       const u = airAt(fans, P[0], P[1], P[2], env, spanOf(q, R))
-      if (!q.r && u[0] * u[0] + u[1] * u[1] + u[2] * u[2] < STILL_AIR * STILL_AIR) continue
+      if (u[0] * u[0] + u[1] * u[1] + u[2] * u[2] >= STILL_AIR * STILL_AIR) blows = true
       wind.push({ q, P, u, n: q.r ? null : mul(R, q.n) })
     }
-    if (wind.length) this.wind = wind
+    if (blows) this.wind = wind
+  }
+
+  // Whether any fan's air reaches it.
+  reached(fans) {
+    const c = this.centre(), reach = AIR_REACH + this.reach
+    return fans.some((f) => (c[0] - f.x) * (c[0] - f.x) + (c[1] - f.y) * (c[1] - f.y) <= reach * reach)
   }
 
   // Whether the air pushes it hard enough to wake it: the most it could
   // push, every panel square on to the air there.
   stirred(fans, env) {
-    const c = this.centre(), reach = AIR_REACH + this.reach
-    if (fans.every((f) => (c[0] - f.x) ** 2 + (c[1] - f.y) ** 2 > reach * reach)) return false
+    if (!this.reached(fans)) return false
     let push = 0
     for (const q of this.panels) {
       const P = this.toRoom(q.c)
@@ -427,7 +436,9 @@ class Body {
     const k = M * W * W
     // damped, but never more than a substep can follow at P: there a light
     // thing that turns easily (a card tent's foot) moves far less than m
-    const c = Math.min(2 * damping(e) * W * Math.sqrt(M * m), this.massAt(P, n, m) / this.lastH)
+    // (and two bodies together, the mass both move)
+    const at = body ? 1 / (1 / this.massAt(P, n) + 1 / body.massAt(P, n)) : this.massAt(P, n)
+    const c = Math.min(2 * damping(e) * W * Math.sqrt(M * m), at / (2 * this.lastH))
     const va = this.velocityAt(P)
     const vb = body ? body.velocityAt(P) : vo ?? ZERO
     const rel = [va[0] - vb[0], va[1] - vb[1], va[2] - vb[2]]
@@ -465,11 +476,11 @@ class Body {
     }
   }
 
-  // The mass a push along n at P moves (of m, as it turns too), at least:
-  // 1 / (1/m + |r x n|^2 / I), I its least inertia.
-  massAt(P, n, m) {
-    const rn = cross([P[0] - this.p[0], P[1] - this.p[1], P[2] - this.p[2]], n)
-    return 1 / (1 / m + dot(rn, rn) * this.invMost)
+  // The mass a push along n at P moves, as it turns too:
+  // 1 / (1/m + (r x n) . I^-1 (r x n)), its inertia I turned as it lies.
+  massAt(P, n) {
+    const l = mulT(this.R, cross([P[0] - this.p[0], P[1] - this.p[1], P[2] - this.p[2]], n))
+    return 1 / (1 / this.m + this.inv[0] * l[0] * l[0] + this.inv[1] * l[1] * l[1] + this.inv[2] * l[2] * l[2])
   }
 
   integrate(h) {
@@ -725,7 +736,8 @@ function panelsOf(sh) {
     const lo = [0, 1, 2].map((i) => Math.min(a[i], b[i], c[i])), hi = [0, 1, 2].map((i) => Math.max(a[i], b[i], c[i]))
     out.push({ c: [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3], n, a: Math.sqrt(dot(x, x)) / 2, part, lo, hi })
   }
-  // a face against another solid (a bottle's neck on its body) is out of the air
+  // a face against another solid (a bottle's neck on its body), or facing
+  // into the air its shape shelters (a tent card's inside), is out of the wind
   const within = (P, own) => sh.parts.some((s) => s !== own && (s.v
     ? s.faces.every((f) => dot(f.n, P) <= f.d)
     : dot(sub3(P, s.c), sub3(P, s.c)) <= s.r * s.r))
@@ -735,7 +747,8 @@ function panelsOf(sh) {
     for (const f of s.faces) {
       const m = [0, 0, 0]
       for (const i of f.idx) for (let j = 0; j < 3; j++) m[j] += s.v[i][j] / f.idx.length
-      if (within([m[0] + 1e-4 * f.n[0], m[1] + 1e-4 * f.n[1], m[2] + 1e-4 * f.n[2]], s)) continue
+      const out = [m[0] + 1e-4 * f.n[0], m[1] + 1e-4 * f.n[1], m[2] + 1e-4 * f.n[2]]
+      if (within(out, s) || (sh.sheltered && sh.sheltered.faces.every((g) => dot(g.n, out) <= g.d))) continue
       for (let i = 0; i < f.idx.length; i++) cut(m, s.v[f.idx[i]], s.v[f.idx[(i + 1) % f.idx.length]], f.n)
     }
   }
@@ -961,9 +974,12 @@ const CARD_SKIN = 0.001
 function tent(s) {
   const [s2, c2] = sincos(TENT_CARD.apart / 2)
   const b = TENT_CARD.side * s2 * s, h = TENT_CARD.side * c2 * s, hw = (TENT_CARD.w / 2) * s, t = CARD_SKIN / 2
-  const half = (k) => extrude([[k * (b + t), 0], [k * (b - t), 0], [k * t, h], [-k * t, h]].map(([x, z]) => [x, z]), -hw, hw, (x, z, y) => [x, y, z])
+  const at = (x, z, y) => [x, y, z]
+  const half = (k) => extrude([[k * (b + t), 0], [k * (b - t), 0], [-k * t, h], [k * t, h]], -hw, hw, at)
   return {
     parts: [half(-1), half(1)], com: [0, 0, h / 2], middle: [0, 0, h / 2], boxy: [b, hw],
+    // the air inside it, which its sheets shelter from the wind
+    sheltered: extrude([[-b, 0], [b, 0], [0, h]], -hw, hw, at),
     areas: [2 * hw * h, b * h, 4 * b * hw], volume: 0,
     // its two sheets, each spread from its fold to its foot
     inertia: (m) => [m * (hw * hw / 3 + h * h / 12), m * (b * b / 3 + h * h / 12), m * (b * b / 3 + hw * hw / 3)],

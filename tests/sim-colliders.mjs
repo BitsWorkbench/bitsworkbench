@@ -549,18 +549,54 @@ await test('a paper cup stands under a hover, rolls away lying on its side, and 
   }
 })
 
-await test('a tent card stands still on its own, and a hover 10 cm up blows it away from 40 cm off, but not from 70 cm', async () => {
+await test('a tent card stands still on its own and on a box, and a hover 10 cm up blows it away from 30 cm off, but not from 50 cm', async () => {
   const still = room([{ kind: 'tent', x: 0, y: 0, id: 't' }])
   const t0 = still.body('t')
   t0.wakeUp()
   for (let t = 0; t < 1000; t++) still.env.movers.step(0.001, [])
   assert.ok(lean(t0) < 1 && Math.hypot(t0.p[0], t0.p[1]) < 0.001 && t0.asleep, `woken, it leaned ${lean(t0).toFixed(1)} degrees and went ${Math.hypot(t0.p[0], t0.p[1])} m`)
-  for (const [d, blown] of [[0.1, true], [0.4, true], [0.7, false]]) {
+  // on a box it is stacked on (another body under it)
+  const stacked = room([{ kind: 'box', x: 0, y: 0, id: 'box', set: { immovable: false, size: [0.3, 0.3, 0.05] } }, { kind: 'tent', x: 0, y: 0, id: 't' }])
+  stacked.env.movers.stack()
+  const t1 = stacked.body('t')
+  t1.wakeUp(); stacked.body('box').wakeUp()
+  for (let t = 0; t < 1500; t++) stacked.env.movers.step(0.001, [])
+  assert.ok(lean(t1) < 1 && Math.hypot(t1.p[0], t1.p[1]) < 0.002 && t1.asleep, `on a box it leaned ${lean(t1).toFixed(1)} degrees and went ${Math.hypot(t1.p[0], t1.p[1])} m`)
+  for (const [d, blown] of [[0.1, true], [0.3, true], [0.5, false]]) {
     const { env, body } = room([{ kind: 'tent', x: d, y: 0, id: 't' }])
     const { moved } = hoverBy(env, body('t'), 0.1)
     assert.equal(moved > 0.05, blown, `${d * 100} cm off it went ${(moved * 100).toFixed(1)} cm`)
     if (!blown) assert.ok(moved < 0.01, `${d * 100} cm off it went ${(moved * 100).toFixed(1)} cm`)
   }
+})
+
+await test('CodeAIR sliding into a tent card pushes it by its sheets', async () => {
+  for (const z of [0, 0.01]) {
+    const { env, body } = room([{ kind: 'tent', x: 0.1, y: 0, id: 't' }])
+    for (let t = 0; t <= 500; t++) {
+      const x = -0.05 + 0.0003 * Math.min(t, 500)
+      env.movers.step(0.001, [{ kind: 'codeair', x, y: 0, z, heading: 0, vx: t < 500 ? 0.3 : 0, vy: 0, vz: 0, rotors: [0, 0, 0, 0], p: AIR }])
+    }
+    const moved = Math.hypot(body('t').p[0] - 0.1, body('t').p[1])
+    assert.ok(moved > 0.02, `${z * 100} cm up, the card went ${(moved * 100).toFixed(1)} cm`)
+  }
+})
+
+await test('props out of the wash sleep through a flight; one a robot never woke meets a fast box without harm', async () => {
+  const { env, body } = room([{ kind: 'bottle', x: 1.2, y: 0, id: 'b' }, { kind: 'cup', x: 0, y: 1.6, id: 'c' }, { kind: 'tent', x: -2, y: 0, id: 't' }])
+  for (let t = 0; t < 2000; t++) env.movers.step(0.001, hover(0.3))
+  for (const id of ['b', 'c', 't']) assert.ok(body(id).asleep, `${id} awake`)
+  // a box thrown into one that has slept since it was laid, 5.5 mm off:
+  // across that in a tick, it meets it before it has had a substep (laid
+  // first, their contact is worked out from its side)
+  const fast = room([{ kind: 'box', x: 0.3, y: 0, id: 'b' }, { kind: 'box', x: 0, y: 0, id: 'a', set: { immovable: false, size: [0.06, 0.06, 0.06] } }])
+  const a = fast.body('a')
+  a.p[0] += fast.body('b').box.min[0] - a.box.max[0] - 0.0055
+  a.bound(); a.wakeUp(); a.v = [8, 0, 0]
+  const x0 = a.p[0]
+  fast.env.movers.step(0.001, []); fast.env.movers.step(0.001, [])
+  for (const b of [a, fast.body('b')]) assert.ok([...b.p, ...b.v].every(Number.isFinite), `${b.id} at ${b.p}, ${b.v}`)
+  assert.ok(a.p[0] > x0 + 0.004, `the thrown box went from ${x0} to ${a.p[0]} (back where it was laid, ${a.spec.place.x}?)`)
 })
 
 if (failed) {
