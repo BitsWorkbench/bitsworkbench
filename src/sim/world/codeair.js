@@ -77,7 +77,7 @@ export function airSolids(parts = AIR_PARTS) {
   s = parts.map((q) => {
     if (q.box) return boxHull(m(q.box[0][0]), m(q.box[1][0]), m(q.box[0][1]), m(q.box[1][1]), m(q.box[0][2]), m(q.box[1][2]))
     if (q.bar) {
-      const [[x0, y0], [x1, y1]] = q.bar, l = Math.hypot(x1 - x0, y1 - y0)
+      const [[x0, y0], [x1, y1]] = q.bar, l = Math.sqrt((x1 - x0) ** 2 + (y1 - y0) ** 2)
       const ux = (x1 - x0) / l, uy = (y1 - y0) / l, nx = -uy * q.w, ny = ux * q.w
       const plan = [[x0 + nx, y0 + ny], [x1 + nx, y1 + ny], [x1 - nx, y1 - ny], [x0 - nx, y0 - ny]].map(([x, y]) => [m(x), m(y)])
       return extrude(plan, m(q.z[0]), m(q.z[1]), (x, y, z) => [x, y, z])
@@ -361,8 +361,8 @@ export class CodeAIR {
     this.pitch += (pitch - this.pitch) * k
     this.roll += (roll - this.roll) * k
     // settling flat, it tips down onto what holds it rather than hanging
-    // from the edge it landed on
-    if (ground) this.z -= this.clearance()
+    // from the edge it landed on (a drop further than a tip makes, it falls)
+    if (ground) this.z -= Math.min(this.clearance(), 0.005)
     this.bump *= 1 - 30 * dt
     this.spinRotors(dt, onFloor, (this.yawRate - yaw0) / dt, test)
     if (test) this.propAngle += 160 * dt * Math.max(...this.rotors)
@@ -451,38 +451,50 @@ export class CodeAIR {
     for (let pass = 0; pass < 3; pass++) {
       const near = this.nearObstacles()
       if (!near.length) return
-      const mine = this.partsNear(near)
-      let moved = false
+      let mine = this.partsNear(near), moved = false
       for (const b of near) {
         const c = deepest(mine, b.mover ? b.solids ?? [] : [stillSolid(b)])
         if (!c) continue
         moved = true
-        const [nx, ny, nz] = c.n
-        if (!b.thin && nz >= SUPPORT) {
-          this.z += c.depth / nz
-          if (this.vz < -0.3) this.knock(-this.vz, 2, p.floorRestitution)
-          else if (this.vz < 0) this.vz = 0
-          continue
-        }
-        if (!b.thin && nz <= -SUPPORT) {
-          this.z += c.depth / nz
-          if (this.vz > 0) this.knock(this.vz, -2, p.restitution)
-          continue
-        }
-        let h = Math.hypot(nx, ny), ux = nx / h, uy = ny / h, move = c.depth / h
-        if (b.thin) {
-          // out across the tube, as far as the part that touches it reaches into it
-          const { cx: ox, cy: oy, c: oc, s: os } = b.ob
-          const along = (this.x - ox) * oc + (this.y - oy) * os
-          const out = along !== 0 ? Math.sign(along) : -Math.sign(this.vx * oc + this.vy * os) || 1
-          ux = out * oc; uy = out * os
-          move = spanOverlap(c.part, c.other, ux, uy)
-        }
-        this.x += ux * move; this.y += uy * move
-        this.bounce(ux, uy)
+        this.meet(b, c)
+        // where it is now, for the next one
+        mine = this.partsNear(near)
       }
       if (!moved) return
     }
+  }
+
+  // One contact c (deepest): out of obstacle b.
+  meet(b, c) {
+    const p = this.p
+    const [nx, ny, nz] = c.n
+    const up = nz >= SUPPORT, down = nz <= -SUPPORT
+    if (up && !b.thin) {
+      this.z += c.depth / nz
+      if (this.vz < -0.3) this.knock(-this.vz, 2, p.floorRestitution)
+      else if (this.vz < 0) this.vz = 0
+      return
+    }
+    if (down && !b.thin) {
+      this.z += c.depth / nz
+      if (this.vz > 0) this.knock(this.vz, -2, p.restitution)
+      return
+    }
+    let ux, uy, move
+    if (up || down) {
+      // on or under a hoop's tube: back out across it, on the side its middle
+      // is, as far as the part that touches it reaches into it
+      const { cx: ox, cy: oy, c: oc, s: os } = b.ob
+      const along = (this.x - ox) * oc + (this.y - oy) * os
+      const out = along !== 0 ? Math.sign(along) : -Math.sign(this.vx * oc + this.vy * os) || 1
+      ux = out * oc; uy = out * os
+      move = spanOverlap(c.part, c.other, ux, uy)
+    } else {
+      const h = Math.sqrt(nx * nx + ny * ny)
+      ux = nx / h; uy = ny / h; move = c.depth / h
+    }
+    this.x += ux * move; this.y += uy * move
+    this.bounce(ux, uy)
   }
 
   // Off a side whose outward direction across the floor is (nx, ny).
@@ -503,9 +515,7 @@ export class CodeAIR {
   // The room's obstacles, and the props it cannot push, that its parts may
   // reach where it is now: in its band of heights, and within the circle
   // round its parts in plan.
-  nearObstacles() {
-    const [lo, hi] = this.reach()
-    const z0 = this.z + lo, z1 = this.z + hi
+  nearObstacles(z0 = this.z + this.reach()[0], z1 = this.z + this.reach()[1]) {
     const push = CodeAIRPush(this.p), r = airSolids(this.p.parts).planRadius
     const out = []
     for (const o of this.env.obstacles) {
@@ -545,11 +555,13 @@ export class CodeAIR {
   }
 
   // The slope of what it rests on, under the battery cage's four feet:
-  // [roll, pitch] that lay it flat on them (0 on a level floor).
+  // [roll, pitch] that lay it flat on them (0 on a level floor). Its feet on
+  // different things (astride a box's edge, a ramp's foot), level.
   groundTilt() {
     const [fx, fy] = this.p.feet, [s, c] = sincos(this.heading), z = this.z + 0.02
-    const at = (a, l) => this.env.supportAt(this.x + a * c - l * s, this.y + a * s + l * c, z)
-    const fl = at(fx, fy), fr = at(fx, -fy), rr = at(-fx, -fy), rl = at(-fx, fy)
+    const feet = [[fx, fy], [fx, -fy], [-fx, -fy], [-fx, fy]].map(([a, l]) => this.env.surfaceAt(this.x + a * c - l * s, this.y + a * s + l * c, z))
+    if (feet.some((f) => f.o !== feet[0].o)) return [0, 0]
+    const [fl, fr, rr, rl] = feet.map((f) => f.top)
     const lim = 0.6
     return [
       clamp(atan2((fl + rl - fr - rr) / 2, 2 * fy), -lim, lim),
@@ -709,8 +721,9 @@ export class CodeAIR {
   clearance() {
     const [lo, hi] = this.reach()
     let gap = this.z + lo
-    // (one whose top is above all of it is beside it or over it: not under it)
-    const tops = this.nearObstacles().filter((o) => !o.thin && (o.ramp ? o.min[2] : o.max[2]) < this.z + hi + 0.01)
+    // anything below it, up to its top (one whose top is above all of it is
+    // beside it or over it: not under it)
+    const tops = this.nearObstacles(-Infinity, this.z + hi).filter((o) => !o.thin && (o.ramp ? o.min[2] : o.max[2]) < this.z + hi + 0.01)
     if (!tops.length) return gap
     const R = turnOf(this.roll, this.pitch, this.heading)
     for (const v of airSolids(this.p.parts).corners) {

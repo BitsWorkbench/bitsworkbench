@@ -150,6 +150,24 @@ await test('any two solids that overlap touch, their contact pushes them apart, 
   assert.ok(apart > 500 && !phantom, `of ${apart} pairs apart, ${phantom} touched`)
 })
 
+await test('a box set down on a slope, turned any way, then pushed out along its contact, only touches: no contact past its faces', async () => {
+  const wedge = extrude([[-0.3, 0], [0.3, 0], [0.3, 0.1], [-0.3, 0.006]], 0.35, 0.65, (x, z, y) => [x, y, z])
+  let worst = 0
+  for (let k = 0; k < 200; k++) {
+    const [s, c] = [Math.sin(k * 0.0157), Math.cos(k * 0.0157)]
+    const box = placeHull(boxHull(-0.0187, 0.0187, -0.0233, 0.0233, 0, 0.0183), [c, -s, 0, s, c, 0, 0, 0, 1], [0, 0.5, 0.0569 - (k % 7) * 0.0002])
+    const first = []
+    touch(box, wedge, first)
+    if (!first.length) continue
+    const d = first.reduce((m, x) => (x.depth > m.depth ? x : m))
+    const out = placeHull(box, [1, 0, 0, 0, 1, 0, 0, 0, 1], d.n.map((v) => v * d.depth))
+    const again = []
+    touch(out, wedge, again)
+    for (const x of again) worst = Math.max(worst, x.depth)
+  }
+  assert.ok(worst < 1e-6, `a touching box reported a contact ${(worst * 1000).toFixed(3)} mm deep`)
+})
+
 console.log('props that move, against still ones')
 
 await test('a bottle pushed against a ramp\'s side stays out of it', async () => {
@@ -347,6 +365,59 @@ await test('flying under a box it stops at its guards\' tops; over one, it rests
   assert.ok(Math.abs(over.air.z - 0.1) < 0.0005, `its underside at ${over.air.z.toFixed(4)} m on a 0.1 m box`)
 })
 
+await test('set down sliding on a box\'s top it stops as on the floor, and near the top\'s edge it rests level on it', async () => {
+  const stops = [0, 0.1].map((top) => {
+    const { world, air } = airIn(top ? [{ name: 'box', min: [-1, -1, 0], max: [1, 1, top] }] : [], { z: top + 0.03 })
+    air.vx = 0.5
+    world.advance(2e6)
+    return air.x
+  })
+  assert.ok(Math.abs(stops[0] - stops[1]) < 0.001, `slid ${stops[0].toFixed(3)} m on the floor, ${stops[1].toFixed(3)} m on the box`)
+  for (const edge of [0.005, 0.03]) {
+    const box = { name: 'box', min: [-0.5, -0.5, 0], max: [edge, 0.5, 0.1] }
+    const { world, air } = airIn([box], { z: 0.15 })
+    world.advance(2e6)
+    assert.ok(Math.abs(air.z - 0.1) < 0.0005 && Math.abs(air.pitch) < 0.005 && Math.abs(air.roll) < 0.005, `${edge * 1000} mm in from the edge: underside at ${air.z.toFixed(4)} m, pitch ${(air.pitch * 180 / Math.PI).toFixed(1)} degrees`)
+  }
+})
+
+await test('a hoop: it flies through the middle untouched, a guard grazing the tube stops there, and it is never set on the tube', async () => {
+  const hoopAt = (z, heading = 0) => {
+    const r = airIn([], { x: -0.3, y: 0.4, z, heading }, [{ kind: 'hoop', x: 0, y: 0.4 }])
+    const pieces = r.env.obstacles.filter((o) => o.thin)
+    r.zc = pieces.reduce((a, o) => a + (o.min[2] + o.max[2]) / 2, 0) / pieces.length
+    r.side = pieces.reduce((b, o) => (o.max[1] > b.max[1] ? o : b))
+    r.bottom = pieces.reduce((b, o) => (o.min[2] < b.min[2] ? o : b))
+    return r
+  }
+  const through = hoopAt(0)
+  const { air } = through
+  air.z = through.zc - 0.017
+  const x = approach(air, 0.3)
+  assert.ok(x >= 0.3 && Math.abs(air.y - 0.4) < 1e-9, `stopped at (${x.toFixed(3)}, ${air.y.toFixed(3)}) flying through the middle`)
+  // inside the ring, sliding toward its side: stopped by the tube, never thrown along the hoop's axis
+  const graze = hoopAt(0)
+  graze.air.x = 0.002; graze.air.z = graze.zc - 0.017; graze.air.y = graze.side.min[1] - 0.09
+  let jump = 0
+  for (let i = 0; i < 60; i++) { const x0 = graze.air.x; graze.air.y += 0.001; graze.air.collide(); jump = Math.max(jump, Math.abs(graze.air.x - x0)) }
+  // a guard meets the 30 mm tube 59.5 mm out from the middle, beside the brace that joins the two
+  assert.ok(jump < 0.002, `thrown ${(jump * 1000).toFixed(1)} mm along the axis`)
+  assert.ok(Math.abs(graze.side.min[1] - graze.air.y - 0.0595) < 0.001 && airDepth(graze.air, graze.side) < 0.0005, `stopped ${((graze.side.min[1] - graze.air.y) * 1000).toFixed(1)} mm from the tube, ${(airDepth(graze.air, graze.side) * 1000).toFixed(2)} mm into it`)
+  // set down on the bottom of the ring: off it, out across the tube
+  const on = hoopAt(0)
+  on.air.x = 0.005; on.air.y = 0.4; on.air.z = on.bottom.max[2] - 0.002
+  on.air.collide()
+  const clear = on.air.solids().every((s) => overlapDepth(s, stillSolid(on.bottom)) <= 1e-6)
+  assert.ok(clear && on.air.x > 0.005 && Math.abs(on.air.z - (on.bottom.max[2] - 0.002)) < 1e-9, `at (${on.air.x.toFixed(3)}, z ${on.air.z.toFixed(4)}), clear of the tube: ${clear}`)
+})
+
+await test('a heavy box it cannot push stops it at its guard, and stays put', async () => {
+  const { env, air } = airIn([], { x: 0, y: 0, z: 0 }, [{ kind: 'box', x: 0.35, y: 0, id: 'box', set: { immovable: false, size: [0.1, 0.1, 0.1], mass: 1 } }])
+  const x = approach(air, 0.3)
+  assert.ok(Math.abs(0.3 - x - 0.0647) < 0.001, `stopped ${((0.3 - x) * 1000).toFixed(1)} mm from the box`)
+  assert.ok(Math.hypot(env.movers.bodies[0].p[0] - 0.35, env.movers.bodies[0].p[1]) < 1e-6, 'the box moved')
+})
+
 // Dropped from 8 cm onto a ramp rising along +x, turned to heading: how it ends.
 function dropOnRamp(heading) {
   const { env, world, air } = airIn([], { x: 0, y: 0.5, heading }, [{ kind: 'ramp', x: 0, y: 0.5, set: { size: [0.6, 0.3, 0.1] } }])
@@ -375,6 +446,31 @@ await test('dropped onto a ramp it settles flat on its four feet along the slope
     assert.ok(deepest < 0.001, `turned ${deg(heading)}: ${(deepest * 1000).toFixed(2)} mm into the ramp as it landed`)
     assert.ok(Math.hypot(air.x, air.y - 0.5) < 0.005, `turned ${deg(heading)}: it slid to (${air.x.toFixed(3)}, ${air.y.toFixed(3)})`)
   }
+})
+
+// Coming down under power at 20 cm/s from 25 cm up, for 2 s: the flight
+// controller's setpoint stood in for.
+function landUnderPower(air, world) {
+  air.z = 0.25
+  air.cf.setpointNow = () => ({ mode: 'velocity', vx: 0, vy: 0, vz: -0.2, yawRate: 0 })
+  air.cf.motorTest = () => null
+  world.advance(2e6)
+}
+
+await test('landing under power on a ramp it comes to rest flat on its feet; astride a box\'s edge, level on the box', async () => {
+  const slope = Math.atan((0.1 - RAMP_TOE) / 0.6), h = 0.4
+  const onRamp = airIn([], { x: 0, y: 0.5, heading: h }, [{ kind: 'ramp', x: 0, y: 0.5, set: { size: [0.6, 0.3, 0.1] } }])
+  landUnderPower(onRamp.air, onRamp.world)
+  const a = onRamp.air, deg = (v) => (v * 180 / Math.PI).toFixed(2)
+  // turned 23 degrees from straight up the slope: its nose up, its left side down
+  assert.ok(Math.abs(a.pitch + Math.atan(Math.tan(slope) * Math.cos(h))) < 0.005 && Math.abs(a.roll + Math.atan(Math.tan(slope) * Math.sin(h))) < 0.01, `roll ${deg(a.roll)}, pitch ${deg(a.pitch)}`)
+  assert.ok(Math.hypot(a.x, a.y - 0.5) < 0.01, `it slid to (${a.x.toFixed(3)}, ${a.y.toFixed(3)})`)
+  assert.ok(Math.abs(a.clearance()) < 0.0005, `${(a.clearance() * 1000).toFixed(2)} mm off the slope`)
+  const box = { name: 'box', min: [-0.5, 0.45, 0], max: [0.01, 1, 0.1] }
+  const edge = airIn([box], { x: 0, y: 0.5, heading: h })
+  landUnderPower(edge.air, edge.world)
+  assert.ok(Math.abs(edge.air.z - 0.1) < 0.0005 && Math.abs(edge.air.roll) < 0.005 && Math.abs(edge.air.pitch) < 0.005, `its underside at ${edge.air.z.toFixed(4)} m, roll ${deg(edge.air.roll)}, pitch ${deg(edge.air.pitch)}`)
+  assert.ok(airDepth(edge.air, box) < 0.0005, `${(airDepth(edge.air, box) * 1000).toFixed(2)} mm into the box`)
 })
 
 await test('taking off beside a bottle, its guards knock it over where they reach it (9 cm away), and miss it at 10 cm', async () => {
