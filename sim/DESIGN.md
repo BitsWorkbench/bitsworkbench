@@ -442,16 +442,16 @@ twice that within a rotor's radius below as the stream narrows to half their are
 the jet widens (by 0.2 of the drop) and slows to keep its momentum, fastest in its middle
 (an e^-(r/w)^2 profile, √2 its mean). On the floor it turns outward: fastest about a jet's
 width out (an impinging jet's stagnation region), then a wall jet slowing as r^-1.125
-(measured near r^-1.1: Poreh, Tsuei and Cermak 1967, and later confined-impingement
-studies) in a thin layer, half as fast 0.09 r up, fading to nothing 1.5 m out. The air
-pushes on a body's faces, cut and joined into panels about 6 cm across: each facing the air
-by the air's momentum into it, ρ(u·n)² (Newton's impact rule, scaled so a cylinder side-on
-has its drag coefficient), with the layer along the floor averaged over each panel's height;
-a ball by its drag; a tent card's inside, which its sheets shelter, not at all. So a jet on part of a body turns it, and a jet on a slope (a bottle's
-shoulder) pushes it aside. Out of every CodeAIR's reach, or where the air on it is slower
-than 5 cm/s, a body has the still air's drag as before. A prop asleep wakes when the air
-could push it with a fifth of what slides it (looked for every 8 ticks), so props far off
-sleep through a flight.
+(measured near r^-1.1: Poreh, Tsuei and Cermak 1967, and later confined-impingement studies)
+in a thin layer, half as fast 0.09 r up, fading to nothing 1.5 m out. The air pushes on a
+body's faces, cut and joined into panels about 6 cm across: each facing the air by the air's
+momentum into it, ρ(u·n)² (Newton's impact rule, scaled so a cylinder side-on has its drag
+coefficient), with the layer along the floor averaged over each panel's height; a ball by
+its drag; a tent card's inside, which its sheets shelter, not at all. So a jet on part of a
+body turns it, and a jet on a slope (a bottle's shoulder) pushes it aside. Out of every
+CodeAIR's reach, or where the air on it is slower than 5 cm/s, a body has the still air's
+drag as before. A prop asleep wakes when the air could push it with a fifth of what slides
+it (looked for every 8 ticks), so props far off sleep through a flight.
 
 What it does, honestly: balloons scatter, a tent card (1.9 g) is blown along the floor from
 30 cm away (not from 50), and a paper cup lying on its side rolls away. Standing things stay: the layer
@@ -466,7 +466,7 @@ to slide it. Both go over when a guard strikes them (`tests/sim-colliders.mjs`).
 props go back where they were placed when the world starts again. A general engine was
 measured and set aside (Rapier adds 1.2 to 1.7 MB gzip and its own tuning); these few
 bodies cost about 10 microseconds a tick, and a few tens while they touch, and about
-another 20 to 40 while a CodeAIR's air blows on one.
+another 30 to 70 while a CodeAIR's air blows on one.
 
 **The paper cup and the tent card** are real ones. The cup is an 8 oz paper hot cup (a
 Solo 378W): 3 1/8 in across its rim, 2 in across its base, 3 3/4 in high, 8 g (a case of
