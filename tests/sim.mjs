@@ -1272,8 +1272,9 @@ await test('a CodeBot pushes a light box, and a heavy or immovable one stops it'
   assert.ok(fixed.bot.blocked && fixed.box === undefined, 'an immovable box is no mover')
 })
 
-await test('CodeAIR\'s downdraft pushes on what is under it, scatters balloons and tips a bottle close by', async () => {
-  // a 22 cm bottle, CodeAIR 20 cm up beside its shoulder and 8 cm to its side
+await test('CodeAIR\'s downdraft pushes on what is under it and scatters balloons; a bottle beside it, clear of its guards, stands', async () => {
+  // a 22 cm bottle, CodeAIR 20 cm up beside its cap and 8 cm to its side:
+  // its guards clear the cap, and an empty bottle is too heavy for the air
   const { env } = moverRoom([{ tile: 'bottle', x: 0.08, y: 0 }, { tile: 'balloon', x: -0.3, y: 0 }, { tile: 'balloon', x: 0, y: 0.35 }])
   const fan = [{ x: 0, y: 0, z: 0.3, v0: 4.95, floor: 0 }]
   const below = airAt(fan, 0.05, 0, 0.1, env), far = airAt(fan, 2, 0, 0.1, env)
@@ -1284,16 +1285,11 @@ await test('CodeAIR\'s downdraft pushes on what is under it, scatters balloons a
   for (let t = 0; t < 3000; t++) env.movers.step(0.001, [air])
   const after = env.movers.snapshot()
   const up = (m) => 1 - 2 * (m.q[0] ** 2 + m.q[1] ** 2)
-  assert.ok(up(after[0]) < 0.5, `the bottle stands at ${up(after[0])}`)
+  assert.ok(up(after[0]) > 0.99, `the bottle leans to ${up(after[0])}`)
   for (const i of [1, 2]) {
     const r0 = Math.hypot(before[i].x, before[i].y), r1 = Math.hypot(after[i].x, after[i].y)
     assert.ok(r1 > r0 + 0.1, `balloon ${i} from ${r0} m to ${r1} m`)
   }
-  // high above, a bottle stays standing
-  const high = moverRoom([{ tile: 'bottle', x: 0.08, y: 0 }])
-  const above = hovering(0, 0, 0.8)
-  for (let t = 0; t < 3000; t++) high.env.movers.step(0.001, [above])
-  assert.ok(up(high.env.movers.snapshot()[0]) > 0.99, 'tipped from 80 cm up')
 })
 
 await test('a big, light prop stays sound: under CodeAIR, against a CodeBot, overlapping one at the start', async () => {

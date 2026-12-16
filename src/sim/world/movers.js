@@ -20,6 +20,7 @@
 // its z up; `q` turns that frame into the room's.
 import { sincos, atan2 } from './fmath.js'
 import { touch, touchPlane, placeHull, boundOf, cylinderHull, turnedHull, boxHull, extrude } from './convex.js'
+import { airSolids, airSolidsAt, reach } from './codeair.js'
 
 const AIR_DENSITY = 1.2                 // kg/m^3
 // The floor's and the obstacles' own friction and restitution, as BotSim's
@@ -437,6 +438,7 @@ class Body {
   updateObstacle() {
     const o = this.obstacle, sh = this.shape
     delete o.c; delete o.r; delete o.ob; delete o.ramp
+    o.solids = this.solids              // what a robot that cannot push it meets
     o.min = [...this.box.min]; o.max = [...this.box.max]
     const up = this.R[8]                // its z's share of the room's
     if (sh.round) {
@@ -515,8 +517,8 @@ export function stillSolid(o) {
 
 // A robot as a pusher: its solids as it is now, the box round them, and the
 // most it can push (N): a prop whose `resist` is more stops it instead. A
-// CodeBot is its own parts (world/codebot.js `solids`); a CodeAIR an
-// upright cylinder round its guards.
+// CodeBot is its own parts (world/codebot.js `solids`), a CodeAIR its own
+// (world/codeair.js AIR_PARTS), each leaning as it does.
 function pusherOf(d) {
   if (d.kind === 'codebot') {
     const solids = d.solids()
@@ -528,17 +530,22 @@ function pusherOf(d) {
     })
   }
   if (d.kind === 'codeair') {
-    const p = d.p
-    const v = [d.vx, d.vy, d.vz]
-    const key = `${p.radius} ${p.height}`
-    if (AIRFRAMES.get(key) === undefined) AIRFRAMES.set(key, cylinderHull(0, 0, p.radius, 0, p.height))
-    return withBounds({ solids: [placeHull(AIRFRAMES.get(key), IDENTITY, [d.x, d.y, d.z])], push: CodeAIRPush(p), velocityAt: () => v })
+    // the box round it from the circle round its parts, and its parts only
+    // when a prop comes inside that
+    const r = airSolids(d.p.parts).planRadius, [lo, hi] = reach(d.p.parts, d.roll ?? 0, d.pitch ?? 0)
+    const vx = d.vx, vy = d.vy, vz = d.vz, om = d.yawRate ?? 0
+    let solids = null
+    const pusher = {
+      push: CodeAIRPush(d.p),
+      box: { min: [d.x - r, d.y - r, d.z + lo], max: [d.x + r, d.y + r, d.z + hi] },
+      velocityAt: (P) => [vx - om * (P[1] - d.y), vy + om * (P[0] - d.x), vz],
+    }
+    Object.defineProperty(pusher, 'solids', { get: () => (solids ??= airSolidsAt(d)) })
+    Object.defineProperty(pusher, 'bounds', { get: () => pusher.solids.map((s) => s.box) })
+    return pusher
   }
   return null
 }
-
-const AIRFRAMES = new Map()
-const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1]
 
 function withBounds(p) {
   p.bounds = p.solids.map(boundOf)

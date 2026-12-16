@@ -266,9 +266,11 @@ function hullHull(a, b, out) {
   if (e?.axis && e.s > face + 0.0002 && Math.abs(dot(e.axis, fn)) < 0.98) return edgeContact(a, b, e, out)
   const k = onB ? faceContact(b, fb.f, a, out, 1) : faceContact(a, fa.f, b, out, -1)
   if (k) return
-  // overlapping, but no corner inside the face (a sliver): across the edges
+  // overlapping, but no corner inside the face (a sliver): across the edges,
+  // never deeper than the face finds them (merely touching, not at all)
+  if (face > -1e-9) return
   e ??= edgeQuery(a, b)
-  if (e.s <= 0 && e.axis) edgeContact(a, b, e, out)
+  if (e.s <= 0 && e.axis) edgeContact(a, b, { ...e, s: Math.max(e.s, face) }, out)
 }
 
 // The face of a that b reaches least far past: { s (its separation, < 0

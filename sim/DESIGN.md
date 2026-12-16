@@ -200,13 +200,20 @@ level and hold height; after 2 s: motors off, and it falls), and streams log val
 computed from the room. The device's own `flight`, `flightdb`, `cflib` and `recorder` run
 unchanged over it. Under that, the airframe (`world/codeair.js`): setpoint velocities,
 height and yaw rate reached through first-order lags; seeded Ornstein-Uhlenbeck drift,
-doubled near the floor; against the floor and the tops and undersides of the room's boxes,
-the drone's shape as it leans (`AIR.shape`: boxes for the battery cage, battery, frame and
-guard struts, upright cylinders for the motors, their clips and the four round prop guards,
-fitted to the model so that none of it is ever drawn below the floor; `tests/codeair-floor.mjs`
-checks every vertex), and against the boxes' sides a puck, bouncing with restitution and a
-random sideways kick; free fall with the motors off, and on landing tipped it pivots down on
-the edge it met until it lies flat. Blocking calls
+doubled near the floor; against the floor, the room and the props, the drone's own parts as
+it leans (`AIR_PARTS`, measured on its model: the battery cage, whose four feet it stands
+on, the battery and its leads, the board and its two arms, the motors with their domes and
+clips, the four round prop guards with the rotors inside them, the struts under each guard
+and the braces where the guards join), each a convex solid (`world/convex.js`) fitted so
+that none of the drawn drone is ever outside them (`tests/codeair-floor.mjs` checks every
+vertex) nor more than 3 mm inside. Each obstacle is met as its own solid: a contact facing
+up holds it up (a box's top, a ramp's slope), one facing down holds it under, and one from
+the side pushes it out sideways, bouncing with restitution and a random sideways kick. So
+a guard stops it at a wall 64.7 mm out square on and 78.2 mm out on the diagonal, and a
+thin post comes in between the front guards to their brace. Free fall with the motors off;
+resting on the floor, a box or a ramp, it settles flat on the cage's four feet along the
+slope under them. The parts carry no mass of their own: the flight's mass and its lags are
+unchanged. Blocking calls
 (`fly.forward(0.5)`) poll setpoints on simulated time, as on the drone.
 
 **CodeAIR in a hand, and the ranger card.** FLY's early lessons have a student hold the
@@ -410,7 +417,8 @@ until something touches it. A CodeBot is its parts as solids moving with it (Bot
 was a board, a battery pack, two motors and two wheels; these are the CB3 model's: the board,
 what stands on it, its nose, the battery holder with its rounded skid, the gearboxes and the
 tyres, `CB3_PARTS`), pitched as it rests or tumbles; its board's front edge, 4 mm off the floor,
-goes under a ball and lifts it. A CodeAIR is an upright cylinder round its guards. Each robot
+goes under a ball and lifts it. A CodeAIR is its parts (`AIR_PARTS`), leaning as it does,
+so a prop meets its guards and the notches between them as drawn. Each robot
 has the most it can push (a CodeBot its tyres' grip on its weight, a CodeAIR
 the most it leans into a push): a prop whose resistance (its weight times its friction on the floor, or
 its rolling resistance) is less is pushed, its surface against the robot's side and the robot's side against its
@@ -425,9 +433,8 @@ ball presses it a few millimeters. CodeAIR's
 downdraft is a field, never a fluid simulation: a jet straight down from its rotors,
 widening and slowing with the drop, and on the floor under it a wall jet flowing outward,
 thinning with distance and fading to nothing 1.5 m out; each body feels the air's velocity
-at its middle as drag. Balloons scatter from under it; a bottle tips when CodeAIR flies at or a few centimeters
-over its top, 10 to 15 cm to its side, while straight overhead, or from 30 cm up, the air
-holds it down, and taking off from the floor within about 20 cm of it blows it over. Moved
+at its middle as drag. Balloons scatter from under it; the empty bottle is too heavy for
+it to tip, from any height or side, and goes over only when a guard strikes it. Moved
 props go back where they were placed when the world starts again. A general engine was
 measured and set aside (Rapier adds 1.2 to 1.7 MB gzip and its own tuning); these few
 bodies cost about 10 microseconds a tick, and a few tens while they touch.
@@ -442,8 +449,8 @@ shoulder and cap being the thickest plastic; BotSim's `COG` marker is at 10.0 cm
 shell's inertia. BotSim's bottle toppled so easily mostly because BotSim's world ran at a
 tenth of real gravity (9.8 units a second squared, with a unit of 10 cm); under real gravity,
 a CodeBot driving into it at 60% power or more knocks it over, a slower one pushes it along,
-and a CodeAIR taking off or hovering within about 10 cm of it blows it over
-(`tests/sim-colliders.mjs`). Its friction stays a plastic bottle's on the floor: less lets a
+and a CodeAIR knocks it over where a guard strikes it (taking off 9 cm from it, centre to
+centre), while its downdraft alone leaves it standing (`tests/sim-colliders.mjs`). Its friction stays a plastic bottle's on the floor: less lets a
 push slide it rather than tip it.
 
 ## 3. Sensors, from their physical counterparts
