@@ -458,6 +458,8 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       await snap(w.id)
       const s = w.step
       if (s.ask) {
+        // Answered already, the question still showing while its cheer does: the guide moves on by itself.
+        if (w.good) continue
         const right = s.answers.findIndex((a) => a.correct)
         await tap(`.journey-answers [data-value="${right}"]`)
       } else if (s.do) {
