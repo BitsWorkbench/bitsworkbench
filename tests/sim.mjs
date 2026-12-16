@@ -1308,17 +1308,18 @@ await test('a big, light prop stays sound: under CodeAIR, against a CodeBot, ove
   assert.ok(ok(over.env), JSON.stringify(over.env.movers.snapshot()))
 })
 
-await test('a ball pinned against a wall stops a CodeBot, and stays on its side of the wall', async () => {
+await test('a ball pushed into a wall rides up on CodeBot\'s low nose, and stays on its side of the wall', async () => {
   const env = new Environment({ id: 'props', floor: null, obstacles: [{ name: 'wall', min: [-1, 0.6, 0], max: [1, 0.7, 0.3] }], spawns: [{ x: 0, y: 0, heading: Math.PI / 2 }] })
   layProps(env, [newProp('ball', 0, 0.4, 0, 'b')], { models: MODELS })
   const world = new World(env)
   const bot = world.add(createDevice('codebot', env, world.rng.fork(), env.spawns[0]))
   bot.enable(true); bot.setPower(0, 60); bot.setPower(1, 60)
   world.advance(4e6)
-  const ball = world.snapshot().movers[0]
-  const front = bot.y + CB3.bodyCenter + CB3.bodyRadius
-  assert.ok(bot.blocked && front < 0.6 - 0.05, `body front at ${front}, blocked ${bot.blocked}`)
-  assert.ok(ball.y < 0.6 && Math.abs(ball.x) < 0.3, `ball at ${ball.x}, ${ball.y}`)
+  // the board's front edge is 4 mm off the floor, under the ball's middle:
+  // pressed to the wall, the ball goes up onto it, and the robot stops at the wall
+  const [x, y, z] = env.movers.bodies[0].p
+  assert.ok(bot.blocked && bot.y < 0.6, `robot at ${bot.y}, blocked ${bot.blocked}`)
+  assert.ok(y < 0.6 - 0.03 && z > 0.04 && Math.abs(x) < 0.05, `ball's middle at ${x}, ${y}, ${z}`)
 })
 
 await test('a ball put on a box rests on its top; props laid overlapping come apart gently', async () => {

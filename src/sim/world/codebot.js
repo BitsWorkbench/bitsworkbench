@@ -10,6 +10,7 @@ import { Environment } from './environment.js'
 import { Hits } from './hits.js'
 import { Tumble } from './tumble.js'
 import { CodeBotPush } from './movers.js'
+import { extrude, placeHull, cornersFor } from './convex.js'
 
 // Where things are on the CB3, from its 3D model (BotBody.glb, WheelAssy.glb),
 // in mm in the model's frame: z forward, y up, the origin on the board's top
@@ -45,6 +46,72 @@ export function cb3Rest([z, y], body = CB3_BODY, pitch = CB3_PITCH) {
   return [(dz * c + dy * s) / 1000, (body.tyreRadius - dz * s + dy * c) / 1000]
 }
 
+// The CB3's solid parts, from its 3D model, as BotSim's CodeBot was built
+// (its board, battery pack, motors and wheels as boxes and cylinders), here
+// at the CB3 model's own sizes: each a convex outline in the side view (z, y
+// in mm, CB3_BODY's frame) pulled out across x (mm, symmetric).
+export const CB3_PARTS = [
+  // the board, 127 mm long and 81.6 mm wide
+  { side: box2(-63, 63.9, -1.8, 0), x: [-40.8, 40.8] },
+  // what stands on it: the CPU module, the speaker, connectors
+  { side: box2(-50, 44.7, 0, 5), x: [-40.8, 40.8] },
+  // the front sensor board, standing up at the nose, with the proximity sensors
+  { side: box2(44.7, 60, -4.3, 7.9), x: [-42.9, 42.9] },
+  // the battery holder, its front bottom edge rounded (the skid)
+  { side: rounded(-18.4, 45.1, -15.65, -1.7, CB3_BODY.skidRadius), x: [-29.1, 29.1] },
+  // the two gearboxes and their motors, behind the axle
+  { side: box2(-85.6, -18.9, -23.6, -1.8), x: [-39.7, 39.7] },
+  // the tyres: 65 mm wheels, 25 mm wide, on the axle 111 mm apart
+  { side: 'tyre', x: [43, 68] },
+  { side: 'tyre', x: [-68, -43] },
+]
+
+function box2(z0, z1, y0, y1) { return [[z0, y0], [z1, y0], [z1, y1], [z0, y1]] }
+// A box with its front bottom edge rounded to radius r.
+function rounded(z0, z1, y0, y1, r) {
+  const arc = [-60, -30].map((deg) => { const [sa, ca] = sincos((deg * Math.PI) / 180); return [z1 - r + r * ca, y0 + r + r * sa] })
+  return [[z0, y0], [z1 - r, y0], ...arc, [z1, y0 + r], [z1, y1], [z0, y1]]
+}
+
+// The parts as solids (world/convex.js) in the robot's resting frame:
+// [ahead of the axle, to its left, up from the floor], metres. Made on first use.
+let RESTING = null
+function restingParts() {
+  if (RESTING) return RESTING
+  const n = cornersFor(CB3_BODY.tyreRadius / 1000)
+  const tyre = Array.from({ length: n }, (_, i) => {
+    const [sa, ca] = sincos((2 * Math.PI * i) / n)
+    return [CB3_BODY.axle[0] + CB3_BODY.tyreRadius * ca, CB3_BODY.axle[1] + CB3_BODY.tyreRadius * sa]
+  })
+  RESTING = CB3_PARTS.map(({ side, x }) => extrude(side === 'tyre' ? tyre : side, x[0], x[1], (z, y, xx) => {
+    const [ahead, up] = cb3Rest([z, y])
+    return [ahead, xx / 1000, up]
+  }))
+  return RESTING
+}
+
+// The parts seen from above, at rest: each the rectangle round it, and the
+// heights it stands between (Environment.pushOutParts), for the room's
+// obstacles and the props it cannot push.
+let PLAN = null
+export function cb3Plan() {
+  if (PLAN) return PLAN
+  PLAN = restingParts().map((h) => {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]
+    for (const v of h.v) for (let i = 0; i < 3; i++) { if (v[i] < lo[i]) lo[i] = v[i]; if (v[i] > hi[i]) hi[i] = v[i] }
+    return { a: [lo[0], hi[0]], l: [lo[1], hi[1]], u: [lo[2], hi[2]] }
+  })
+  return PLAN
+}
+
+// The parts where a robot is: on the floor at (x, y, z) under its axle,
+// heading as it does, its nose up by `pitch` from resting.
+export function cb3Solids(x, y, z, heading, pitch = 0) {
+  const [s, c] = sincos(heading), [sp, cp] = sincos(pitch)
+  const R = [c * cp, -s, -c * sp, s * cp, c, -s * sp, sp, 0, cp]
+  return restingParts().map((h) => placeHull(h, R, [x, y, z]))
+}
+
 // The line sensors look along the board's down direction, tilted back by the
 // pitch, so each sees the floor a little behind the point under it.
 const LINE_HEIGHT = 0.0055     // the sensors' faces above the floor: measured on a CB3
@@ -64,11 +131,12 @@ const PROX_REFLECTANCE = 0.6
 export const CB3 = {
   wheelRadius: 0.0325,        // 65 mm wheels
   track: 0.111,               // wheel centre to wheel centre
-  // Collision circle: in plan, from the board's front edge (96 mm ahead of the
-  // axle) to the motors' ends (49 mm behind it), and the tyres' outer faces.
+  // In plan it reaches from the board's front edge (96 mm ahead of the axle)
+  // to the motors' ends (50 mm behind it), and out to the tyres' outer faces:
+  // the circle round that. It meets things by its parts (CB3_PARTS).
   bodyRadius: 0.073,
-  bodyCenter: 0.0235,         // its centre, ahead of the axle
-  height: 0.05,               // the band in which it meets obstacles
+  bodyCenter: 0.0235,         // that circle's centre, ahead of the axle: the floor it stands on is read here
+  height: 0.067,              // its top, the tyres': what reaches lower than this may meet it
   step: 0.01,                 // a ledge this low it drives over; higher, it drives off
 
   // Battery: four AA cells in series. (assumed: fresh alkaline)
@@ -283,8 +351,8 @@ export class CodeBot {
     // Still against it? (It may have turned away.) A couple of millimetres on
     // toward it would meet it.
     if (this.wall) {
-      const [s, c] = sincos(this.heading), ahead = p.bodyCenter + this.wall * 0.002
-      if (!Environment.pushOut(this.x + ahead * c, this.y + ahead * s, p.bodyRadius, this.boxes).hit) this.wall = 0
+      const [s, c] = sincos(this.heading)
+      if (!this.collide(this.x + this.wall * 0.002 * c, this.y + this.wall * 0.002 * s, this.heading).hit) this.wall = 0
     }
 
     // Friction, as impulses that can stop a motion but never reverse it (so a
@@ -354,14 +422,14 @@ export class CodeBot {
     let x = this.x + v * c1 * dt
     let y = this.y + v * s1 * dt
     const [s2, c2] = sincos(heading)
-    const bx = x + p.bodyCenter * c2, by = y + p.bodyCenter * s2
-    const out = Environment.pushOut(bx, by, p.bodyRadius, this.boxes)
+    const out = this.collide(x, y, heading)
     // running into something (not pressing on against it) thumps
     if (out.hit && !this.blocked && Math.abs(v0) > 0.05) this.hits.add('thump', Math.abs(v0))
     this.blocked = out.hit || pressing
     if (out.hit) {
-      x = out.x - p.bodyCenter * c2
-      y = out.y - p.bodyCenter * s2
+      const nx = out.x - x, ny = out.y - y
+      x = out.x
+      y = out.y
       // What really happened: the body moved only so far, and a wheel still
       // gripping the floor turned only as far as it did (a spinning one spins on).
       // Stopped, never thrown back: out of something it was found deep in
@@ -374,7 +442,7 @@ export class CodeBot {
       if (!this.slipping[1]) wheel[1] = (v + half) / r
       // Met more or less head on (within 45 degrees), ahead or behind, it
       // presses against it; at a glance it slides along it, as pushed out.
-      const nx = out.x - bx, ny = out.y - by, n = Math.hypot(nx, ny)
+      const n = Math.hypot(nx, ny)
       const ahead = n > 1e-12 ? (nx * c2 + ny * s2) / n : 0
       this.wall = ahead < -Math.SQRT1_2 ? 1 : ahead > Math.SQRT1_2 ? -1 : 0
     } else if (!pressing) this.wall = 0
@@ -457,7 +525,7 @@ export class CodeBot {
       for (let d = 0; d <= 2 * p.bodyRadius; d += 0.005) {
         for (const dir of [1, -1]) {
           const lx = this.x + dir * d * c, ly = this.y + dir * d * s
-          if (!Environment.pushOut(lx + p.bodyCenter * c, ly + p.bodyCenter * s, p.bodyRadius, this.boxes).hit) {
+          if (!this.collide(lx, ly, this.heading).hit) {
             this.x = lx; this.y = ly
             return
           }
@@ -568,6 +636,17 @@ export class CodeBot {
     const w = this.pressedLatch[n]
     this.pressedLatch[n] = false
     return w
+  }
+
+  // Its parts, at (x, y) turned to heading, pushed out of what it bumps into:
+  // { x, y, hit }.
+  collide(x, y, heading) {
+    return Environment.pushOutParts(x, y, heading, this.z, cb3Plan(), this.boxes, { step: this.p.step, centre: [this.p.bodyCenter, 0] })
+  }
+
+  // Its parts as solids where it is now (world/movers.js pushes props with them).
+  solids() {
+    return cb3Solids(this.x, this.y, this.z, this.heading, this.tumble ? this.tumble.angle : this.slope())
   }
 
   // Nose up (radians) on a ramp: the slope under it along its heading; 0 on level floor.

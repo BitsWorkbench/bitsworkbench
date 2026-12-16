@@ -82,8 +82,20 @@ export function layProps(env, props = [], assets = {}) {
     placed.push(q)
   }
   if (moving.length) {
-    // each on whatever still prop it was put on (a ball on a box), never inside it
-    for (const s of moving) s.place.z = Math.max(s.place.z, topUnder(obstacles, s.place.x, s.place.y))
+    // each on whatever still prop it was put on (a ball on a box), never
+    // inside it: on a ramp, its base along the slope (`tilt`, the slope's
+    // normal); else over the highest of it under its base
+    for (const s of moving) {
+      const { x, y } = s.place
+      const ramp = rampUnder(obstacles, x, y)
+      if (ramp && ramp.top >= s.place.z) {
+        s.place.z = ramp.top
+        s.place.tilt = ramp.n
+        continue
+      }
+      const r = baseReach(s)
+      for (const [dx, dy] of [[0, 0], ...AROUND]) s.place.z = Math.max(s.place.z, topUnder(obstacles, x + r * dx, y + r * dy))
+    }
     env.movers = new Movers(env, moving, [...env.roomObstacles, ...obstacles])
     env.movers.stack()
     // laid again with the world running: what was not changed stays where it got to
@@ -92,6 +104,32 @@ export function layProps(env, props = [], assets = {}) {
   } else env.setProps(obstacles)
   env.cards = cards
   return { props: placed, starts }
+}
+
+// Eight ways round, and how far a moving prop's base reaches from its middle.
+const AROUND = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)])
+function baseReach(s) {
+  let r = 0
+  for (const part of s.shape.parts) {
+    if (!part.v) { r = Math.max(r, Math.hypot(part.c[0], part.c[1]) + part.r * 0.5); continue }
+    const low = Math.min(...part.v.map((v) => v[2]))
+    for (const v of part.v) if (v[2] < low + 0.001) r = Math.max(r, Math.hypot(v[0], v[1]))
+  }
+  return r
+}
+
+// The ramp whose slope is the highest top over (x, y): { top, n (its
+// slope's normal) }, or null when that is not a ramp.
+function rampUnder(obstacles, x, y) {
+  let top = -Infinity, best = null
+  for (const o of obstacles) {
+    if (o.thin || !Environment.contains(o, x, y)) continue
+    const t = Environment.top(o, x, y)
+    if (t > top) { top = t; best = o }
+  }
+  if (!best?.ramp) return null
+  const rise = (best.max[2] - best.min[2]) / (2 * best.ob.hx), l = Math.sqrt(1 + rise * rise)
+  return { top, n: [(-rise * best.ob.c) / l, (-rise * best.ob.s) / l, 1 / l] }
 }
 
 // The highest top of the obstacles over (x, y) (-Infinity: none).
@@ -112,19 +150,23 @@ function topUnder(obstacles, x, y) {
 const LAY = {
   box: (q, { add }) => add(turnedBox(q, q.size[0] / 2, q.size[1] / 2, q.z, q.z + q.size[2])),
   wall: (q, { add }) => add(turnedBox(q, q.size[0] / 2, WALL_D / 2, q.z, q.z + q.size[2])),
-  ramp: (q, { add }) => add({ ...turnedBox(q, q.size[0] / 2, q.size[1] / 2, q.z + RAMP_TOE, q.z + Math.max(q.size[2], RAMP_TOE)), ramp: true }),
+  // a ramp's obstacle starts at its toe (below that it is floor to a robot);
+  // the props that move meet it from the floor under it, `base`
+  ramp: (q, { add }) => add({ ...turnedBox(q, q.size[0] / 2, q.size[1] / 2, q.z + RAMP_TOE, q.z + Math.max(q.size[2], RAMP_TOE)), ramp: true, base: q.z }),
   cylinder: (q, { add }) => add(cylinder(q.wx, q.wy, q.size[0] / 2, q.z, q.z + q.size[2])),
   pole: (q, { add }) => {
     add(cylinder(q.wx, q.wy, FOOT.r, q.z, q.z + FOOT.h))
     add(cylinder(q.wx, q.wy, POLE_D / 2, q.z, q.z + q.size[2]))
   },
   sphere: (q, { add }) => {
-    // stacked slices, each as wide as the ball at its widest within it
+    // stacked slices, each as wide as the ball at its widest within it; the
+    // props that move meet the ball itself (`ball`, world/movers.js)
     const r = q.size[0] / 2
+    const ball = { c: [q.wx, q.wy, q.z + r], r }
     for (let i = 0; i < SLICES; i++) {
       const a = -r + (2 * r * i) / SLICES, b = a + (2 * r) / SLICES
       const widest = a < 0 && b > 0 ? r : Math.sqrt(Math.max(0, r * r - Math.min(a * a, b * b)))
-      add(cylinder(q.wx, q.wy, Math.max(0.002, widest), q.z + r + a, q.z + r + b))
+      add({ ...cylinder(q.wx, q.wy, Math.max(0.002, widest), q.z + r + a, q.z + r + b), ball })
     }
   },
   hoop: (q, { add }) => {

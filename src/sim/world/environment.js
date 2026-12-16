@@ -13,6 +13,7 @@
 // back (local -x) to its top at its front (local +x). Their `min` and `max`
 // are the axis-aligned box round them, for the height bands.
 import { Floor } from './floor.js'
+import { sincos } from './fmath.js'
 
 export class Environment {
   // world: the parsed world.json; floorMap: the decoded floor image (or null).
@@ -191,6 +192,43 @@ export class Environment {
     return { x, y, hit }
   }
 
+  /**
+   * Push a robot made of parts out of the given obstacles, seen from above.
+   * Its pose: (x, y) on the floor at height z, turned to `heading`; each
+   * part a rectangle in its own frame ({ a: [back, front], l: [right,
+   * left], u: [bottom, top] }: ahead, to the left, up, in metres), meeting
+   * only what reaches into its own heights above a climbable `step`. A ramp
+   * is floor while `centre` (a point of the robot's frame, [ahead, left]) is
+   * over it or comes to it from its low end. Returns the corrected (x, y)
+   * and whether it touched anything.
+   */
+  static pushOutParts(x, y, heading, z, parts, boxes, { step = 0, centre = [0, 0] } = {}) {
+    const [s, c] = sincos(heading)
+    let hit = false
+    for (let pass = 0; pass < 3; pass++) {
+      let moved = false
+      for (const b of boxes) {
+        let ramp = null
+        if (b.ramp) {
+          const mx = x + centre[0] * c - centre[1] * s, my = y + centre[0] * s + centre[1] * c
+          const [nx, ny] = Environment.nearest(b, mx, my)
+          const d2 = (nx - mx) ** 2 + (ny - my) ** 2
+          if (d2 < 1e-12 || Environment.top(b, nx, ny) <= (b.above ?? -Infinity) + 1e-6) continue
+          ramp = b
+        }
+        for (const q of parts) {
+          if (!(b.min[2] < z + q.u[1] && (ramp || b.max[2] > z + Math.max(q.u[0], step)))) continue
+          const push = partOut(x, y, s, c, q, b)
+          if (!push) continue
+          x += push[0]; y += push[1]
+          hit = moved = true
+        }
+      }
+      if (!moved) break
+    }
+    return { x, y, hit }
+  }
+
   // Distance along a ray in the floor plane (unit direction) to the first
   // obstacle, or Infinity. With `out`, out.o is that obstacle.
   static rayCast(ox, oy, dx, dy, boxes, maxDist, out = null) {
@@ -232,6 +270,47 @@ function rayOne(b, ox, oy, dx, dy, best) {
     return -along - Math.sqrt(disc)
   }
   return slab(ox, oy, dx, dy, b.min[0], b.min[1], b.max[0], b.max[1], best)
+}
+
+// How far to move a robot (pose x, y, heading's sine s and cosine c) for
+// its part q to clear obstacle b, seen from above: [dx, dy], or null if they
+// do not meet. A box (turned or not) by the axis of least overlap among the
+// two rectangles' sides; a cylinder from the part's nearest point.
+function partOut(x, y, s, c, q, b) {
+  const ac = (q.a[0] + q.a[1]) / 2, lc = (q.l[0] + q.l[1]) / 2
+  const ha = (q.a[1] - q.a[0]) / 2, hl = (q.l[1] - q.l[0]) / 2
+  const px = x + ac * c - lc * s, py = y + ac * s + lc * c
+  if (b.r) {
+    const dx = b.c[0] - px, dy = b.c[1] - py
+    const lx = dx * c + dy * s, ly = -dx * s + dy * c
+    const qx = lx < -ha ? -ha : lx > ha ? ha : lx, qy = ly < -hl ? -hl : ly > hl ? hl : ly
+    const ex = lx - qx, ey = ly - qy, d2 = ex * ex + ey * ey
+    if (d2 >= b.r * b.r) return null
+    let mx, my
+    if (d2 > 1e-12) {
+      const d = Math.sqrt(d2), k = (b.r - d) / d
+      mx = -ex * k; my = -ey * k
+    } else {
+      // its centre inside the part: out the shortest way
+      const exits = [[ha + b.r - lx, -1, 0], [lx + ha + b.r, 1, 0], [hl + b.r - ly, 0, -1], [ly + hl + b.r, 0, 1]]
+      let e = exits[0]
+      for (const f of exits) if (f[0] < e[0]) e = f
+      mx = e[1] * e[0]; my = e[2] * e[0]
+    }
+    return [mx * c - my * s, mx * s + my * c]
+  }
+  const o = b.ob ?? { cx: (b.min[0] + b.max[0]) / 2, cy: (b.min[1] + b.max[1]) / 2, hx: (b.max[0] - b.min[0]) / 2, hy: (b.max[1] - b.min[1]) / 2, c: 1, s: 0 }
+  const D = [o.cx - px, o.cy - py]
+  let best = null
+  for (const n of [[c, s], [-s, c], [o.c, o.s], [-o.s, o.c]]) {
+    const rp = ha * Math.abs(c * n[0] + s * n[1]) + hl * Math.abs(-s * n[0] + c * n[1])
+    const ro = o.hx * Math.abs(o.c * n[0] + o.s * n[1]) + o.hy * Math.abs(-o.s * n[0] + o.c * n[1])
+    const dn = D[0] * n[0] + D[1] * n[1]
+    const over = rp + ro - Math.abs(dn)
+    if (over <= 0) return null
+    if (!best || over < best.over) best = { over, n, sign: dn > 0 ? -1 : 1 }
+  }
+  return [best.sign * best.over * best.n[0], best.sign * best.over * best.n[1]]
 }
 
 // A point in a turned box's own frame, and back.
