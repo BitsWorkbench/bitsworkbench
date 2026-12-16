@@ -4,29 +4,104 @@
 // The flight is arcade, not real dynamics (sim/DESIGN.md, section 2): the
 // flight controller's setpoints (velocities, a height, a yaw rate) are reached
 // through first-order lags; seeded Ornstein-Uhlenbeck drift wanders it about
-// as a real one wanders; it meets the floor and the tops of things with its
-// own shape as it leans (AIR.shape), the sides of boxes as a puck, and
-// bounces off them. With its motors off it falls. The setpoints come from the
+// as a real one wanders; it bounces off what it meets. With its motors off it falls. The setpoints come from the
 // simulated Crazyflie (crazyflie.js), which keeps the flight controller's own
 // rules: a setpoint is good for half a second, and after two seconds without
 // one the motors stop.
 //
+// It meets the floor, the room, the props and the tops of things by its own
+// parts as it leans (AIR_PARTS, from its 3D model): its battery cage and the
+// battery in it, its board and arms, its motors, its four round prop guards
+// with the rotors inside them, and the struts under them. On the floor or on
+// a slope it settles flat on the cage's four feet.
+//
 // Pose: (x, y) the centre, z the height of its underside above the floor,
 // heading counter-clockwise from +x as for CodeBot.
-import { sincos, wrapAngle, clamp } from './fmath.js'
+import { sincos, wrapAngle, clamp, atan2 } from './fmath.js'
 import { Environment } from './environment.js'
 import { Crazyflie } from './crazyflie.js'
 import { Radio } from './radio.js'
 import { Infrared } from './infrared.js'
-import { CodeAIRPush } from './movers.js'
+import { CodeAIRPush, stillSolid } from './movers.js'
 import { Hits } from './hits.js'
 import { rayCard } from '../cards.js'
+import { boxHull, turnedHull, extrude, placeHull, boundOf, touch } from './convex.js'
+
+// CodeAIR's solid parts, measured on its 3D model (sim/assets/CodeAIR.glb),
+// in mm in the frame of AIR.rangers: x forward, y left, z up from the
+// underside's centre. Each is convex and encloses what it stands for: a box
+// [min, max]; a bar, a box along a line in plan ([from, to], its half width
+// w); or a round solid about an upright axis at `at`, its rings [z, r] from
+// the bottom up. The motors are at (+-32.5, +-32.5).
+const MOTORS = [[1, 1], [1, -1], [-1, -1], [-1, 1]]
+export const AIR_PARTS = [
+  // the battery cage: its four feet underneath are what it stands on
+  { box: [[-18.7, -23.3, 0], [18.7, 23.3, 18.3]] },
+  // the battery in it, and its leads out to the left
+  { box: [[-12.5, -23.4, 4], [12.2, 49.2, 12.5]] },
+  // the board's middle and what stands on it; its nose, with the camera under
+  // it and the front ranger; its tail
+  { box: [[-13.5, -22.5, 15.1], [16.5, 22.5, 18.5]] },
+  { box: [[16.5, -7, 9.2], [30.3, 7, 16.9]] },
+  { box: [[-25.5, -7.5, 15.1], [-13.5, 7.5, 16.9]] },
+  // the board's two arms, corner to corner under the motors
+  { bar: [[-32.5, -32.5], [32.5, 32.5]], w: 3.5, z: [15.1, 16.9] },
+  { bar: [[32.5, -32.5], [-32.5, 32.5]], w: 3.5, z: [15.1, 16.9] },
+  ...MOTORS.flatMap(([sx, sy]) => [
+    // the motor and its mount
+    { at: [32.5 * sx, 32.5 * sy], rings: [[6.2, 4.6], [24.7, 4.6]] },
+    // the dome its arm ends in
+    { at: [32.5 * sx, 32.5 * sy], rings: [[12.7, 6.5], [19.3, 6.5]] },
+    // the clip that holds the motor, lower and inboard
+    { at: [27.6 * sx, 29.3 * sy], rings: [[4, 6.5], [13.4, 6.5]] },
+    // the prop guard, 64.4 mm across, its wall narrowing to its top, and the
+    // rotor inside it up to its hub
+    { at: [32.5 * sx, 32.5 * sy], rings: [[24.7, 32.2], [28.5, 32.2], [32.1, 31.6], [32.9, 10]] },
+    // the guard's two struts from the motor out to its wall, under it
+    { bar: [[32.5 * sx, 32.5 * sy], [63.7 * sx, 38.4 * sy]], w: 2.8, z: [19.6, 22.7] },
+    { bar: [[32.5 * sx, 32.5 * sy], [24.9 * sx, 63.3 * sy]], w: 2.8, z: [19.6, 22.7] },
+  ]),
+  // where the guards join: front and back, left and right
+  { box: [[45.9, -7.4, 24.7], [52.4, 7.4, 28.5]] },
+  { box: [[-52.4, -7.4, 24.7], [-45.9, 7.4, 28.5]] },
+  { box: [[-6.6, 43.5, 24.7], [6.6, 49.1, 28.5]] },
+  { box: [[-6.6, -49.1, 24.7], [6.6, -43.5, 28.5]] },
+]
+
+// The parts as solids (world/convex.js), in metres; made once for each list.
+const SOLIDS = new WeakMap()
+export function airSolids(parts = AIR_PARTS) {
+  let s = SOLIDS.get(parts)
+  if (s) return s
+  const m = (v) => v / 1000
+  s = parts.map((q) => {
+    if (q.box) return boxHull(m(q.box[0][0]), m(q.box[1][0]), m(q.box[0][1]), m(q.box[1][1]), m(q.box[0][2]), m(q.box[1][2]))
+    if (q.bar) {
+      const [[x0, y0], [x1, y1]] = q.bar, l = Math.sqrt((x1 - x0) ** 2 + (y1 - y0) ** 2)
+      const ux = (x1 - x0) / l, uy = (y1 - y0) / l, nx = -uy * q.w, ny = ux * q.w
+      const plan = [[x0 + nx, y0 + ny], [x1 + nx, y1 + ny], [x1 - nx, y1 - ny], [x0 - nx, y0 - ny]].map(([x, y]) => [m(x), m(y)])
+      return extrude(plan, m(q.z[0]), m(q.z[1]), (x, y, z) => [x, y, z])
+    }
+    return turnedHull(q.rings.map(([z, r]) => ({ z: m(z), r: m(r) })), m(q.at[0]), m(q.at[1]))
+  })
+  // the circle round them all in plan, all their corners, and the ball round
+  // each one ([centre, radius])
+  s.planRadius = Math.max(...s.flatMap((h) => h.v.map((v) => Math.hypot(v[0], v[1]))))
+  s.corners = s.flatMap((h) => h.v)
+  s.balls = s.map((h) => [h.c, Math.max(...h.v.map((v) => Math.hypot(v[0] - h.c[0], v[1] - h.c[1], v[2] - h.c[2])))])
+  SOLIDS.set(parts, s)
+  return s
+}
+
+// Contacts whose normal is at least this upright hold it up (or down), as a
+// floor (a box's top, a ramp's slope) or a ceiling holds it; less upright,
+// they push it aside.
+const SUPPORT = 0.7
 
 // Every number is an estimate until it is measured on a CodeAIR (see
 // sim/DESIGN.md, "Calibration").
 export const AIR = {
-  radius: 0.066,              // the prop guards: 132 mm across
-  mass: 0.04,                 // kg (assumed), for its thrust: its downdraft, what it pushes aside (world/movers.js)
+  mass: 0.055,               // kg (Firia's published weight), for its thrust: its downdraft, what it pushes aside (world/movers.js)
   height: 0.034,              // underside to the top of the prop guards
   tauXY: 0.35,                // s, lag to a horizontal velocity setpoint
   tauZ: 0.1,                  // s, lag to a vertical velocity
@@ -73,25 +148,8 @@ export const AIR = {
     down: { at: [0, 0, 0.01], dir: [0, 0, -1] },
   },
   cardSize: [0.15, 0.1],      // m, the ranger card's width and height
-  // What meets the floor and the tops of things, tipped or level: the model's
-  // shape (codeair.glb) as a few solids, in the frame of `rangers`, each
-  // enclosing what it stands for. Boxes are [min, max]; cylinders stand
-  // upright on the frame, centred at `at`, from z0 to z1.
-  shape: {
-    boxes: [
-      [[-0.0188, -0.0234, 0], [0.0188, 0.0234, 0.0183]],         // the battery cage, its four feet underneath
-      [[-0.0125, -0.0234, 0.004], [0.0122, 0.0492, 0.0125]],     // the battery and its leads, out to the left
-      [[-0.0639, -0.0409, 0.0196], [0.0639, 0.0409, 0.0251]],    // the frame, front to back
-      [[-0.0337, -0.0633, 0.0195], [0.0337, 0.0633, 0.0227]],    // the guards' struts, side to side
-    ],
-    cylinders: [
-      // each motor, under its arm, and the clip that holds it, lower and inboard
-      ...[[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([sx, sy]) => ({ at: [sx * 0.0325, sy * 0.0325], r: 0.0036, z0: 0.0064, z1: 0.0244 })),
-      ...[[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([sx, sy]) => ({ at: [sx * 0.0276, sy * 0.0293], r: 0.0065, z0: 0.004, z1: 0.0134 })),
-      // each propeller's round guard, about its motor, up to the propeller's top
-      ...[[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([sx, sy]) => ({ at: [sx * 0.0325, sy * 0.0325], r: 0.0325, z0: 0.0245, z1: 0.034 })),
-    ],
-  },
+  parts: AIR_PARTS,           // what it meets things with
+  feet: [0.0187, 0.0233],     // m, the battery cage's feet: half its length and width
   // The rotors, for their whine only: speeds as shares of the hover speed.
   idleThrust: 0.5,            // share of hover thrust, motors on and still on the floor
   climbThrust: 0.8,          // thrust share per m/s of climb (less sinking): climbing takes power
@@ -115,28 +173,48 @@ export function whineVoices(rotors, p = AIR) {
   return voices
 }
 
-// How far the shape reaches below and above the underside's centre (m, the
+// How far the parts reach below and above the underside's centre (m, the
 // lowest negative), leaning by `roll` and `pitch` as toWorld turns it. A
-// cylinder's lowest point is on its bottom rim, its centre less the radius
-// times how far its axis leans from upright.
-export function reach(shape, roll, pitch) {
+// round part's lowest point is on one of its rings, the ring's centre less
+// its radius times how far its axis leans from upright.
+export function reach(parts, roll, pitch) {
   const [sr, cr] = sincos(roll), [sp, cp] = sincos(pitch)
-  const up = (x, y, z) => -sp * x + cp * (sr * y + cr * z)
+  const up = (v) => -sp * v[0] + cp * (sr * v[1] + cr * v[2])
   const rim = Math.sqrt(Math.max(0, 1 - (cp * cr) ** 2))
   let lo = Infinity, hi = -Infinity
-  for (const [a, b] of shape.boxes) {
-    for (const x of [a[0], b[0]]) for (const y of [a[1], b[1]]) for (const z of [a[2], b[2]]) {
-      const h = up(x, y, z)
-      lo = Math.min(lo, h); hi = Math.max(hi, h)
-    }
-  }
-  for (const c of shape.cylinders) {
-    for (const z of [c.z0, c.z1]) {
-      const h = up(c.at[0], c.at[1], z)
-      lo = Math.min(lo, h - c.r * rim); hi = Math.max(hi, h + c.r * rim)
+  for (const h of airSolids(parts)) {
+    if (h.round) {
+      for (const g of h.round.rings) {
+        const z = up(g.c)
+        lo = Math.min(lo, z - g.r * rim); hi = Math.max(hi, z + g.r * rim)
+      }
+    } else {
+      for (const v of h.v) { const z = up(v); lo = Math.min(lo, z); hi = Math.max(hi, z) }
     }
   }
   return [lo, hi]
+}
+
+// The parts as solids at a pose ({ x, y, z, heading, roll, pitch, p }: a
+// CodeAIR, or a record of one; a turn left out is none), each with the box
+// round it (`box`).
+export function airSolidsAt(d) {
+  const R = turnOf(d.roll ?? 0, d.pitch ?? 0, d.heading ?? 0), t = [d.x, d.y, d.z]
+  return airSolids(d.p?.parts).map((h) => {
+    const s = placeHull(h, R, t)
+    s.box = boundOf(s)
+    return s
+  })
+}
+
+// The turn toWorld makes, as a matrix row by row (for placeHull).
+function turnOf(roll, pitch, heading) {
+  const [sr, cr] = sincos(roll), [sp, cp] = sincos(pitch), [sy, cy] = sincos(heading)
+  return [
+    cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr,
+    sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr,
+    -sp, cp * sr, cp * cr,
+  ]
 }
 
 export class CodeAIR {
@@ -199,7 +277,6 @@ export class CodeAIR {
     const vx0 = this.vx, vy0 = this.vy, vz0 = this.vz, yaw0 = this.yawRate
     const [s, c] = sincos(this.heading)
     const onFloor = this.clearance() <= 1e-6
-    let seat = null                                // resting on this floor, motors off
 
     // The motor test drives the motors itself: no setpoint flies it.
     const test = this.cf.motorTest()
@@ -256,7 +333,6 @@ export class CodeAIR {
       this.yawRate *= 1 - 2 * dt
       if (onFloor && this.vz <= 0) {
         this.vx *= 1 - 12 * dt; this.vy *= 1 - 12 * dt; this.vz = 0; this.yawRate *= 1 - 12 * dt
-        seat = this.env.supportAt(this.x, this.y, this.z + this.reach()[0])
       } else {
         this.vz -= p.gravity * dt
         this.vx *= 1 - 0.3 * dt; this.vy *= 1 - 0.3 * dt
@@ -273,20 +349,20 @@ export class CodeAIR {
     const [s1, c1] = sincos(this.heading)
     const fwd = c1 * this.ax + s1 * this.ay, left = -s1 * this.ax + c1 * this.ay
     const lim = p.maxTiltG
-    // motors off it keeps its lean as it falls (a hand let go of it tipped),
-    // and on the floor settles flat on its feet
-    const rest = (a) => (onFloor ? 0 : a)
-    const pitch = this.motors ? clamp(fwd / p.gravity, -lim, lim) : rest(this.pitch)
-    const roll = this.motors ? clamp(-left / p.gravity, -lim, lim) : rest(this.roll)
+    // motors off it keeps its lean as it falls (a hand let go of it tipped);
+    // resting on the floor, a slope or a top, it settles flat on its feet
+    const ground = onFloor && this.vz <= 0 ? this.groundTilt() : null
+    const pitch = ground ? ground[1] : this.motors ? clamp(fwd / p.gravity, -lim, lim) : this.pitch
+    const roll = ground ? ground[0] : this.motors ? clamp(-left / p.gravity, -lim, lim) : this.roll
     // smooth the picture: a real frame does not snap to a new lean
     const k = dt / 0.08
     this.pitchRate = (pitch - this.pitch) * k / dt
     this.rollRate = (roll - this.roll) * k / dt
     this.pitch += (pitch - this.pitch) * k
     this.roll += (roll - this.roll) * k
-    // settling flat on the floor, it tips down onto it rather than hanging
-    // from the edge it landed on
-    if (seat !== null) this.z = seat - this.reach()[0]
+    // settling flat, it tips down onto what holds it rather than hanging
+    // from the edge it landed on (a drop further than a tip makes, it falls)
+    if (ground) this.z -= Math.min(this.clearance(), 0.005)
     this.bump *= 1 - 30 * dt
     this.spinRotors(dt, onFloor, (this.yawRate - yaw0) / dt, test)
     if (test) this.propAngle += 160 * dt * Math.max(...this.rotors)
@@ -356,10 +432,14 @@ export class CodeAIR {
     d[2] += -p.driftTheta * d[2] * dt + p.yawDriftSigma * Math.sqrt(dt) * this.rng.normal()
   }
 
-  // The shape (AIR.shape), as it leans, against the floor and the tops and
-  // undersides of the room's boxes; sideways, a puck (radius r) against their
-  // sides. Each overlap is undone along whichever way is shortest out, and
-  // the speed into the surface comes back off it, reduced.
+  // Its parts, as it leans, against the floor and against the room's
+  // obstacles and the props it cannot push aside (a prop light enough, it
+  // pushes: world/movers.js), each met as the solid it is (world/convex.js,
+  // movers.js stillSolid). A contact facing up holds it up (a box's top, a
+  // ramp's slope), one facing down holds it under, and one from the side
+  // pushes it sideways out; the speed into the surface comes back off it,
+  // reduced. A hoop's tube (thin) is never sat on or flown under: it turns
+  // the drone back across the tube, on the side its middle is.
   collide() {
     const p = this.p
     const [lo, hi] = this.reach()
@@ -368,56 +448,125 @@ export class CodeAIR {
       if (this.vz < -0.3) this.knock(-this.vz, 2, p.floorRestitution)
       else this.vz = 0
     }
-    // (a prop light enough to push aside, it pushes: world/movers.js)
-    const boxes = this.env.obstaclesIn(this.z + lo, this.z + hi, CodeAIRPush(p))
-    for (const b of boxes) {
-      const [cx, cy] = Environment.nearest(b, this.x, this.y)
-      const dx = this.x - cx, dy = this.y - cy
-      const d2 = dx * dx + dy * dy
-      if (d2 >= p.radius * p.radius) continue
-      const d = Math.sqrt(d2)
-      const side = d > 1e-9 ? p.radius - d : Infinity
-      const top = Environment.top(b, cx, cy)
-      const up = top - (this.z + lo)                  // to sit on top of it
-      const down = this.z + hi - b.min[2]             // to sit under it
-      // over a ramp's slope, short of its top there: not touching it
-      if (b.ramp && up < 0) continue
-      // a hoop's tube (thin) is never sat on or flown under: it turns the drone
-      // back; its middle already over the tube, out across the tube's
-      // thickness (the piece's own x), on the side it came from
-      if (b.thin && d <= 1e-9) {
-        const { cx: ox, cy: oy, hx, c, s } = b.ob
-        const along = (this.x - ox) * c + (this.y - oy) * s
-        const vAlong = this.vx * c + this.vy * s
-        const out = along !== 0 ? Math.sign(along) : -Math.sign(vAlong) || 1
-        const move = out * (hx + p.radius) - along
-        this.x += move * c; this.y += move * s
-        if (vAlong * out < 0) { const k = (1 + p.restitution) * vAlong; this.vx -= k * c; this.vy -= k * s }
-        continue
+    for (let pass = 0; pass < 3; pass++) {
+      const near = this.nearObstacles()
+      if (!near.length) return
+      let mine = this.partsNear(near), moved = false
+      for (const b of near) {
+        const c = deepest(mine, b.mover ? b.solids ?? [] : [stillSolid(b)])
+        if (!c) continue
+        moved = true
+        this.meet(b, c)
+        // where it is now, for the next one
+        mine = this.partsNear(near)
       }
-      if (!b.thin && up <= side && up <= down) {
-        this.z = top - lo
-        if (this.vz < -0.3) this.knock(-this.vz, 2, p.floorRestitution)
-        else if (this.vz < 0) this.vz = 0
-      } else if (!b.thin && down <= side) {
-        this.z = b.min[2] - hi
-        if (this.vz > 0) this.knock(this.vz, -2, p.restitution)
-      } else {
-        const nx = dx / d, ny = dy / d
-        this.x = cx + nx * p.radius; this.y = cy + ny * p.radius
-        const vn = this.vx * nx + this.vy * ny
-        if (vn < 0) {
-          const e = p.restitution
-          this.vx -= (1 + e) * vn * nx; this.vy -= (1 + e) * vn * ny
-          // a knock is never quite square: a little sideways kick
-          const j = p.bounceJitter * vn * this.rng.normal()
-          this.vx += -ny * j; this.vy += nx * j
-          this.drift[0] *= -e; this.drift[1] *= -e
-          this.bump = Math.min(4, this.bump + -vn * 2)
-          if (vn < -0.1) this.hits.add('thump', -vn)
-        }
-      }
+      if (!moved) return
     }
+  }
+
+  // One contact c (deepest): out of obstacle b.
+  meet(b, c) {
+    const p = this.p
+    const [nx, ny, nz] = c.n
+    const up = nz >= SUPPORT, down = nz <= -SUPPORT
+    if (up && !b.thin) {
+      this.z += c.depth / nz
+      if (this.vz < -0.3) this.knock(-this.vz, 2, p.floorRestitution)
+      else if (this.vz < 0) this.vz = 0
+      return
+    }
+    if (down && !b.thin) {
+      this.z += c.depth / nz
+      if (this.vz > 0) this.knock(this.vz, -2, p.restitution)
+      return
+    }
+    let ux, uy, move
+    if (up || down) {
+      // on or under a hoop's tube: back out across it, on the side its middle
+      // is, as far as the part that touches it reaches into it
+      const { cx: ox, cy: oy, c: oc, s: os } = b.ob
+      const along = (this.x - ox) * oc + (this.y - oy) * os
+      const out = along !== 0 ? Math.sign(along) : -Math.sign(this.vx * oc + this.vy * os) || 1
+      ux = out * oc; uy = out * os
+      move = spanOverlap(c.part, c.other, ux, uy)
+    } else {
+      const h = Math.sqrt(nx * nx + ny * ny)
+      ux = nx / h; uy = ny / h; move = c.depth / h
+    }
+    this.x += ux * move; this.y += uy * move
+    this.bounce(ux, uy)
+  }
+
+  // Off a side whose outward direction across the floor is (nx, ny).
+  bounce(nx, ny) {
+    const p = this.p
+    const vn = this.vx * nx + this.vy * ny
+    if (vn >= 0) return
+    const e = p.restitution
+    this.vx -= (1 + e) * vn * nx; this.vy -= (1 + e) * vn * ny
+    // a knock is never quite square: a little sideways kick
+    const j = p.bounceJitter * vn * this.rng.normal()
+    this.vx += -ny * j; this.vy += nx * j
+    this.drift[0] *= -e; this.drift[1] *= -e
+    this.bump = Math.min(4, this.bump + -vn * 2)
+    if (vn < -0.1) this.hits.add('thump', -vn)
+  }
+
+  // The room's obstacles, and the props it cannot push, that its parts may
+  // reach where it is now: in its band of heights, and within the circle
+  // round its parts in plan.
+  nearObstacles(z0 = this.z + this.reach()[0], z1 = this.z + this.reach()[1]) {
+    const push = CodeAIRPush(this.p), r = airSolids(this.p.parts).planRadius
+    const out = []
+    for (const o of this.env.obstacles) {
+      if (!(o.min[2] < z1 && o.max[2] > z0)) continue
+      if (o.mover && o.resist <= push && !o.pinned) continue
+      if (o.min[0] > this.x + r || o.max[0] < this.x - r || o.min[1] > this.y + r || o.max[1] < this.y - r) continue
+      const [cx, cy] = Environment.nearest(o, this.x, this.y)
+      if ((cx - this.x) ** 2 + (cy - this.y) ** 2 > r * r) continue
+      out.push(o)
+    }
+    return out
+  }
+
+  // Its parts as solids where it is now, leaning as it does.
+  solids() {
+    return airSolidsAt(this)
+  }
+
+  // The same, only those whose ball (airSolids `balls`) reaches into the box
+  // round one of these obstacles.
+  partsNear(obstacles) {
+    const base = airSolids(this.p.parts)
+    const R = turnOf(this.roll, this.pitch, this.heading), t = [this.x, this.y, this.z]
+    const out = []
+    base.forEach((h, i) => {
+      const [c, r] = base.balls[i]
+      const x = t[0] + R[0] * c[0] + R[1] * c[1] + R[2] * c[2]
+      const y = t[1] + R[3] * c[0] + R[4] * c[1] + R[5] * c[2]
+      const z = t[2] + R[6] * c[0] + R[7] * c[1] + R[8] * c[2]
+      const reaches = (o) => x + r > o.min[0] && x - r < o.max[0] && y + r > o.min[1] && y - r < o.max[1] && z + r > o.min[2] && z - r < o.max[2]
+      if (!obstacles.some(reaches)) return
+      const s = placeHull(h, R, t)
+      s.box = boundOf(s)
+      out.push(s)
+    })
+    return out
+  }
+
+  // The slope of what it rests on, under the battery cage's four feet:
+  // [roll, pitch] that lay it flat on them (0 on a level floor). Its feet on
+  // different things (astride a box's edge, a ramp's foot), level.
+  groundTilt() {
+    const [fx, fy] = this.p.feet, [s, c] = sincos(this.heading), z = this.z + 0.02
+    const feet = [[fx, fy], [fx, -fy], [-fx, -fy], [-fx, fy]].map(([a, l]) => this.env.surfaceAt(this.x + a * c - l * s, this.y + a * s + l * c, z))
+    if (feet.some((f) => f.o !== feet[0].o)) return [0, 0]
+    const [fl, fr, rr, rl] = feet.map((f) => f.top)
+    const lim = 0.6
+    return [
+      clamp(atan2((fl + rl - fr - rr) / 2, 2 * fy), -lim, lim),
+      clamp(-atan2((fl + fr - rl - rr) / 2, 2 * fx), -lim, lim),
+    ]
   }
 
   // A vertical knock: speed into the surface `v`, the way back out `dir`
@@ -528,7 +677,7 @@ export class CodeAIR {
     const p = this.p, h = this.held
     const vx0 = this.vx, vy0 = this.vy, vz0 = this.vz
     const k = 1 / p.holdTau
-    const z = Math.max(h.z, this.env.supportAt(h.x, h.y, Math.max(h.z, this.z) + 0.02) - reach(p.shape, h.roll, h.pitch)[0])
+    const z = Math.max(h.z, this.env.supportAt(h.x, h.y, Math.max(h.z, this.z) + 0.02) - reach(p.parts, h.roll, h.pitch)[0])
     let vx = (h.x - this.x) * k, vy = (h.y - this.y) * k, vz = (z - this.z) * k
     const sp = Math.hypot(vx, vy, vz)
     if (sp > p.holdMaxV) { const f = p.holdMaxV / sp; vx *= f; vy *= f; vz *= f }
@@ -559,14 +708,35 @@ export class CodeAIR {
 
   // The shape's reach below and above the underside's centre as it leans now.
   reach() {
-    return reach(this.p.shape, this.roll, this.pitch)
+    const m = this.reached
+    if (m && m.roll === this.roll && m.pitch === this.pitch && m.parts === this.p.parts) return m.at
+    this.reached = { roll: this.roll, pitch: this.pitch, parts: this.p.parts, at: reach(this.p.parts, this.roll, this.pitch) }
+    return this.reached.at
   }
 
-  // Its lowest point, as it leans, to the floor or the top of whatever is
-  // below: 0 resting on it, level or tipped.
+  // How far it can come down before a part rests on the floor or on the top
+  // of something below (a stage, a box, a ramp's slope): 0 resting on it,
+  // level or tipped; negative, a part is in it. Over a top, each corner of
+  // its parts above it is measured to the top there.
   clearance() {
-    const bottom = this.z + this.reach()[0]
-    return bottom - this.env.supportAt(this.x, this.y, bottom)
+    const [lo, hi] = this.reach()
+    let gap = this.z + lo
+    // anything below it, up to its top (one whose top is above all of it is
+    // beside it or over it: not under it)
+    const tops = this.nearObstacles(-Infinity, this.z + hi).filter((o) => !o.thin && (o.ramp ? o.min[2] : o.max[2]) < this.z + hi + 0.01)
+    if (!tops.length) return gap
+    const R = turnOf(this.roll, this.pitch, this.heading)
+    for (const v of airSolids(this.p.parts).corners) {
+      const x = this.x + R[0] * v[0] + R[1] * v[1] + R[2] * v[2]
+      const y = this.y + R[3] * v[0] + R[4] * v[1] + R[5] * v[2]
+      const z = this.z + R[6] * v[0] + R[7] * v[1] + R[8] * v[2]
+      for (const o of tops) {
+        if (!Environment.contains(o, x, y)) continue
+        const d = z - Environment.top(o, x, y)
+        if (d > -0.01 && d < gap) gap = d
+      }
+    }
+    return gap
   }
 
   // Down: underside to the floor or to the top of whatever is below.
@@ -634,6 +804,38 @@ export class CodeAIR {
       card: this.card ? { x: this.card.x, y: this.card.y, z: this.card.z, q: [...this.card.q] } : null,
     }
   }
+}
+
+// The deepest contact of any of `mine` in any of `theirs` (solids, each
+// with its box, made here if missing): { n, depth, part, other }, n pushing
+// the part out; or null if none touch.
+function deepest(mine, theirs) {
+  let best = null
+  const out = []
+  for (const b of theirs) {
+    const bb = b.box ??= boundOf(b)
+    for (const a of mine) {
+      const ab = a.box
+      if (ab.min[0] > bb.max[0] || ab.max[0] < bb.min[0] || ab.min[1] > bb.max[1] || ab.max[1] < bb.min[1] || ab.min[2] > bb.max[2] || ab.max[2] < bb.min[2]) continue
+      out.length = 0
+      touch(a, b, out)
+      for (const c of out) if (!best || c.depth > best.depth) best = { n: c.n, depth: c.depth, part: a, other: b }
+    }
+  }
+  return best
+}
+
+// How far solid a must move along (ux, uy) across the floor to clear solid
+// b's shadow on that line (m).
+function spanOverlap(a, b, ux, uy) {
+  const span = (s) => {
+    if (!s.v) { const m = s.c[0] * ux + s.c[1] * uy; return [m - s.r, m + s.r] }
+    let lo = Infinity, hi = -Infinity
+    for (const v of s.v) { const m = v[0] * ux + v[1] * uy; if (m < lo) lo = m; if (m > hi) hi = m }
+    return [lo, hi]
+  }
+  const [a0] = span(a), [, b1] = span(b)
+  return Math.max(0, b1 - a0)
 }
 
 // A vector turned by a unit quaternion [w, x, y, z].

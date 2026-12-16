@@ -33,7 +33,7 @@
     "test:examples": "node tests/examples.mjs",
     "test:round-trip": "node tests/round-trip.mjs && node tests/start-imports.mjs",
     "test:pseudo": "node tests/pseudo.mjs",
-    "test:sim": "node tests/sim.mjs && node tests/sim-ui.mjs && node tests/sim-browser.mjs",
+    "test:sim": "node tests/sim.mjs && node tests/sim-colliders.mjs && node tests/sim-ui.mjs && node tests/sim-browser.mjs",
     "test:data": "node tests/protocol.mjs && node tests/data-panel.mjs",
     "perf": "node tests/perf.mjs",
     "sim:assets": "node sim/tools/build-env.mjs gym && node sim/tools/build-env.mjs classroom && node sim/tools/build-env.mjs cafeteria && node sim/tools/build-env.mjs auditorium && node sim/tools/build-models.mjs && node sim/tools/build-props.mjs && node sim/tools/codex-sounds.mjs && node sim/tools/showroom-sky.mjs",
