@@ -498,6 +498,107 @@ await test('a light box is bumped by the guard that reaches it: turned 45 degree
   }
 })
 
+console.log('the wash under a hovering CodeAIR')
+
+const hover = (z) => [{ kind: 'codeair', x: 0, y: 0, z, vx: 0, vy: 0, vz: 0, rotors: [1, 1, 1, 1], p: AIR }]
+// Hovering z up for t ms; then the body as it is and how far it went.
+function hoverBy(env, b, z, t = 2000) {
+  const x0 = b.p[0], y0 = b.p[1]
+  let most = 0
+  for (let i = 0; i < t; i++) { env.movers.step(0.001, hover(z)); most = Math.max(most, lean(b)) }
+  return { most, moved: Math.hypot(b.p[0] - x0, b.p[1] - y0) }
+}
+
+await test('no hover tips an empty 12 g bottle; a 4 g one tips with CodeAIR just over its shoulder, 5 cm to its side', async () => {
+  // over its cap (22 cm) or beside it clear of its guards: the air presses
+  // its shoulder, at best half what tips it, and slides along its base
+  for (const [z, d] of [[0.23, 0.03], [0.23, 0.05], [0.25, 0.05], [0.25, 0.07], [0.3, 0.05], [0.05, 0.11], [0.1, 0.15]]) {
+    const { env, body } = room([{ kind: 'bottle', x: d, y: 0, id: 'b' }])
+    const { most } = hoverBy(env, body('b'), z)
+    assert.ok(most < 5, `${z * 100} cm up, ${d * 100} cm aside, the bottle leaned ${most.toFixed(0)} degrees`)
+  }
+  for (const [d, over] of [[0.05, true], [0.08, false]]) {
+    const { env, body } = room([{ kind: 'bottle', x: d, y: 0, id: 'b', set: { mass: 0.004 } }])
+    const { most } = hoverBy(env, body('b'), 0.23)
+    assert.equal(most > 60, over, `a 4 g bottle ${d * 100} cm aside leaned ${most.toFixed(0)} degrees`)
+  }
+})
+
+await test('a paper cup stands under a hover, rolls away lying on its side, and a guard taking off beside it knocks it over', async () => {
+  // standing: the air on its open top holds it down, and the thin layer
+  // along the floor pushes its base with less than slides it
+  for (const [z, d] of [[0.12, 0.05], [0.05, 0.12], [0.1, 0.15]]) {
+    const { env, body } = room([{ kind: 'cup', x: d, y: 0, id: 'c' }])
+    const { most, moved } = hoverBy(env, body('c'), z)
+    assert.ok(most < 5 && moved < 0.003, `${z * 100} cm up, ${d * 100} cm aside, it leaned ${most.toFixed(0)} degrees and went ${(moved * 1000).toFixed(1)} mm`)
+  }
+  // lying on its side, 20 cm out: rolled along the floor
+  const { env, body } = room([{ kind: 'cup', x: 0.2, y: 0, id: 'c' }])
+  const c = body('c')
+  c.spec.place.tilt = [0, 1, 0]; c.spec.place.z = 0.03; c.reset(); env.movers.setObstacles()
+  for (let t = 0; t < 1500; t++) env.movers.step(0.001, [])
+  const { moved } = hoverBy(env, c, 0.1)
+  assert.ok(moved > 0.2, `lying, it rolled ${(moved * 100).toFixed(0)} cm`)
+  for (const [d, over] of [[0.085, true], [0.11, false]]) {
+    const { env, body } = room([{ kind: 'cup', x: d, y: 0, id: 'c' }])
+    for (let t = 0; t < 3000; t++) {
+      const z = Math.min(0.5, 0.01 + 0.3 * t / 1000)
+      env.movers.step(0.001, [{ kind: 'codeair', x: 0, y: 0, z, vx: 0, vy: 0, vz: z < 0.5 ? 0.3 : 0, rotors: [1.1, 1.1, 1.1, 1.1], p: AIR }])
+    }
+    assert.equal(lean(body('c')) > 60, over, `${d * 100} cm away the cup leans ${lean(body('c')).toFixed(0)} degrees`)
+  }
+})
+
+await test('a tent card stands still on its own and on a box, and a hover 10 cm up blows it away from 30 cm off, but not from 50 cm', async () => {
+  const still = room([{ kind: 'tent', x: 0, y: 0, id: 't' }])
+  const t0 = still.body('t')
+  t0.wakeUp()
+  for (let t = 0; t < 1000; t++) still.env.movers.step(0.001, [])
+  assert.ok(lean(t0) < 1 && Math.hypot(t0.p[0], t0.p[1]) < 0.001 && t0.asleep, `woken, it leaned ${lean(t0).toFixed(1)} degrees and went ${Math.hypot(t0.p[0], t0.p[1])} m`)
+  // on a box it is stacked on (another body under it)
+  const stacked = room([{ kind: 'box', x: 0, y: 0, id: 'box', set: { immovable: false, size: [0.3, 0.3, 0.05] } }, { kind: 'tent', x: 0, y: 0, id: 't' }])
+  stacked.env.movers.stack()
+  const t1 = stacked.body('t')
+  t1.wakeUp(); stacked.body('box').wakeUp()
+  for (let t = 0; t < 1500; t++) stacked.env.movers.step(0.001, [])
+  assert.ok(lean(t1) < 1 && Math.hypot(t1.p[0], t1.p[1]) < 0.002 && t1.asleep, `on a box it leaned ${lean(t1).toFixed(1)} degrees and went ${Math.hypot(t1.p[0], t1.p[1])} m`)
+  for (const [d, blown] of [[0.1, true], [0.3, true], [0.5, false]]) {
+    const { env, body } = room([{ kind: 'tent', x: d, y: 0, id: 't' }])
+    const { moved } = hoverBy(env, body('t'), 0.1)
+    assert.equal(moved > 0.05, blown, `${d * 100} cm off it went ${(moved * 100).toFixed(1)} cm`)
+    if (!blown) assert.ok(moved < 0.01, `${d * 100} cm off it went ${(moved * 100).toFixed(1)} cm`)
+  }
+})
+
+await test('CodeAIR sliding into a tent card pushes it by its sheets', async () => {
+  for (const z of [0, 0.01]) {
+    const { env, body } = room([{ kind: 'tent', x: 0.1, y: 0, id: 't' }])
+    for (let t = 0; t <= 500; t++) {
+      const x = -0.05 + 0.0003 * Math.min(t, 500)
+      env.movers.step(0.001, [{ kind: 'codeair', x, y: 0, z, heading: 0, vx: t < 500 ? 0.3 : 0, vy: 0, vz: 0, rotors: [0, 0, 0, 0], p: AIR }])
+    }
+    const moved = Math.hypot(body('t').p[0] - 0.1, body('t').p[1])
+    assert.ok(moved > 0.02, `${z * 100} cm up, the card went ${(moved * 100).toFixed(1)} cm`)
+  }
+})
+
+await test('props out of the wash sleep through a flight; one a robot never woke meets a fast box without harm', async () => {
+  const { env, body } = room([{ kind: 'bottle', x: 1.2, y: 0, id: 'b' }, { kind: 'cup', x: 0, y: 1.6, id: 'c' }, { kind: 'tent', x: -2, y: 0, id: 't' }])
+  for (let t = 0; t < 2000; t++) env.movers.step(0.001, hover(0.3))
+  for (const id of ['b', 'c', 't']) assert.ok(body(id).asleep, `${id} awake`)
+  // a box thrown into one that has slept since it was laid, 5.5 mm off:
+  // across that in a tick, it meets it before it has had a substep (laid
+  // first, their contact is worked out from its side)
+  const fast = room([{ kind: 'box', x: 0.3, y: 0, id: 'b' }, { kind: 'box', x: 0, y: 0, id: 'a', set: { immovable: false, size: [0.06, 0.06, 0.06] } }])
+  const a = fast.body('a')
+  a.p[0] += fast.body('b').box.min[0] - a.box.max[0] - 0.0055
+  a.bound(); a.wakeUp(); a.v = [8, 0, 0]
+  const x0 = a.p[0]
+  fast.env.movers.step(0.001, []); fast.env.movers.step(0.001, [])
+  for (const b of [a, fast.body('b')]) assert.ok([...b.p, ...b.v].every(Number.isFinite), `${b.id} at ${b.p}, ${b.v}`)
+  assert.ok(a.p[0] > x0 + 0.004, `the thrown box went from ${x0} to ${a.p[0]} (back where it was laid, ${a.spec.place.x}?)`)
+})
+
 if (failed) {
   console.log(`\n${failed} failed`)
   process.exit(1)

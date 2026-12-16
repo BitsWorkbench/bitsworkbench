@@ -7,6 +7,13 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- In the simulator, a CodeAIR's downdraft is now as strong as a real one's,
+  from its weight and rotors, and blows along the floor in a thin layer. It
+  blows a new tent card prop across the floor and rolls a paper cup that is
+  lying on its side, and balloons still scatter. Standing things stay up, as
+  they would: the air pushes at their base or presses down on them. The new
+  paper cup and the water bottle go over when a guard hits them.
+
 - In the simulator, a CodeAIR now meets walls, boxes and props with its real
   shape: its four round prop guards, its body and battery, its arms and its
   feet. A guard touches a wall where you would expect, a thin post can come in

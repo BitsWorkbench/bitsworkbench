@@ -4,7 +4,7 @@
 // own x is three's x and its own y is three's -z, as courses are drawn
 // (course-mesh.js).
 import * as THREE from 'three'
-import { PROP_KINDS, TAPE } from '../props.js'
+import { PROP_KINDS, TAPE, PAPER_CUP, TENT_CARD } from '../props.js'
 import { COURSES, TAPE_WIDTH } from '../world/courses.js'
 import { HOOP_TUBE, POST_R, FOOT, WALL_D, POLE_D, SUMO_EDGE, RAMP_TOE, hoopShape } from '../world/props.js'
 import { cardMesh } from './card-mesh.js'
@@ -133,6 +133,27 @@ export class PropMeshes {
       mesh(new THREE.BoxGeometry(w, h, WALL_D), paint(p.color), h / 2)
     } else if (p.kind === 'cylinder') {
       mesh(new THREE.CylinderGeometry(w / 2, w / 2, h, 32), paint(p.color), h / 2)
+    } else if (p.kind === 'tent') {
+      // its two halves leaning together along its fold (its own y, the view's z)
+      const s = w, half = TENT_CARD.side * s, lean = TENT_CARD.apart / 2
+      const card = paint(p.color)
+      card.side = THREE.DoubleSide
+      for (const side of [-1, 1]) {
+        const sheet = mesh(new THREE.PlaneGeometry(half, TENT_CARD.w * s), card, (half / 2) * Math.cos(lean))
+        sheet.position.x = side * (half / 2) * Math.sin(lean)
+        sheet.rotation.x = -Math.PI / 2
+        sheet.rotation.y = side * (Math.PI / 2 - lean)
+      }
+    } else if (p.kind === 'cup') {
+      // open at the top, its paper seen inside too
+      const s = w, top = PAPER_CUP.top * s, base = PAPER_CUP.base * s, ch = PAPER_CUP.h * s
+      const paper = paint(p.color)
+      paper.side = THREE.DoubleSide
+      mesh(new THREE.CylinderGeometry(top, base, ch, 32, 1, true), paper, ch / 2)
+      const floor = mesh(new THREE.CircleGeometry(base, 32), paper, 0.001)
+      floor.rotation.x = -Math.PI / 2
+      const rim = mesh(new THREE.TorusGeometry(top, 0.0015 * s, 6, 32), paper, ch)
+      rim.rotation.x = Math.PI / 2
     } else if (p.kind === 'sphere') {
       mesh(new THREE.SphereGeometry(w / 2, 32, 16), paint(p.color), w / 2)
     } else if (p.kind === 'ramp') {

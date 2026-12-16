@@ -21,6 +21,7 @@
 import { sincos, atan2 } from './fmath.js'
 import { touch, touchPlane, placeHull, boundOf, cylinderHull, turnedHull, boxHull, extrude } from './convex.js'
 import { airSolids, airSolidsAt, reach } from './codeair.js'
+import { PAPER_CUP, TENT_CARD } from '../props.js'
 
 const AIR_DENSITY = 1.2                 // kg/m^3
 // The floor's and the obstacles' own friction and restitution, as BotSim's
@@ -50,18 +51,34 @@ const STIFF_MASS = 0.1
 const STIFF_RATIO = 4
 // A balloon's skin (kg): what the air it displaces never lifts.
 const BALLOON_SKIN = 0.002
-// Asleep after this long this still; woken by air faster than WAKE_AIR.
-const SLEEP_SPEED = 0.01, SLEEP_TURN = 0.1, SLEEP_TIME = 0.5, WAKE_AIR = 0.1
+// Asleep after this long this still; woken by air that pushes it with
+// WAKE_SHARE of what it takes to slide it, looked for every WAKE_EVERY ticks.
+const SLEEP_SPEED = 0.01, SLEEP_TURN = 0.1, SLEEP_TIME = 0.5, WAKE_SHARE = 0.2, WAKE_EVERY = 8
 
-// CodeAIR's downdraft. Its rotors' thrust T pushes air down through their
-// disks at v0 = sqrt(T / (2 rho A)) (momentum theory); below, the jet
-// widens (by SPREAD a metre down) and slows to keep its momentum; at the
-// floor it turns outward, fastest a jet's width out, then slowing as it
-// spreads, in a layer that thickens with distance.
-const ROTOR_RADIUS = 0.023              // m (assumed: a CodeAIR propeller)
-const JET_RADIUS = 0.046                // m, the four disks' stream as one
+// CodeAIR's downdraft. Its four rotors' thrust T pushes air down through
+// their disks (area A) at v = sqrt(T / (2 rho A)), and the stream speeds up
+// to twice that as it narrows below them (momentum theory: 2 v at half the
+// area). Below, it widens (by SPREAD a metre down) and slows to keep its
+// momentum. At the floor it turns outward: fastest about a jet's width out
+// (the stagnation region of an impinging jet), then a wall jet that slows
+// as r^-1.125 (measured: about r^-1.1, Poreh, Tsuei and Cermak 1967) in a
+// layer half as fast at WALL_RISE r up (its half-velocity height, about
+// 0.09 r in the same measurements), thin over the floor.
+const ROTOR_RADIUS = 0.028              // m, a CodeAIR propeller (its model, CodeAIR.glb)
 const SPREAD = 0.2
-const LAYER = [0.1, 0.2]                // m, and m per m out: the outward layer's thickness
+// The stream is fastest in its middle, falling off as e^-(r/w)^2: there
+// sqrt(2) its mean, so it carries the momentum the thrust gives it.
+const PEAK = Math.SQRT2
+const WALL_RISE = 0.09
+// Moving air pushes on a body's faces (`panels`, no bigger than PANEL a side):
+// each facing it by the air's momentum into it, rho (u.n)^2 (Newton's impact
+// rule), scaled by IMPACT and the kind's drag so a cylinder side-on has its
+// drag; a ball by its drag. So a jet on part of a body turns it, and a jet
+// on a slope (a bottle's shoulder) pushes it aside.
+const PANEL = 0.06
+const IMPACT = 0.75
+// Air slower than this on a panel (m/s) pushes it too little to count.
+const STILL_AIR = 0.05
 const AIR_REACH = 1.5                   // m: past this, nothing
 
 /**
@@ -75,6 +92,8 @@ export class Movers {
     this.env = env
     this.still = still
     this.bodies = specs.map((s) => new Body(s))
+    this.bodies.forEach((b, i) => { b.index = i })
+    this.ticks = 0
     this.reset()
   }
 
@@ -131,6 +150,7 @@ export class Movers {
     if (!this.bodies.length) return
     const pushers = devices.map(pusherOf).filter(Boolean)
     const fans = devices.map(fanOf).filter(Boolean)
+    this.ticks++
     for (const b of this.bodies) b.near = this.nearby(b)
     this.wake(pushers, fans)
     const awake = this.bodies.filter((b) => !b.asleep)
@@ -140,6 +160,7 @@ export class Movers {
       b.pushed = 0
       b.touched = pushers.some((p) => b.resist <= p.push && overlap(b.box, p.box, PIN_NEAR))
     }
+    for (const b of awake) b.feel(fans, this.env)
     for (let k = 0; k < SUBSTEPS; k++) {
       for (const b of awake) b.startForces(this.env, fans, h)
       for (const b of awake) {
@@ -178,11 +199,7 @@ export class Movers {
     for (const b of this.bodies) {
       if (!b.asleep) continue
       if (pushers.some((p) => b.resist <= p.push && overlap(b.box, p.box, 0.01))) b.wakeUp()
-      else if (fans.length) {
-        const c = b.centre()
-        const u = airAt(fans, c[0], c[1], c[2], this.env)
-        if (u[0] * u[0] + u[1] * u[1] + u[2] * u[2] > WAKE_AIR * WAKE_AIR) b.wakeUp()
-      }
+      else if (fans.length && (this.ticks + b.index) % WAKE_EVERY === 0 && b.stirred(fans, this.env)) b.wakeUp()
     }
     for (let changed = true; changed;) {
       changed = false
@@ -213,6 +230,10 @@ class Body {
     this.invMost = Math.max(...this.inv)
     this.resist = s.resist
     this.obstacle = { name: 'prop', mover: true, resist: s.resist, refl: s.refl, min: [0, 0, 0], max: [0, 0, 0] }
+    this.panels = panelsOf(s.shape)
+    // a substep's length, for contacts met before its first (woken mid-tick)
+    this.lastH = 0.001 / SUBSTEPS
+    this.reach = Math.max(...this.panels.map((q) => Math.sqrt(dot(q.c, q.c)) + (q.r ?? 0)))
   }
 
   reset() {
@@ -279,21 +300,82 @@ class Body {
     const m = this.m, s = this.spec
     this.F = [0, 0, -m * GRAVITY + AIR_DENSITY * s.volume * GRAVITY]
     this.T = [0, 0, 0]
-    const c = this.centre()
-    const u = fans.length ? airAt(fans, c[0], c[1], c[2], env) : ZERO
-    const vc = this.velocityAt(c)
-    const rel = [vc[0] - u[0], vc[1] - u[1], vc[2] - u[2]]
-    const speed = Math.sqrt(dot(rel, rel))
-    if (speed > 1e-6) {
-      const area = this.areaAlong(rel, speed)
-      // never more than takes it to the air's speed in a substep (a big, light prop)
-      const k = Math.min(0.5 * AIR_DENSITY * s.drag * area * speed, (0.5 * m) / h)
-      this.force([-k * rel[0], -k * rel[1], -k * rel[2]], c)
-    }
+    if (this.wind) this.blown(h)
+    else this.drag(this.centre(), ZERO, 1, h)
     // the air against its turning, never more than stops it in a substep
     const ws = Math.sqrt(dot(this.w, this.w))
     const k = Math.min(0.5 * AIR_DENSITY * s.drag * s.spinDrag * ws, 0.5 / (this.invMost * h))
     for (let i = 0; i < 3; i++) this.T[i] -= k * this.w[i]
+  }
+
+  // The still air's drag at P (or the moving air's, u), on a 1/n share of it.
+  drag(P, u, n, h) {
+    const vc = this.velocityAt(P)
+    const rel = [vc[0] - u[0], vc[1] - u[1], vc[2] - u[2]]
+    const speed = Math.sqrt(dot(rel, rel))
+    if (speed < 1e-6) return
+    const area = this.areaAlong(rel, speed) / n
+    // never more than takes it to the air's speed in a substep (a big, light prop)
+    const k = Math.min(0.5 * AIR_DENSITY * this.spec.drag * area * speed, (0.5 * this.m) / (n * h))
+    this.force([-k * rel[0], -k * rel[1], -k * rel[2]], P)
+  }
+
+  // The air at each of its panels this tick (null in still air, out of
+  // every fan's reach, or where it blows on none faster than STILL_AIR: then
+  // the still air's drag on it as a whole).
+  feel(fans, env) {
+    this.wind = null
+    if (!this.reached(fans)) return
+    const R = this.R, t = this.toRoom([0, 0, 0])
+    const wind = []
+    let blows = false
+    for (const q of this.panels) {
+      const c = q.c
+      const P = [R[0] * c[0] + R[1] * c[1] + R[2] * c[2] + t[0], R[3] * c[0] + R[4] * c[1] + R[5] * c[2] + t[1], R[6] * c[0] + R[7] * c[1] + R[8] * c[2] + t[2]]
+      const u = airAt(fans, P[0], P[1], P[2], env, spanOf(q, R))
+      if (u[0] * u[0] + u[1] * u[1] + u[2] * u[2] >= STILL_AIR * STILL_AIR) blows = true
+      wind.push({ q, P, u, n: q.r ? null : mul(R, q.n) })
+    }
+    if (blows) this.wind = wind
+  }
+
+  // Whether any fan's air reaches it.
+  reached(fans) {
+    const c = this.centre(), reach = AIR_REACH + this.reach
+    return fans.some((f) => (c[0] - f.x) * (c[0] - f.x) + (c[1] - f.y) * (c[1] - f.y) <= reach * reach)
+  }
+
+  // Whether the air pushes it hard enough to wake it: the most it could
+  // push, every panel square on to the air there.
+  stirred(fans, env) {
+    if (!this.reached(fans)) return false
+    let push = 0
+    for (const q of this.panels) {
+      const P = this.toRoom(q.c)
+      const u = airAt(fans, P[0], P[1], P[2], env, spanOf(q, this.R))
+      const a = q.r ? 0.5 * Math.PI * q.r * q.r : IMPACT * q.a
+      push += a * this.spec.drag * AIR_DENSITY * (u[0] * u[0] + u[1] * u[1] + u[2] * u[2])
+    }
+    return push > WAKE_SHARE * this.resist
+  }
+
+  // Moving air on its panels: each pushed in by the air's momentum into it,
+  // a ball's by its drag. Never more than takes it to the air's speed in a
+  // substep.
+  blown(h) {
+    const n = this.panels.length, most = (0.5 * this.m) / (n * h)
+    const k = IMPACT * this.spec.drag * AIR_DENSITY
+    const p = this.p, v = this.v, w = this.w, F = this.F, T = this.T
+    for (const { q, P, u, n: m } of this.wind) {
+      if (q.r) { this.drag(P, u, n, h); continue }
+      const rx = P[0] - p[0], ry = P[1] - p[1], rz = P[2] - p[2]
+      const into = (u[0] - v[0] - (w[1] * rz - w[2] * ry)) * m[0] + (u[1] - v[1] - (w[2] * rx - w[0] * rz)) * m[1] + (u[2] - v[2] - (w[0] * ry - w[1] * rx)) * m[2]
+      if (into >= 0) continue
+      const f = Math.max(k * q.a * into, -most) * into
+      const fx = -f * m[0], fy = -f * m[1], fz = -f * m[2]
+      F[0] += fx; F[1] += fy; F[2] += fz
+      T[0] += ry * fz - rz * fy; T[1] += rz * fx - rx * fz; T[2] += rx * fy - ry * fx
+    }
   }
 
   // Its area seen along a direction of the room.
@@ -352,7 +434,11 @@ class Body {
     // a substep cannot follow it
     const M = Math.min(Math.max(m, STIFF_MASS), STIFF_RATIO * m)
     const k = M * W * W
-    const c = 2 * damping(e) * W * Math.sqrt(M * m)
+    // damped, but never more than a substep can follow at P: there a light
+    // thing that turns easily (a card tent's foot) moves far less than m
+    // (and two bodies together, the mass both move)
+    const at = body ? 1 / (1 / this.massAt(P, n) + 1 / body.massAt(P, n)) : this.massAt(P, n)
+    const c = Math.min(2 * damping(e) * W * Math.sqrt(M * m), at / (2 * this.lastH))
     const va = this.velocityAt(P)
     const vb = body ? body.velocityAt(P) : vo ?? ZERO
     const rel = [va[0] - vb[0], va[1] - vb[1], va[2] - vb[2]]
@@ -388,6 +474,13 @@ class Body {
         this.T[0] -= tn * n[0]; this.T[1] -= tn * n[1]; this.T[2] -= tn * n[2]
       }
     }
+  }
+
+  // The mass a push along n at P moves, as it turns too:
+  // 1 / (1/m + (r x n) . I^-1 (r x n)), its inertia I turned as it lies.
+  massAt(P, n) {
+    const l = mulT(this.R, cross([P[0] - this.p[0], P[1] - this.p[1], P[2] - this.p[2]], n))
+    return 1 / (1 / this.m + this.inv[0] * l[0] * l[0] + this.inv[1] * l[1] * l[1] + this.inv[2] * l[2] * l[2])
   }
 
   integrate(h) {
@@ -571,8 +664,20 @@ function fanOf(d) {
   const share = (d.rotors[0] ** 2 + d.rotors[1] ** 2 + d.rotors[2] ** 2 + d.rotors[3] ** 2) / 4
   if (share < 0.01) return null
   const T = d.p.mass * d.p.gravity * share
-  const v0 = Math.sqrt(T / (2 * AIR_DENSITY * 4 * Math.PI * ROTOR_RADIUS * ROTOR_RADIUS))
-  return { x: d.x, y: d.y, z: d.z, v0, floor: null }
+  const v = Math.sqrt(T / (2 * AIR_DENSITY * 4 * Math.PI * ROTOR_RADIUS * ROTOR_RADIUS))
+  return { x: d.x, y: d.y, z: d.z, v, floor: null }
+}
+
+// The stream `below` metres under a fan: its radius and its speed. At the
+// disks it is all four as one (radius 2 R) at v; it narrows and speeds up to
+// 2 v within a rotor's radius or so (momentum theory's 1 + b / sqrt(b^2 +
+// R^2)), then widens, keeping its momentum.
+function streamAt(f, below) {
+  const b = Math.max(0, below)
+  const s = 1 + b / Math.sqrt(b * b + ROTOR_RADIUS * ROTOR_RADIUS)
+  const w0 = (2 * ROTOR_RADIUS) / Math.sqrt(s)
+  const w = w0 + SPREAD * b
+  return { w, u: (f.v * s * w0) / w }
 }
 
 /**
@@ -580,34 +685,111 @@ function fanOf(d) {
  * CodeAIRs flying (`fans`, fanOf): straight down under each, and outward
  * along the floor round where it lands.
  */
-export function airAt(fans, x, y, z, env) {
+export function airAt(fans, x, y, z, env, span = 0) {
   const u = [0, 0, 0]
   for (const f of fans) {
     const dx = x - f.x, dy = y - f.y
     const r2 = dx * dx + dy * dy
     if (r2 > AIR_REACH * AIR_REACH) continue
-    const r = Math.sqrt(r2)
-    // down, under it
+    f.floor ??= env.supportAt(f.x, f.y, f.z)
+    const up = z - f.floor
+    if (up < 0) continue
+    // down, under it, stopping on the floor
     const below = f.z - z
     if (below > -0.02) {
-      const w = JET_RADIUS + SPREAD * Math.max(0, below)
-      u[2] -= ((f.v0 * JET_RADIUS) / w) * fade(r2 / (w * w))
+      const s = streamAt(f, below)
+      u[2] -= PEAK * s.u * fade(r2 / (s.w * s.w)) * (up / (up + s.w * 0.5))
     }
-    // outward, along the floor under it
-    f.floor ??= env.supportAt(f.x, f.y, f.z)
-    const fall = Math.max(0, f.z - f.floor)
-    const wf = JET_RADIUS + SPREAD * fall
-    const uf = (f.v0 * JET_RADIUS) / wf
-    const up = z - f.floor
-    if (up < 0 || r < 1e-6) continue
-    // falling to nothing at its reach
+    // outward along the floor, from where it lands
+    const r = Math.sqrt(r2)
+    if (r < 1e-6) continue
+    const s = (f.ground ??= streamAt(f, f.z - f.floor))
+    const d = 2 * s.w
+    // rising from nothing under it to the jet's speed a jet's width out, then
+    // slowing; falling to nothing at its reach
+    const q = r / d
+    const peak = q <= 1 ? q : 1 / (q * Math.sqrt(Math.sqrt(Math.sqrt(q))))
     const edge = 1 - r2 / (AIR_REACH * AIR_REACH)
-    const out = ((uf * 2 * r * wf) / (r2 + wf * wf)) * edge * edge
-    const thick = LAYER[0] + LAYER[1] * r
-    const k = (out * fade(up / thick)) / r
+    const half = WALL_RISE * Math.max(r, d)
+    const k = (PEAK * s.u * peak * edge * edge * layer(up, span, half)) / r
     u[0] += k * dx; u[1] += k * dy
   }
   return u
+}
+
+// The faces of a shape, in its own frame, cut to PANEL or smaller: each
+// { c, n, a } (its middle, outward normal and area); a ball { c, r } as one.
+function panelsOf(sh) {
+  const out = []
+  let part = 0
+  const cut = (a, b, c, n) => {
+    const e = [[a, b], [b, c], [c, a]].map(([p, q]) => sub3(q, p))
+    const l = e.map((x) => dot(x, x))
+    const k = l.indexOf(Math.max(...l))
+    if (l[k] > PANEL * PANEL) {
+      const [p, q, r] = k === 0 ? [a, b, c] : k === 1 ? [b, c, a] : [c, a, b]
+      const m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2]
+      cut(p, m, r, n); cut(m, q, r, n)
+      return
+    }
+    const x = cross(e[0], sub3(c, a))
+    const lo = [0, 1, 2].map((i) => Math.min(a[i], b[i], c[i])), hi = [0, 1, 2].map((i) => Math.max(a[i], b[i], c[i]))
+    out.push({ c: [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3], n, a: Math.sqrt(dot(x, x)) / 2, part, lo, hi })
+  }
+  // a face against another solid (a bottle's neck on its body), or facing
+  // into the air its shape shelters (a tent card's inside), is out of the wind
+  const within = (P, own) => sh.parts.some((s) => s !== own && (s.v
+    ? s.faces.every((f) => dot(f.n, P) <= f.d)
+    : dot(sub3(P, s.c), sub3(P, s.c)) <= s.r * s.r))
+  for (const s of sh.parts) {
+    part++
+    if (!s.v) { out.push({ c: s.c, r: s.r }); continue }
+    for (const f of s.faces) {
+      const m = [0, 0, 0]
+      for (const i of f.idx) for (let j = 0; j < 3; j++) m[j] += s.v[i][j] / f.idx.length
+      const out = [m[0] + 1e-4 * f.n[0], m[1] + 1e-4 * f.n[1], m[2] + 1e-4 * f.n[2]]
+      if (within(out, s) || (sh.sheltered && sh.sheltered.faces.every((g) => dot(g.n, out) <= g.d))) continue
+      for (let i = 0; i < f.idx.length; i++) cut(m, s.v[f.idx[i]], s.v[f.idx[(i + 1) % f.idx.length]], f.n)
+    }
+  }
+  // then joined, those of a part facing much the same way within a PANEL
+  // cube, into one pushed where they are, by their area as one
+  const joined = new Map()
+  for (const q of out) {
+    if (q.r) { joined.set(joined.size, q); continue }
+    const key = [q.part, Math.round(atan2(q.n[1], q.n[0]) / (Math.PI / 4)) & 7, Math.round(q.n[2] * 2), ...q.c.map((v) => Math.floor(v / PANEL))].join()
+    const j = joined.get(key) ?? { c: [0, 0, 0], n: [0, 0, 0], a: 0, lo: [...q.lo], hi: [...q.hi] }
+    for (let i = 0; i < 3; i++) {
+      j.c[i] += q.c[i] * q.a; j.n[i] += q.n[i] * q.a
+      j.lo[i] = Math.min(j.lo[i], q.lo[i]); j.hi[i] = Math.max(j.hi[i], q.hi[i])
+    }
+    j.a += q.a
+    joined.set(key, j)
+  }
+  return [...joined.values()].map((j) => {
+    if (j.r) return j
+    const l = Math.sqrt(dot(j.n, j.n))
+    // and how far it reaches from its middle each way, for the air over it
+    return { c: j.c.map((v) => v / j.a), n: j.n.map((v) => v / l), a: l, half: [0, 1, 2].map((i) => (j.hi[i] - j.lo[i]) / 2) }
+  })
+}
+// How far a panel reaches up and down from its middle, turned by R.
+function spanOf(q, R) {
+  return q.r ?? Math.abs(R[6]) * q.half[0] + Math.abs(R[7]) * q.half[1] + Math.abs(R[8]) * q.half[2]
+}
+function sub3(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]] }
+
+// The outward layer's share of its speed at `up` over the floor, half as
+// fast WALL_RISE r up: over a face reaching `span` up and down from there,
+// the share that pushes it as hard (the root of its mean square, the part
+// above the floor, by Simpson's rule).
+function layer(up, span, half) {
+  const at = (y) => fade((0.69 * y * y) / (half * half))
+  if (span < 0.1 * half) return at(up)
+  const lo = Math.max(0, up - span), hi = up + span, m = (lo + hi) / 2
+  const a = at(lo), b = at((lo + m) / 2), c = at(m), d = at((m + hi) / 2), e = at(hi)
+  const mean = (a * a + 4 * b * b + 2 * c * c + 4 * d * d + e * e) / 12
+  return Math.sqrt((mean * (hi - lo)) / (2 * span))
 }
 
 // e^-x, near enough, from exact operations: 1 / (1 + x + x^2/2 + x^3/6).
@@ -702,6 +884,10 @@ export const MOVES = {
     friction: 0.1, restitution: 0.9, drag: 0.5, buoyant: true,
     shape: (size, model) => balloon(model, size[0]),
   },
+  // A tent card (TENT_CARD): card on the floor, hardly a bounce.
+  tent: { friction: 0.4, restitution: 0.2, drag: 1.0, shape: (size) => tent(size[0]) },
+  // A paper cup: its card on the floor, hardly a bounce (PAPER_CUP).
+  cup: { friction: 0.5, restitution: 0.3, drag: 1.0, shape: (size) => cup(size[0]) },
   sphere: { friction: 0.5, restitution: 0.5, drag: 0.5, rolling: 0.01, shape: (size) => balls(size[0] / 2, false) },
   cylinder: { friction: 0.5, restitution: 0.4, drag: 1.0, shape: (size) => cylinder(size[0] / 2, size[2], size[2] / 2) },
   box: { friction: 0.5, restitution: 0.4, drag: 1.0, shape: (size) => box(size[0] / 2, size[1] / 2, size[2]) },
@@ -761,6 +947,42 @@ function bottle(model, s) {
     areas: [2 * r * h, 2 * r * h, Math.PI * r * r], volume: Math.PI * r * r * h,
     // a thin shell: its wall's mass is far from its middle
     inertia: (m) => [m * (r * r / 2 + h * h / 12), m * (r * r / 2 + h * h / 12), m * r * r],
+  }
+}
+
+// A paper cup (PAPER_CUP) at a scale: wider at its rim than its base, its
+// paper all round its side and over its base, its centre of mass where
+// that paper's is (0.49 of its height up). Open at the top, it meets the
+// air there as if closed: the air it catches pushes on its base.
+export const CUP_COM = 0.49
+function cup(s) {
+  const top = PAPER_CUP.top * s, base = PAPER_CUP.base * s, h = PAPER_CUP.h * s
+  const r = (top + base) / 2
+  return {
+    parts: [turnedHull([{ z: 0, r: base }, { z: h, r: top }])], com: [0, 0, CUP_COM * h], middle: [0, 0, h / 2],
+    upright: top,
+    areas: [2 * r * h, 2 * r * h, Math.PI * top * top], volume: Math.PI * r * r * h,
+    // a thin shell, as the bottle's
+    inertia: (m) => [m * (r * r / 2 + h * h / 12), m * (r * r / 2 + h * h / 12), m * r * r],
+  }
+}
+
+// A tent card (TENT_CARD) at a scale: its two halves, each a sheet
+// CARD_SKIN thick (thicker than card, so a contact never misses it),
+// leaning together to its fold along its own y.
+const CARD_SKIN = 0.001
+function tent(s) {
+  const [s2, c2] = sincos(TENT_CARD.apart / 2)
+  const b = TENT_CARD.side * s2 * s, h = TENT_CARD.side * c2 * s, hw = (TENT_CARD.w / 2) * s, t = CARD_SKIN / 2
+  const at = (x, z, y) => [x, y, z]
+  const half = (k) => extrude([[k * (b + t), 0], [k * (b - t), 0], [-k * t, h], [k * t, h]], -hw, hw, at)
+  return {
+    parts: [half(-1), half(1)], com: [0, 0, h / 2], middle: [0, 0, h / 2], boxy: [b, hw],
+    // the air inside it, which its sheets shelter from the wind
+    sheltered: extrude([[-b, 0], [b, 0], [0, h]], -hw, hw, at),
+    areas: [2 * hw * h, b * h, 4 * b * hw], volume: 0,
+    // its two sheets, each spread from its fold to its foot
+    inertia: (m) => [m * (hw * hw / 3 + h * h / 12), m * (b * b / 3 + h * h / 12), m * (b * b / 3 + hw * hw / 3)],
   }
 }
 
