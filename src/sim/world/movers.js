@@ -474,14 +474,20 @@ function wakeBoth(x, y) {
 }
 
 function meetBodies(a, b) {
-  const hits = []
+  const hits = [], back = []
   for (const sa of a.solids) {
     const ba = boundOf(sa)
-    for (const sb of b.solids) if (overlap(ba, boundOf(sb), 0)) touch(sa, sb, hits)
+    for (const sb of b.solids) {
+      if (!overlap(ba, boundOf(sb), 0)) continue
+      // a ball against a hull is met as the ball, for its rolling
+      if (sa.v && !sb.v) touch(sb, sa, back)
+      else touch(sa, sb, hits)
+    }
   }
-  if (!hits.length) return
+  if (!hits.length && !back.length) return
   wakeBoth(a, b)
   for (const h of hits) a.contact(h.p, h.n, h.depth, b.spec, null, h.r, b)
+  for (const h of back) b.contact(h.p, h.n, h.depth, a.spec, null, h.r, a)
 }
 
 /**
@@ -728,20 +734,23 @@ function cylinder(r, h, cog) {
 
 // The water bottle's outline, measured from its model (WaterBottle.glb, the
 // same as BotSim's) at its full size: { z, r } in metres from the base up,
-// the widest at each height, made convex. Its foot is rounded in to a
-// 29.8 mm rim it stands on; its body is 73 mm across; its shoulder narrows
-// to the 31 mm neck and cap.
-const BOTTLE = [{ z: 0, r: 0.0298 }, { z: 0.028, r: 0.0366 }, { z: 0.148, r: 0.0363 }, { z: 0.193, r: 0.0154 }, { z: 0.2215, r: 0.0154 }]
+// the widest at each height. Its body (BOTTLE) stands on its foot, rounded
+// in to a 29.8 mm rim, is 73 mm across, and narrows at the shoulder to the
+// neck; the neck and cap (BOTTLE_NECK) are a cylinder of their own, since
+// the outline turns back up there and one solid must be convex.
+const BOTTLE = [{ z: 0, r: 0.0298 }, { z: 0.028, r: 0.0366 }, { z: 0.148, r: 0.0363 }, { z: 0.193, r: 0.0154 }]
+const BOTTLE_NECK = [{ z: 0.193, r: 0.0154 }, { z: 0.2215, r: 0.0154 }]
 // A nearly empty plastic bottle: its centre of mass this share of its
-// height up.
-export const BOTTLE_COM = 0.5
+// height up (its thick cap and neck high, its thin walls all the way up).
+export const BOTTLE_COM = 0.55
 
 function bottle(model, s) {
-  const k = (model.size[2] * s) / BOTTLE[BOTTLE.length - 1].z
-  const rings = BOTTLE.map((q) => ({ z: q.z * k, r: q.r * k }))
-  const h = rings[rings.length - 1].z, r = rings[2].r
+  const k = (model.size[2] * s) / BOTTLE_NECK[1].z
+  const scale = (rings) => rings.map((q) => ({ z: q.z * k, r: q.r * k }))
+  const body = scale(BOTTLE), h = BOTTLE_NECK[1].z * k, r = body[2].r
   return {
-    parts: [turnedHull(rings)], com: [0, 0, BOTTLE_COM * h], middle: [0, 0, h / 2], upright: Math.max(...rings.map((q) => q.r)),
+    parts: [turnedHull(body), turnedHull(scale(BOTTLE_NECK))], com: [0, 0, BOTTLE_COM * h], middle: [0, 0, h / 2],
+    upright: Math.max(...body.map((q) => q.r)),
     areas: [2 * r * h, 2 * r * h, Math.PI * r * r], volume: Math.PI * r * r * h,
     // a thin shell: its wall's mass is far from its middle
     inertia: (m) => [m * (r * r / 2 + h * h / 12), m * (r * r / 2 + h * h / 12), m * r * r],

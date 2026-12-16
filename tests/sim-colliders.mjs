@@ -12,7 +12,7 @@ import { layProps, RAMP_TOE } from '../src/sim/world/props.js'
 import { newProp } from '../src/sim/props.js'
 import { AIR } from '../src/sim/world/codeair.js'
 import { stillSolid, BOTTLE_COM } from '../src/sim/world/movers.js'
-import { touch, touchPlane, boxHull, turnedHull, placeHull } from '../src/sim/world/convex.js'
+import { touch, touchPlane, boxHull, turnedHull, placeHull, extrude } from '../src/sim/world/convex.js'
 
 let failed = 0
 async function test(name, fn) {
@@ -35,11 +35,54 @@ function room(props, bot = { x: 0, y: 0 }) {
   return { env, world, bot: cb, body: (id) => env.movers.bodies.find((b) => b.id === id) }
 }
 
-// How deep a body's solids are in a still prop's (m).
-function depthIn(body, o) {
-  const out = []
-  for (const s of body.solids) touch(s, stillSolid(o), out)
-  return out.reduce((d, c) => Math.max(d, c.depth), 0)
+// How deep two solids overlap (m; 0 or less: apart), measured without the
+// code under test: the least overlap of their shadows along their faces'
+// normals, the crosses of their edges, and 400 directions all round.
+const ROUND = Array.from({ length: 400 }, (_, i) => {
+  const z = 1 - (2 * i + 1) / 400, r = Math.sqrt(1 - z * z), a = i * 2.399963
+  return [r * Math.cos(a), r * Math.sin(a), z]
+})
+function overlapDepth(a, b) {
+  const span = (s, n) => {
+    if (!s.v) { const c = s.c[0] * n[0] + s.c[1] * n[1] + s.c[2] * n[2]; return [c - s.r, c + s.r] }
+    let lo = Infinity, hi = -Infinity
+    for (const p of s.v) { const x = p[0] * n[0] + p[1] * n[1] + p[2] * n[2]; if (x < lo) lo = x; if (x > hi) hi = x }
+    return [lo, hi]
+  }
+  const axes = [...ROUND]
+  for (const h of [a, b]) if (h.v) for (const f of h.faces) axes.push(f.n)
+  if (a.v && b.v) for (const u of a.dirs) for (const v of b.dirs) axes.push([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]])
+  if (!a.v && !b.v) axes.push([b.c[0] - a.c[0], b.c[1] - a.c[1], b.c[2] - a.c[2]])
+  // a ball and a hull: from the ball's middle to each corner, and to the
+  // nearest point of each edge
+  const [ball, hull] = a.v ? [b, a] : [a, b]
+  if (!ball.v && hull.v) {
+    const c = ball.c, to = (p) => [p[0] - c[0], p[1] - c[1], p[2] - c[2]]
+    for (const p of hull.v) axes.push(to(p))
+    for (const { a: i, b: j } of hull.edges) {
+      const p = hull.v[i], q = hull.v[j]
+      const e = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], ee = e[0] * e[0] + e[1] * e[1] + e[2] * e[2]
+      const t = Math.max(0, Math.min(1, ((c[0] - p[0]) * e[0] + (c[1] - p[1]) * e[1] + (c[2] - p[2]) * e[2]) / ee))
+      axes.push(to([p[0] + t * e[0], p[1] + t * e[1], p[2] + t * e[2]]))
+    }
+  }
+  let least = Infinity
+  for (let n of axes) {
+    const l = Math.hypot(...n)
+    if (l < 1e-9) continue
+    n = n.map((x) => x / l)
+    const [a0, a1] = span(a, n), [b0, b1] = span(b, n)
+    least = Math.min(least, Math.min(a1, b1) - Math.max(a0, b0))
+  }
+  return least
+}
+
+// How deep a body's solids are in a still prop's, or in another body's (m).
+function depthIn(body, other) {
+  const theirs = other.solids ?? [stillSolid(other)]
+  let d = 0
+  for (const s of body.solids) for (const t of theirs) d = Math.max(d, overlapDepth(s, t))
+  return d
 }
 
 // How far a body's axis leans from upright (degrees).
@@ -69,6 +112,41 @@ await test('a round base tipped on the floor stands on its rim, at the exact low
   assert.ok(Math.abs(out[0].depth - (0.03 * s - 0.005)) < 1e-12, `${out[0].depth}`)
 })
 
+await test('any two solids that overlap touch, and their contact pushes them apart', async () => {
+  let seed = 7
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+  const turn = () => {
+    const q = [rnd() - 0.5, rnd() - 0.5, rnd() - 0.5, rnd() - 0.5], n = Math.hypot(...q)
+    const [x, y, z, w] = q.map((v) => v / n)
+    return [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]
+  }
+  const shapes = [
+    () => boxHull(-0.05, 0.05, -0.03, 0.03, 0, 0.08),
+    () => turnedHull([{ z: 0, r: 0.0298 }, { z: 0.028, r: 0.0366 }, { z: 0.148, r: 0.0363 }, { z: 0.193, r: 0.0154 }]),
+    () => turnedHull([{ z: 0, r: 0.0154 }, { z: 0.0285, r: 0.0154 }]),
+    () => extrude([[-0.3, 0], [0.3, 0], [0.3, 0.1], [-0.3, 0.006]], -0.15, 0.15, (x, z, y) => [x, y, z]),
+    () => turnedHull([{ z: 0, r: 0.04 }, { z: 0.1, r: 0.04 }]),
+    () => ({ c: [0, 0, 0], r: 0.033 }),
+  ]
+  const place = (s, R, t) => (s.v ? placeHull(s, R, t) : { c: t, r: s.r })
+  const moved = (s, d) => (s.v ? { ...s, v: s.v.map((p) => [p[0] + d[0], p[1] + d[1], p[2] + d[2]]) } : { c: s.c.map((v, i) => v + d[i]), r: s.r })
+  let tried = 0, missed = 0, wrong = 0
+  for (let k = 0; k < 2500; k++) {
+    const a = place(shapes[Math.floor(rnd() * shapes.length)](), turn(), [(rnd() - 0.5) * 0.2, (rnd() - 0.5) * 0.2, (rnd() - 0.5) * 0.2])
+    const b = place(shapes[Math.floor(rnd() * shapes.length)](), turn(), [0, 0, 0])
+    const depth = overlapDepth(a, b)
+    if (depth <= 1e-4) continue
+    tried++
+    const out = []
+    touch(a, b, out)
+    if (!out.length) { missed++; continue }
+    const c = out.reduce((m, x) => (x.depth > m.depth ? x : m))
+    if (overlapDepth(moved(a, c.n.map((x) => x * c.depth)), b) > depth + 1e-6) wrong++
+  }
+  assert.ok(tried > 500, `only ${tried} overlapping pairs`)
+  assert.ok(!missed && !wrong, `of ${tried} overlapping pairs, ${missed} had no contact and ${wrong} were pushed the wrong way`)
+})
+
 console.log('props that move, against still ones')
 
 await test('a bottle pushed against a ramp\'s side stays out of it', async () => {
@@ -81,7 +159,8 @@ await test('a bottle pushed against a ramp\'s side stays out of it', async () =>
   const ramp = env.movers.still.find((o) => o.ramp)
   let deepest = 0
   for (let t = 0; t < 30; t++) { world.advance(1e5); deepest = Math.max(deepest, depthIn(body('b'), ramp)) }
-  assert.ok(deepest < 0.002, `the bottle went ${(deepest * 1000).toFixed(1)} mm into the ramp`)
+  // no deeper than a contact gives under a robot's push before the prop is pinned (movers.js PIN_DEPTH)
+  assert.ok(deepest < 0.004, `the bottle went ${(deepest * 1000).toFixed(1)} mm into the ramp`)
 })
 
 await test('a bottle laid overlapping a ramp comes out of it', async () => {
@@ -139,12 +218,37 @@ await test('CodeBot pushes a prop by its parts: a ball its tyre meets, never one
   }
 })
 
+await test('CodeBot\'s tyre pushes a bottle beside its path, and never passes into it', async () => {
+  const { world, bot, body } = room([{ kind: 'bottle', x: 0.09, y: 0.3, id: 'b' }])
+  bot.enable(true); bot.setPower(0, 40); bot.setPower(1, 40)
+  let deepest = 0
+  for (let t = 0; t < 20; t++) {
+    world.advance(1e5)
+    for (const s of bot.solids()) for (const b of body('b').solids) deepest = Math.max(deepest, overlapDepth(s, b))
+  }
+  const b = body('b')
+  assert.ok(deepest < 0.002, `the tyre went ${(deepest * 1000).toFixed(1)} mm into the bottle`)
+  assert.ok(Math.hypot(b.p[0] - 0.09, b.p[1] - 0.3) > 0.02 || lean(b) > 30, `the bottle stayed at ${b.p}`)
+})
+
+await test('a ball rolled into a bottle, and a bottle into a bottle, bounce off without passing in', async () => {
+  for (const [kind, from] of [['ball', 0.25], ['bottle', 0.2]]) {
+    const { env, body } = room([{ kind: 'bottle', x: 0, y: 0.6, id: 'b' }, { kind, x: from, y: 0.6, id: 'm' }])
+    const m = body('m'), b = body('b')
+    m.wakeUp(); m.v = [-0.6, 0, 0]
+    let deepest = 0
+    for (let t = 0; t < 1500; t++) { env.movers.step(0.001, []); deepest = Math.max(deepest, depthIn(m, b)) }
+    assert.ok(deepest < 0.003, `the ${kind} went ${(deepest * 1000).toFixed(1)} mm into the bottle`)
+    assert.ok(Math.hypot(b.p[0], b.p[1] - 0.6) > 0.005 || lean(b) > 5, `the ${kind} never reached the bottle`)
+  }
+})
+
 console.log('the water bottle')
 
-await test(`an empty bottle's centre of mass is half its height up (${BOTTLE_COM}), and it stands on its 30 mm rim`, async () => {
+await test(`an empty bottle's centre of mass is ${Math.round(BOTTLE_COM * 100)}% of its height up, and it stands on its 30 mm rim`, async () => {
   const { body } = room([{ kind: 'bottle', x: 0, y: 0.5, id: 'b' }])
   const b = body('b')
-  assert.ok(Math.abs(b.com[2] - 0.11075) < 1e-4, `${b.com[2]}`)
+  assert.ok(Math.abs(b.com[2] - BOTTLE_COM * 0.2215) < 1e-4, `${b.com[2]}`)
   const out = []
   touchPlane(b.solids[0], [0, 0, 1], 0.0005, out)
   assert.ok(out.length && out.every((c) => Math.abs(Math.hypot(c.p[0], c.p[1] - 0.5) - 0.0298) < 0.001), JSON.stringify(out.map((c) => c.p)))
@@ -162,19 +266,23 @@ await test('a bottle stands on its own on a flat floor and on a gentle ramp', as
   }
 })
 
-await test('a CodeBot driving into a bottle at half power or more knocks it over', async () => {
-  for (const power of [50, 80, 100]) {
-    const { world, bot, body } = room([{ kind: 'bottle', x: 0, y: 0.35, id: 'b' }])
-    bot.enable(true); bot.setPower(0, power); bot.setPower(1, power)
-    world.advance(1.5e6)
-    bot.setPower(0, 0); bot.setPower(1, 0)
-    world.advance(1.5e6)
-    assert.ok(lean(body('b')) > 60, `at ${power}% it leans ${lean(body('b')).toFixed(0)} degrees`)
+await test('a CodeBot driving into a bottle at 60% power or more knocks it over; a slow one pushes it along', async () => {
+  for (const [power, over] of [[40, false], [60, true], [80, true], [100, true]]) {
+    for (const off of [0, 0.03]) {
+      const { world, bot, body } = room([{ kind: 'bottle', x: off, y: 0.4, id: 'b' }])
+      bot.enable(true); bot.setPower(0, power); bot.setPower(1, power)
+      world.advance(2e6)
+      bot.setPower(0, 0); bot.setPower(1, 0)
+      world.advance(1.5e6)
+      const b = body('b')
+      assert.equal(lean(b) > 60, over, `at ${power}%, ${off * 100} cm off centre, it leans ${lean(b).toFixed(0)} degrees`)
+      if (!over) assert.ok(b.p[1] > 0.45, `at ${power}% it was not pushed: ${b.p}`)
+    }
   }
 })
 
-await test('a CodeAIR taking off beside a bottle blows it over', async () => {
-  for (const d of [0.1, 0.15, 0.2]) {
+await test('a CodeAIR taking off within 10 cm of a bottle blows it over', async () => {
+  for (const d of [0.08, 0.1]) {
     const { env, body } = room([{ kind: 'bottle', x: d, y: 0, id: 'b' }])
     for (let t = 0; t < 3000; t++) {
       const z = Math.min(0.5, 0.01 + 0.3 * t / 1000)

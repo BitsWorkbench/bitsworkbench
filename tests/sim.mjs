@@ -1273,14 +1273,14 @@ await test('a CodeBot pushes a light box, and a heavy or immovable one stops it'
 })
 
 await test('CodeAIR\'s downdraft pushes on what is under it, scatters balloons and tips a bottle close by', async () => {
-  // a 22 cm bottle, CodeAIR 3 cm over its top and 12 cm to its side
-  const { env } = moverRoom([{ tile: 'bottle', x: 0.12, y: 0 }, { tile: 'balloon', x: -0.3, y: 0 }, { tile: 'balloon', x: 0, y: 0.35 }])
+  // a 22 cm bottle, CodeAIR 20 cm up beside its shoulder and 8 cm to its side
+  const { env } = moverRoom([{ tile: 'bottle', x: 0.08, y: 0 }, { tile: 'balloon', x: -0.3, y: 0 }, { tile: 'balloon', x: 0, y: 0.35 }])
   const fan = [{ x: 0, y: 0, z: 0.3, v0: 4.95, floor: 0 }]
   const below = airAt(fan, 0.05, 0, 0.1, env), far = airAt(fan, 2, 0, 0.1, env)
   assert.ok(below[2] < -0.1, `down at ${below[2]} m/s below it`)
   assert.ok(Math.abs(far[0]) + Math.abs(far[1]) + Math.abs(far[2]) < 1e-3, `${far} m/s 2 m away`)
   const before = env.movers.snapshot()
-  const air = hovering(0, 0, 0.25)
+  const air = hovering(0, 0, 0.2)
   for (let t = 0; t < 3000; t++) env.movers.step(0.001, [air])
   const after = env.movers.snapshot()
   const up = (m) => 1 - 2 * (m.q[0] ** 2 + m.q[1] ** 2)
@@ -1290,7 +1290,7 @@ await test('CodeAIR\'s downdraft pushes on what is under it, scatters balloons a
     assert.ok(r1 > r0 + 0.1, `balloon ${i} from ${r0} m to ${r1} m`)
   }
   // high above, a bottle stays standing
-  const high = moverRoom([{ tile: 'bottle', x: 0.12, y: 0 }])
+  const high = moverRoom([{ tile: 'bottle', x: 0.08, y: 0 }])
   const above = hovering(0, 0, 0.8)
   for (let t = 0; t < 3000; t++) high.env.movers.step(0.001, [above])
   assert.ok(up(high.env.movers.snapshot()[0]) > 0.99, 'tipped from 80 cm up')

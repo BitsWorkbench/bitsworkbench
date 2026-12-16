@@ -16,6 +16,7 @@
 import { PROP_KINDS, TAPE, startsBoard, propMoves, propMass } from '../props.js'
 import { Movers, moverSpec } from './movers.js'
 import { Environment } from './environment.js'
+import { sincos } from './fmath.js'
 import { cardFrame, cardRound, reflectanceOf } from '../cards.js'
 import { COURSES, TAPE_WIDTH, TAPE_REFLECTANCE, MAT_REFLECTANCE } from './courses.js'
 
@@ -93,8 +94,7 @@ export function layProps(env, props = [], assets = {}) {
         s.place.tilt = ramp.n
         continue
       }
-      const r = baseReach(s)
-      for (const [dx, dy] of [[0, 0], ...AROUND]) s.place.z = Math.max(s.place.z, topUnder(obstacles, x + r * dx, y + r * dy))
+      for (const [px, py] of basePoints(s)) s.place.z = Math.max(s.place.z, topUnder(obstacles, px, py))
     }
     env.movers = new Movers(env, moving, [...env.roomObstacles, ...obstacles])
     env.movers.stack()
@@ -106,16 +106,17 @@ export function layProps(env, props = [], assets = {}) {
   return { props: placed, starts }
 }
 
-// Eight ways round, and how far a moving prop's base reaches from its middle.
-const AROUND = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)])
-function baseReach(s) {
-  let r = 0
+// Where a moving prop's base meets the floor, placed and turned as it is:
+// its middle and its solids' lowest corners (a sphere's lowest point).
+function basePoints(s) {
+  const { x, y, yaw } = s.place
+  const [sn, c] = sincos(yaw)
+  const out = [[x, y]]
   for (const part of s.shape.parts) {
-    if (!part.v) { r = Math.max(r, Math.hypot(part.c[0], part.c[1]) + part.r * 0.5); continue }
-    const low = Math.min(...part.v.map((v) => v[2]))
-    for (const v of part.v) if (v[2] < low + 0.001) r = Math.max(r, Math.hypot(v[0], v[1]))
+    const low = part.v ? part.v.filter((v) => v[2] < Math.min(...part.v.map((w) => w[2])) + 0.001) : [part.c]
+    for (const [lx, ly] of low) out.push([x + lx * c - ly * sn, y + lx * sn + ly * c])
   }
-  return r
+  return out
 }
 
 // The ramp whose slope is the highest top over (x, y): { top, n (its

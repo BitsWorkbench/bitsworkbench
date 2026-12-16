@@ -27,8 +27,10 @@ const BALLOON_COLORS = ['#e02020', '#2050e0', '#20b040', '#f0d020']
 // The masses of the props that move (world/movers.js) are BotSim's, CodeSpace's
 // simulator's, as shares of its CodeBot (52.5 of its units: a body of 40,
 // wheels of 5, a caster of 2.5), made kilograms by ours (0.40 kg): one of its
-// units is this many kilograms.
+// units is this many kilograms. The water bottle is a real empty one instead:
+// 12 g with its cap (BotSim's came to 2.3 g).
 const BOTSIM_KG = 0.40 / 52.5
+const EMPTY_BOTTLE_KG = 0.012
 // A shape's density as placed (kg/m^3): a light one, foam or card, so a small
 // one is pushed about and a big one holds a CodeBot back.
 const SHAPE_DENSITY = 100
@@ -75,7 +77,7 @@ export const PROP_KINDS = {
 
   cone: { group: 'things', icon: '🚧', model: 'cone', dims: [['scale', 0.25, 5]], size: [1] },
   ball: { group: 'things', icon: '🎾', model: 'ball', dims: [['scale', 0.25, 10]], size: [1], moves: { mass: 3.0 * BOTSIM_KG } },
-  bottle: { group: 'things', icon: '🧴', model: 'bottle', dims: [['scale', 0.25, 5]], size: [1], moves: { mass: 0.3 * BOTSIM_KG } },
+  bottle: { group: 'things', icon: '🧴', model: 'bottle', dims: [['scale', 0.25, 5]], size: [1], moves: { mass: EMPTY_BOTTLE_KG } },
   balloon: { group: 'things', icon: '🎈', model: 'balloon', dims: [['scale', 0.25, 3]], size: [1], colors: BALLOON_COLORS, color: BALLOON_COLORS[0], moves: { mass: 1.0 * BOTSIM_KG } },
   carton: { group: 'things', icon: '📦', model: 'carton', dims: [['scale', 0.1, 3]], size: [0.5] },
   popcorn: { group: 'things', icon: '🍿', model: 'popcorn', dims: [['scale', 0.25, 4]], size: [1] },

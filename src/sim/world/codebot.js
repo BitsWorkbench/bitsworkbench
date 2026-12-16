@@ -105,9 +105,10 @@ export function cb3Plan() {
 }
 
 // The parts where a robot is: on the floor at (x, y, z) under its axle,
-// heading as it does, its nose up by `pitch` from resting.
-export function cb3Solids(x, y, z, heading, pitch = 0) {
-  const [s, c] = sincos(heading), [sp, cp] = sincos(pitch)
+// heading as it does, its nose up from resting by the angle whose sine and
+// cosine are sp and cp.
+export function cb3Solids(x, y, z, heading, sp = 0, cp = 1) {
+  const [s, c] = sincos(heading)
   const R = [c * cp, -s, -c * sp, s * cp, c, -s * sp, sp, 0, cp]
   return restingParts().map((h) => placeHull(h, R, [x, y, z]))
 }
@@ -646,15 +647,26 @@ export class CodeBot {
 
   // Its parts as solids where it is now (world/movers.js pushes props with them).
   solids() {
-    return cb3Solids(this.x, this.y, this.z, this.heading, this.tumble ? this.tumble.angle : this.slope())
+    if (this.tumble) return cb3Solids(this.x, this.y, this.z, this.heading, ...sincos(this.tumble.angle))
+    // on a slope its floor is read ahead of the axle (bodyCenter): the axle's is that far back down it
+    const [rise, run] = this.rise()
+    if (!rise) return cb3Solids(this.x, this.y, this.z, this.heading)
+    const l = Math.sqrt(rise * rise + run * run)
+    return cb3Solids(this.x, this.y, this.z - (this.p.bodyCenter * rise) / run, this.heading, rise / l, run / l)
   }
 
   // Nose up (radians) on a ramp: the slope under it along its heading; 0 on level floor.
   slope() {
-    if (!this.env.propObstacles?.some((o) => o.ramp)) return 0
+    const [rise, run] = this.rise()
+    return rise ? Math.atan2(rise, run) : 0
+  }
+
+  // The same as [rise, run] (m): how much the floor under it rises along its heading.
+  rise() {
+    if (!this.env.propObstacles?.some((o) => o.ramp)) return [0, 1]
     const [s, c] = sincos(this.heading), d = 0.05
     const at = (k) => this.env.supportAt(this.x + k * d * c, this.y + k * d * s, this.z + 0.04)
-    return Math.atan2(at(1) - at(-1), 2 * d)
+    return [at(1) - at(-1), 2 * d]
   }
 
   snapshot() {

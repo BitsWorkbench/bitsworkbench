@@ -92,6 +92,12 @@ function cosOf(a) { return sincos(a)[1] }
 // bottom up, each wider or narrower so the outline stays convex (a cylinder
 // is two rings of the same radius, a cone's tip a ring of radius 0).
 export function turnedHull(rings, cx = 0, cy = 0, n = cornersFor(Math.max(...rings.map((q) => q.r)))) {
+  // convex only if each step's slope (dr/dz) is no more than the last
+  for (let k = 2; k < rings.length; k++) {
+    const s0 = (rings[k - 1].r - rings[k - 2].r) / (rings[k - 1].z - rings[k - 2].z)
+    const s1 = (rings[k].r - rings[k - 1].r) / (rings[k].z - rings[k - 1].z)
+    if (s1 > s0 + 1e-9) throw new Error(`turnedHull: not convex at ring ${k}`)
+  }
   const ways = Array.from({ length: n }, (_, i) => sincos((2 * Math.PI * i) / n))
   const v = [], starts = []
   for (const q of rings) {
@@ -245,17 +251,24 @@ function hullHull(a, b, out) {
   if (fa.s > 0) return
   const fb = faceQuery(b, a)
   if (fb.s > 0) return
-  const e = edgeQuery(a, b)
-  if (e.s > 0) return
+  // Against a round hull, its many faces' normals already sample the ways
+  // out closely, and its edges' directions are many (a bottle's 70, against
+  // another's, 4,900 axes each of every vertex): their crosses are tried
+  // only when the faces find no contact.
+  const round = a.round || b.round
+  let e = round ? null : edgeQuery(a, b)
+  if (e && e.s > 0) return
   // a face unless an edge pair is clearly the shallower way out, and not
   // nearly along that face's normal (a round base's rim edges on a slope)
   const onB = fb.s > fa.s + 1e-6
   const face = onB ? fb.s : fa.s
   const fn = onB ? b.faces[fb.f].n : a.faces[fa.f].n
-  if (e.axis && e.s > face + 0.0002 && Math.abs(dot(e.axis, fn)) < 0.98) return edgeContact(a, b, e, out)
+  if (e?.axis && e.s > face + 0.0002 && Math.abs(dot(e.axis, fn)) < 0.98) return edgeContact(a, b, e, out)
   const k = onB ? faceContact(b, fb.f, a, out, 1) : faceContact(a, fa.f, b, out, -1)
+  if (k) return
   // overlapping, but no corner inside the face (a sliver): across the edges
-  if (!k && e.axis) edgeContact(a, b, e, out)
+  e ??= edgeQuery(a, b)
+  if (e.s <= 0 && e.axis) edgeContact(a, b, e, out)
 }
 
 // The face of a that b reaches least far past: { s (its separation, < 0

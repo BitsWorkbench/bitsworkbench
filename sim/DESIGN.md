@@ -433,15 +433,18 @@ measured and set aside (Rapier adds 1.2 to 1.7 MB gzip and its own tuning); thes
 bodies cost about 10 microseconds a tick, and a few tens while they touch.
 
 **The water bottle** is a nearly empty plastic bottle, meant to tip readily, as BotSim's did.
-Its solid is its model's outline turned (`BOTTLE` in `world/movers.js`): it stands on its
-foot's 29.8 mm rim, rounded in from its 73 mm body, and narrows at the shoulder to the neck
-and cap. Its centre of mass is half its height up (11.1 cm of 22.2 cm; BotSim's `COG` marker
-is at 10.0 cm), and its inertia a thin shell's. BotSim's bottle toppled so easily mostly
-because BotSim's world ran at a tenth of real gravity (9.8 units a second squared, with a unit
-of 10 cm); under real gravity, the CB3's low nose does the tipping: its board's front edge
-goes under the rounded foot and lifts it, so a CodeBot driving into it at half power or more
-knocks it over (`tests/sim-colliders.mjs`). Its friction stays a plastic bottle's on the
-floor: less would let a push slide it rather than tip it.
+Its solid is its model's outline turned (`BOTTLE` in `world/movers.js`), with its neck and cap
+a second, narrower solid on top: it stands on its foot's 29.8 mm rim, rounded in from its
+73 mm body, and narrows at the shoulder to the neck. It weighs what an empty half-litre bottle
+with its cap does, 12 g (`EMPTY_BOTTLE_KG` in `props.js`), and its centre of mass is 55% of
+its height up (12.2 cm of 22.2 cm; an empty bottle's sits near half its height or above, its
+shoulder and cap being the thickest plastic; BotSim's `COG` marker is at 10.0 cm), with a thin
+shell's inertia. BotSim's bottle toppled so easily mostly because BotSim's world ran at a
+tenth of real gravity (9.8 units a second squared, with a unit of 10 cm); under real gravity,
+a CodeBot driving into it at 60% power or more knocks it over, a slower one pushes it along,
+and a CodeAIR taking off or hovering within about 10 cm of it blows it over
+(`tests/sim-colliders.mjs`). Its friction stays a plastic bottle's on the floor: less lets a
+push slide it rather than tip it.
 
 ## 3. Sensors, from their physical counterparts
 
