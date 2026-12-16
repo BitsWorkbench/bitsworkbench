@@ -189,6 +189,12 @@ export class App {
     this.device.sim.addEventListener('orbit', () => this.learn.event('orbit'))
     // One of the simulator's own tools shown (CodeX's rotate, light and buttons, its screen alone): the `sim-tool` event.
     $('sim-host').addEventListener('sim-tool', (e) => this.learn.event('sim-tool', e.detail))
+    // Making a variable (Create variable, or renaming one): a journey's `variable` event, named for it.
+    // Its own step, since a variable no block sets yet writes no Python for a check to see.
+    this.workspace.workspace.addChangeListener((e) => {
+      if (e.type === Blockly.Events.VAR_CREATE) this.learn.event('variable', e.varName)
+      else if (e.type === Blockly.Events.VAR_RENAME) this.learn.event('variable', e.newName)
+    })
     this.workspace.workspace.addChangeListener((e) => {
       if (e.type !== Blockly.Events.TOOLBOX_ITEM_SELECT || !e.newItem) return
       // The event names the category by its words; a journey names it by its id (`lights`).

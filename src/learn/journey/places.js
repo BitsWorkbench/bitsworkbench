@@ -69,8 +69,10 @@ const LITERAL = /(["'])(?:\\.|(?!\1).)*\1|(?<![\w.])\d+(?:\.\d+)?\b/g
 /** A place's kind, what it names, and for `field:` which value (`field:2:...`, from 1; else the first). */
 export function placeParts(place) {
   const [kind, rest] = (place || '').split(/:(.*)/s)
-  const m = kind === 'field' && /^(\d+):(.*)$/s.exec(rest ?? '')
-  return m ? { kind, arg: m[2], nth: Number(m[1]) } : { kind, arg: rest, nth: 1 }
+  const m = ['field', 'block', 'after'].includes(kind) && /^(\d+):(.*)$/s.exec(rest ?? '')
+  if (!m) return { kind, arg: rest, nth: 1, which: 1 }
+  // field:2: is the block's second value; block:2: and after:2: the second block that matches.
+  return kind === 'field' ? { kind, arg: m[2], nth: Number(m[1]), which: 1 } : { kind, arg: m[2], nth: 1, which: Number(m[1]) }
 }
 
 /** Is a box's middle (or the point across it at `x`) inside an area (none: not on screen)? */
@@ -93,9 +95,21 @@ function scrollInto(el) {
   let pane = el?.parentElement
   while (pane && !(pane.scrollHeight > pane.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(pane).overflowY))) pane = pane.parentElement
   if (!pane) return
-  const r = el.getBoundingClientRect(), p = pane.getBoundingClientRect()
-  if (r.top < p.top) pane.scrollTop -= p.top - r.top + 8
-  else if (r.bottom > p.bottom) pane.scrollTop += Math.min(r.bottom - p.bottom + 8, r.top - p.top - 8)
+  const r = el.getBoundingClientRect(), p = clearOfFoot(pane)
+  if (r.top < p.y) pane.scrollTop -= p.y - r.top + 8
+  else if (r.bottom > p.y + p.h) pane.scrollTop += Math.min(r.bottom - (p.y + p.h) + 8, r.top - p.y - 8)
+}
+
+/**
+ * A scrolling list's box less its padded foot: the categories leave their foot
+ * for the palette's size button and the blocks/Python button, which a category
+ * there is under (app.css, .blocklyToolboxDiv and .py-cats).
+ */
+function clearOfFoot(el) {
+  const box = boxOf(el)
+  if (!box) return null
+  const foot = parseFloat(getComputedStyle(el).paddingBottom) || 0
+  return { ...box, h: Math.max(0, box.h - foot) }
 }
 
 /** The smallest box holding every box (null for none). */
@@ -134,10 +148,15 @@ export class Places {
     return this.blocks.workspace
   }
 
+  /** The names of the variables made in the blocks (Create variable), used by a block or not. */
+  variables() {
+    return this.workspace?.getVariableMap?.().getAllVariables().map((v) => v.getName()) ?? []
+  }
+
   /** { box, el } for a place, or null when it is not on screen. */
   resolve(place) {
     if (!place) return null
-    const { kind, arg, nth } = placeParts(place)
+    const { kind, arg, nth, which } = placeParts(place)
     if (CONTROLS[kind]) {
       let el = document.querySelector(CONTROLS[kind])
       // Run is hidden while a program runs, Stop in its place: pressed first, so it is pointed at.
@@ -146,7 +165,7 @@ export class Places {
       return box && { box, el }
     }
     const py = this.python()
-    if (py && PY_KINDS.has(kind)) return this._inPython(py, kind, arg, nth)
+    if (py && PY_KINDS.has(kind)) return this._inPython(py, kind, arg, nth, which)
     switch (kind) {
       case 'program': {
         // Every block of the program, as one box, within the part of the blocks area in sight.
@@ -166,7 +185,7 @@ export class Places {
         const el = item?.getDiv?.()?.querySelector('.blocklyToolboxCategory, .blocklyTreeRow') || item?.getDiv?.()
         const box = item?.isVisible?.() !== false ? boxOf(el) : null
         // On a phone the categories scroll: one under their fold is not on screen (reveal scrolls it up).
-        const shown = box && inside(box, boxOf(this.workspace.getToolbox().HtmlDiv))
+        const shown = box && inside(box, clearOfFoot(this.workspace.getToolbox().HtmlDiv))
         // To its right, pointing in, so the categories under it stay in sight.
         return shown ? { box, el, side: 'right' } : null
       }
@@ -188,7 +207,7 @@ export class Places {
       case 'block':
       case 'field':
       case 'after': {
-        const block = this.programBlock(arg)
+        const block = this.programBlock(arg, which)
         if (!block) return null
         const svg = block.getSvgRoot()
         const whole = boxOf(svg)
@@ -198,21 +217,19 @@ export class Places {
         // Scrolled out of the blocks area, or under the palette's categories (on a phone they cover a
         // third of it), it is not on screen: reveal brings it back. A block goes in under another at
         // its left edge, so for `after:` that is what must be in sight.
-        if (!within(own, this.clearArea(), kind === 'after' ? own.x + 16 : undefined)) return null
+        // For `field:` the block's own text or number fields, and those of blocks plugged into it (a
+        // text value is a block of its own), in reading order on screen: the nth of them (_fieldOf). A
+        // field is judged by itself: its block's start may lie under the categories once a long block
+        // slid left to bring the field in sight.
+        const field = kind === 'field' ? this._fieldOf(block, nth) : null
+        if (!within(field ? boxOf(field.getSvgRoot()) : own, this.clearArea(), kind === 'after' ? own.x + 16 : undefined)) return null
         if (kind === 'block') return { box: own, el: svg, block }
         if (kind === 'after') return { box: { x: own.x, y: own.y + own.h - 4, w: Math.max(own.w, 160), h: Math.max(own.h, 36) }, el: null, block }
-        // The block's own text or number fields, and those of blocks plugged into it (a text value is a
-        // block of its own), in reading order on screen: the nth of them. Blockly lists a block's own
-        // fields before those of the blocks plugged into it, so the order comes from where each is drawn.
-        // Only its own inputs and the values plugged into them: not the statements after it or inside it.
-        const valuesOf = (b) => b.inputList.flatMap((i) => [...i.fieldRow, ...(i.connection?.type === Blockly.ConnectionType.INPUT_VALUE && i.connection.targetBlock() ? valuesOf(i.connection.targetBlock()) : [])])
-        const fields = valuesOf(block).filter((f) => (f instanceof Blockly.FieldTextInput || f instanceof Blockly.FieldNumber) && f.isVisible())
-        const field = fields.map((f) => ({ f, r: f.getSvgRoot().getBoundingClientRect() })).sort((a, b) => {
-          const dy = (a.r.top + a.r.bottom - b.r.top - b.r.bottom) / 2
-          return Math.abs(dy) < Math.min(a.r.height, b.r.height) / 2 ? a.r.left - b.r.left : dy
-        })[nth - 1]?.f
         // None that many: the block itself, as in Python the line.
         const fbox = field && boxOf(field.getSvgRoot())
+        // Past the blocks area's right side, or under the trash or the zoom buttons (the end of a long
+        // block on a phone), a tap on it reaches something else: not on screen, and reveal slides it clear.
+        if (fbox && !this._reachable(field.getSvgRoot(), fbox)) return null
         return fbox ? { box: fbox, el: field.getSvgRoot(), block, field } : { box: own, el: svg, block }
       }
       case 'sim-tool': {
@@ -231,12 +248,12 @@ export class Places {
   }
 
   /** A place in the Python view: the palette's category or card, or the editor's line, literal or the line under it. */
-  _inPython({ editor, palette }, kind, arg, nth = 1) {
+  _inPython({ editor, palette }, kind, arg, nth = 1, which = 1) {
     if (kind === 'palette') {
       const el = palette.root?.querySelector(`.py-cat[data-id="${CSS.escape(arg)}"]`)
       const box = boxOf(el)
       // Under the categories' fold (a phone), not on screen: reveal scrolls it up.
-      return box && inside(box, boxOf(el.closest('.py-cats'))) ? { box, el, side: 'right' } : null
+      return box && inside(box, clearOfFoot(el.closest('.py-cats'))) ? { box, el, side: 'right' } : null
     }
     if (kind === 'palette-item') {
       const cat = palette.categories?.[palette.open]
@@ -272,7 +289,7 @@ export class Places {
       const box = { x: last.left, y: last.bottom, w: Math.max(160, (area ? area.x + area.w : 0) - last.left - 8), h: last.bottom - last.top }
       return within(box, area, box.x) ? { box, el: null, side: 'right' } : null
     }
-    const at = view && this._pyStatement(view, arg)
+    const at = view && this._pyStatement(view, arg, which)
     if (!at) return null
     const doc = view.state.doc
     const row = doc.lineAt(at.from)
@@ -298,9 +315,12 @@ export class Places {
     return a && b ? line({ x: a.left, y: a.top, w: Math.max(b.right - a.left, 12), h: a.bottom - a.top }) : line(own)
   }
 
-  /** The first statement of the editor's text matching a pattern: { from, to }, or null. */
-  _pyStatement(view, pattern) {
-    const [node] = find(view.state.doc.toString(), pattern)
+  /** The first statement of the editor's text matching a pattern (the `which`th): { from, to }, or null. */
+  _pyStatement(view, pattern, which = 1) {
+    const code = view.state.doc.toString()
+    // Not a declaration blocks wrote (`delay = None`), as programBlock skips them, unless the place names None.
+    const said = /\bNone\b/.test(pattern)
+    const node = find(code, pattern).filter((n) => said || !/^\w+ = None$/.test(code.slice(n.from, n.to)))[which - 1]
     return node ? { from: node.from, to: node.to } : null
   }
 
@@ -310,18 +330,18 @@ export class Places {
    * in its open category, scrolled up from under the fold.
    */
   reveal(place) {
-    const { kind, arg } = placeParts(place)
+    const { kind, arg, nth, which } = placeParts(place)
     if (!['block', 'field', 'after', 'palette', 'palette-item'].includes(kind) || this.resolve(place)) return
     const py = this.python()
     if (kind === 'palette' || kind === 'palette-item') return this._revealPalette(py, kind, arg)
     if (py) {
       // The editor scrolls the line to its middle.
       const view = py.editor.view
-      const at = view && this._pyStatement(view, arg)
+      const at = view && this._pyStatement(view, arg, which)
       if (at) view.dispatch({ effects: view.constructor.scrollIntoView(at.from, { y: 'center' }) })
       return
     }
-    const block = this.programBlock(arg)
+    const block = this.programBlock(arg, which)
     if (!block || !this.blocksArea()) return
     // Its top left in sight, clear of the categories, with room under it for a block to go in
     // (a block wider than the area shows from its left edge, where blocks join).
@@ -334,7 +354,55 @@ export class Places {
       const area = this.blocksArea(), clear = this.clearArea()
       const under = area && clear ? (clear.x - area.x) / (ws.scale || 1) : 0
       ws.scrollBoundsIntoView(new Blockly.utils.Rect(r.top, Math.min(r.bottom, r.top + block.height) + room, r.left - under, Math.min(r.right, r.left + 240)), 16)
+      // A field under the trash or the zoom buttons: the blocks slide left until it is clear of them.
+      // A field past the area's right side or under the trash or the zoom buttons: the blocks slide
+      // left until it is clear of them (its block's start may go under the categories: the field is
+      // what the step is about).
+      const field = kind === 'field' && this._fieldOf(block, nth)
+      const box = field && boxOf(field.getSvgRoot())
+      if (box && !this._reachable(field.getSvgRoot(), box)) {
+        const clear = this.clearArea(), c = this._controlsBox()
+        let right = clear ? clear.x + clear.w : box.x + box.w
+        if (c && box.y < c.y + c.h && box.y + box.h > c.y) right = Math.min(right, c.x)
+        const dx = box.x + box.w + 16 - right
+        if (dx > 0) ws.scroll(ws.scrollX - dx, ws.scrollY)
+      }
     } else ws.centerOnBlock?.(block.id)
+  }
+
+  /**
+   * A block's nth text or number field, counting those of the values plugged into it, in reading order
+   * on screen (Blockly lists a block's own fields before those of the blocks plugged into it, so the
+   * order comes from where each is drawn), or null. Only its own inputs and the values plugged into
+   * them: not the statements after it or inside it.
+   */
+  _fieldOf(block, nth) {
+    const valuesOf = (b) => b.inputList.flatMap((i) => [...i.fieldRow, ...(i.connection?.type === Blockly.ConnectionType.INPUT_VALUE && i.connection.targetBlock() ? valuesOf(i.connection.targetBlock()) : [])])
+    const fields = valuesOf(block).filter((f) => (f instanceof Blockly.FieldTextInput || f instanceof Blockly.FieldNumber) && f.isVisible())
+    return fields.map((f) => ({ f, r: f.getSvgRoot().getBoundingClientRect() })).sort((a, b) => {
+      const dy = (a.r.top + a.r.bottom - b.r.top - b.r.bottom) / 2
+      return Math.abs(dy) < Math.min(a.r.height, b.r.height) / 2 ? a.r.left - b.r.left : dy
+    })[nth - 1]?.f ?? null
+  }
+
+  /** The box around Blockly's trash and zoom buttons, on screen, or null. */
+  _controlsBox() {
+    const div = this.workspace.getInjectionDiv?.()
+    return union([...(div?.querySelectorAll('.blocklyTrash, .blocklyZoom') ?? [])].map(boxOf).filter((b) => b && b.w && b.h))
+  }
+
+  /**
+   * Does a tap at the middle of an element of the blocks reach it? Not when the trash, the zoom
+   * buttons or something beside the blocks area (the objectives' rail) is over it there. The guide's
+   * own bubble and rings do not count: they move out of its way; nor does an open category's blocks,
+   * which close as soon as a block is lifted out of them (a drop onto a field happens with them shut).
+   */
+  _reachable(el, box) {
+    const hit = document.elementFromPoint(box.x + box.w / 2, box.y + box.h / 2)
+    if (!hit || el.contains(hit)) return !!hit
+    if (hit.closest('.blocklyTrash, .blocklyZoom')) return false
+    if (hit.closest('[class*="journey"], .blocklyFlyout')) return true
+    return !!this.workspace.getParentSvg?.()?.contains(hit)
   }
 
   /** A category, or a block or card in the open one, scrolled into sight within the palette. */
@@ -452,7 +520,11 @@ export class Places {
     const scratch = new Blockly.Workspace()
     try {
       Blockly.serialization.blocks.append(Blockly.serialization.blocks.save(block), scratch)
-      return generatePython(scratch, this.blocks.targetId)
+      let code = generatePython(scratch, this.blocks.targetId)
+      // Not the declaration Blockly writes first for each variable used (`delay = None`): the
+      // round **delay** block would match `delay = ...`, the pattern of **set delay to**.
+      for (const v of scratch.getVariableMap().getAllVariables()) code = code.replace(`\n${v.getName()} = None\n`, '\n')
+      return code
     } catch {
       return ''
     } finally {
@@ -471,13 +543,14 @@ export class Places {
   }
 
   /** The student's block whose statement matches a pattern: the first one, in program order. */
-  programBlock(pattern) {
+  programBlock(pattern, which = 1) {
     const { code, blockAt } = generateWithLines(this.workspace, this.blocks.targetId)
-    // The first match a block made: blocks declare their variables first (`delay = None`), on lines no block owns.
+    // The matches blocks made: blocks declare their variables first (`delay = None`), on lines no block owns.
+    let left = which
     for (const node of find(code, pattern)) {
       const id = blockAt[lineAt(code, node.from)]
       const block = id && this.workspace.getBlockById(id)
-      if (block) return block
+      if (block && --left === 0) return block
     }
     return null
   }

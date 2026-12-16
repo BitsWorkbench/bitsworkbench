@@ -160,23 +160,23 @@ export class Coach extends EventTarget {
     setTimeout(() => (live.textContent = text), 60)
   }
 
-  /** The strip over the simulator: the journey's title, a dot per step, the count. */
-  strip({ title, index, count, done, over }) {
+  /** The strip over the simulator: the journey's title, a dot per step, and the objective the step serves. */
+  strip({ title, index, count, done, over, where = '' }) {
     const s = this.$('.journey-strip')
     s.hidden = !over
     if (!over) return
     Object.assign(s.style, { left: `${over.x}px`, top: `${over.y}px`, width: `${over.w}px` })
     const dots = Array.from({ length: count }, (_, i) => `<i class="${done.has(i) ? 'done' : i === index ? 'here' : ''}"></i>`).join('')
-    s.innerHTML = `<span class="journey-strip-title">${esc(title)}</span><span class="journey-dots" aria-hidden="true">${dots}</span><span>${index >= 0 && index < count ? esc(t('journey.stepOf', { n: index + 1, m: count })) : ''}</span>`
+    s.innerHTML = `<span class="journey-strip-title">${esc(title)}</span><span class="journey-dots" aria-hidden="true">${dots}</span><span class="journey-strip-where">${index >= 0 && index < count ? esc(where) : ''}</span>`
   }
 
-  /** The bubble shown, unfolded, its chip saying which step it is. */
-  _open(index, count) {
+  /** The bubble shown, unfolded, its chip naming the objective the step serves (`chip`). */
+  _open(chip) {
     const b = this.$('.journey-bubble')
     b.hidden = false
     this.folded = false
     b.classList.remove('folded')
-    b.querySelector('.journey-chip-n').textContent = `💬 ${t('journey.stepOf', { n: index + 1, m: count })}`
+    b.querySelector('.journey-chip-n').textContent = `💬 ${chip}`
     return b
   }
 
@@ -187,19 +187,21 @@ export class Coach extends EventTarget {
    * bubble staying by the first; `avoid()` the boxes the bubble must keep
    * clear of besides the place (where the step's block is dropped); `over()`
    * the simulator's box, where the bubble goes when no room beside the place
-   * is clear; `tip`, a line of help under the words.
+   * is clear; `tip`, a line of help under the words. `where` heads the
+   * bubble with the objective the step serves ("Objective 4: Name that
+   * number"), and `chip` says it short on the folded bubble.
    */
-  step({ index, count, html, locate, also = null, avoid = null, over = null, tip = '', hints = 0, hintShown = null, skippable = false, showMe = false, read = false, fresh = true, doneBefore = false }) {
+  step({ index, where, chip, html, locate, also = null, avoid = null, over = null, tip = '', hints = 0, hintShown = null, skippable = false, showMe = false, read = false, fresh = true, doneBefore = false }) {
     this.locate = locate
     this.also = also
     this.avoid = avoid
     this.over = over
     this.lastBox = null
     this.good = false
-    const b = this._open(index, count)
+    const b = this._open(chip)
     b.classList.remove('good')
     b.classList.toggle('pop', fresh && !this.reduced)
-    this._body(b, index, `<p class="journey-n">${esc(t('journey.stepOf', { n: index + 1, m: count }))}</p>
+    this._body(b, index, `<p class="journey-n">${esc(where)}</p>
       <div class="journey-say">${html}</div>
       ${tip ? `<p class="journey-tip">${tip}</p>` : ''}
       ${hintShown ? `<div class="journey-hint">💡 ${hintShown}</div>` : ''}
@@ -240,7 +242,7 @@ export class Coach extends EventTarget {
    * question is answered (else: once a correct one is picked). `order`, the
    * answers' indexes in the order shown; each answer keeps its own index.
    */
-  ask({ index, count, html, answers, picked, over, cheer, solved = undefined, order = answers.map((_, i) => i) }) {
+  ask({ index, where, chip, html, answers, picked, over, cheer, solved = undefined, order = answers.map((_, i) => i) }) {
     this.locate = () => over && { box: { x: over.x + over.w / 2 - 1, y: over.y + 40, w: 2, h: 2 } }
     this.also = null
     this.avoid = null
@@ -250,10 +252,10 @@ export class Coach extends EventTarget {
     // What the last pick says, while it is not solved: try again, or right and there are more.
     const last = answers[[...picked].at(-1)]
     this.good = solved
-    const b = this._open(index, count)
+    const b = this._open(chip)
     b.classList.toggle('good', solved)
     const mark = (a) => (a.correct === true ? 'data-right' : a.correct === false ? 'data-wrong' : 'data-waiting')
-    this._body(b, index, `<p class="journey-n">${esc(t('journey.stepOf', { n: index + 1, m: count }))}</p>
+    this._body(b, index, `<p class="journey-n">${esc(where)}</p>
       <div class="journey-say">${html}</div>
       <div class="journey-answers">${order.map((i) => [answers[i], i]).map(([a, i]) => `<button type="button" data-journey="answer" data-value="${i}" ${picked.has(i) ? mark(a) : ''} ${solved ? 'disabled' : ''}>${a.html}</button>`).join('')}</div>
       ${!solved && last?.correct === false ? `<p class="journey-again" role="status">${esc(t('journey.wrong'))}</p>` : ''}
