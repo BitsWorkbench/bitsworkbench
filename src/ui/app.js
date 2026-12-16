@@ -12,7 +12,7 @@ import { TerminalPanel } from './terminal.js'
 import { DataPanel } from './data-panel.js'
 import { toast, showModal, choose } from './notify.js'
 import { examplesFor, exampleProject, EXAMPLE_DEVICES } from '../examples/index.js'
-import { t, listOf, LANGUAGES, SOON_LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
+import { t, tHtml, listOf, LANGUAGES, SOON_LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
 import { DeviceSwitch } from '../sim/device-switch.js'
 import { SimDevice } from '../sim/sim-device.js'   // registers the 'sim' kind
 import { SimPanel } from '../sim/sim-panel.js'
@@ -21,7 +21,7 @@ import { SnippetPalette } from '../editor/palette.js'
 import { pythonToBlocks, loadConverter, converterLoaded, converterLoads } from '../convert/load.js'
 import { createFileStores } from '../files/store.js'
 import { companionsOf, CopiedFiles, copyable, isPython } from '../files/companions.js'
-import { copyName, isLibrary, libraryName, boardNameProblem } from '../files/board-files.js'
+import { copyName, earlierCopies, isLibrary, libraryName, boardNameProblem } from '../files/board-files.js'
 import { createMyBlocksStore } from '../my-blocks/store.js'
 import { installMyBlocks } from '../my-blocks/blocks.js'
 import { FilesPanel } from './files-panel.js'
@@ -70,6 +70,9 @@ const APP_BUILD = typeof __APP_BUILD__ === 'string' ? __APP_BUILD__ : 'dev'
 
 /** A path's last part: its file name. */
 const baseName = (path) => path.split('/').pop()
+const escHtml = (text) => String(text).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
+/** A text file is shown up to this many characters (a long log's start). */
+const VIEW_MAX = 100_000
 /**
  * Are two programs the same, but for the header blocks write at a program's
  * top (the banner, the device), blank lines and spaces at line ends? Anything
@@ -1833,6 +1836,7 @@ export class App {
     this.filesPanel = new FilesPanel($('files-panel'), {
       stores: this.stores,
       open: (ref) => this._openRef(ref),
+      view: (ref) => this._viewEntry(ref),
       create: (store, path, kind) => this._createEntry(store, path, kind),
       rename: (store, from, to) => this._renameEntry(store, from, to),
       remove: (store, path, kind) => this._removeEntry(store, path, kind),
@@ -1874,6 +1878,7 @@ export class App {
       newLibrary: () => this._newLibrary(),
       place: () => (this.openFile ? this._placeName(this.openFile) : t('files.thisBrowser')),
       copyOff: (name, bytes, open) => this._copyFromBoard(name, bytes, open),
+      view: (name, bytes) => this._viewBoardFile(name, bytes),
       confirmDelete: (name) =>
         showModal({
           title: t('boardFiles.deleteTitle', { name, device: this.device.target?.name || t('device.generic') }),
@@ -1990,31 +1995,82 @@ export class App {
   }
 
   /** A file off the board, into the student's files under a free name; opened too, for a program. */
-  async _copyFromBoard(name, bytes, open) {
-    if (!this._canWrite()) return
-    let text
+  /** A board's file as text, or null (said in a toast) when it is not text. */
+  _boardText(name, bytes) {
     try {
-      text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
     } catch {
       toast({ kind: 'warn', title: t('boardFiles.notTextTitle', { name }), detail: t('boardFiles.notTextDetail') })
-      return
+      return null
     }
+  }
+
+  /**
+   * A file that is not a program (a log a program wrote) shown as it is, with
+   * a way to copy it. `copy` is the place a copy would go, or none to offer.
+   * Resolves true when the student chose to copy it.
+   */
+  _showText(name, text, place) {
+    const cut = text.length > VIEW_MAX
+    const body = text
+      ? `${cut ? `<p>${tHtml('fileView.cut', { name })}</p>` : ''}<pre class="file-view">${escHtml(cut ? text.slice(0, VIEW_MAX) : text)}</pre>`
+      : `<p>${tHtml('fileView.empty', { name })}</p>`
+    return showModal({
+      title: name,
+      bodyHtml: body,
+      confirmText: place ? t('fileView.copy', { place }) : t('fileView.close'),
+      cancelText: place ? t('fileView.close') : undefined,
+    }).then((ok) => !!place && ok)
+  }
+
+  async _viewBoardFile(name, bytes) {
+    const text = this._boardText(name, bytes)
+    if (text === null) return
+    // Where a copy would go, by name only: no folder is asked for until one is made.
+    const f = this.openFile
+    const there = f && f.store !== 'browser' && this.stores[f.store]
+    const place = this._placeName({ store: there ? f.store : 'browser', folder: there ? f.folder : null })
+    if (await this._showText(name, text, place)) await this._copyFromBoard(name, bytes, false)
+  }
+
+  async _viewEntry({ store, path }) {
+    try {
+      const text = await this._inTurn(() => this.stores[store].read(path))
+      await this._showText(baseName(path), text, null)
+    } catch (err) {
+      toast({ kind: 'error', title: t('files.openFailed', { file: baseName(path) }), detail: err.message })
+    }
+  }
+
+  async _copyFromBoard(name, bytes, open) {
+    if (!this._canWrite()) return
+    const text = this._boardText(name, bytes)
+    if (text === null) return
     const f = this.openFile
     const there = f && (await this._storeFor(f, true))
     const store = there || this.stores.browser
     const storeKind = there ? f.store : 'browser'
     const dir = there && f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : ''
     try {
-      const path = await this._inTurn(async () => {
-        const taken = (await store.list(dir)).map((e) => e.name)
-        const copy = copyName(name, this.device.targetId, taken)
-        const path = dir ? `${dir}/${copy}` : copy
+      const at = (n) => (dir ? `${dir}/${n}` : n)
+      const { path, same } = await this._inTurn(async () => {
+        const entries = (await store.list(dir)).filter((e) => e.kind === 'file')
+        const taken = entries.map((e) => e.name)
+        // A copy made before and not changed since is this copy: each click
+        // does not make another (log_codebot2.txt, log_codebot3.txt ...).
+        // (Not in a class: each read there is a request, and marks the file seen.)
+        for (const n of storeKind === 'class' ? [] : earlierCopies(name, this.device.targetId, taken)) {
+          if ((await store.read(at(n)).catch(() => null)) === text) return { path: at(n), same: true }
+        }
+        const path = at(copyName(name, this.device.targetId, taken))
         await store.write(path, text)
-        return path
+        return { path, same: false }
       })
       if (!$('files-panel').hidden) await this._renderFiles()
+      const place = this._placeName({ store: storeKind, folder: there ? f.folder : null })
       if (open && isPython(path)) await this._openRef({ store: storeKind, path })
-      else toast({ kind: 'info', title: t('boardFiles.copiedTitle', { file: baseName(path) }), detail: t('boardFiles.copiedDetail', { file: baseName(path), place: this._placeName({ store: storeKind, folder: there ? f.folder : null }) }) })
+      else if (same) toast({ kind: 'info', title: t('boardFiles.sameTitle', { file: baseName(path) }), detail: t('boardFiles.sameDetail', { file: baseName(path), name, place }) })
+      else toast({ kind: 'info', title: t('boardFiles.copiedTitle', { file: baseName(path) }), detail: t('boardFiles.copiedDetail', { file: baseName(path), place }) })
     } catch (err) {
       toast({ kind: 'error', title: t('boardFiles.copyFailed', { name }), detail: err.message })
     }

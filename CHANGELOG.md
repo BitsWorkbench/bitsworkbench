@@ -7,6 +7,11 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- In the Files panel, a file on the board that is not a program, such as a
+  log.txt a program wrote, opens to show what is in it, with a button to copy
+  it; a copy in this browser shows the same way. Clicking a file on the board
+  again no longer makes another copy each time: the copy made before is
+  opened, or kept, while it is unchanged.
 - On a real board over USB, the terminal shows only the student's own
   program: Run and copying a file to the board no longer show "raw REPL;
   CTRL-B to exit", the OKs or the soft reboot's lines, and Stop no longer
@@ -16,7 +21,6 @@ adds a line under **Unreleased**.
 - The CodeBot bench checks: the wheel check counts a wheel at full speed
   (it said "too fast to count" at 75% and 100%), and the buttons check
   counts a press once even on a switch that bounces, and says when one does.
-
 - In the simulator, **⤵ Step** now shows beside Run before a program runs. It
   starts the program paused at its first line, so a program that finishes in a
   blink (four colors on one light, two messages on the screen) can be watched
