@@ -112,7 +112,7 @@ await test('a round base tipped on the floor stands on its rim, at the exact low
   assert.ok(Math.abs(out[0].depth - (0.03 * s - 0.005)) < 1e-12, `${out[0].depth}`)
 })
 
-await test('any two solids that overlap touch, and their contact pushes them apart', async () => {
+await test('any two solids that overlap touch, their contact pushes them apart, and two apart never touch', async () => {
   let seed = 7
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
   const turn = () => {
@@ -130,21 +130,23 @@ await test('any two solids that overlap touch, and their contact pushes them apa
   ]
   const place = (s, R, t) => (s.v ? placeHull(s, R, t) : { c: t, r: s.r })
   const moved = (s, d) => (s.v ? { ...s, v: s.v.map((p) => [p[0] + d[0], p[1] + d[1], p[2] + d[2]]) } : { c: s.c.map((v, i) => v + d[i]), r: s.r })
-  let tried = 0, missed = 0, wrong = 0
+  let tried = 0, missed = 0, wrong = 0, apart = 0, phantom = 0
   for (let k = 0; k < 2500; k++) {
     const a = place(shapes[Math.floor(rnd() * shapes.length)](), turn(), [(rnd() - 0.5) * 0.2, (rnd() - 0.5) * 0.2, (rnd() - 0.5) * 0.2])
     const b = place(shapes[Math.floor(rnd() * shapes.length)](), turn(), [0, 0, 0])
     const depth = overlapDepth(a, b)
-    if (depth <= 1e-4) continue
-    tried++
     const out = []
     touch(a, b, out)
+    if (depth < -1e-4) { apart++; if (out.length) phantom++; continue }
+    if (depth <= 1e-4) continue
+    tried++
     if (!out.length) { missed++; continue }
     const c = out.reduce((m, x) => (x.depth > m.depth ? x : m))
     if (overlapDepth(moved(a, c.n.map((x) => x * c.depth)), b) > depth + 1e-6) wrong++
   }
   assert.ok(tried > 500, `only ${tried} overlapping pairs`)
   assert.ok(!missed && !wrong, `of ${tried} overlapping pairs, ${missed} had no contact and ${wrong} were pushed the wrong way`)
+  assert.ok(apart > 500 && !phantom, `of ${apart} pairs apart, ${phantom} touched`)
 })
 
 console.log('props that move, against still ones')
@@ -159,7 +161,9 @@ await test('a bottle pushed against a ramp\'s side stays out of it', async () =>
   const ramp = env.movers.still.find((o) => o.ramp)
   let deepest = 0
   for (let t = 0; t < 30; t++) { world.advance(1e5); deepest = Math.max(deepest, depthIn(body('b'), ramp)) }
-  // no deeper than a contact gives under a robot's push before the prop is pinned (movers.js PIN_DEPTH)
+  // as it tips, its top meets the ramp while the robot still pushes its foot: squeezed
+  // between them, it gives no more than it may press into the robot before it is pinned
+  // (movers.js PIN_DEPTH)
   assert.ok(deepest < 0.004, `the bottle went ${(deepest * 1000).toFixed(1)} mm into the ramp`)
 })
 
