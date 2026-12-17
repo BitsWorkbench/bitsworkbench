@@ -10,6 +10,8 @@ import { t, listOf, pseudo, LANGUAGES } from '../src/i18n/index.js'
 import en from '../src/i18n/en.js'
 import es from '../src/i18n/es.js'
 import { KINDS } from '../src/sim/kinds.js'
+import { PROP_TILES } from '../src/sim/props.js'
+import { CARD_PRESETS, CARD_FONTS } from '../src/sim/cards.js'
 
 let failed = 0
 function test(name, fn) {
@@ -90,6 +92,12 @@ test('every key the code uses is in English', () => {
     ...['motors', 'speaker', 'effects', 'music'].flatMap((b) => [`settings.${b}`, `settings.${b}Hint`]),
     ...['low', 'medium', 'high', 'ultra'].map((l) => `settings.level.${l}`),
     'music.creditKidFears',
+    // The props panel (src/sim/props-panel.js): its groups, tiles, sizes, presets and fonts.
+    ...['lines', 'air', 'shapes', 'cards', 'things', 'saved'].map((g) => `props.group.${g}`),
+    ...Object.keys(PROP_TILES).map((k) => `props.kind.${k}`), 'props.kind.card',
+    ...['w', 'd', 'h', 'middle', 'scale', 'cardH', 'lift'].map((d) => `props.dim.${d}`),
+    ...CARD_PRESETS.map((n) => `props.preset.${n}`),
+    ...CARD_FONTS.map((f) => `props.font.${f}`),
     'example.remote', 'example.listener', 'example.codeairRemote', 'example.xfly', 'example.lights',
     // The class service's refusals (classroom/ui.js, ERROR_CODES).
     ...['door_closed', 'not_found', 'rate_limited', 'not_on_roster', 'pin_required', 'pin_wrong', 'session_expired', 'offline', 'unavailable', 'statement_timeout', 'invalid_request', 'invalid_params', 'not_allowed', 'no_such_endpoint', 'no_such_pack', 'not_open', 'endpoint_failed', 'too_large', 'path_too_long', 'bad_pack', 'other'].map((c) => `classroom.error.${c}`),

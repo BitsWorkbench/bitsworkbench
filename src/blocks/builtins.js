@@ -26,12 +26,15 @@ pythonGenerator.forBlock.math_change = (block, gen) => {
 
 // Blockly, for three or more: `''.join([str(x) for x in [a, b, c]])`.
 // Here every join is `'a' + str(b) + 'c'`: text as it is, anything else in str().
+// An empty slot adds nothing, so it writes nothing (not `str('')`): dropping
+// **num** into the first of two slots is `str(num)`, as a student would type it.
 pythonGenerator.forBlock.text_join = (block, gen) => {
   const parts = []
   for (let i = 0; i < block.itemCount_; i++) {
     const target = block.getInputTargetBlock(`ADD${i}`)
+    if (!target) continue
     const code = gen.valueToCode(block, `ADD${i}`, Order.NONE) || "''"
-    parts.push(target?.type === 'text' ? code : `str(${code})`)
+    parts.push(target.type === 'text' ? code : `str(${code})`)
   }
   if (!parts.length) return ["''", Order.ATOMIC]
   if (parts.length === 1) return [parts[0], Order.FUNCTION_CALL]

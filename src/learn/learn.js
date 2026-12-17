@@ -260,7 +260,8 @@ export class Learn {
     }
     this.runOn = how
     if (!(await this._prepare(device))) return
-    if (this.tutorial.pack !== pack || this.tutorial.place?.mission !== mi) return
+    // another mission, or the pack closed, while the board got ready: this one does not start
+    if (this.tutorial.pack !== pack || this.tutorial.place?.mission !== mi || !this.isOpen) return
     if (this.runOn === 'sim' && this.tutorial.objective?.sim) this.startSim(this.tutorial.objective.sim)
     if (!(await this.journey.start(pack, this.tutorial.objective, this.tutorial.mode, { now }))) return
     this._save({ journey: true })
@@ -520,10 +521,10 @@ export class Learn {
     this.journey.watcher.programChanged()
   }
 
-  /** The student clicked a part of the simulated board (docs/mission-packs.md, `pick`). */
-  pick(part) {
-    this.watcher.pick(part)
-    this.journey.watcher.pick(part)
+  /** The student clicked the simulated board: the parts it names (docs/mission-packs.md, `pick`). */
+  pick(parts) {
+    this.watcher.pick(parts)
+    this.journey.watcher.pick(parts)
   }
 
   /** A button of the simulated board pressed while a program runs (docs/mission-packs.md, `runs` with `pressed`). */

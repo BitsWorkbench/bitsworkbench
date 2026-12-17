@@ -20,6 +20,20 @@ function patternOf(source) {
   return patterns.get(source)
 }
 
+/**
+ * The comment at the end of a pattern's first line, or null: a pattern that
+ * has one (`pass  # TODO: Motors off`) matches only a statement with that
+ * comment (`withComment`), so a step can tell two alike lines apart by it.
+ */
+const patternComments = new Map()
+function patternComment(source) {
+  if (!patternComments.has(source)) {
+    const c = tree(source).comments.find((c) => c.line === 1 && !c.ownLine)
+    patternComments.set(source, c?.text.trim() ? c.text.trim() : null)
+  }
+  return patternComments.get(source)
+}
+
 /** The program, parsed once per text: its tree, and its comments. */
 let parsed = { source: null, root: null, comments: [] }
 function programOf(source) {
@@ -68,19 +82,26 @@ export function met(check, seen) {
 function commented(pattern, source) {
   const nodes = find(source, pattern)
   if (!nodes.length || parsed.root.error) return false
-  const { comments } = parsed
   // Words: a letter or two at least, not a stray mark.
-  const words = (c) => /\p{L}{2}/u.test(c?.text ?? '')
-  return nodes.some((n) => {
-    const first = lineAt(source, statementAt(parsed.root, n.from)?.from ?? n.from)
-    if (comments.some((c) => c.line === first && !c.ownLine && words(c))) return true
-    for (let line = first - 1; line >= 1; line--) {
-      const c = comments.find((c) => c.line === line && c.ownLine)
-      if (!c) return false
-      if (words(c)) return true
-    }
-    return false
-  })
+  return nodes.some((n) => commentsOf(source, n).some((c) => /\p{L}{2}/u.test(c)))
+}
+
+/**
+ * The comments a matched node's statement has: the one at the end of its
+ * first line, then the comment lines just above it, nearest first (where a
+ * block's comment is written), empty ones (`#`) among them.
+ */
+function commentsOf(source, node) {
+  programOf(source)
+  const { comments, root } = parsed
+  const first = lineAt(source, statementAt(root, node.from)?.from ?? node.from)
+  const out = comments.filter((c) => c.line === first && !c.ownLine).map((c) => c.text)
+  for (let line = first - 1; line >= 1; line--) {
+    const c = comments.find((c) => c.line === line && c.ownLine)
+    if (!c) break
+    out.push(c.text)
+  }
+  return out
 }
 
 /** The innermost statement holding position `pos` (a pattern may match an expression on its later lines). */
@@ -137,10 +158,22 @@ function pixelShown(check, shown) {
 /** The nodes of a program's text matching a pattern, in order ([] when it does not parse). */
 export function find(source, pattern) {
   try {
-    return matches(programOf(source), patternOf(pattern))
+    return matched(source, pattern)
   } catch {
     return []
   }
+}
+
+/**
+ * The nodes of a program (its text) matching a pattern, inside one matching
+ * `within` if given, and with the pattern's comment where it has one.
+ */
+function matched(source, pattern, within = null) {
+  const nodes = matches(programOf(source), patternOf(pattern), within && patternOf(within))
+  const want = patternComment(pattern)
+  if (!want) return nodes
+  const words = (text) => text.toLowerCase().replace(/\s+/g, ' ').trim()
+  return nodes.filter((n) => commentsOf(source, n).some((c) => words(c).includes(words(want))))
 }
 
 /** Every regex in a check (with `prints` or `pick`), for the caller to test what happens against. */
@@ -152,7 +185,7 @@ export function regexesOf(check, kind) {
 function hasMet(check, program) {
   const root = program != null && programOf(program)
   if (!root || root.error) return false
-  const found = matches(root, patternOf(check.has), check.in && patternOf(check.in)).length
+  const found = matched(program, check.has, check.in).length
   const max = check.max ?? Infinity
   // At least one, unless the check says how many: `"max": 0` asks for none.
   return found >= (check.min ?? Math.min(1, max)) && found <= max
@@ -163,7 +196,7 @@ function inOrder(list, program) {
   if (!root || root.error) return false
   let after = -1
   for (const p of list) {
-    const next = matches(root, patternOf(p)).find((n) => n.from > after)
+    const next = matched(program, p).find((n) => n.from > after)
     if (!next) return false
     after = next.from
   }

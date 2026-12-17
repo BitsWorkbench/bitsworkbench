@@ -135,12 +135,14 @@ under `sim/assets/LICENSE` (CC BY-NC 4.0), and name it in that file.
 ## Testing
 
 ```bash
-npm run test:sim       # headless programs (tests/sim.mjs), then the simulator in the app (tests/sim-ui.mjs)
+npm run test:sim       # headless programs (tests/sim.mjs), the colliders (tests/sim-colliders.mjs), then the simulator in the app (tests/sim-ui.mjs)
 ```
 
 `tests/sim.mjs` runs real programs against the world in Node, far faster than
 real time, and checks timing, driving, walls, sensors, determinism, errors,
-stopping, pausing, the REPL and the radio between boards. `tests/sim-ui.mjs`
+stopping, pausing, the REPL and the radio between boards. `tests/sim-colliders.mjs`
+checks that props meet ramps, boxes and each other as drawn, that CodeBot meets
+things by its parts, and that the water bottle stands and tips. `tests/sim-ui.mjs`
 starts the simulator in the built app in headless Chromium, runs every block's
 Python on its device, the starter project with the Run button and the REPL,
 flies CodeAIR, and has a CodeX remote on the boards page reach a CodeAIR there

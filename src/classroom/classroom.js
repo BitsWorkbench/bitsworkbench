@@ -96,6 +96,7 @@ export class Classroom extends EventTarget {
     library.onChange = (change) => this._progressChanged(change).catch((err) => console.warn('classroom: progress', err))
     // Back online: a wait for the network ends now (a wait the write limit asked for does not).
     win.addEventListener?.('online', () => {
+      this._onlineAt = Date.now()
       if (!this._limited) this._hold = 0
       this.flush()
     })
@@ -389,7 +390,13 @@ export class Classroom extends EventTarget {
           this._checksAfter = Date.now() + (err.code === 'rate_limited' ? 60_000 : CHECK_RETRY_MS[Math.min(tries, CHECK_RETRY_MS.length) - 1])
           this.dispatchEvent(new CustomEvent('checkDelayed', { detail: { pack: e.params.pack, mission: e.params.mission, body: e.params.body, code: err.code } }))
           continue
-        } else if (err.passing) return err.code === 'rate_limited' ? this._backOff(60_000, true) : this._backOff(RETRY_MS)
+        } else if (err.passing) {
+          if (err.code === 'rate_limited') return this._backOff(60_000, true)
+          // A send that failed offline as, or just after, the network came back (the 'online' flush
+          // waits behind one already going, and the first requests after it may still fail) goes
+          // again after the usual pause, not the long wait meant for a network that is down.
+          return this._backOff(err.code === 'offline' && Date.now() - (this._onlineAt ?? -Infinity) < RETRY_MS ? SAVE_PAUSE_MS : RETRY_MS)
+        }
         // A check refused (the mission not open, no such goal): let go; the goal stays as it was.
         if (e.endpoint === CHECK) {
           this._checkTries.delete(e.id)

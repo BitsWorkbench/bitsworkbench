@@ -83,9 +83,45 @@ export class LoopbackDevice extends EventTarget {
 
   async writeFile(name, contents) {
     if (!this.isConnected) return false
-    this.files[name] = contents
+    this.files[this._key(name) ?? name] = contents
     this._emit('progress', 1)
     return true
+  }
+
+  // The board's files (docs/device-targets.md), as a board's drive keeps them:
+  // capitals do not make another file.
+  async listFiles() {
+    if (!this.isConnected) return null
+    return Object.entries(this.files)
+      .map(([name, text]) => ({ name, dir: false, size: encoder.encode(text).length }))
+      .sort((a, b) => (a.name < b.name ? -1 : 1))
+  }
+
+  async readFile(name) {
+    const key = this._key(name)
+    return this.isConnected && key != null ? encoder.encode(this.files[key]) : null
+  }
+
+  async renameFile(from, to) {
+    const key = this._key(from)
+    const other = this._key(to)
+    if (!this.isConnected || this.board === 'generic' || key == null || (other != null && other !== key)) return false
+    const text = this.files[key]
+    delete this.files[key]
+    this.files[to] = text
+    return true
+  }
+
+  async deleteFile(name) {
+    const key = this._key(name)
+    if (!this.isConnected || this.board === 'generic' || key == null) return false
+    delete this.files[key]
+    return true
+  }
+
+  _key(name) {
+    const low = name.toLowerCase()
+    return Object.keys(this.files).find((k) => k.toLowerCase() === low) ?? null
   }
 
   /** Echo typing, like a REPL with nothing behind it. */

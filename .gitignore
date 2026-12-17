@@ -16,3 +16,4 @@ firebase-debug.log
 sim/build/
 public/sim-assets/
 dist-classroom/
+dist-classroom.*/

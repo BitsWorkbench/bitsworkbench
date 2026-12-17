@@ -112,6 +112,14 @@ check('comment: one above another statement, or the line before, is not its', !c
 check('comment: a stray mark is no words', !commented('# ?\ndisplay.show(pics.MUSIC)\n') && !commented('# S\ndisplay.show(pics.MUSIC)\n'))
 check('comment: above a statement whose pattern starts on a later line', met({ comment: 'pics.MUSIC' }, seen('# The music picture.\ndisplay.show(\n    pics.MUSIC)\n')))
 check('comment: a program that does not parse meets none', !commented('# Show it.\ndisplay.show(pics.MUSIC)\nif\n'))
+
+// A pattern with a comment at the end of its line matches only a statement with that comment.
+const capstone = 'if buttons.was_pressed(1):\n    pass  # TODO: Spin in place\nelse:\n    pass  # TODO: Motors off\n'
+check('a pattern\'s comment: only the statement with that comment', has('pass  # TODO: Motors off', capstone, { max: 1 }) && !has('pass  # TODO: Turn', capstone))
+check('a pattern\'s comment: by its words, any case or spacing', has('pass  # todo:   motors OFF', capstone))
+check('a pattern\'s comment: or a comment line just above the statement', has('motors.enable(False)  # Motors off', '# Motors off\nmotors.enable(False)\n') && !has('motors.enable(False)  # Motors off', '# Motors off\nx = 1\nmotors.enable(False)\n'))
+check('a pattern without a comment matches with or without one', has('pass', capstone, { min: 2 }))
+check('a pattern\'s comment counts in order too', met({ order: ['pass  # TODO: Spin', 'pass  # TODO: Motors off'] }, seen(capstone)) && !met({ order: ['pass  # TODO: Motors off', 'pass  # TODO: Spin'] }, seen(capstone)))
 check('comment: none on the statement, not met', !commented('display.show(pics.MUSIC)\n') && !commented('# no show here\n'))
 check('all and any', met({ all: [{ has: 'x = 1' }, { any: [{ event: 'stepped' }, { runs: true }] }] }, seen('x = 1\n', { runs: [{ ok: true, seconds: 1 }] })))
 

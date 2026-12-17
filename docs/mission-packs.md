@@ -193,7 +193,11 @@ A journey is a mission's work as small guided steps instead of objectives to rea
 points at one thing at a time on the real screen (Run, a palette category, the block to drag,
 the text to change, a part of the simulated board), with a sentence or two; the step is met
 the moment the student does it, checked as goals are; and the bubble turns green with a cheer
-and Next. A strip over the simulator shows where the student is. Starting a journey from the
+and Next. The bubble is headed by the objective the step serves ("Objective 4: Name that
+number": a chapter is an objective, numbered as the mission bar numbers it, and its steps are the
+goals over the simulator), never by a count of steps the student cannot see; a strip over the
+simulator shows the same, with a dot per step. Each step asks for one action the coach can see
+(a check met by doing it), so the next instruction follows the moment it is done. Starting a journey from the
 drawer puts the drawer away; leaving it, or finishing, brings the drawer back at what follows.
 
 The bubble never stops the student doing the step. It sits clear of the place it points at
@@ -271,10 +275,11 @@ Python), `sim`, `terminal`; `program`, the student's whole program (every block,
 in Python); `palette:lights`, a category by its id (`basics`, `screen`,
 `lights`, `sound`, `sensors`, `radio`, `move`, `logic`, `loops`, `math`, `text`, `lists`,
 `variables`, `functions`, `python`); `palette-item:` and a pattern, the block in the open
-category whose code matches; `block:` and a pattern, the student's block whose statement
+category whose code matches (where several do, the closest fit: the one with the least code beyond the match); `block:` and a pattern, the student's block whose statement
 matches, `field:` its first text or number field (`field:2:pixels.set(...)` its second, counted
 left to right from 1, so a step can point at an LED's brightness; format 3) and `after:` the
-place just under it; `start`, the top of the
+place just under it; where two blocks match, the first, and `block:2:` (or `after:2:`) the second, so
+a step can point at the copy the student just made; `start`, the top of the
 program, just under its start block, where a block goes in above the rest (blocks only; a block
 dragged off the end of a program goes alone, so a step that trashes a to do block afterwards
 puts the new block at `start`); `part:` and a regular
@@ -452,6 +457,11 @@ make Python. A **pattern** is one Python statement or expression:
 - A body matches when the pattern's statements are in it in that order, with others between
   them or not.
 - `if a: ...` matches an `if` with `elif` and `else` branches too.
+- A comment at the end of the pattern's line asks for that comment: `pass  # TODO: Motors off` matches
+  only a statement whose line ends with a comment holding those words, or with a comment line just
+  above it (where a block's comment goes), in any case or spacing. A step can so point at one of two
+  alike lines (`block:pass  # TODO: Motors off`). Only the pattern's first line counts: a comment on
+  a later line of it, or in an `in` pattern, is ignored. Without one, comments do not matter.
 - An expression matches wherever it is in the program; a statement matches any statement.
 - The spellings blocks write match the ones a person types: `sleep(1)` matches
   `time.sleep(1)` in a program that has `import time` (a wait block writes that),
@@ -467,8 +477,8 @@ make Python. A **pattern** is one Python statement or expression:
 | `{ "all": [check, ...] }`, `{ "any": [check, ...] }` | Every check, or any one, is met. |
 | `{ "prints": "regex" }` | A run prints a line matching the regular expression. |
 | `{ "runs": true }` | The program runs to its end, or is stopped, without an error. Add `"seconds": n` for at least n seconds of running, and `"pressed": n` for a run in which the simulated board's button n was pressed: CodeBot's BTN 0 and BTN 1 are 0 and 1, CodeX's keys 0 to 5 are up, right, down, left, A and B. On a board over USB the buttons can't be seen, so there any run meets it. |
-| `{ "event": "name" }` | The student does something in BitsWorkbench: `edited` (changes the program), `file-created` (with `"name"`, a new file of that name), `trek-used` (drags a CodeTrek chunk in), `stepped` (steps through the program), `switched` (changes between blocks and Python), `started` (a program starts running, in the simulator or on the device: met while it runs, where `runs` waits for it to end or be stopped, so a step can say "watch it loop" before one that says "press Stop"). |
-| `{ "pick": "regex" }` | The student clicks a part of the simulated board whose name matches: the name the board's CAD model gives it, as listed in the built model's `public/sim-assets/models/<model>.parts.json` (made from `sim/assets/` by `sim/tools/build-models.mjs`). These are the names Firia Labs' packs use, such as `Cylinder.015` for CodeBot's wheel encoder or `BTN_A` on CodeX. A click is a press and release in place; a drag that turns the camera is not one. |
+| `{ "event": "name" }` | The student does something in BitsWorkbench: `edited` (changes the program), `file-created` (with `"name"`, a new file of that name), `trek-used` (drags a CodeTrek chunk in), `stepped` (steps through the program), `switched` (changes between blocks and Python), `started` (a program starts running, in the simulator or on the device: met while it runs, where `runs` waits for it to end or be stopped, so a step can say "watch it loop" before one that says "press Stop"), `variable` (with `"name"`: makes a variable of that name in the blocks, with Create variable or by renaming one; a variable no block sets yet writes no Python, so a code check cannot see it; in a journey, one made before the step opened counts; blocks steps only). |
+| `{ "pick": "regex" }` | The student clicks a part of the simulated board whose name matches: the name the board's CAD model gives it, as listed in the built model's `public/sim-assets/models/<model>.parts.json` (made from `sim/assets/` by `sim/tools/build-models.mjs`). These are the names Firia Labs' packs use, such as `Cylinder.015` for CodeBot's wheel encoder or `BTN_A` on CodeX. A click is a press and release in place; a drag that turns the camera is not one. A part smaller on screen than a fingertip (44 pixels for a touch, 24 for a mouse), such as a NeoPixel on a phone, is met by a click within that square around it, on the board's side that shows it: the nearest such part, and only for a click that lands on no other small part (a click on a button never meets its neighbour's check). |
 | `{ "pixel": n, "color": "GREEN" }` | While a program runs, the simulated board's NeoPixel n shows that color: a name from the boards' colors (`RED`, `GREEN`, `BLUE`, `YELLOW`, `CYAN`, `MAGENTA`, `WHITE`, `BLACK`, `ORANGE`, `PINK`, `PURPLE`, `BROWN`, `GRAY`, `LIGHT_GRAY`, `DARK_GREEN`, `DARK_BLUE`) or `[r, g, b]`. A color made dimmer is still that color, so a check can't tell `WHITE`, `LIGHT_GRAY` and `GRAY` apart, nor `BLUE` and `DARK_BLUE`; a pixel nearly off (below about 5% of full) shows no color. `BLACK` (off) can't be checked: every board's pixels start off. CodeX's pixels are 0 to 3, CodeAIR's 0 to 7; CodeBot's simulator shows none. What a pixel showed before the run counts while it still shows it, and so do colors the board's own libraries set (CodeAIR's flight library lights its pixels at takeoff). On a board over USB the pixels can't be seen, so there any run meets it. The class service does not judge it yet: not for a paid mission's `server` checks. |
 | `{ "comment": "display.show(...)" }` | A statement matching the pattern has a comment with words in it: at the end of its first line, or among the comment lines just above it, where a block's comment is written. An empty comment (Add Comment with nothing typed), or one without a word of two letters, is none, and so is any comment in a program that doesn't parse. |
 

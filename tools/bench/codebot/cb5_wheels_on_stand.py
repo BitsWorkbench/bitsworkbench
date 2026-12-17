@@ -15,18 +15,33 @@ def wait_for_btn0(what):
         sleep(0.02)
 
 def count_changes(seconds):
-    changes = [0, 0]
-    last = [enc.is_slot(0), enc.is_slot(1)]
+    # As tight a loop as Python allows: each check must see every slot and gap.
+    # enc.is_slot switches the wheel's emitter light on and off around every
+    # reading, two writes to the lights' shift register that cost more than
+    # the reading itself. So both emitters stay on while counting, and the
+    # sensors are read directly: 2000 on the 12-bit scale is_slot uses.
+    left = enc.sensor[0]
+    right = enc.sensor[1]
+    slot = enc.thresh << 4
+    clock = monotonic
+    leds.enc_emit(3)
+    n0 = n1 = 0
+    l0 = left.value > slot
+    l1 = right.value > slot
     checks = 0
-    end = monotonic() + seconds
-    while monotonic() < end:
-        for w in (0, 1):
-            s = enc.is_slot(w)
-            if s != last[w]:
-                changes[w] += 1
-                last[w] = s
+    end = clock() + seconds
+    while clock() < end:
+        s = left.value > slot
+        if s != l0:
+            n0 += 1
+            l0 = s
+        s = right.value > slot
+        if s != l1:
+            n1 += 1
+            l1 = s
         checks += 1
-    return changes, checks
+    leds.enc_emit(0)
+    return [n0, n1], checks
 
 def run_both(power):
     motors.run(LEFT, power)
@@ -58,7 +73,9 @@ for power in (20, 30, 50, 75, 100, -50):
     run_both(0)
     left = changes[0] / (2 * SLOTS) / 2
     right = changes[1] / (2 * SLOTS) / 2
-    print("RESULT cb5 wheels at %d%%: left %.2f turns a second, right %.2f (slot changes %d %d, %d checks a second)" % (power, left, right, changes[0], changes[1], checks // 2))
+    # A slot or gap shorter than two checks can be missed, and the count comes out low.
+    fast = max(changes) / 2 > checks / 2 / 2
+    print("RESULT cb5 wheels at %d%%: left %.2f turns a second, right %.2f (slot changes %d %d, %d checks a second)%s" % (power, left, right, changes[0], changes[1], checks // 2, ", TOO FAST TO COUNT: the real speed is higher" if fast else ""))
     sleep(1)
 
 motors.enable(False)

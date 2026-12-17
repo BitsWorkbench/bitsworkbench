@@ -189,6 +189,8 @@ const mistakes = [
   check('field: with no count still reads in format 1', at('field:pixels.set(...)', 1).length === 0, JSON.stringify(at('field:pixels.set(...)', 1)))
   check('field:2: in a format 2 pack is told it needs format 3', has(at('field:2:pixels.set(...)', 2), 'field:2: needs format 3 or later (the pack says 2)'), JSON.stringify(at('field:2:pixels.set(...)', 2)))
   check('field:0: is a problem: values count from 1', has(at('field:0:pixels.set(...)'), 'field: counts its values from 1'), JSON.stringify(at('field:0:pixels.set(...)')))
+  check('block:2: and after:2: read in a format 3 pack', at('block:2:pixels.set(...)').length === 0 && at('after:2:pixels.set(...)').length === 0, JSON.stringify([at('block:2:pixels.set(...)'), at('after:2:pixels.set(...)')]))
+  check('block:0: is a problem: matches count from 1', has(at('block:0:pixels.set(...)'), 'block: counts its matches from 1'), JSON.stringify(at('block:0:pixels.set(...)')))
   check('field:2: still needs a pattern after it', has(at('field:2:'), 'field needs what it names'), JSON.stringify(at('field:2:')))
   check('and its pattern is checked', has(at('field:2:pixels.set('), 'steps[0].point'), JSON.stringify(at('field:2:pixels.set(')))
 }

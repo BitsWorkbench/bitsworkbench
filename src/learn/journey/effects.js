@@ -150,13 +150,17 @@ export class Effects {
     this.unsnap = () => ws.removeChangeListener(listener)
   }
 
-  /** The connection a step's `to` names: under an `after:` block, or the start block's first. */
+  /**
+   * The connection a step's `to` names: under an `after:` block, the start block's first, or a
+   * `block:`'s first empty statement slot (into an empty if).
+   */
   slotConnection(step) {
     const kind = step.to.split(':')[0]
     const block = this.places.resolve(step.to)?.block
     if (!block) return null
     if (kind === 'after') return block.nextConnection
     if (kind === 'start') return block.getInput('DO')?.connection ?? null
+    if (kind === 'block') return block.inputList.find((i) => i.connection?.type === Blockly.ConnectionType.NEXT_STATEMENT && !i.connection.targetBlock())?.connection ?? null
     return null
   }
 

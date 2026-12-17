@@ -319,7 +319,7 @@ export class Journey extends EventTarget {
     this.coach.step({ ...this._view(s), tip: this._panTip(s), fresh })
     // A step to read plays its effects with it: there is nothing to meet first.
     if (!s.do) this.effects?.met?.(s)
-    if (fresh) this.coach.announce(`${t('journey.stepOf', { n: i + 1, m: this.steps.length })}. ${this._plain(s.say)}${!s.do && s.cheer ? ` ${this._plain(s.cheer)}` : ''}`)
+    if (fresh) this.coach.announce(`${this._where(s).where}. ${this._plain(s.say)}${!s.do && s.cheer ? ` ${this._plain(s.cheer)}` : ''}`)
     // A block in a category: open it, so the ring lands on the block itself.
     // (Not in Python: its palette's cards cover the code a step may ask to click first; the ring is on the category instead.)
     if (s.palette && !this.places.resolve(s.point) && !this.places.python?.()) {
@@ -333,6 +333,8 @@ export class Journey extends EventTarget {
     this.effects?.waiting?.(s)
     this.places.sim?.()?.resetTurn?.()
     this.watcher.start([{ md: '', check: s.do }], [], { remote: (body) => this.judge(this.pack, { ...body, item: s.id }) })
+    // A variable made before the step opened (made, then a reload): there already, as if just made.
+    if (this.mode === 'blocks') for (const name of this.places.variables?.() ?? []) this.watcher.event('variable', name)
   }
 
   /**
@@ -365,9 +367,9 @@ export class Journey extends EventTarget {
   /** The coach's view of the step on show. */
   _view(s) {
     return {
+      ...this._where(s),
       doneBefore: this.done.has(s.id),
       index: this.index,
-      count: this.steps.length,
       // A step to read has its cheer with it (no meeting to wait for), and any step its `more`, folded.
       html: this.md(s.say, this.mode) + (!s.do && s.cheer ? `<div class="journey-read-cheer">${this.md(s.cheer, this.mode)}</div>` : '') + this._more(s),
       locate: () => this._locate(s),
@@ -496,8 +498,8 @@ export class Journey extends EventTarget {
     // A paid question: right or wrong only once the class has judged it (undefined while it judges).
     const paid = s.correct === 'server'
     this.coach.ask({
+      ...this._where(s),
       index: this.index,
-      count: this.steps.length,
       html: this.md(s.ask, this.mode) + this._more(s),
       answers: s.answers.map((a, i) => ({ ...a, correct: paid ? this.right.get(i) : !!a.correct, html: this.md(a.a, this.mode) })),
       solved: paid ? this.done.has(s.id) : undefined,
@@ -556,7 +558,20 @@ export class Journey extends EventTarget {
 
   _strip() {
     const done = new Set(this.steps.map((s, i) => (this.done.has(s.id) ? i : -1)).filter((i) => i >= 0))
-    this.coach.strip({ title: this.item.title, index: this.index, count: this.steps.length, done, over: this.side().sim })
+    const s = this.steps[this.index]
+    this.coach.strip({ title: this.item.title, index: this.index, count: this.steps.length, done, over: this.side().sim, where: s ? this._where(s).where : '' })
+  }
+
+  /**
+   * Where a step sits, as the student sees it: the objective it serves, by
+   * the number and name the mission bar and the goals over the simulator give
+   * it (a chapter is an objective, its steps the goals). Never a count of
+   * steps the student cannot see.
+   */
+  _where(s) {
+    const n = s.chapter + 1
+    const title = this.item.chapters[s.chapter]?.title ?? ''
+    return { where: t('journey.where', { n, title }), chip: t('journey.whereShort', { n }) }
   }
 
   async _save() {

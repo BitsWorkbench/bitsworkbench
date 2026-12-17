@@ -98,6 +98,7 @@ const TIMED = [
   ['my-blocks', 5],
   ['value-prompt', 32],
   ['sim', 23],
+  ['sim-colliders', 10],
   ['step-branch', 138],
   ['codeair-floor', 4],
   ['free-missions', 2],
@@ -113,9 +114,11 @@ const TIMED = [
   ['journey-started', 23],
   // The mission playthroughs, each three missions on two screens in blocks and Python.
   ['coding-with-robots', 870],
-  // Estimates from missions 1 and 2's 456 seconds, by steps, until CI has timed them.
-  ['coding-with-codex', 950],
-  ['coding-with-codex-later', 1000],
+  // Estimates, until CI has timed them: every step done by touch and keyboard (Dec 16), the
+  // seconds on a workstation by half again.
+  ['coding-with-codex', 1200],
+  ['coding-with-codex-later', 900],
+  ['coding-with-codex-heartbeat', 600],
   ['fly-with-code', 181],
 ]
 const NEW_TEST_SECONDS = 60

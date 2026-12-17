@@ -8,6 +8,7 @@ import * as THREE from 'three'
 import { CB3_BODY, CB3_PITCH } from '../world/codebot.js'
 import { Led, reflect, wear } from './led.js'
 import { Keys } from './keys.js'
+import { SHADOW, SHADOW_Y, overFloor } from './over-floor.js'
 import { Parts, loadParts } from './parts.js'
 
 const U = 0.1                 // model units to metres
@@ -71,6 +72,18 @@ export class CodeBotFigure {
     return best ?? this.parts?.at(raycaster) ?? null
   }
 
+  // What partAt names, each with its box (parts.js pickables): an LED's is
+  // the cube about its centre that its 3 mm reach holds from any side (3.4 mm
+  // across), so a tap on its box on the page is a tap on the LED.
+  pickables() {
+    const leds = Object.entries(this.leds).flatMap(([group, list]) => list.map((led, n) => ({
+      name: `LED_${group}_${n}`,
+      box: new THREE.Box3().setFromCenterAndSize(led.mesh.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(0.0034, 0.0034, 0.0034)),
+      space: null,
+    })))
+    return [...leds, ...(this.parts?.pickables() ?? [])]
+  }
+
   // env: studio light for the metal to reflect (view.js)
   async load(loader, base, env) {
     const [body, wheel, parts] = await Promise.all([
@@ -132,17 +145,22 @@ export class CodeBotFigure {
     g.fillRect(0, 0, 64, 64)
     const shadow = new THREE.Mesh(
       new THREE.PlaneGeometry(0.22, 0.16),
-      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }),
+      overFloor(new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }), SHADOW),
     )
     shadow.rotation.x = -Math.PI / 2
-    shadow.position.set(0.045, 0.0015, 0)
+    shadow.position.set(0.045, SHADOW_Y, 0)
     shadow.userData.realism = 'shadows'   // drawn at the levels that have them (realism.js)
     this.root.add(shadow)
+    this.shadow = shadow
   }
 
   update(s) {
+    // falling off an edge, its soft shadow (which turns with it) is left out
+    // (shrunk away: realism.js decides whether it is shown at all)
+    this.shadow.scale.setScalar(s.falling ? 0 : 1)
     this.root.position.set(s.x, s.z ?? 0, -s.y)
-    this.root.rotation.y = s.heading
+    // its heading, then nose up on a ramp
+    this.root.rotation.set(0, s.heading, s.pitch ?? 0, 'YZX')
     if (this.wheels && s.wheelAngle) {
       this.wheels[0].rotation.z = -s.wheelAngle[0]
       this.wheels[1].rotation.z = -s.wheelAngle[1]

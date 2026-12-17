@@ -7,6 +7,40 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- In a guided mission, the guide's bubble is headed by the objective the step
+  works toward ("Objective 4: Name that number"), the same number and title as
+  the objective on the right and in the goals list, in place of "Step 12 of
+  19", a count the student could not see anywhere else. Making a variable now
+  counts as soon as it is made: the guide no longer waited, with no next
+  instruction, after **Create variable** until the variable was used. A new
+  **set** block from the Variables palette holds a 0 to change, and an empty
+  slot in **create text with** no longer writes extra Python (a program with
+  one shows `print('')` where it showed `print(str('') + str(''))`). On a
+  phone, what the guide points at is where a tap reaches it: a category is
+  scrolled clear of the palette's size button, and a number at the end of a
+  long block is slid clear of the trash, the zoom buttons and the edge of the
+  blocks area (tapping it opened the trash). A step about **break out of
+  loop** points at it, not at the whole loop around it. A step that puts a
+  block inside an empty **if** shows the outline of the block there.
+- Coding with CodeX: every step of missions 3 to 6 is one thing to do, which
+  the guide sees and answers with the next. Steps that asked for two or three
+  changes at once (add a block, then change its color, then its wait) are
+  split, and the guide points at the block each step changes.
+
+- In the Files panel, a file on the board that is not a program, such as a
+  log.txt a program wrote, opens to show what is in it, with a button to copy
+  it; a copy in this browser shows the same way. Clicking a file on the board
+  again no longer makes another copy each time: the copy made before is
+  opened, or kept, while it is unchanged.
+- On a real board over USB, the terminal shows only the student's own
+  program: Run and copying a file to the board no longer show "raw REPL;
+  CTRL-B to exit", the OKs or the soft reboot's lines, and Stop no longer
+  shows a KeyboardInterrupt traceback or CodeBot's line that turns its motors
+  off. With the board's files open, Stop could wait forever and leave
+  CodeBot's motors on; it now always finishes and turns them off.
+- The CodeBot bench checks: the wheel check counts a wheel at full speed
+  (it said "too fast to count" at 75% and 100%), and the buttons check
+  counts a press once even on a switch that bounces, and says when one does.
 - In the simulator, **⤵ Step** now shows beside Run before a program runs. It
   starts the program paused at its first line, so a program that finishes in a
   blink (four colors on one light, two messages on the screen) can be watched
@@ -31,6 +65,34 @@ adds a line under **Unreleased**.
   only while working on that pack's paid missions. Leaving the pack, or the
   page, gives it back at once, so the next class finds the seats free; a tab
   left in the background lets it go after a few minutes.
+- In the simulator, a CodeAIR's downdraft is now as strong as a real one's,
+  from its weight and rotors, and blows along the floor in a thin layer. It
+  blows a new tent card prop across the floor and rolls a paper cup that is
+  lying on its side, and balloons still scatter. Standing things stay up, as
+  they would: the air pushes at their base or presses down on them. The new
+  paper cup and the water bottle go over when a guard hits them.
+
+- In the simulator, a CodeAIR now meets walls, boxes and props with its real
+  shape: its four round prop guards, its body and battery, its arms and its
+  feet. A guard touches a wall where you would expect, a thin post can come in
+  between the front guards, and on a ramp it lands flat on its feet along the
+  slope instead of sitting level. It knocks the water bottle over when a guard
+  hits it; its downdraft alone no longer does, which came from the old, rounder
+  outline. Flying it is unchanged.
+- In the simulator, props can move. A CodeBot pushes the tennis ball and it
+  rolls on; it slides the water bottle along; balloons are a new prop, light
+  and bouncy. A box, cylinder, sphere or ramp has a mass you can set, with an
+  Immovable checkbox for one that should stay put; a heavy one stops a
+  CodeBot as a wall does. CodeAIR's downdraft scatters balloons under it.
+  Shapes in layouts saved before this
+  stay put, as they did.
+- In the simulator, a CodeBot driven off an edge now falls the way a real one
+  does. It tips over once its weight is past the edge, falls, lands nose
+  first and drives on. A big drop can leave it on its back. Before, it
+  dropped to the floor in an instant. A ramp's low end now sits above a line
+  course or mat at its foot, so the mat no longer shows up the ramp's slope.
+  The tennis ball is matte felt instead of shiny, and the water bottle no
+  longer shows a small cube inside it.
 - A CodeBot on USB connects cleanly again. Connecting stopped the robot's own
   program and then turned its motors off with a line its fresh prompt did not
   understand, which raised an error, which turned the motors off again, over

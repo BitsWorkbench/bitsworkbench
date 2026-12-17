@@ -191,6 +191,7 @@ kbd {
 .conn-menu { left: auto; right: 0; min-width: 300px; }
 .conn-menu button[aria-checked='true'] { background: var(--green-soft); }
 .conn-menu button:disabled { opacity: 0.45; cursor: not-allowed; }
+.conn-menu button[hidden] { display: none; }
 .conn-item-icon { width: 22px; height: 22px; font-size: 18px; flex: none; text-align: center; line-height: 22px; }
 
 .btn-run { background: var(--green-strong); box-shadow: 0 3px 0 var(--green-strong-dark); }
@@ -817,8 +818,18 @@ kbd {
 }
 .files-item:hover { background: rgba(76, 77, 79, 0.08); }
 .files-item.is-current { background: var(--green-soft); font-weight: 700; }
-.files-item.is-other { color: var(--ink-soft); cursor: default; }
+.files-item.is-other { color: var(--ink-soft); }
 .files-empty { color: var(--ink-soft); padding: 3px 6px; }
+/* Over a library (app.js _refreshLibrary): what the file is, and how to make it a program again. */
+.library-note { flex: 0 0 auto; margin: 0; padding: 8px 12px; background: var(--green-soft); color: var(--ink); border-bottom: 1px solid var(--line); font-size: 13.5px; line-height: 1.45; }
+.library-note[hidden] { display: none; }
+.files-board-new { align-self: flex-start; }
+/* On the board (board-section.js): a fold at the foot, its title the button. */
+.files-board-toggle { border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; text-align: left; padding: 3px 0; cursor: pointer; }
+.files-board-toggle:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 4px; }
+.files-board-body { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.files-board-body[hidden] { display: none; }
+.files-board[hidden] { display: none; }
 .files-form { width: 100%; display: flex; flex-direction: column; gap: 6px; }
 .files-form[hidden] { display: none; }
 .files-name { width: 100%; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: 6px; font: inherit; font-family: var(--font-mono); }
@@ -980,6 +991,28 @@ kbd {
 }
 .python-editor-box:focus { outline: none; box-shadow: inset 0 0 0 2px var(--green); }
 .python-editor .cm-editor.cm-focused { outline: none; }
+/* Outdent and Indent over the program, on a touch screen (python-editor.js indentPanel). */
+.python-editor .cm-indent-panel {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 4px 8px;
+  background: var(--surface);
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.python-editor .cm-indent-button {
+  min-height: 40px;
+  min-width: 44px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  touch-action: manipulation;
+}
+.python-editor .cm-indent-button:active { background: color-mix(in srgb, var(--green) 20%, var(--paper)); }
 .python-editor .cm-editor:focus-within { box-shadow: inset 0 0 0 2px var(--green); }
 .python-editor .cm-scroller {
   font-family: var(--font-mono);
@@ -1110,6 +1143,13 @@ kbd {
 .modal p, .modal li { line-height: 1.6; }
 .modal ul { padding-left: 20px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+/* A text file shown as it is (a board's log.txt): scrolls inside the dialog. */
+.file-view {
+  max-height: 60vh; overflow: auto; margin: 0; padding: 10px 12px;
+  background: var(--paper-2); border: 1px solid var(--line); border-radius: var(--r-xs);
+  font: 13px/1.45 var(--font-mono);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
 .modal-choices { flex-wrap: wrap; }
 /* A choice that is not the main one is still a button, outlined, at the same size. */
 .modal-choices .btn-ghost { font-size: 15px; padding: 0 18px; color: var(--green-deep); box-shadow: inset 0 0 0 2px var(--green-strong); }
@@ -1466,6 +1506,7 @@ kbd {
   background: rgba(20, 22, 30, 0.8); color: #fff; font-size: 12px; font-weight: 700; border-radius: 0 0 12px 12px;
 }
 .journey-strip-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+.journey-strip-where { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .journey-dots { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 .journey-dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, 0.3); }
 .journey-dots i.done { background: #7bd389; }

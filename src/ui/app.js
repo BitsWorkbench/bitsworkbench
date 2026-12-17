@@ -10,9 +10,9 @@ import { BlockWorkspace, STARTER_PROJECTS, fileNameFor } from '../workspace/work
 import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '../blocks/index.js'
 import { TerminalPanel } from './terminal.js'
 import { DataPanel } from './data-panel.js'
-import { toast, showModal, choose } from './notify.js'
+import { toast, showModal, choose, notice } from './notify.js'
 import { examplesFor, exampleProject, EXAMPLE_DEVICES } from '../examples/index.js'
-import { t, listOf, LANGUAGES, SOON_LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
+import { t, tHtml, listOf, LANGUAGES, SOON_LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
 import { DeviceSwitch } from '../sim/device-switch.js'
 import { SimDevice } from '../sim/sim-device.js'   // registers the 'sim' kind
 import { SimPanel } from '../sim/sim-panel.js'
@@ -20,10 +20,12 @@ import { LazyPythonEditor } from '../editor/lazy-editor.js'
 import { SnippetPalette } from '../editor/palette.js'
 import { pythonToBlocks, loadConverter, converterLoaded, converterLoads } from '../convert/load.js'
 import { createFileStores } from '../files/store.js'
-import { companionsOf, CopiedFiles, copyable } from '../files/companions.js'
+import { companionsOf, CopiedFiles, copyable, isPython } from '../files/companions.js'
+import { copyName, earlierCopies, isLibrary, libraryName, boardNameProblem } from '../files/board-files.js'
 import { createMyBlocksStore } from '../my-blocks/store.js'
 import { installMyBlocks } from '../my-blocks/blocks.js'
 import { FilesPanel } from './files-panel.js'
+import { BoardSection } from './board-section.js'
 import { Learn, DEMO_PACK, DEMO_BOARD, comingSoon } from '../learn/learn.js'
 import { packOpens } from '../learn/open-packs.js'
 import { fileOf } from '../learn/journey/journey.js'
@@ -37,6 +39,7 @@ import { installValuePrompt } from './value-prompt.js'
 import { esc } from '../learn/esc.js'
 import { BANNER, HEADER_COMMENT } from '../blocks/generate.js'
 import { CLASSROOM_URL } from '../classroom/config.js'
+import { updaterOffered, canUpdate, firmwareList, newerFor, openUpdater } from '../updater/dialog.js'
 
 const SEEN_WELCOME = 'opencodebot.welcomed.v1' // been here before: Welcome back
 const GUIDE_LEFT = 'opencodebot.guideLeft.v1' // { 'store:path': the program the demo last left in that file }
@@ -67,6 +70,9 @@ const APP_BUILD = typeof __APP_BUILD__ === 'string' ? __APP_BUILD__ : 'dev'
 
 /** A path's last part: its file name. */
 const baseName = (path) => path.split('/').pop()
+const escHtml = (text) => String(text).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
+/** A text file is shown up to this many characters (a long log's start). */
+const VIEW_MAX = 100_000
 /**
  * Are two programs the same, but for the header blocks write at a program's
  * top (the banner, the device), blank lines and spaces at line ends? Anything
@@ -135,10 +141,16 @@ export class App {
       startSim: ({ room, course, camera }) => {
         const sim = this.device.sim
         if (room) sim.setRoom(room)
+        // a mission's course makes the room the mission's; one with none gives the student theirs back
         if (course !== undefined) sim.setCourse(course)
+        else sim.ownRoom()
         if (camera) sim.setCamera(camera.mode, { turn: camera.turn ?? null, height: camera.height ?? null, distance: camera.distance ?? null })
       },
-      onOpen: (open) => this._showLearnOpen(open),
+      onOpen: (open) => {
+        this._showLearnOpen(open)
+        // the pack closed: the student's own props back in the room
+        if (this.learn?.pane.hidden) this.device.sim?.ownRoom?.()
+      },
       simStage: () => document.querySelector('#sim-host .sim-stage'),
     })
     // A class, where this build has a class service to join (classroom/config.js): loaded only then.
@@ -177,6 +189,12 @@ export class App {
     this.device.sim.addEventListener('orbit', () => this.learn.event('orbit'))
     // One of the simulator's own tools shown (CodeX's rotate, light and buttons, its screen alone): the `sim-tool` event.
     $('sim-host').addEventListener('sim-tool', (e) => this.learn.event('sim-tool', e.detail))
+    // Making a variable (Create variable, or renaming one): a journey's `variable` event, named for it.
+    // Its own step, since a variable no block sets yet writes no Python for a check to see.
+    this.workspace.workspace.addChangeListener((e) => {
+      if (e.type === Blockly.Events.VAR_CREATE) this.learn.event('variable', e.varName)
+      else if (e.type === Blockly.Events.VAR_RENAME) this.learn.event('variable', e.newName)
+    })
     this.workspace.workspace.addChangeListener((e) => {
       if (e.type !== Blockly.Events.TOOLBOX_ITEM_SELECT || !e.newItem) return
       // The event names the category by its words; a journey names it by its id (`lights`).
@@ -219,7 +237,12 @@ export class App {
       .then(async (demo) => {
         // A class pack reopens with its student's progress, not the computer's.
         await this._classReady
-        if (!demo) return this.learn.restore()
+        if (!demo) {
+          await this.learn.restore()
+          const learning = this.learn.isOpen || $('learn-drawer').dataset.open === 'true'
+          if (this._welcomedFirst && !learning && !this.classroom?.joined) this._pointToLearn()
+          return
+        }
         await this.learn.openDemo()
         try {
           sessionStorage.removeItem(DEMO_ASKED)
@@ -430,6 +453,34 @@ export class App {
     b.title = !sim && !connected ? t('conn.usbOff') : t('conn.title')
     $('btn-sim').setAttribute('aria-checked', String(sim))
     $('btn-connect').setAttribute('aria-checked', String(!sim && connected))
+    this._refreshUpdateItem()
+  }
+
+  /**
+   * The connection menu's "Update my CodeX": on a build that offers the updater, in a browser
+   * that can update, for a board it has firmware for. Its second line says when the connected
+   * board's firmware is older than that.
+   */
+  async _refreshUpdateItem() {
+    const item = $('btn-update')
+    const id = this.workspace.targetId || this.pickedTarget
+    if (!updaterOffered() || !canUpdate()) return (item.hidden = true)
+    const entry = (await firmwareList())[id]
+    if (id !== (this.workspace.targetId || this.pickedTarget)) return // the board changed meanwhile; its own refresh follows
+    item.hidden = !entry
+    if (!entry) return
+    const board = getTarget(id)?.name ?? id
+    $('update-title').textContent = t('conn.update', { board })
+    const real = this.device.isConnected && !this.device.simulating && this.device.targetId === id
+    $('update-sub').textContent = real && (await newerFor(id, this.device.firmware)) ? t('conn.updateNewer') : t('conn.updateSub')
+  }
+
+  /** Open the firmware updater for the chosen board; once one is updated, connect to it again as usual. */
+  async _updateFirmware() {
+    const id = this.workspace.targetId || this.pickedTarget
+    const real = this.device.isConnected && !this.device.simulating && this.device.targetId === id
+    const updated = await openUpdater({ boardId: id, firmware: real ? this.device.firmware : null, link: this.device.board?.link ?? null })
+    if (updated) this.device.autoConnect?.().catch(() => {})
   }
 
   /** Programs to a device on USB: the browser asks which; none chosen, the simulator stays. */
@@ -459,6 +510,8 @@ export class App {
     if (this.workspace.unopened && !this._canWrite()) return
     // A run is to be watched: the side comes back if it was hidden.
     if (this.sideOpen === false) this._setSideOpen(true)
+    // A library is copied to the board, not run.
+    if (this._library) return this._copyLibrary()
     const textMode = this.workspace.mode === 'text'
     if (textMode ? !this.workspace.pythonText.trim() : this.workspace.isEmpty) {
       toast({
@@ -679,6 +732,10 @@ export class App {
     $('btn-sim').addEventListener('click', () => {
       this._togglePopover(conn, connMenu, false)
       this._useSim()
+    })
+    $('btn-update').addEventListener('click', () => {
+      this._togglePopover(conn, connMenu, false)
+      this._updateFirmware()
     })
     $('btn-run').addEventListener('click', (e) => { this._boardFocus(e); this._run() })
     $('btn-stop').addEventListener('click', () => this._stop())
@@ -1255,6 +1312,7 @@ export class App {
   }
 
   _refreshDeviceChip() {
+    this._refreshUpdateItem()
     const chip = $('device-chip')
     const connected = this.device.isConnected
     const target = getTarget(this.device.targetId || this.workspace.targetId)
@@ -1295,9 +1353,20 @@ export class App {
     const step = $('btn-step')
     run.hidden = running
     run.disabled = !connected || this.device.state === State.LOADING
+    // A library open: Run copies it to the board, and nothing runs to step.
+    const library = this._library
+    run.querySelector('.btn-emoji').hidden = library
+    run.querySelector('.btn-text').textContent = !library
+      ? t('btn.run')
+      : this.device.simulating
+        ? t('libfile.copyToSim')
+        : t('libfile.copyButton', { device: this._boardName() })
+    if (library) run.title = t('libfile.copyTitle', { where: this._libraryWhere() })
+    else run.removeAttribute('title')
+    this._libraryNote()
     stop.hidden = !running
     pause.hidden = !sim
-    step.hidden = !((sim && this._stepping) || restSim)
+    step.hidden = library || !((sim && this._stepping) || restSim)
     step.title = t(restSim ? 'btn.stepStartTitle' : 'btn.stepTitle')
     // At rest on a phone it shows its arrow alone: its name stays for a screen reader.
     step.toggleAttribute('data-rest', restSim)
@@ -1333,6 +1402,7 @@ export class App {
       this._steppedToEnd = false
       this.device.board.setPick?.(this.workspace.targetId)
       this._refreshHint()
+      this._refreshLibrary()
       // Another board, another palette (rebuilt only when the board changed).
       if (this.view === 'python') this.palette.render(this.workspace.targetId)
       clearTimeout(timer)
@@ -1693,7 +1763,7 @@ export class App {
    * not parse).
    */
   _toggleView() {
-    if (this._converterWaits) return // the switch is off meanwhile (_refreshLock)
+    if (this._converterWaits || this._library) return // the switch is off meanwhile (_refreshLock)
     if (this.workspace.mode !== 'text') return this._toText()
     // The converter, or a library the Python imports, still on its way: blocks once they are in.
     const needed = librariesIn(this.workspace.pythonText).filter((id) => !loadedLibrary(id))
@@ -1719,6 +1789,45 @@ export class App {
     this.learn.setMode(python ? 'python' : 'blocks')
     if (!python) this.workspace.resize()
     this._refreshHint()
+    this._refreshLibrary()
+  }
+
+  /** Whether the open program is a library (files/board-files.js isLibrary): typed Python whose first line is `# library`. */
+  get _library() {
+    return this.workspace.mode === 'text' && isLibrary(this.workspace.pythonText)
+  }
+
+  /** A library open, or not: the note over it, the Run button's words and the view switch follow. */
+  _refreshLibrary() {
+    const library = this._library
+    this._libraryNote()
+    if (library !== this._wasLibrary) {
+      this._wasLibrary = library
+      this._refreshButtons()
+      this._refreshLock()
+    }
+  }
+
+  /** The connected board's name (CodeBot), from its id, as every kind of device has one. */
+  _boardName() {
+    return getTarget(this.device.targetId)?.name || t('device.board')
+  }
+
+  /** Where a library goes, in words: "your CodeBot", or "the simulator". */
+  _libraryWhere() {
+    return this.device.simulating ? t('libfile.theSim') : t('libfile.yourBoard', { device: this._boardName() })
+  }
+
+  /** The note over a library: shown while one is open, naming the board and the open file as they are now. */
+  _libraryNote() {
+    const note = $('library-note')
+    if (!note) return
+    const library = this._library
+    note.hidden = !library
+    if (library) {
+      const module = baseName(this.openFile?.path || 'my_library.py').replace(/\.py$/i, '')
+      note.textContent = t('libfile.note', { where: this._libraryWhere(), module })
+    }
   }
 
   // ------------------------------------------------------------- files
@@ -1744,6 +1853,7 @@ export class App {
     this.filesPanel = new FilesPanel($('files-panel'), {
       stores: this.stores,
       open: (ref) => this._openRef(ref),
+      view: (ref) => this._viewEntry(ref),
       create: (store, path, kind) => this._createEntry(store, path, kind),
       rename: (store, from, to) => this._renameEntry(store, from, to),
       remove: (store, path, kind) => this._removeEntry(store, path, kind),
@@ -1752,6 +1862,7 @@ export class App {
       download: (store, path) => this._downloadEntry(store, path),
       importFile: () => $('file-input').click(),
       joinClass: () => this.classUi?.join().then((ok) => ok && this._classRefresh()),
+      board: this._boardSection(),
     })
     $('btn-files').addEventListener('click', () => this._toggleFiles())
     $('btn-save-again').addEventListener('click', async () => {
@@ -1770,6 +1881,216 @@ export class App {
       if (!this.workspace.unopened) this._startFile()
     } else this._setOpenFile(this.openFile)
     this._claimTab()
+  }
+
+  /**
+   * The Files panel's On the board section: a copy off the board goes in the
+   * open file's folder (where Run's companions find it), or this browser's
+   * files with none open; and what the board holds keeps Run's memory true.
+   */
+  _boardSection() {
+    const board = () => `${this.device.kind}:${this.device.targetId}`
+    this.boardSection = new BoardSection({
+      device: this.device,
+      newLibrary: () => this._newLibrary(),
+      place: () => (this.openFile ? this._placeName(this.openFile) : t('files.thisBrowser')),
+      copyOff: (name, bytes, open) => this._copyFromBoard(name, bytes, open),
+      view: (name, bytes) => this._viewBoardFile(name, bytes),
+      confirmDelete: (name) =>
+        showModal({
+          title: t('boardFiles.deleteTitle', { name, device: this.device.target?.name || t('device.generic') }),
+          bodyHtml: t(isPython(name) ? 'boardFiles.deleteBodyHtml' : 'boardFiles.deleteOtherBodyHtml', { name, module: name.replace(/\.py$/i, '') }),
+          confirmText: t('files.deleteConfirm'),
+          cancelText: t('files.cancel'),
+        }),
+      listed: (names) => this.copiedFiles.present(board(), names),
+      renamed: (from, to) => this.copiedFiles.renamed(board(), from, to),
+      removed: (name) => this.copiedFiles.removed(board(), [name]),
+    })
+    return this.boardSection
+  }
+
+  /**
+   * Run, for a library: the file copied to the board under its own name,
+   * with the files it imports from its folder (as a program's companions),
+   * and nothing run. Refused, saying why, for a name a program could not
+   * import, one the board needs, one already on the board in other capitals,
+   * and on a MicroPython or CircuitPython board, whose files are its own.
+   */
+  async _copyLibrary() {
+    // One at a time: a second press while it copies does nothing.
+    if (this._copying) return
+    this._copying = true
+    try {
+      await this._copyLibraryNow()
+    } finally {
+      this._copying = false
+    }
+  }
+
+  async _copyLibraryNow() {
+    const f = this.openFile
+    const name = baseName(f?.path || '')
+    if (!this.device.isConnected) {
+      toast({ kind: 'warn', title: t('usb.notConnectedTitle'), detail: t('usb.notConnectedDetail') })
+      return
+    }
+    const notCopied = (detail) => toast({ kind: 'warn', title: t('libfile.notCopiedTitle', { file: name }), detail })
+    if (this.device.targetId === 'generic') return notCopied(t('libfile.genericDetail'))
+    // Only with the board at rest (Ctrl+Enter still reaches here while a program runs): nothing is stopped behind the student's back.
+    if (this.device.state !== State.READY) return notCopied(t('libfile.busyDetail'))
+    const store = f && (await this._storeFor(f, true))
+    if (!store) return notCopied(t(f?.store === 'class' ? 'classroom.joinAgainToSave' : 'files.reopenDetail', { folder: f?.folder }))
+    const code = this.workspace.pythonText
+    const board = `${this.device.kind}:${this.device.targetId}`
+    // The names on the board, to check this one against; unknown, nothing is written.
+    const listed = await this.device.listFiles().catch(() => null)
+    if (!listed) return notCopied(t('libfile.unreadDetail'))
+    const onBoard = listed.filter((e) => !e.dir).map((e) => e.name)
+    this.copiedFiles.present(board, onBoard)
+    const problem = boardNameProblem(name, onBoard.filter((n) => n !== name))
+    if (problem) {
+      const taken = onBoard.find((n) => n !== name && n.toLowerCase() === name.toLowerCase())
+      return notCopied(t(problem, { name: taken ?? name }))
+    }
+    let found
+    try {
+      found = await companionsOf(store, f.path, code)
+    } catch (err) {
+      console.warn('companions', err)
+      toast({ kind: 'warn', title: t('run.folderUnreadTitle'), detail: t('libfile.folderUnreadDetail') })
+      found = { files: [], refused: [] }
+    }
+    if (found.refused.length) {
+      toast({ kind: 'warn', title: t('run.notCopiedTitle'), detail: t('run.notCopiedDetail', { files: found.refused.join(', ') }) })
+    }
+    // The library itself always (Copy is asked for); what it imports when changed, as Run does.
+    const files = [...this.copiedFiles.changed(board, found.files), { name, text: code }]
+    for (const file of files) {
+      if (!(await this.device.writeFile(file.name, file.text))) {
+        toast({ kind: 'error', title: t('run.copyFailedTitle', { file: file.name }), detail: t('libfile.copyFailedDetail') })
+        return
+      }
+      this.copiedFiles.copied(board, [file])
+    }
+    const said = t('libfile.copied', { file: name, where: this._libraryWhere(), module: name.replace(/\.py$/i, '') })
+    this._setStatus(State.READY, said)
+    this.terminal.say(said)
+    if (this.boardSection?.open) this.boardSection.refresh()
+  }
+
+  /** A new library in the open file's folder (or this browser's files), opened in Python. */
+  async _newLibrary() {
+    if (!this._canWrite()) return
+    const f = this.openFile
+    const there = f && (await this._storeFor(f, true))
+    // Beside the open file, or nowhere: never quietly somewhere else.
+    if (f && !there) {
+      toast({ kind: 'warn', title: t('libfile.newFailed'), detail: t(f.store === 'class' ? 'classroom.joinAgainToSave' : 'files.reopenDetail', { folder: f.folder }) })
+      return
+    }
+    const store = there || this.stores.browser
+    const storeKind = there ? f.store : 'browser'
+    const dir = there && f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : ''
+    const device = this._boardName()
+    try {
+      const path = await this._inTurn(async () => {
+        const name = libraryName((await store.list(dir)).map((e) => e.name))
+        const module = name.replace(/\.py$/, '')
+        const path = dir ? `${dir}/${name}` : name
+        // The words are the student's language; the code around them is Python.
+        const words = { device, module }
+        const hello = JSON.stringify(t('libfile.templateHello', words))
+        await store.write(path, `# library\n# ${t('libfile.templateWhat', words)}\n# ${t('libfile.templateHow', words)}\n\n\ndef hello():\n    print(${hello})\n`)
+        return path
+      })
+      if (!$('files-panel').hidden) await this._renderFiles()
+      await this._openRef({ store: storeKind, path })
+    } catch (err) {
+      toast({ kind: 'error', title: t('libfile.newFailed'), detail: err.message })
+    }
+  }
+
+  /** A file off the board, into the student's files under a free name; opened too, for a program. */
+  /** A board's file as text, or null (said in a toast) when it is not text. */
+  _boardText(name, bytes) {
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    } catch {
+      toast({ kind: 'warn', title: t('boardFiles.notTextTitle', { name }), detail: t('boardFiles.notTextDetail') })
+      return null
+    }
+  }
+
+  /**
+   * A file that is not a program (a log a program wrote) shown as it is, with
+   * a way to copy it. `copy` is the place a copy would go, or none to offer.
+   * Resolves true when the student chose to copy it.
+   */
+  _showText(name, text, place) {
+    const cut = text.length > VIEW_MAX
+    const body = text
+      ? `${cut ? `<p>${tHtml('fileView.cut', { name })}</p>` : ''}<pre class="file-view">${escHtml(cut ? text.slice(0, VIEW_MAX) : text)}</pre>`
+      : `<p>${tHtml('fileView.empty', { name })}</p>`
+    return showModal({
+      title: name,
+      bodyHtml: body,
+      confirmText: place ? t('fileView.copy', { place }) : t('fileView.close'),
+      cancelText: place ? t('fileView.close') : undefined,
+    }).then((ok) => !!place && ok)
+  }
+
+  async _viewBoardFile(name, bytes) {
+    const text = this._boardText(name, bytes)
+    if (text === null) return
+    // Where a copy would go, by name only: no folder is asked for until one is made.
+    const f = this.openFile
+    const there = f && f.store !== 'browser' && this.stores[f.store]
+    const place = this._placeName({ store: there ? f.store : 'browser', folder: there ? f.folder : null })
+    if (await this._showText(name, text, place)) await this._copyFromBoard(name, bytes, false)
+  }
+
+  async _viewEntry({ store, path }) {
+    try {
+      const text = await this._inTurn(() => this.stores[store].read(path))
+      await this._showText(baseName(path), text, null)
+    } catch (err) {
+      toast({ kind: 'error', title: t('files.openFailed', { file: baseName(path) }), detail: err.message })
+    }
+  }
+
+  async _copyFromBoard(name, bytes, open) {
+    if (!this._canWrite()) return
+    const text = this._boardText(name, bytes)
+    if (text === null) return
+    const f = this.openFile
+    const there = f && (await this._storeFor(f, true))
+    const store = there || this.stores.browser
+    const storeKind = there ? f.store : 'browser'
+    const dir = there && f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : ''
+    try {
+      const at = (n) => (dir ? `${dir}/${n}` : n)
+      const { path, same } = await this._inTurn(async () => {
+        const entries = (await store.list(dir)).filter((e) => e.kind === 'file')
+        const taken = entries.map((e) => e.name)
+        // A copy made before and not changed since is this copy: each click
+        // does not make another (log_codebot2.txt, log_codebot3.txt ...).
+        // (Not in a class: each read there is a request, and marks the file seen.)
+        for (const n of storeKind === 'class' ? [] : earlierCopies(name, this.device.targetId, taken)) {
+          if ((await store.read(at(n)).catch(() => null)) === text) return { path: at(n), same: true }
+        }
+        const path = at(copyName(name, this.device.targetId, taken))
+        await store.write(path, text)
+        return { path, same: false }
+      })
+      if (!$('files-panel').hidden) await this._renderFiles()
+      const place = this._placeName({ store: storeKind, folder: there ? f.folder : null })
+      if (open && isPython(path)) await this._openRef({ store: storeKind, path })
+      else if (same) toast({ kind: 'info', title: t('boardFiles.sameTitle', { file: baseName(path) }), detail: t('boardFiles.sameDetail', { file: baseName(path), name, place }) })
+      else toast({ kind: 'info', title: t('boardFiles.copiedTitle', { file: baseName(path) }), detail: t('boardFiles.copiedDetail', { file: baseName(path), place }) })
+    } catch (err) {
+      toast({ kind: 'error', title: t('boardFiles.copyFailed', { name }), detail: err.message })
+    }
   }
 
   /** The first time: the program as it is becomes my_program.py in this browser. */
@@ -1979,7 +2300,10 @@ export class App {
     const on = this._blocked()
     if (on) clearTimeout(this._saveTimer)
     $('btn-files').disabled = on
-    $('btn-view').disabled = on || !!this._converterWaits
+    $('btn-view').disabled = on || !!this._converterWaits || this._library
+    // Why the switch is off for a library.
+    if (this._library) $('btn-view').title = t('libfile.noBlocks')
+    else $('btn-view').removeAttribute('title')
     if (on && this.filesPanel) this._toggleFiles(false)
   }
 
@@ -2155,6 +2479,7 @@ export class App {
     if (file) this.workspace.rename(baseName(file.path).replace(/\.py$/i, ''))
     this.filesPanel.setCurrent(file)
     this._refreshFile()
+    this._libraryNote()
   }
 
   /** The open file's name in the bar, with a dot while the program differs from it, and a loud button while saving fails. */
@@ -2216,7 +2541,9 @@ export class App {
     // in before the open file is left, never between leaving it and the swap,
     // where edits made meanwhile would miss its save (offline, it opens as
     // Python). An empty file needs none.
-    if (this.view !== 'python' && !(typeof text === 'string' && !text.trim())) {
+    // In blocks, or in a library opened from blocks (Python only for it): the file opens as blocks.
+    const wantBlocks = this.view !== 'python' || !!this._libraryLeftBlocks
+    if (wantBlocks && !(typeof text === 'string' && !text.trim()) && !isLibrary(text)) {
       await this._converterIn()
       // Left already by the caller: what changed in the open file during the wait is saved to it.
       if (left && this.openFile && (this.openFile.store !== f.store || this.openFile.path !== f.path)) await this._save(false)
@@ -2251,7 +2578,9 @@ export class App {
       }
     }
     this._setOpenFile({ ...f, saved: text })
-    if (this.view === 'python') {
+    // A library is always Python: as blocks its first line would go (libfile.noBlocks).
+    this._libraryLeftBlocks = isLibrary(text) && wantBlocks
+    if (!wantBlocks || isLibrary(text)) {
       // The blocks behind it, for the way back: as it was left, or none yet.
       if (!layout || !laidOut()) ws.workspace.clear()
       ws.setMode('text', text)
@@ -2717,6 +3046,8 @@ export class App {
    * from a file, marked in the list) say where to open it.
    */
   async _openLearn({ device = null, fresh = null } = {}) {
+    this._learnHint?.close()
+    this._learnHint = null
     device ??= this.workspace.targetId || this.pickedTarget
     if (!EXAMPLE_DEVICES.includes(device)) device = EXAMPLE_DEVICES[0]
     const [kept, builtins] = await Promise.all([this.learn.packs().catch((err) => (console.warn('learn', err), [])), this.learn.builtins()])
@@ -2970,6 +3301,7 @@ export class App {
       setLanguage(how.slice(5))
       return new Promise(() => {})
     }
+    this._welcomedFirst = !back && how === 'go'
     if (how === 'demo') {
       try {
         sessionStorage.setItem(DEMO_ASKED, String(Date.now()))
@@ -2978,6 +3310,25 @@ export class App {
       }
     }
     return how === 'demo'
+  }
+
+  /**
+   * After Let's go! on a first visit, with no mission pack open: a notice that
+   * stays until the student picks one, pointing at Learn and the demo, so a
+   * beginner is never left with a program and nothing saying what to do.
+   * Learn opened any way puts it away.
+   */
+  _pointToLearn() {
+    this._learnHint = notice({
+      kind: 'info',
+      title: t('welcome.nextTitle'),
+      detail: t('welcome.nextDetail'),
+      actions: [
+        { label: t('welcome.nextLearn'), primary: true, run: () => this._openLearn() },
+        { label: t('welcome.demo'), run: () => this.learn.openDemo() },
+        { label: t('welcome.nextLater') },
+      ],
+    })
   }
 }
 

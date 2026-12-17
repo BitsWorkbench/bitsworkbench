@@ -1,14 +1,15 @@
 // The simulator's worker: the world and MicroPython together, on simulated
 // time. The page sends commands and gets frames, output and state back.
 //
-// in:  init { kind, env, assetsBase, seed, course, vm }   (vm: 'jspi' | 'asyncify')
-//      course { course }   (lay a line course, world/courses.js; null takes it up)
-//      room { env }        (move to another room; the course comes too)
+// in:  init { kind, env, assetsBase, seed, props, vm }   (vm: 'jspi' | 'asyncify')
+//      props { props, restart }   (lay the room's props, src/sim/props.js;
+//                          restart: the board starts again where they put it)
+//      room { env }        (move to another room; the props come too)
 //      run { source, seed, stepFirst } | stop | pause | resume | step | stepLine
 //      speed { value } | input { what: 'button', n, down } | reset
 //      stdin { text }   (keys typed at the terminal: the REPL between programs)
 //      camera { id, px }   (a frame CodeAIR's camera asked for, drawn; px null if not)
-// out: ready { snapshot, course, vm } | course { course } (its shape, to draw)
+// out: ready { snapshot, props, vm } | props { props } (as placed, to draw)
 //      frame { snapshot } | output { bytes }
 //      camera { id, w, h, gray, snapshot }   (draw this frame for CodeAIR's camera)
 //      state { state, line } (line: main.py's, when paused) | done { result } | error { message }
@@ -21,7 +22,9 @@ import { KINDS as BOARDS, driveFiles } from '../kinds.js'
 import { sounds as CODEX_SOUNDS } from 'virtual:codex-sounds'
 import { files as FLIGHT_FILES } from 'virtual:sim-flight'
 import { BroadcastAir } from './broadcast-air.js'
-import { layCourse, courseShape } from '../world/courses.js'
+import { layProps } from '../world/props.js'
+import { PROP_KINDS } from '../props.js'
+import { drawCard, facePixels, cardPreset, cardRound, PICTURE_PRESETS } from '../cards.js'
 import { simAssetUrl } from '../asset-url.js'
 
 // MicroPython: the JSPI build, bundled with this worker; or, where the page
@@ -51,7 +54,13 @@ function pythonFiles(kind) {
   return files
 }
 
-let world, device, engine, env, spawn, assetsBase, course = null
+let world, device, engine, env, spawn, assetsBase, props = [], placed = { props: [], starts: {} }
+let roomWanted = null   // a 'room' message that came while 'init' ran
+// What props need from sim-assets/props/: the models' impostors, the picture mats.
+// and each floor card's face as the line sensors see it, by what it shows
+const faces = new Map()
+const faceKey = (p) => [p.size[0], p.size[1], p.color, p.image, p.text, p.font, p.textColor, p.textBg].join('|')
+const propAssets = { models: null, pictures: {}, face: (p) => faces.get(faceKey(p)) ?? null }
 // The radio's link to the other boards (CodeX and CodeAIR have a radio).
 const air = new BroadcastAir(() => world?.timeUs ?? 0)
 let lastFrame = 0
@@ -72,12 +81,88 @@ async function loadEnv(id, base) {
   return new Environment(desc, { ...desc.floor, width: bmp.width, height: bmp.height, data })
 }
 
+// A picture preset's picture (cards.js PICTURE_PRESETS), decoded once; null
+// if it will not load this time, and asked for again the next time.
+const presetImages = new Map()
+function presetImage(file) {
+  if (!presetImages.has(file)) {
+    presetImages.set(file, fetch(simAssetUrl(assetsBase, `props/${file}`))
+      .then((r) => { if (!r.ok) throw new Error(r.status); return r.blob() })
+      .then((b) => createImageBitmap(b))
+      .catch(() => { presetImages.delete(file); return null }))
+  }
+  return presetImages.get(file)
+}
+
+// Fetch what the props laid need and do not have yet.
+async function loadPropAssets(list) {
+  const kinds = list.map((p) => PROP_KINDS[p.kind]).filter(Boolean)
+  if (kinds.some((k) => k.model) && !propAssets.models) {
+    propAssets.models = await (await fetch(simAssetUrl(assetsBase, 'props/props.json'))).json()
+  }
+  for (const k of kinds) {
+    if (!k.picture || propAssets.pictures[k.picture]) continue
+    const bmp = await createImageBitmap(await (await fetch(simAssetUrl(assetsBase, `props/${k.picture}.webp`))).blob())
+    const c = new OffscreenCanvas(bmp.width, bmp.height)
+    const g = c.getContext('2d', { willReadFrequently: true })
+    g.drawImage(bmp, 0, 0)
+    const rgba = g.getImageData(0, 0, bmp.width, bmp.height).data
+    const data = new Uint8Array(bmp.width * bmp.height)
+    for (let i = 0; i < data.length; i++) data[i] = Math.round((rgba[i * 4] + rgba[i * 4 + 1] + rgba[i * 4 + 2]) / 3)
+    propAssets.pictures[k.picture] = { width: bmp.width, height: bmp.height, data }
+  }
+  // cards lying on the floor: their faces, drawn as the view draws them
+  if (typeof OffscreenCanvas === 'undefined') return
+  const keep = new Set()
+  for (const p of list) {
+    if (!PROP_KINDS[p.kind]?.card || (p.tilt ?? 0) >= 0.05 || p.size[2] >= 0.005) continue
+    const key = faceKey(p)
+    keep.add(key)
+    if (faces.has(key)) continue
+    const [W, H] = facePixels(p.size)
+    const c = new OffscreenCanvas(W, H)
+    const g = c.getContext('2d', { willReadFrequently: true })
+    const preset = PICTURE_PRESETS[cardPreset(p)]
+    const img = preset ? await presetImage(preset.file)
+      : p.image && !p.image.startsWith('preset:') ? await createImageBitmap(await (await fetch(p.image)).blob()).catch(() => null) : null
+    drawCard(g, W, H, p, img)
+    const rgba = g.getImageData(0, 0, W, H).data
+    const data = new Uint8Array(W * H)
+    for (let i = 0; i < data.length; i++) data[i] = Math.round((rgba[i * 4] + rgba[i * 4 + 1] + rgba[i * 4 + 2]) / 3)
+    // a card cut out round: the floor shows past its edge
+    let alpha = null
+    if (cardRound(p)) {
+      alpha = new Uint8Array(W * H)
+      for (let i = 0; i < alpha.length; i++) alpha[i] = rgba[i * 4 + 3]
+    }
+    // a face drawn without its preset's picture is not kept: the next lay tries again
+    if (!preset || img) faces.set(key, { width: W, height: H, data, alpha })
+  }
+  for (const key of faces.keys()) if (!keep.has(key)) faces.delete(key)
+}
+
+// Lay the props in the room; where the board starts: on its kind's first
+// start (a CodeBot's line course, a CodeAIR's helipad), else the room's.
+async function lay(kind) {
+  // new props while their assets load: load theirs too, then lay the newest
+  let want
+  do {
+    want = props
+    await loadPropAssets(want).catch((err) => console.warn('props', err))
+  } while (want !== props)
+  placed = layProps(env, props, propAssets)
+  spawn = placed.starts[kind] ?? env.spawns[0]
+}
+
 function build(kind, seed) {
   world = new World(env, { seed })
   device = world.add(createDevice(kind, env, world.rng.fork(), spawn))
   for (const part of [device.radio, device.infrared]) if (part) air.add(part)
   // CodeAIR's camera: the page draws each frame asked for (world/camera.js)
   if (device.camera) device.camera.onRequest = ({ id, w, h, gray, snapshot }) => post({ t: 'camera', id, w, h, gray, snapshot })
+  // The files saved on the board's drive stay on it through a move or a reset:
+  // the page sends a file again only when it changes.
+  const saved = engine?.userFiles
   engine = new Engine({
     loadMicroPython: vm.loadMicroPython, wasmUrl: vm.wasmUrl, world, files: pythonFiles(kind), drive: driveFiles(kind, CODEX_SOUNDS),
     bridge: device.bridge,
@@ -89,6 +174,41 @@ function build(kind, seed) {
     onFrame: () => frame(true),
     onState: (state, line) => post({ t: 'state', state, line: line ?? null }),
   })
+  if (saved) engine.userFiles = saved
+}
+
+// A move: a 'room' message (a new room), or a 'props' message that moves
+// the board (a mission's line course): the board at its start there.
+async function place(m) {
+  // (a move's props were taken when it came: a later change of them wins)
+  if (m.t === 'room') env = await loadEnv(m.env, assetsBase)
+  await lay(device.kind)
+  build(device.kind, m.seed ?? 1)
+  screenVersion = -1
+  post({ t: 'props', props: placed.props, at: env.courseAt, moved: true })
+  frame(true)
+}
+// Runs, moves and resets take turns, in the order they came: each builds
+// the world or runs on it, so none starts while another is part way (a run
+// sent while a room loads waits for it; a move sent while a program runs
+// waits for it to stop). A turn that fails says so and the next goes on.
+let turns = Promise.resolve()
+function inTurn(fn) {
+  turns = turns.then(fn).catch((err) => post({ t: 'error', message: String(err?.stack || err) }))
+}
+// Runs waiting their turn, and whether a stop came for them before they started.
+let waitingRuns = 0
+let stopWaiting = false
+// A move cuts off a program running where the board was, at once, as a reset
+// does (a mission's `sim` can arrive while one runs); the move follows when
+// it has ended.
+function move(m) {
+  if (engine.running) {
+    engine.stop()
+    engine.stop()
+  }
+  if (waitingRuns) stopWaiting = true   // a program still on its way would start in the old place
+  inTurn(() => place(m))
 }
 
 let screenVersion = -1
@@ -126,39 +246,74 @@ self.onmessage = async (e) => {
   try {
     switch (m.t) {
       case 'init':
+        // props sent while this loads come after it, and win (case 'props')
+        props = m.props ?? []
         await useVm(m.vm)
         assetsBase = m.assetsBase
         env = await loadEnv(m.env, assetsBase)
-        course = m.course ?? null
-        spawn = layCourse(env, course) ?? env.spawns[0]
+        await lay(m.kind)
         build(m.kind, m.seed ?? 1)
         idle(true)
-        post({ t: 'ready', snapshot: world.snapshot(), course: courseShape(course, env), vm: vm.name })
+        post({ t: 'ready', snapshot: world.snapshot(), props: placed.props, at: env.courseAt, vm: vm.name })
+        // a room asked for while this started: now
+        if (roomWanted) { const r = roomWanted; roomWanted = null; self.onmessage({ data: r }) }
         break
       case 'room':
-      case 'course':
-        // A new room or course puts the robot back at its start.
-        if (engine.running) return
-        if (m.t === 'room') env = await loadEnv(m.env, assetsBase)
-        else course = m.course ?? null
-        spawn = layCourse(env, course) ?? env.spawns[0]
-        build(device.kind, m.seed ?? 1)
-        screenVersion = -1
-        post({ t: 'course', course: courseShape(course, env) })
-        frame(true)
+        // A new room puts the robot back at its start; while starting, once started.
+        if (!device) { roomWanted = m; break }
+        move(m)
         break
-      case 'run': {
-        if (engine.running) return
-        idle(false)
-        const result = await engine.run(m.source, { seed: m.seed ?? (Math.random() * 2 ** 32) >>> 0, stepFirst: !!m.stepFirst })
-        device.programEnded()         // what the device does when a program ends
+      case 'props': {
+        // Props moved, added or taken away: the world changes round the
+        // board, which stays where it is; asked to (a line course laid, a
+        // helipad), and with no program running, it starts again on it.
+        // `move` (a mission's line course) moves it even from a running
+        // program, as a new room does.
+        props = m.props ?? []
+        // still starting (init): it lays them when it gets there
+        if (!device) break
+        if (m.move) { move(m); break }
+        await lay(device.kind)
+        const restart = m.restart && !engine.running && !waitingRuns
+        if (restart) {
+          build(device.kind, m.seed ?? 1)
+          screenVersion = -1
+        } else device.setLevel?.(device.z)
+        post({ t: 'props', props: placed.props, at: env.courseAt, moved: restart })
         frame(true)
-        idle(true)
-        post({ t: 'done', result })
         break
       }
+      case 'run':
+        waitingRuns++
+        inTurn(async () => {
+          waitingRuns--
+          // Stopped before it could start (a room still loading ahead of it).
+          if (stopWaiting) {
+            if (!waitingRuns) stopWaiting = false
+            post({ t: 'done', result: { stopped: true } })
+            return
+          }
+          idle(false)
+          let result
+          try {
+            result = await engine.run(m.source, { seed: m.seed ?? (Math.random() * 2 ** 32) >>> 0, stepFirst: !!m.stepFirst })
+            device.programEnded()     // what the device does when a program ends
+          } catch (err) {
+            // It could not start: the page hears it ended, or its Stop and Run wait for good.
+            post({ t: 'error', message: String(err?.stack || err) })
+            result = { ok: false, stopped: false, error: { name: 'Error', message: String(err?.message || err), line: null } }
+          } finally {
+            frame(true)
+            idle(true)
+          }
+          post({ t: 'done', result })
+        })
+        break
       case 'stdin':
-        if (engine.running) {
+        if (waitingRuns) {
+          // A program on its way, not yet started: Ctrl-C stops it, and the REPL is not there to type to.
+          if (m.text.includes('\x03')) stopWaiting = true
+        } else if (engine.running) {
           if (m.text.includes('\x03')) engine.stop()
           else engine.typed(m.text)   // a line for the program's input()
         } else {
@@ -169,10 +324,22 @@ self.onmessage = async (e) => {
         device.camera?.deliver(m.id, m.px ?? null)
         break
       case 'file':
-        engine.userFiles[m.name] = m.contents
+        engine.saveDrive(m.name, m.contents)
         post({ t: 'saved', name: m.name })
         break
+      // The board's files browser (sim-device.js listFiles and the rest): each asked by id.
+      case 'drive': {
+        const value =
+          m.op === 'list' ? engine.driveFiles()
+            : m.op === 'read' ? engine.readDrive(m.name)
+              : m.op === 'rename' ? engine.renameDrive(m.name, m.to)
+                : m.op === 'remove' ? engine.removeDrive(m.name)
+                  : null
+        post({ t: 'drive', id: m.id, value })
+        break
+      }
       case 'stop':
+        if (waitingRuns) stopWaiting = true
         engine.stop()
         if (m.hard) engine.stop()     // at once: no time to clean up (a reset)
         break
@@ -193,9 +360,12 @@ self.onmessage = async (e) => {
         break
       case 'reset':
         if (engine.running) return
-        build(device.kind, m.seed ?? 1)
-        screenVersion = -1
-        frame(true)
+        inTurn(() => {
+          if (engine.running) return
+          build(device.kind, m.seed ?? 1)
+          screenVersion = -1
+          frame(true)
+        })
         break
     }
   } catch (err) {

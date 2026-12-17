@@ -412,7 +412,8 @@ for (const [type, code] of codes) {
 }
 console.log(`sim-ui: ran ${ran} CodeBot blocks on the simulator`)
 
-// The starter project, with the Run button.
+// The starter project, with the Run button: it waits for button 0 (it would drive off a desk
+// whenever the robot is switched on), pressed on the simulated robot once it runs.
 await page.evaluate(() => window.openCodeBot.device.sim.setSpeed(1))
 await page.evaluate(() => {
   window.__sim.out = ''
@@ -424,7 +425,15 @@ await page.evaluate(() => {
   })
 })
 await page.click('#btn-run')
+// Pressed once it says so: after its imports, where a press before them is cleared.
+await page.waitForFunction(() => /Press button 0 to go/.test(window.__sim.out), null, { timeout: 20000 })
+await page.waitForTimeout(300)
+const waited = await page.evaluate(() => !window.__run.ended)
+await page.evaluate(() => window.openCodeBot.device.sim.press(0, true))
+await page.waitForTimeout(150)
+await page.evaluate(() => window.openCodeBot.device.sim.press(0, false))
 await page.waitForFunction(() => window.__run.ended && /Program finished|stopped with an error/.test(document.getElementById('status-msg').textContent), null, { timeout: 20000 })
+if (!waited) problems.push('starter project: it ended before button 0 was pressed')
 const status = await page.locator('#status-msg').textContent()
 if (!/Program finished/.test(status)) problems.push(`starter project: ${status}`)
 else console.log('sim-ui: the starter project ran to the end')
@@ -681,7 +690,7 @@ await page.screenshot({ path: `${SHOT_DIR}/ocb-sim.png` })
 }
 
 // A line course from the picker, and a follower on it, at 4x.
-await page.selectOption('.sim-course', 'oval')
+await page.evaluate(() => window.openCodeBot.device.sim.setCourse('oval'))
 await page.waitForFunction(() => {
   const d = window.openCodeBot.device.sim.lastFrame?.devices[0]
   return d && Math.abs(d.x + 0.3) < 0.01 && Math.abs(d.y + 0.5) < 0.01

@@ -24,6 +24,10 @@ import { Engine } from '../src/sim/runtime/engine.js'
 import { World } from '../src/sim/world/world.js'
 import { Environment } from '../src/sim/world/environment.js'
 import { createDevice } from '../src/sim/devices.js'
+import { layProps } from '../src/sim/world/props.js'
+import { newProp, readLayout, PROP_KINDS, propMoves, propMass, MASS_RANGE } from '../src/sim/props.js'
+import { airAt } from '../src/sim/world/movers.js'
+import { PICTURE_PRESETS, rayCard } from '../src/sim/cards.js'
 import { pythonFiles, haveFlight, vmLoader, VM_DIR } from '../src/sim/headless.js'
 
 const haveGym = fs.existsSync(new URL('../public/sim-assets/env/gym/world.json', import.meta.url))
@@ -1035,11 +1039,16 @@ if (ROOM_IDS.includes('auditorium')) {
     }
     assert.ok(edge && edge.z === stage, 'its middle line sensor never saw the edge from the stage')
     assert.ok(onStage < 3800, `on the stage it read ${onStage}, as over the edge`)
-    assert.ok(bot.z < 0.01, `fell to ${bot.z} m`)
-    // and on the floor it bumps into the stage it fell from
-    bot.setPower(0, -60); bot.setPower(1, -60)
-    world.advance(3e6)
-    assert.ok(bot.z < 0.01 && bot.blocked, `backing up: at ${bot.z} m, blocked ${bot.blocked}`)
+    // a fall of a meter takes a moment; it lands on the floor, on its
+    // wheels or (as a real one can, from that high) on its back
+    for (let i = 0; i < 60 && bot.tumble && !bot.tumble.settled; i++) world.advance(5e4)
+    assert.ok(bot.z < 0.1 && (!bot.tumble || bot.tumble.settled), `fell to ${bot.z} m, falling still: ${!!bot.tumble}`)
+    // on its wheels, it bumps into the stage it fell from
+    if (!bot.tumble) {
+      bot.setPower(0, -60); bot.setPower(1, -60)
+      world.advance(3e6)
+      assert.ok(bot.z < 0.01 && bot.blocked, `backing up: at ${bot.z} m, blocked ${bot.blocked}`)
+    }
   })
 
   await flightTest('auditorium: CodeAIR takes off from the stage, holds its height above it, and lands back on it', async () => {
@@ -1055,6 +1064,419 @@ if (ROOM_IDS.includes('auditorium')) {
     assert.ok(Math.abs(r.device.z - stage) < 0.01 && !r.device.motors, `ended at ${r.device.z} m, motors ${r.device.motors}`)
   })
 }
+
+console.log('props')
+
+// A room with nothing in it but its props, a CodeBot at the middle facing +y.
+function propRoom(props) {
+  const env = new Environment({ id: 'props', floor: null, obstacles: [], spawns: [{ x: 0, y: 0, heading: Math.PI / 2 }] })
+  layProps(env, props.map((p, i) => newProp(p.tile, p.x, p.y, p.yaw ?? 0, `t${i}`)).map((p, i) => ({ ...p, ...props[i].set })))
+  const world = new World(env)
+  const bot = world.add(createDevice('codebot', env, world.rng.fork(), env.spawns[0]))
+  return { env, world, bot }
+}
+
+await test('a box turned 45 degrees stops a CodeBot at its corner, and its proximity sensors see it', async () => {
+  const { world, bot } = propRoom([{ tile: 'box', x: 0, y: 0.6, yaw: Math.PI / 4 }])
+  const d = bot.proxDistance(0)
+  assert.ok(d > 0.25 && d < 0.5, `saw it at ${d} m`)
+  bot.enable(true); bot.setPower(0, 60); bot.setPower(1, 60)
+  world.advance(5e6)
+  // a 30 cm box turned 45 degrees: its near corner 21 cm short of its middle
+  const front = bot.y + CB3.bodyCenter + CB3.bodyRadius
+  assert.ok(bot.blocked && front > 0.37 && front < 0.41, `body front at ${front}, blocked ${bot.blocked}`)
+})
+
+await test('proximity sees a white box farther than a black one', async () => {
+  const at = (color) => propRoom([{ tile: 'wall', x: 0, y: 0.5, set: { color, size: [0.6, 0, 0.3] } }]).bot.proxDistance(0)
+  const white = at('#f4f1ea'), black = at('#2b2b2b')
+  assert.ok(white > 0 && (black < 0 || black > white * 1.5), `white seen at ${white} m, black at ${black} m`)
+})
+
+await test('a ramp is climbed from its low end, nose up, and stops a CodeBot from its side', async () => {
+  // its low end toward the robot: the ramp rises along its own +x, turned to +y
+  const up = propRoom([{ tile: 'ramp', x: 0, y: 0.5, yaw: Math.PI / 2 }])
+  up.bot.enable(true); up.bot.setPower(0, 80); up.bot.setPower(1, 80)
+  let pitch = 0, top = 0
+  for (let i = 0; i < 40; i++) { up.world.advance(1e5); pitch = Math.max(pitch, up.bot.snapshot().pitch ?? 0); top = Math.max(top, up.bot.z) }
+  assert.ok(top > 0.05 && pitch > 0.1, `climbed to ${top} m, pitched ${pitch}`)
+  const side = propRoom([{ tile: 'ramp', x: 0, y: 0.5, yaw: 0 }])
+  side.bot.enable(true); side.bot.setPower(0, 80); side.bot.setPower(1, 80)
+  side.world.advance(4e6)
+  assert.ok(side.bot.blocked && side.bot.z < 0.01, `from the side: at ${side.bot.y}, z ${side.bot.z}`)
+})
+
+await test('a ramp\'s low end stands over the flat props, so a mat stops at its foot', async () => {
+  const { RAMP_TOE } = await import('../src/sim/world/props.js')
+  const { flatLift, FLAT_LAYERS } = await import('../src/sim/view/over-floor.js')
+  // the top flat layer and a course's tape on it (1 mm)
+  assert.ok(RAMP_TOE > flatLift(FLAT_LAYERS) + 0.001 && RAMP_TOE < CB3.step, `toe ${RAMP_TOE} m`)
+  const { world } = propRoom([{ tile: 'ramp', x: 0, y: 0.5 }])
+  const ramp = world.env.propObstacles.find((o) => o.ramp)
+  assert.equal(ramp.min[2], RAMP_TOE)
+})
+
+await test('driven off a ledge as high as itself, a CodeBot tips over it, falls, lands and drives on', async () => {
+  const env = Environment.empty(4)
+  const H = 0.07
+  env.setProps([{ name: 'ledge', min: [-1, -0.5, 0], max: [0, 0.5, H] }])
+  const world = new World(env)
+  const bot = world.add(createDevice('codebot', env, world.rng.fork(), { x: -0.3, y: 0, z: H, heading: 0 }))
+  bot.enable(true); bot.setPower(0, 50); bot.setPower(1, 50)
+  let off = null, down = null, light = Infinity, nose = 0, thumps = 0
+  for (let i = 0; i < 4000 && !(down && !bot.tumble); i++) {
+    world.advance(1000)
+    const s = bot.snapshot()
+    thumps += s.hits.filter((h) => h.kind === 'thump').length
+    if (bot.tumble && off === null) off = world.timeUs
+    if (off === null) continue
+    light = Math.min(light, bot.accelRead()[2] / CB3.accelPerG)
+    nose = Math.min(nose, s.pitch)
+    if (down === null && s.z < 0.005 && Math.abs(s.pitch) < 0.2) down = world.timeUs
+  }
+  // over the edge once its centre of mass is (about a centimetre ahead of its axle)
+  assert.ok(off !== null, 'never went over')
+  assert.ok(nose < -0.3, `nose down at most ${nose} rad`)
+  assert.ok(light < 0.3, `weighed ${light} g at the least, falling`)
+  assert.ok(thumps > 0, 'landed without a sound')
+  const t = (down - off) / 1e6
+  assert.ok(t > 0.12 && t < 1.5, `down on its wheels ${t} s after going over`)
+  assert.ok(!bot.tumble && bot.z < 0.005, `resting at ${bot.z} m`)
+  const x = bot.x
+  world.advance(5e5)
+  assert.ok(bot.x > x + 0.05, `drove on from ${x} to ${bot.x}`)
+})
+
+await test('off a low step, 12 to 25 mm, a CodeBot comes down onto its wheels and drives on at once', async () => {
+  for (const [H, power] of [[0.012, 30], [0.015, 30], [0.02, 30], [0.025, 40]]) {
+    const env = Environment.empty(4)
+    env.setProps([{ name: 'step', min: [-1, -0.5, 0], max: [0, 0.5, H] }])
+    const world = new World(env)
+    const bot = world.add(createDevice('codebot', env, world.rng.fork(), { x: -0.2, y: 0, z: H, heading: 0 }))
+    bot.enable(true); bot.setPower(0, power); bot.setPower(1, power)
+    let off = null, tumbled = 0
+    for (let i = 0; i < 3000; i++) {
+      world.advance(1000)
+      if (bot.tumble) { tumbled++; off ??= world.timeUs }
+    }
+    assert.ok(off !== null && tumbled < 600, `${H * 1000} mm at ${power}: falling ${tumbled} ms`)
+    assert.ok(!bot.tumble && bot.z < 0.002 && bot.x > 0.08, `${H * 1000} mm at ${power}: at ${bot.x} m, ${bot.z} m up`)
+  }
+})
+
+await test('the world\'s arc tangent, from exact operations, agrees with Math.atan2 to 1e-12 all round', async () => {
+  const { atan2 } = await import('../src/sim/world/fmath.js')
+  for (let i = 0; i < 720; i++) {
+    const a = (i / 720) * 2 * Math.PI - Math.PI + 1e-3
+    for (const r of [1e-3, 1, 50]) {
+      const y = r * Math.sin(a), x = r * Math.cos(a)
+      assert.ok(Math.abs(atan2(y, x) - Math.atan2(y, x)) < 1e-12, `at ${a}`)
+    }
+  }
+  assert.equal(atan2(0, -1), Math.PI)
+  assert.equal(atan2(0, 0), 0)
+})
+
+await test('a CodeAIR over a ramp, above its slope there, is not pulled down onto it', async () => {
+  const { world } = propRoom([{ tile: 'ramp', x: 0, y: 0.5, set: { size: [0.6, 0.3, 0.3] } }])
+  const env = world.env
+  const air = world.add(createDevice('codeair', env, world.rng.fork(), { x: -0.25, y: 0.5, heading: 0 }))
+  air.z = 0.15
+  air.collide()
+  assert.ok(Math.abs(air.z - 0.15) < 1e-9, `moved to ${air.z}`)
+})
+
+await test('a card flat on the floor is its color to the line sensors; standing, it stops a CodeBot', async () => {
+  const flat = propRoom([{ tile: 'card', x: 0, y: 0.5, set: { tilt: 0, size: [0.3, 0.2, 0], color: '#1a1a1a' } }])
+  const on = flat.env.floor.reflectance(0, 0.5, 0.01), off = flat.env.floor.reflectance(0, 0.2, 0.01)
+  assert.ok(on < 0.15 && off > on + 0.2, `read ${on} on the card, ${off} beside it`)
+  const stand = propRoom([{ tile: 'card', x: 0, y: 0.5 }])
+  stand.bot.enable(true); stand.bot.setPower(0, 60); stand.bot.setPower(1, 60)
+  stand.world.advance(5e6)
+  assert.ok(stand.bot.blocked && stand.bot.y < 0.5, `ran on to ${stand.bot.y}`)
+})
+
+await flightTest('a CodeAIR flies through a hoop in line with it, and is stopped by one that is not', async () => {
+  // a 60 cm hoop across its path, at 0.9 m; its middle at h
+  const fly = (h) => air(PRE + 'fly.take_off(0.8)\nfly.forward(1.6)\nfly.land()', { props: [{ ...newProp('hoop', 0.05, 0.9, Math.PI / 2), size: [0.6, 0, h] }] })
+  const through = await fly(0.8)
+  assert.ok(through.trace.at(-1).y > 1.3, `ended at y ${through.trace.at(-1).y}`)
+  // the ring's bottom at its height: it meets the tube and goes no farther
+  const blocked = await fly(0.8 + 0.285)
+  assert.ok(blocked.trace.every((s) => s.y < 0.92), `got to y ${Math.max(...blocked.trace.map((s) => s.y))}`)
+})
+
+await test('a CodeAIR starts on the first helipad, a CodeBot on the first line course', async () => {
+  const props = [newProp('box', 1, 1), newProp('helipad', 0.5, -0.4, 0.3), newProp('oval', -1, 0)]
+  const a = await runHeadless({ kind: 'codeair', env: 'empty', seconds: 0.1, source: 'pass', props })
+  assert.ok(Math.abs(a.device.x - 0.5) < 0.01 && Math.abs(a.device.y + 0.4) < 0.01, `CodeAIR at ${a.device.x}, ${a.device.y}`)
+  const b = await runHeadless({ kind: 'codebot', env: 'empty', seconds: 0.1, source: 'pass', props })
+  assert.ok(Math.abs(b.device.x - (-1 - 0.3)) < 0.01 && Math.abs(b.device.y + 0.5) < 0.01, `CodeBot at ${b.device.x}, ${b.device.y}`)
+})
+
+await test('the printed helipad is round: rays and the floor past its edge miss it; Cody is a card as printed', async () => {
+  const helipad = newProp('helipad', 0, 0.5)
+  assert.deepEqual(helipad.size.slice(0, 2), PICTURE_PRESETS.helipad.size)
+  const { env } = propRoom([{ tile: 'helipad', x: 0, y: 0.5, set: { color: '#111111' } }])
+  const r = PICTURE_PRESETS.helipad.size[0] / 2
+  // straight down onto its middle, and onto a corner of the square round it
+  const down = (x, y) => rayCard(env.cards[0], [x, y, 0.5], [0, 0, -1])
+  assert.ok(Number.isFinite(down(0, 0.5)))
+  assert.equal(down(r * 0.9, 0.5 + r * 0.9), Infinity)
+  assert.ok(env.floor.reflectance(0, 0.5, 0.005) < 0.1, 'its middle reads dark')
+  assert.ok(env.floor.reflectance(r * 0.9, 0.5 + r * 0.9, 0.005) > 0.4, 'its corner reads the floor')
+  // a picture with see-through corners: the floor shows there
+  const picture = { width: 2, height: 2, data: new Uint8Array([20, 20, 20, 20]), alpha: new Uint8Array([0, 255, 255, 255]) }
+  env.floor.clear()
+  env.floor.addTurnedMat(0, 0.5, 0.1, 0.1, 0, 0.5, picture)
+  assert.ok(env.floor.reflectance(-0.05, 0.55, 0.001) > 0.4, 'the clear corner reads the floor')
+  assert.ok(env.floor.reflectance(0.05, 0.45, 0.001) < 0.1)
+  const cody = newProp('cody', 0, 0)
+  assert.deepEqual(cody.size.slice(0, 2), PICTURE_PRESETS.cody.size)
+  assert.equal(cody.image, 'preset:cody')
+  assert.equal(readLayout({ format: 1, props: [cody] }).props[0].image, 'preset:cody')
+})
+
+await test('a layout read back is cleaned: unknown kinds dropped, sizes clamped, a course still loads by name', async () => {
+  const list = readLayout({ format: 1, props: [{ kind: 'box', x: 0, y: 0, size: [9, 0.3, 0.3] }, { kind: 'dragon' }, { kind: 'card', image: 'javascript:alert(1)', text: 'x'.repeat(200) }, { kind: 'oval', x: 0, y: 0 }] }).props
+  assert.deepEqual(list.map((p) => p.kind), ['box', 'card', 'oval'])
+  // crafted records are dropped or cleaned, never thrown on
+  const odd = readLayout({ format: 1, props: [{ kind: 'constructor' }, { kind: 'toString' }, { kind: 'box', color: ['#aabbcc'] }, { kind: 'card', textColor: ['#000000'], textBg: {} }] }).props
+  assert.deepEqual(odd.map((p) => p.kind), ['box', 'card'])
+  assert.equal(odd[0].color, PROP_KINDS.box.color)
+  assert.equal(list[0].size[0], PROP_KINDS.box.dims[0][2])
+  assert.equal(list[1].image, undefined)
+  assert.ok(list[1].text.length <= 80)
+})
+
+// The models' impostors the moving props need (public/sim-assets/props/props.json, as built)
+const MODELS = {
+  ball: { size: [0.066, 0.066, 0.066], impostors: [{ c: [0, 0], r: 0.033, min: [-0.033, -0.033, 0], max: [0.033, 0.033, 0.066] }] },
+  bottle: { size: [0.0734, 0.0734, 0.2215], impostors: [{ min: [-0.0359, -0.0359, 0.0018], max: [0.0359, 0.0359, 0.2201], c: [0, 0], r: 0.0359 }], cog: 0.1 },
+  balloon: { size: [0.204, 0.2008, 0.2652], impostors: [{ min: [-0.0991, -0.1004, 0.0595], max: [0.1017, 0.1004, 0.2603] }], spheres: [{ c: [0.0013, 0, 0.1599], r: 0.1004 }, { c: [0.0013, 0, 0.1162], r: 0.0851 }, { c: [-0.0002, -0.0007, 0.0672], r: 0.0536 }] },
+}
+function moverRoom(props) {
+  const env = new Environment({ id: 'props', floor: null, obstacles: [], spawns: [{ x: 0, y: 0, heading: Math.PI / 2 }] })
+  layProps(env, props.map((p, i) => ({ ...newProp(p.tile, p.x, p.y, p.yaw ?? 0, `t${i}`), ...p.set })), { models: MODELS })
+  const world = new World(env)
+  const bot = world.add(createDevice('codebot', env, world.rng.fork(), env.spawns[0]))
+  return { env, world, bot, at: (id) => world.snapshot().movers?.find((m) => m.id === id) }
+}
+// CodeAIR held still in the air, its rotors at hover
+const hovering = (x, y, z) => ({ kind: 'codeair', x, y, z, vx: 0, vy: 0, vz: 0, rotors: [1, 1, 1, 1], p: AIR })
+
+await test('a shape\'s mass and Immovable are kept in a saved layout; old shapes stay put, old things move', async () => {
+  const box = { ...newProp('box', 0, 0.5, 0, 'b'), mass: 0.25, immovable: false }
+  const [back] = readLayout({ format: 1, props: [box] }).props
+  assert.equal(back.mass, 0.25)
+  assert.equal(back.immovable, false)
+  assert.ok(propMoves(back))
+  // clamped, and a mass that is no number is dropped: its default again
+  const odd = readLayout({ format: 1, props: [{ kind: 'box', x: 0, y: 0, mass: 1e6 }, { kind: 'cylinder', x: 0, y: 0, mass: 'heavy', immovable: 'yes' }] }).props
+  assert.equal(odd[0].mass, MASS_RANGE[1])
+  assert.equal(odd[1].mass, undefined)
+  assert.equal(odd[1].immovable, undefined)
+  // saved before props had a mass: shapes immovable, the tennis ball movable
+  const old = readLayout({ format: 1, props: [{ kind: 'box', x: 0, y: 0 }, { kind: 'ramp', x: 0, y: 0 }, { kind: 'ball', x: 0, y: 0 }] }).props
+  assert.deepEqual(old.map(propMoves), [false, false, true])
+  // new: a ramp stays put, a cube moves; a default mass from its size
+  assert.equal(propMoves(newProp('ramp', 0, 0)), false)
+  assert.equal(propMoves(newProp('box', 0, 0)), true)
+  const cube = newProp('box', 0, 0)
+  assert.ok(Math.abs(propMass(cube) - cube.size[0] * cube.size[1] * cube.size[2] * 100) < 1e-9, `${propMass(cube)} kg`)
+  assert.ok(propMass(newProp('ball', 0, 0)) > 0.015 && propMass(newProp('ball', 0, 0)) < 0.03)
+})
+
+await test('a CodeBot pushes a tennis ball, and it rolls on', async () => {
+  const { world, bot, at } = moverRoom([{ tile: 'ball', x: 0, y: 0.3 }])
+  bot.enable(true); bot.setPower(0, 50); bot.setPower(1, 50)
+  world.advance(2e6)
+  bot.setPower(0, 0); bot.setPower(1, 0)
+  const pushed = at('t0')
+  assert.ok(!bot.blocked, 'the ball blocked it')
+  assert.ok(pushed.y > 0.4 && Math.abs(pushed.x) < 0.1, `ball at ${pushed.x}, ${pushed.y}`)
+  world.advance(5e5)
+  assert.ok(at('t0').y > pushed.y + 0.02, `rolled on from ${pushed.y} to ${at('t0').y}`)
+})
+
+await test('a CodeBot pushes a light box, and a heavy or immovable one stops it', async () => {
+  const run = (set) => {
+    const { world, bot, at } = moverRoom([{ tile: 'box', x: 0, y: 0.4, set }])
+    bot.enable(true); bot.setPower(0, 60); bot.setPower(1, 60)
+    world.advance(3e6)
+    return { bot, box: at('t0') }
+  }
+  const light = run({ mass: 0.05, immovable: false, size: [0.1, 0.1, 0.1] })
+  assert.ok(!light.bot.blocked && light.box.y > 0.6, `light box at ${light.box?.y}`)
+  const heavy = run({ mass: 20, immovable: false, size: [0.1, 0.1, 0.1] })
+  assert.ok(heavy.bot.blocked && Math.abs(heavy.box.y - 0.4) < 0.01, `heavy box at ${heavy.box?.y}, blocked ${heavy.bot.blocked}`)
+  const fixed = run({ immovable: true, size: [0.1, 0.1, 0.1] })
+  assert.ok(fixed.bot.blocked && fixed.box === undefined, 'an immovable box is no mover')
+})
+
+await test('CodeAIR\'s downdraft: its thrust\'s momentum straight down, then a thin layer out along the floor; it scatters balloons', async () => {
+  // a 55 g CodeAIR hovering: 4.8 m/s through its four 28 mm rotors
+  // (momentum theory), its stream twice that below, fastest in its middle
+  const v = Math.sqrt((0.055 * 9.81) / (2 * 1.2 * 4 * Math.PI * 0.028 ** 2))
+  assert.ok(Math.abs(v - 4.78) < 0.01, `${v} m/s through the disks`)
+  assert.equal(AIR.mass, 0.055)
+  const fan = [{ x: 0, y: 0, z: 0.3, v, floor: 0 }]
+  const under = -airAt(fan, 0, 0, 0.2, null)[2]
+  assert.ok(under > 7 && under < 2 * Math.SQRT2 * v, `${under} m/s 10 cm under it`)
+  // out along the floor: fastest about a jet's width out, then slowing near
+  // r^-1.1 (here r^-1.125, and fading to nothing 1.5 m out)
+  const out = (r, z = 0.003) => airAt(fan, r, 0, z, null)[0]
+  assert.ok(out(0.2) > out(0.1) && out(0.2) > out(0.3), `${out(0.1)}, ${out(0.2)}, ${out(0.3)} m/s 10, 20, 30 cm out`)
+  const fall = out(0.6) / out(0.3), edge = ((1 - 0.36 / 2.25) / (1 - 0.09 / 2.25)) ** 2
+  assert.ok(Math.abs(fall / edge - 2 ** -1.125) < 0.01, `${fall} from 30 to 60 cm`)
+  // a thin layer: half as fast about 0.09 r up
+  assert.ok(out(0.2, 0.05) < 0.1 * out(0.2, 0.01), `${out(0.2, 0.01)} m/s 1 cm up, ${out(0.2, 0.05)} at 5 cm`)
+  const far = airAt(fan, 2, 0, 0.1, null)
+  assert.ok(Math.abs(far[0]) + Math.abs(far[1]) + Math.abs(far[2]) < 1e-3, `${far} m/s 2 m away`)
+  const { env } = moverRoom([{ tile: 'balloon', x: -0.3, y: 0 }, { tile: 'balloon', x: 0, y: 0.35 }])
+  const before = env.movers.snapshot()
+  const air = hovering(0, 0, 0.2)
+  for (let t = 0; t < 3000; t++) env.movers.step(0.001, [air])
+  const after = env.movers.snapshot()
+  for (const i of [0, 1]) {
+    const r0 = Math.hypot(before[i].x, before[i].y), r1 = Math.hypot(after[i].x, after[i].y)
+    assert.ok(r1 > r0 + 0.1, `balloon ${i} from ${r0} m to ${r1} m`)
+  }
+})
+
+await test('a big, light prop stays sound: under CodeAIR, against a CodeBot, overlapping one at the start', async () => {
+  const ok = (env) => env.movers.snapshot().every((m) => [m.x, m.y, m.z, ...m.q].every(Number.isFinite))
+  const sheet = moverRoom([{ tile: 'box', x: 0, y: 0.5, set: { mass: 0.001, immovable: false, size: [1, 1, 0.01] } }])
+  const air = hovering(0, 0.5, 0.1)
+  for (let t = 0; t < 500; t++) sheet.env.movers.step(0.001, [air])
+  assert.ok(ok(sheet.env), JSON.stringify(sheet.env.movers.snapshot()))
+  const over = moverRoom([{ tile: 'box', x: 0, y: 0.05, set: { mass: 0.001, immovable: false, size: [0.3, 0.3, 0.3] } }])
+  over.bot.enable(true); over.bot.setPower(0, 60); over.bot.setPower(1, 60)
+  over.world.advance(1e6)
+  assert.ok(ok(over.env), JSON.stringify(over.env.movers.snapshot()))
+})
+
+await test('a ball pushed into a wall rides up on CodeBot\'s low nose, and stays on its side of the wall', async () => {
+  const env = new Environment({ id: 'props', floor: null, obstacles: [{ name: 'wall', min: [-1, 0.6, 0], max: [1, 0.7, 0.3] }], spawns: [{ x: 0, y: 0, heading: Math.PI / 2 }] })
+  layProps(env, [newProp('ball', 0, 0.4, 0, 'b')], { models: MODELS })
+  const world = new World(env)
+  const bot = world.add(createDevice('codebot', env, world.rng.fork(), env.spawns[0]))
+  bot.enable(true); bot.setPower(0, 60); bot.setPower(1, 60)
+  world.advance(4e6)
+  // the board's front edge is 4 mm off the floor, under the ball's middle:
+  // pressed to the wall, the ball goes up onto it, and the robot stops at the wall
+  const [x, y, z] = env.movers.bodies[0].p
+  assert.ok(bot.blocked && bot.y < 0.6, `robot at ${bot.y}, blocked ${bot.blocked}`)
+  assert.ok(y < 0.6 - 0.03 && z > 0.04 && Math.abs(x) < 0.05, `ball's middle at ${x}, ${y}, ${z}`)
+})
+
+await test('a ball put on a box rests on its top; props laid overlapping come apart gently', async () => {
+  const on = moverRoom([{ tile: 'box', x: 0, y: 0.5, set: { immovable: true, size: [0.3, 0.3, 0.3] } }, { tile: 'ball', x: 0, y: 0.5 }])
+  const ball = on.env.movers.bodies[0]
+  assert.ok(Math.abs(ball.p[2] - 0.333) < 0.002, `its middle ${ball.p[2]} m up`)
+  let fastest = 0
+  const air = hovering(0, 0.5, 0.6)
+  for (let t = 0; t < 2000; t++) { on.env.movers.step(0.001, [air]); fastest = Math.max(fastest, Math.sqrt(ball.v[0] ** 2 + ball.v[1] ** 2 + ball.v[2] ** 2)) }
+  assert.ok(fastest < 2, `moved at up to ${fastest} m/s`)
+  // on a box that moves too, and it stays on top
+  const both = moverRoom([{ tile: 'box', x: 0, y: 0.5, set: { immovable: false, size: [0.3, 0.3, 0.3] } }, { tile: 'ball', x: 0, y: 0.5 }])
+  const [box2, ball2] = both.env.movers.bodies
+  assert.ok(ball2.p[2] > 0.32, `the ball's middle ${ball2.p[2]} m up`)
+  both.env.movers.bodies.forEach((b) => b.wakeUp())
+  for (let t = 0; t < 2000; t++) both.env.movers.step(0.001, [])
+  assert.ok(ball2.p[2] > 0.32 && box2.p[2] > 0.14, `ball at ${ball2.p[2]} m, box at ${box2.p[2]} m`)
+  // laid overlapping, two come apart gently
+  const two = moverRoom([{ tile: 'ball', x: 0, y: 0.5 }, { tile: 'ball', x: 0.06, y: 0.5 }])
+  two.env.movers.bodies.forEach((b) => b.wakeUp())
+  fastest = 0
+  for (let t = 0; t < 2000; t++) { two.env.movers.step(0.001, []); for (const b of two.env.movers.bodies) fastest = Math.max(fastest, Math.sqrt(b.v[0] ** 2 + b.v[1] ** 2 + b.v[2] ** 2)) }
+  assert.ok(fastest < 1, `came apart at up to ${fastest} m/s`)
+})
+
+await test('woken at rest, light props with flat bases settle and sleep', async () => {
+  for (const [tile, set] of [['bottle', {}], ['box', { mass: 0.001, immovable: false, size: [0.1, 0.1, 0.1] }], ['cylinder', { mass: 0.001, immovable: false }]]) {
+    const { env } = moverRoom([{ tile, x: 0, y: 0.5, set }])
+    const b = env.movers.bodies[0]
+    b.wakeUp()
+    let fastest = 0
+    for (let t = 0; t < 3000; t++) { env.movers.step(0.001, []); fastest = Math.max(fastest, Math.sqrt(b.v[0] ** 2 + b.v[1] ** 2 + b.v[2] ** 2)) }
+    assert.ok(fastest < 0.05 && b.asleep, `${tile}: up to ${fastest} m/s, asleep ${b.asleep}`)
+  }
+})
+
+await test('a heavy box set on a tennis ball rests on it; a prop whose support is taken away falls', async () => {
+  const { env } = moverRoom([{ tile: 'ball', x: 0, y: 0.5 }, { tile: 'box', x: 0, y: 0.5, set: { immovable: false, mass: 2, size: [0.1, 0.1, 0.1] } }])
+  const [ball, box] = env.movers.bodies
+  // the box (bigger) is laid first, the ball on it: put the ball under it instead
+  ball.spec.place.z = 0; ball.reset(); box.spec.place.z = 0.066; box.reset()
+  env.movers.bodies.forEach((b) => b.wakeUp())
+  for (let t = 0; t < 1000; t++) env.movers.step(0.001, [])
+  assert.ok(ball.p[2] > 0.03, `the ball pressed to ${ball.p[2]} m`)
+  const props = [{ ...newProp('box', 0, 0.5, 0, 'x'), immovable: true, size: [0.3, 0.3, 0.3] }, newProp('ball', 0, 0.5, 0, 'b')]
+  const room = new Environment({ id: 'props', floor: null, obstacles: [], spawns: [{ x: 0, y: 0, heading: Math.PI / 2 }] })
+  layProps(room, props, { models: MODELS })
+  layProps(room, [props[1]], { models: MODELS })
+  for (let t = 0; t < 1500; t++) room.movers.step(0.001, [])
+  assert.ok(room.movers.bodies[0].p[2] < 0.04, `left at ${room.movers.bodies[0].p[2]} m`)
+})
+
+await test('pinned against a wall, a prop holds a CodeBot steadily: no shuffling, no more thumps', async () => {
+  const env = new Environment({ id: 'props', floor: null, obstacles: [{ name: 'wall', min: [-1, 0.6, 0], max: [1, 0.7, 0.3] }], spawns: [{ x: 0, y: 0, heading: Math.PI / 2 }] })
+  layProps(env, [{ ...newProp('box', 0, 0.45, 0, 'b'), mass: 0.05, immovable: false, size: [0.1, 0.1, 0.1] }], { models: MODELS })
+  const world = new World(env)
+  const bot = world.add(createDevice('codebot', env, world.rng.fork(), env.spawns[0]))
+  bot.enable(true); bot.setPower(0, 60); bot.setPower(1, 60)
+  world.advance(2e6)
+  let flips = 0, pinned = env.movers.bodies[0].obstacle.pinned
+  const n0 = bot.hits.n
+  const y0 = bot.y
+  let lo = y0, hi = y0
+  for (let t = 0; t < 3000; t++) {
+    world.advance(1000)
+    const now = env.movers.bodies[0].obstacle.pinned
+    if (now !== pinned) { flips++; pinned = now }
+    lo = Math.min(lo, bot.y); hi = Math.max(hi, bot.y)
+  }
+  assert.ok(pinned && flips === 0, `pinned ${pinned}, flipped ${flips} times`)
+  const thumps = bot.hits.n - n0
+  assert.ok(hi - lo < 0.002 && thumps === 0, `shuffled ${hi - lo} m, thumped ${thumps} times`)
+})
+
+await test('a balloon set lighter than the air it holds still rests on the floor', async () => {
+  const { env } = moverRoom([{ tile: 'balloon', x: 0, y: 0.5, set: { mass: 0.001 } }])
+  env.movers.wake([], [])
+  env.movers.bodies[0].wakeUp()
+  for (let t = 0; t < 3000; t++) env.movers.step(0.001, [])
+  // its centre of mass no higher than it is from the floor lying down
+  const c = env.movers.bodies[0].p[2]
+  assert.ok(c < 0.15, `its middle ${c} m up`)
+})
+
+await test('laid again while the world runs, a moving prop that was not changed stays where it got to', async () => {
+  const props = [{ ...newProp('ball', 0, 0.3, 0, 'b') }, { ...newProp('box', 1, 1, 0, 'x'), immovable: true }]
+  const env = new Environment({ id: 'props', floor: null, obstacles: [], spawns: [{ x: 0, y: 0, heading: Math.PI / 2 }] })
+  layProps(env, props, { models: MODELS })
+  const world = new World(env)
+  const bot = world.add(createDevice('codebot', env, world.rng.fork(), env.spawns[0]))
+  bot.enable(true); bot.setPower(0, 50); bot.setPower(1, 50)
+  world.advance(2e6)
+  const y = world.snapshot().movers[0].y
+  assert.ok(y > 0.4, `pushed to ${y}`)
+  layProps(env, [props[0], { ...props[1], color: '#123456' }], { models: MODELS })
+  assert.equal(env.movers.snapshot()[0].y, y)
+  layProps(env, [{ ...props[0], x: 0.5 }, props[1]], { models: MODELS })
+  assert.equal(env.movers.snapshot()[0].x, 0.5)
+})
+
+await test('moving props move the same way every run', async () => {
+  const run = () => {
+    const { env } = moverRoom([{ tile: 'ball', x: 0.05, y: 0.02 }, { tile: 'balloon', x: -0.2, y: 0.1 }, { tile: 'bottle', x: 0.1, y: -0.1 }])
+    const air = hovering(0, 0, 0.3)
+    for (let t = 0; t < 2000; t++) env.movers.step(0.001, [air])
+    return JSON.stringify(env.movers.snapshot())
+  }
+  assert.equal(run(), run())
+})
 
 console.log('realism')
 

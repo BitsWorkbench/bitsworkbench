@@ -6,7 +6,7 @@
  * Adapted from the WebSerialControl used by Firia Labs CodeSpace, trimmed to
  * what the app needs and generalised to accept any of our boards.
  */
-import { ALL_USB_FILTERS, targetIdForPort } from './targets.js'
+import { ALL_USB_FILTERS, targetIdForPort, onlyUpdateMode } from './targets.js'
 
 const BAUD_RATE = 115200
 
@@ -29,6 +29,8 @@ export class SerialLink {
      * CircuitPython board is picked. Every port it opens is that board.
      */
     this.anyPort = false
+    /** While the firmware updater has a board, nothing here opens a port by itself. */
+    this.paused = false
 
     this._opening = false
     this._closed = Promise.resolve()
@@ -39,8 +41,8 @@ export class SerialLink {
       // A board that is re-plugged (or reset) while we are running should
       // come back on its own without another click.
       navigator.serial.addEventListener('connect', (event) => {
-        if (this.port || !this._autoReconnect) return
-        if (this.anyPort || targetIdForPort(event.target)) this.openPaired()
+        if (this.port || !this._autoReconnect || this.paused) return
+        if ((this.anyPort && !onlyUpdateMode(event.target)) || targetIdForPort(event.target)) this.openPaired()
       })
     }
     this._autoReconnect = false
@@ -62,9 +64,10 @@ export class SerialLink {
 
   /** Open the first already-paired board we recognise, if one is plugged in. */
   async openPaired() {
-    if (!this.supported || this.port) return false
+    if (!this.supported || this.port || this.paused) return false
     const ports = await navigator.serial.getPorts()
-    const match = this.anyPort ? ports[0] : ports.find((p) => targetIdForPort(p))
+    // A board in update mode runs no programs: only the updater opens one.
+    const match = this.anyPort ? ports.find((p) => !onlyUpdateMode(p)) : ports.find((p) => targetIdForPort(p))
     if (!match) return false
     this.port = match
     this._autoReconnect = true
