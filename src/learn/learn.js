@@ -58,13 +58,15 @@ export class Learn {
    * the simulator or on USB (false when the board on USB did not connect);
    * `stage(step, { board, runOn })`, what a step points at put on screen;
    * `startSim(sim)`, a mission's `sim` ({ room, course, camera }) applied
-   * to the simulator as the mission begins;
+   * to the simulator as the mission begins; `simCamera(camera)`, a
+   * chapter's camera ({ mode, turn, height, distance }), the view alone;
    * `onOpen(open)` when a pack opens or closes (the Learn button follows).
    * `simStage()`: the simulator's stage, for the goals HUD (hud.js).
    */
-  constructor({ pane, rail, workarea, onResize, device, program, connectedProgram = program, onTrek, onPalette = () => {}, blocksFromPython, toPython, blocks, simView, pythonView = () => null, useFile, switchMode, prepare = async () => true, stage = () => {}, startSim = () => {}, onOpen = () => {}, simStage = () => null }) {
+  constructor({ pane, rail, workarea, onResize, device, program, connectedProgram = program, onTrek, onPalette = () => {}, blocksFromPython, toPython, blocks, simView, pythonView = () => null, useFile, switchMode, prepare = async () => true, stage = () => {}, startSim = () => {}, simCamera = () => {}, onOpen = () => {}, simStage = () => null }) {
     this.prepare = prepare
     this.startSim = startSim
+    this.simCamera = simCamera
     this.onOpen = onOpen
     this.toPython = toPython
     this.switchMode = switchMode
@@ -195,10 +197,11 @@ export class Learn {
       if (this.guided) this._drawRail()
       this._hud()
     })
-    // Into a chapter with its own camera (docs/mission-packs.md): the simulator's view turns to it.
+    // Into a chapter with its own camera (docs/mission-packs.md): the simulator's view turns to it,
+    // and nothing else changes (the room, its course and the board stay as they are).
     this.journey.addEventListener('chapter', (e) => {
       const camera = this.journey.item?.chapters?.[e.detail]?.camera
-      if (camera && this.runOn === 'sim') this.startSim({ camera })
+      if (camera && this.runOn === 'sim') this.simCamera(camera)
     })
     this.journey.addEventListener('exit', () => {
       this._save({ journey: false })

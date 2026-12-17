@@ -46,7 +46,7 @@ const PACK = {
       id: 'CAMS_J',
       title: 'Cameras',
       promise: 'Look at CodeBot from where each chapter needs.',
-      sim: { room: 'gym', camera: { mode: 'chase', turn: 0 } },
+      sim: { room: 'gym', course: 'oval', camera: { mode: 'chase', turn: 0 } },
       chapters: [
         { id: 'CAMS_C1', title: 'Drive', code: CODE, steps: [{ id: 'CAMS_1', say: 'From behind, to drive.' }] },
         { id: 'CAMS_C2', title: 'Lights', camera: { mode: 'chase', turn: 180, height: 0.15 }, steps: [{ id: 'CAMS_2', say: 'From the front, to see its lights.' }] },
@@ -73,7 +73,7 @@ await page.click('#btn-sim')
 await page.waitForFunction(() => !!window.openCodeBot.device.sim.view, null, { timeout: 30000 })
 const camera = () => page.evaluate(() => {
   const sim = window.openCodeBot.device.sim
-  return { mode: sim.cameraMode, turn: sim.cameraOpts?.turn ?? null }
+  return { mode: sim.cameraMode, turn: sim.cameraOpts?.turn ?? null, course: sim.course, mission: sim.mission }
 })
 
 await page.setInputFiles('#pack-input', { name: 'cams.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(PACK)) })
@@ -99,11 +99,12 @@ const into = async () => {
 check(await into(), 'the journey opens at its first step')
 
 let now = await camera()
-check(now.mode === 'chase' && now.turn === 0, `chapter 1 has the journey's camera, behind the robot (${JSON.stringify(now)})`)
+check(now.mode === 'chase' && now.turn === 0 && now.course === 'oval', `chapter 1 has the journey's camera, behind the robot (${JSON.stringify(now)})`)
 await page.click('.journey-bubble [data-journey="next"]')
 await page.waitForTimeout(500)
 now = await camera()
 check(now.mode === 'chase' && now.turn === 180, `chapter 2's camera turns the view to the robot's front (${JSON.stringify(now)})`)
+check(now.course === 'oval' && now.mission, `chapter 2's camera turns only the view: the journey's course stays laid (${JSON.stringify(now)})`)
 await page.click('.journey-bubble [data-journey="next"]')
 await page.waitForTimeout(500)
 now = await camera()
