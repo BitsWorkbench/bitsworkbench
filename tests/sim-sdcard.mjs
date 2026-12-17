@@ -6,7 +6,10 @@
 //   node tests/sim-sdcard.mjs
 import assert from 'node:assert/strict'
 import { runHeadless, haveFlight } from '../src/sim/headless.js'
-import { SD_CAP } from '../src/sim/runtime/engine.js'
+import * as engine from '../src/sim/runtime/engine.js'
+
+// The card's size (an engine without a card has none: its tests then fail on what the program does).
+const SD_CAP = engine.SD_CAP ?? 8 * 1024 * 1024
 
 let failed = 0
 async function test(name, fn) {
