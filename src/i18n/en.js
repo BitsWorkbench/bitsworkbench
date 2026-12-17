@@ -359,6 +359,11 @@ export default {
   'welcome.confirm': "Let's go!",
   'welcome.resume': 'Resume',
   'welcome.demo': 'Try a Demo!',
+  // After Let's go! on a first visit, until the student picks one: where to begin.
+  'welcome.nextTitle': 'New here? Start with Learn',
+  'welcome.nextDetail': '🧭 Learn, at the top of the page, has a quick demo and mission packs that teach you step by step.',
+  'welcome.nextLearn': 'Open Learn',
+  'welcome.nextLater': 'Not now',
   'demo.againTitle': 'Start the demo over?',
   'demo.againBody': 'You have been here before. Start the demo over from the beginning, in blocks, or carry on where you left off?',
   'demo.startOver': 'Start over',
