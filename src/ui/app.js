@@ -10,7 +10,7 @@ import { BlockWorkspace, STARTER_PROJECTS, fileNameFor } from '../workspace/work
 import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '../blocks/index.js'
 import { TerminalPanel } from './terminal.js'
 import { DataPanel } from './data-panel.js'
-import { toast, showModal, choose } from './notify.js'
+import { toast, showModal, choose, notice } from './notify.js'
 import { examplesFor, exampleProject, EXAMPLE_DEVICES } from '../examples/index.js'
 import { t, tHtml, listOf, LANGUAGES, SOON_LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
 import { DeviceSwitch } from '../sim/device-switch.js'
@@ -237,7 +237,12 @@ export class App {
       .then(async (demo) => {
         // A class pack reopens with its student's progress, not the computer's.
         await this._classReady
-        if (!demo) return this.learn.restore()
+        if (!demo) {
+          await this.learn.restore()
+          const learning = this.learn.isOpen || $('learn-drawer').dataset.open === 'true'
+          if (this._welcomedFirst && !learning && !this.classroom?.joined) this._pointToLearn()
+          return
+        }
         await this.learn.openDemo()
         try {
           sessionStorage.removeItem(DEMO_ASKED)
@@ -3041,6 +3046,8 @@ export class App {
    * from a file, marked in the list) say where to open it.
    */
   async _openLearn({ device = null, fresh = null } = {}) {
+    this._learnHint?.close()
+    this._learnHint = null
     device ??= this.workspace.targetId || this.pickedTarget
     if (!EXAMPLE_DEVICES.includes(device)) device = EXAMPLE_DEVICES[0]
     const [kept, builtins] = await Promise.all([this.learn.packs().catch((err) => (console.warn('learn', err), [])), this.learn.builtins()])
@@ -3294,6 +3301,7 @@ export class App {
       setLanguage(how.slice(5))
       return new Promise(() => {})
     }
+    this._welcomedFirst = !back && how === 'go'
     if (how === 'demo') {
       try {
         sessionStorage.setItem(DEMO_ASKED, String(Date.now()))
@@ -3302,6 +3310,25 @@ export class App {
       }
     }
     return how === 'demo'
+  }
+
+  /**
+   * After Let's go! on a first visit, with no mission pack open: a notice that
+   * stays until the student picks one, pointing at Learn and the demo, so a
+   * beginner is never left with a program and nothing saying what to do.
+   * Learn opened any way puts it away.
+   */
+  _pointToLearn() {
+    this._learnHint = notice({
+      kind: 'info',
+      title: t('welcome.nextTitle'),
+      detail: t('welcome.nextDetail'),
+      actions: [
+        { label: t('welcome.nextLearn'), primary: true, run: () => this._openLearn() },
+        { label: t('welcome.demo'), run: () => this.learn.openDemo() },
+        { label: t('welcome.nextLater') },
+      ],
+    })
   }
 }
 
