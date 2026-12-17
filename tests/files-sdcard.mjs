@@ -1,9 +1,10 @@
 /**
  * The simulated CodeAIR's SD card in the Files panel ("On the board"): what a
  * program writes to /sd is listed under "SD card" once it ends; a text file
- * opens as text and a picture as a picture; a file can be deleted; with the
- * card taken out the section says the slot is empty, and put back the card
- * has its files still; and a program then mounts it again.
+ * opens as text and a picture as a picture; a file can be deleted; a mission
+ * that starts with the slot empty (`sim.sd`: false) has the section say so
+ * and mount() say False; and the next mission has the card back, its files
+ * still on it.
  * Run after `npm run build` (with CodeAIR flight: SIM_FLIGHT=1).
  */
 import { spawn } from 'node:child_process'
@@ -135,16 +136,18 @@ check(await modal(), 'a delete asks first')
 await closeModal()
 check(await sdNames(['cody_1.bmp']), 'and the file is gone from the card')
 
-await page.evaluate(() => window.openCodeBot.device.sim.insertSd(false))
+// as a mission with `"sim": { "sd": false }` begins (src/ui/app.js startSim)
+await page.evaluate(() => window.openCodeBot.learn.startSim({ sd: false }))
 await page.click('.files-board [data-act="refresh"]')
 const out = await page.waitForFunction(() => /No SD card is in the slot/.test(document.querySelector('.files-board').textContent), null, { timeout: 10000 }).then(() => true, () => false)
-check(out, 'with the card taken out, the section says the slot is empty')
+check(out, 'a mission with sim.sd false starts with the slot empty, and the section says so')
 check(await runProgram(MOUNT), 'a program runs with the slot empty')
 check(/mounted False/.test(await page.evaluate(() => window.__out)), 'and sdcard.mount() says False')
 
-await page.evaluate(() => window.openCodeBot.device.sim.insertSd(true))
+// as a mission with no `sim` begins
+await page.evaluate(() => window.openCodeBot.learn.startSim(null))
 await page.click('.files-board [data-act="refresh"]')
-check(await sdNames(['cody_1.bmp']), 'put back, the card has its files still')
+check(await sdNames(['cody_1.bmp']), 'the next mission has the card back, its files still on it')
 
 await browser.close()
 server?.kill()

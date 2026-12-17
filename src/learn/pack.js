@@ -14,11 +14,12 @@ import { judgedThere, COLORS } from './checks.js'
  * The newest format this build reads. A pack says the format it is written
  * in, and a pack in a newer one is refused with "needs a newer" by builds
  * before it, rather than with a field they do not know. 2 added `palette`,
- * 3 the `toolbox`, SVG pictures in `assets` and a place's `field:2:`.
+ * 3 the `toolbox`, SVG pictures in `assets` and a place's `field:2:`, 5 a
+ * mission's `sim.sd`.
  */
-export const FORMAT = 3
+export const FORMAT = 5
 /** The format each later field needs, for a pack that says an older one. */
-const SINCE = { palette: 2, toolbox: 3, svg: 3, fieldNth: 3 }
+const SINCE = { palette: 2, toolbox: 3, svg: 3, fieldNth: 3, sd: 5 }
 export const BOARDS = ['codebot', 'codex', 'codeair']
 export const SECTIONS = ['Blocks', 'Python', 'Concept', 'Caution', 'Peek', 'Remix', 'Run', 'Debug', 'Touch', 'ConsoleData', 'CheckTheTrek']
 export const EVENTS = ['edited', 'file-created', 'trek-used', 'stepped', 'switched', 'orbit', 'palette', 'toolbox', 'tool', 'goals', 'sim-tool', 'started', 'variable']
@@ -464,6 +465,11 @@ class Checker {
     this.fields(v, at, {
       room: [this.text, false],
       course: [this.text, false],
+      // whether an SD card is in a CodeAIR's slot as the mission begins (left out, one is)
+      sd: [(b, where) => {
+        if (Number.isInteger(this.version) && this.version < SINCE.sd) this.problem(where, `needs format ${SINCE.sd} or later (the pack says ${this.version})`)
+        if (typeof b !== 'boolean') this.problem(where, 'should be true or false')
+      }, false],
       camera: [(c, where) => this.fields(c, where, {
         mode: (m, w) => this.oneOf(m, w, CAMERA_MODES),
         turn: [(n, w) => (typeof n === 'number' && n >= -360 && n <= 360) || this.problem(w, 'should be degrees, -360 to 360'), false],

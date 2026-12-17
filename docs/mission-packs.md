@@ -35,7 +35,7 @@ once a pack is in use.
 
 | Field | Required | What it is |
 |---|---|---|
-| `format` | yes | `1`, `2` for a pack that uses `palette` (below), or `3` for one with a `toolbox` or an SVG picture. A pack with a higher number than the app reads is refused with "needs a newer BitsWorkbench", so a pack written for this version says so plainly in an older one instead of failing on a field it does not know. |
+| `format` | yes | `1`, `2` for a pack that uses `palette` (below), `3` for one with a `toolbox` or an SVG picture, or `5` for one with a mission's `sim.sd`. A pack with a higher number than the app reads is refused with "needs a newer BitsWorkbench", so a pack written for this version says so plainly in an older one instead of failing on a field it does not know. |
 | `id`, `title`, `brief` | yes | Text. |
 | `overview`, `complete` | no | Markdown. |
 | `board` | yes | `codebot`, `codex` or `codeair`: the board an objective runs on unless it names its own. The student runs it in the simulator or on a board over USB. |
@@ -96,7 +96,7 @@ Any other field is an error, so a misspelt field name is caught rather than igno
 | `hints` | no | Markdown, up to three. |
 | `complete` | no | Markdown shown when the goals are met. |
 | `blocks` | no | Whether the objective is taught in blocks, `true` or `false`. Left out, BitsWorkbench decides (below). |
-| `sim` | no | `{ "room", "course", "camera" }`: where the simulated board starts, by the ids in `src/sim/kinds.js` (`ROOMS`) and `src/sim/world/courses.js` (`COURSES`), and the camera it starts with: `{ "mode": "chase", "turn": 155, "height": 0.2, "distance": 0.34 }`, a mode from `CAMERA_MODES` in `src/sim/kinds.js` and, for `chase`, degrees round from behind the robot (180 looks at its front) and, if wanted, how high above it and how far out from it the camera starts, in metres. A guided mission's `sim` is applied as it begins, in the simulator. |
+| `sim` | no | `{ "room", "course", "camera", "sd" }`: where the simulated board starts, by the ids in `src/sim/kinds.js` (`ROOMS`) and `src/sim/world/courses.js` (`COURSES`), and the camera it starts with: `{ "mode": "chase", "turn": 155, "height": 0.2, "distance": 0.34 }`, a mode from `CAMERA_MODES` in `src/sim/kinds.js` and, for `chase`, degrees round from behind the robot (180 looks at its front) and, if wanted, how high above it and how far out from it the camera starts, in metres. A guided mission's `sim` is applied as it begins, in the simulator. `"sd": false` starts a CodeAIR with no SD card in its slot (format 5), for a mission about a program that finds none: `sdcard.mount()` says `False`. Left out, a card is in, and what programs saved on it stays there. |
 
 The code is always Python. In blocks mode the student sees the same program as blocks, made by
 the round trip, so goals, code and solution are written once.
