@@ -121,7 +121,7 @@ await page.evaluate(
     'pair/helpers.py': 'def double(x):\n    return x + x\n',
     'pair/both.py': 'from codeair import *\nfrom helpers import *\nfrom safety import *\n\nbeep_twice(1)\nprint(double(2))\n',
     // A later import of the name: that one is called, not safety.py's.
-    'fly/later.py': 'from codeair import *\nfrom safety import *\nfrom time import sleep as beep_twice\n\nbeep_twice(1)\n',
+    'fly/later.py': 'from codeair import *\nfrom safety import *\nfrom time import sleep as beep_twice\n\nbeep_twice(1)\nprint(double(2))\n',
   },
 )
 
@@ -145,7 +145,8 @@ check(!pair.calls.length, `two files with a function of the same name: their cal
 check(pair.python.indexOf('from helpers import *') < pair.python.indexOf('from safety import *') && pair.python.includes('from helpers import *'), `with their imports in the order typed (${JSON.stringify(pair.python)})`)
 
 const later = await open('fly/later.py')
-check(!later.calls.some((c) => c.name === 'beep_twice'), 'a name a later import gives another meaning stays as typed')
+check(!later.calls.length, `a name a later import gives another meaning: the calls stay as typed (${JSON.stringify(later.calls)})`)
+check(/^time\.sleep\(1\)$/m.test(later.python) && /^from safety import \*$/m.test(later.python), `meaning what it did: time's sleep, and safety.py still imported (${JSON.stringify(later.python)})`)
 
 const own = await open('fly/own.py')
 check(own.types.includes('procedures_callreturn') && !own.calls.some((c) => c.name === 'ready'), `a ready() the program defines is its own function's call (${own.types.join(', ')})`)

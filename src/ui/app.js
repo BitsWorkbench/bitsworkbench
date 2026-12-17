@@ -2608,7 +2608,7 @@ export class App {
       await this._refreshModules(f, store)
       while (this._modulesPending) await this._modulesPending
     } finally {
-      this._modulesFile = null
+      if (this._modulesFile === f) this._modulesFile = null
     }
     // Blocks of a library whose part did not load cannot be laid out: the file opens from its Python instead.
     let layout = kept && !librariesIn(JSON.stringify(kept)).some((id) => missing.includes(id)) ? kept : null

@@ -392,6 +392,11 @@ function moduleFunctions(lines, own) {
   const starred = [...new Set(clean.map(star).filter((m) => modules.has(m)))]
   const names = starred.flatMap((m) => modules.get(m).map((f) => f.name))
   if (new Set(names).size !== names.length) return new Map()
+  // So too an import after one of theirs that names one of their functions (`from helpers import arm`):
+  // the blocks would write it before the student's files' imports, and another `arm` would run.
+  const after = (i) => clean.slice(i + 1).filter((l) => !star(l))
+  const named = clean.some((line, i) => modules.has(star(line)) && after(i).some((l) => modules.get(star(line)).some((f) => new RegExp(`\\b${f.name}\\b`).test(l))))
+  if (named) return new Map()
   const out = new Map()
   clean.forEach((line, i) => {
     const module = star(line)
