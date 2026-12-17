@@ -49,6 +49,13 @@ def _private():
 
 def careful(speed=1):
     pass
+
+def example():
+    """For instance:
+def not_a_function():
+    pass
+"""
+    pass
 `
 const MAIN = `from codeair import *
 from safety import *
@@ -104,7 +111,18 @@ await page.evaluate(
   async (files) => {
     for (const [path, text] of Object.entries(files)) await window.openCodeBot.stores.browser.write(path, text)
   },
-  { 'fly/safety.py': SAFETY, 'fly/square.py': MAIN, 'fly/own.py': OWN, 'away/lone.py': 'from codeair import *\nfrom safety import *\n\nbeep_twice(3)\n' },
+  {
+    'fly/safety.py': SAFETY,
+    'fly/square.py': MAIN,
+    'fly/own.py': OWN,
+    'away/lone.py': 'from codeair import *\nfrom safety import *\n\nbeep_twice(3)\n',
+    // Two files with a double(): which one runs rests on the order of the imports.
+    'pair/safety.py': SAFETY,
+    'pair/helpers.py': 'def double(x):\n    return x + x\n',
+    'pair/both.py': 'from codeair import *\nfrom helpers import *\nfrom safety import *\n\nbeep_twice(1)\nprint(double(2))\n',
+    // A later import of the name: that one is called, not safety.py's.
+    'fly/later.py': 'from codeair import *\nfrom safety import *\nfrom time import sleep as beep_twice\n\nbeep_twice(1)\n',
+  },
 )
 
 console.log('Python back to blocks')
@@ -118,6 +136,16 @@ check(!got.types.some((t) => t === 'ocb_python' || t === 'ocb_python_value'), `n
 check(/^from safety import \*$/m.test(got.python), 'the blocks write `from safety import *`')
 check(got.python.match(/from safety import \*/g)?.length === 1, 'once')
 check(/^if ready\(\):$/m.test(got.python) && /^    beep_twice\(2\)$/m.test(got.python) && /double\(21\)/.test(got.python), `and the calls as they were (${JSON.stringify(got.python)})`)
+
+check(/^from codeair import \*$/m.test(got.python), "the program still names its board: `from codeair import *` stays")
+check(got.python.indexOf('from codeair import *') < got.python.indexOf('from safety import *'), "and safety.py's import comes after it")
+
+const pair = await open('pair/both.py')
+check(!pair.calls.length, `two files with a function of the same name: their calls stay as typed (${JSON.stringify(pair.calls)})`)
+check(pair.python.indexOf('from helpers import *') < pair.python.indexOf('from safety import *') && pair.python.includes('from helpers import *'), `with their imports in the order typed (${JSON.stringify(pair.python)})`)
+
+const later = await open('fly/later.py')
+check(!later.calls.some((c) => c.name === 'beep_twice'), 'a name a later import gives another meaning stays as typed')
 
 const own = await open('fly/own.py')
 check(own.types.includes('procedures_callreturn') && !own.calls.some((c) => c.name === 'ready'), `a ready() the program defines is its own function's call (${own.types.join(', ')})`)
@@ -139,7 +167,7 @@ const offered = await page.evaluate(() => {
 })
 const listed = offered.blocks.filter((b) => b.module === 'safety').map((b) => b.name)
 check(/From safety\.py/.test(offered.text), `the category says the file (${offered.text.slice(0, 200)})`)
-check(JSON.stringify(listed) === '["ready","beep_twice","double"]', `and offers its functions, in its order, not a private one or one with a default (${JSON.stringify(listed)})`)
+check(JSON.stringify(listed) === '["ready","beep_twice","double","example"]', `and offers its functions, in its order, not a private one, one with a default or a def in a docstring (${JSON.stringify(listed)})`)
 check(!offered.blocks.some((b) => b.module === 'square'), 'not the open program itself')
 
 console.log('From the palette')

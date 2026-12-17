@@ -376,17 +376,36 @@ function functionsOf(top, variables) {
 
 /**
  * The functions of the student's other files (blocks/modules.js) a program
- * can call by name: those of each `from <file> import *` at its top, a later
- * import's over an earlier one's, as in Python, unless the program gives the
- * name a meaning of its own (`own`). Python name -> { module, fn }.
+ * can call by name: those of a `from <file> import *` at its top, unless the
+ * program gives the name a meaning of its own (`own`), or another import
+ * might give it one: a later import of the name, a later `import *` of a
+ * module whose names are not known, or another of the student's files with
+ * a function of that name (the blocks write their imports in their own
+ * order, so which one wins could change). Python name -> { module, fn }.
  */
 function moduleFunctions(lines, own) {
-  const out = new Map()
   const modules = projectModules()
-  for (const line of lines) {
-    const module = /^from\s+([A-Za-z_]\w*)\s+import\s+\*\s*$/.exec(line.replace(/#[^\n]*/, '').trim())?.[1]
-    for (const fn of modules.get(module) ?? []) if (!own.has(fn.name)) out.set(fn.name, { module, fn })
-  }
+  const star = (line) => /^from\s+([A-Za-z_][\w.]*)\s+import\s+\*$/.exec(line)?.[1]
+  const clean = lines.map((l) => l.replace(/#[^\n]*/, '').replace(/\s+/g, ' ').trim())
+  // Two of the student's files with a name in common: which one a call reaches rests on the
+  // order of their imports, so their calls stay as the student wrote them.
+  const starred = [...new Set(clean.map(star).filter((m) => modules.has(m)))]
+  const names = starred.flatMap((m) => modules.get(m).map((f) => f.name))
+  if (new Set(names).size !== names.length) return new Map()
+  const out = new Map()
+  clean.forEach((line, i) => {
+    const module = star(line)
+    if (!modules.has(module)) return
+    for (const fn of modules.get(module)) {
+      if (own.has(fn.name)) continue
+      const later = clean.slice(i + 1).some((l) => {
+        const m = star(l)
+        if (m) return m !== module && !modules.has(m)
+        return new RegExp(`\\b${fn.name}\\b`).test(l)
+      })
+      if (!later) out.set(fn.name, { module, fn })
+    }
+  })
   return out
 }
 

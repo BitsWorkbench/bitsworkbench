@@ -12,6 +12,7 @@ import { flavorOf } from '../device/flavor.js'
 import { pinSetupLines } from './pins.js'
 import { notesPython } from './comments.js'
 import { BRAND } from '../brand.js'
+import { projectModules } from './modules.js'
 
 /**
  * A text as a Python string literal. Blockly's own writes a line break as a
@@ -105,7 +106,11 @@ export function generatePython(workspace, targetId) {
   header.push('')
   // The program's docstring, before any import: a `docstring:` need (blocks/comments.js provideDocstrings).
   header.push(...[...needs].filter((key) => key.startsWith('docstring:')).map((key) => key.slice('docstring:'.length)))
-  header.push(...imports, ...extra.filter((line) => !imports.includes(line)))
+  // The student's own files' imports (`from safety import *`) last, as they write them: a module
+  // imported after another wins a name both have.
+  const own = (line) => projectModules().has(/^from (\w+) import \*$/.exec(line)?.[1])
+  const rest = extra.filter((line) => !imports.includes(line))
+  header.push(...imports, ...rest.filter((line) => !own(line)), ...rest.filter(own))
   const setup = setupLines(needs)
 
   if (!program) {

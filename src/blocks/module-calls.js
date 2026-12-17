@@ -44,7 +44,8 @@ Blockly.Extensions.registerMutator('ocb_module_call_shape', {
 
 /** The call's Python, and the import it needs. */
 function callCode(block) {
-  need(`line:from ${block.module_} import *`)
+  // It runs on the board as the student's own Python does, under the board's import (generate.js).
+  need('python', `line:from ${block.module_} import *`)
   const args = block.params_.map((_, i) => pythonGenerator.valueToCode(block, `ARG${i}`, Order.NONE) || 'None')
   return `${block.name_}(${args.join(', ')})`
 }

@@ -2516,7 +2516,16 @@ export class App {
    * name the board keeps for itself). None with no file open, or when the
    * folder cannot be read.
    */
-  async _refreshModules(f = this.openFile, store = f && this.stores[f.store]) {
+  _refreshModules(f = this._modulesFile ?? this.openFile, store = f && this.stores[f.store]) {
+    const done = this._readModules(f, store).finally(() => {
+      if (this._modulesPending === done) this._modulesPending = null
+    })
+    this._modulesPending = done
+    return done
+  }
+
+  /** _refreshModules's work: the folder's files read, and the newest ask's given to blocks/modules.js. */
+  async _readModules(f, store) {
     const asked = (this._modulesAsked = (this._modulesAsked || 0) + 1)
     let files = []
     try {
@@ -2524,7 +2533,9 @@ export class App {
         const dir = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : ''
         const own = baseName(f.path)
         const entries = (await store.list(dir)).filter((e) => e.kind === 'file' && copyable(e.name) && e.name !== own)
-        files = await Promise.all(entries.map(async (e) => ({ name: e.name, text: await store.read(e.path) })))
+        // A class's files: only what this computer has already, since a read there marks the file seen.
+        const text = (e) => (store.peek ? store.peek(e.path) : store.read(e.path))
+        files = (await Promise.all(entries.map(async (e) => ({ name: e.name, text: await text(e) })))).filter((x) => typeof x.text === 'string')
       }
     } catch (err) {
       console.warn('modules', err)
@@ -2591,7 +2602,14 @@ export class App {
     const kept = this._layoutFor(f, text)
     const missing = await this._librariesFor(`${text}\n${JSON.stringify(kept || null)}`)
     // Its folder's other files first, so a call of one of their functions comes back as its block.
-    await this._refreshModules(f, store)
+    // (A refresh meanwhile, from the files list, reads this file's folder too.)
+    this._modulesFile = f
+    try {
+      await this._refreshModules(f, store)
+      while (this._modulesPending) await this._modulesPending
+    } finally {
+      this._modulesFile = null
+    }
     // Blocks of a library whose part did not load cannot be laid out: the file opens from its Python instead.
     let layout = kept && !librariesIn(JSON.stringify(kept)).some((id) => missing.includes(id)) ? kept : null
     // The blocks as the file was left; on a layout that will not load, none: never a half-loaded canvas under an open file.

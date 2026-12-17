@@ -24,8 +24,14 @@ const DEF = /^def[ \t]+([A-Za-z_]\w*)[ \t]*\(([^()]*)\)[ \t]*(?:->[^:]*)?:/
 export function functionsIn(text) {
   const lines = String(text ?? '').split(/\r?\n/)
   const found = new Map()
+  // Lines inside a triple-quoted string (a docstring's example) are not code.
+  const quoted = new Set()
+  for (let i = 0, open = null; i < lines.length; i++) {
+    if (open) quoted.add(i)
+    for (const q of lines[i].match(/"""|'''/g) ?? []) open = open ? (q === open ? null : open) : q
+  }
   for (let i = 0; i < lines.length; i++) {
-    const m = DEF.exec(lines[i])
+    const m = !quoted.has(i) && DEF.exec(lines[i])
     if (!m) continue
     const [, name, list] = m
     const params = list.split(',').map((p) => p.trim()).filter(Boolean)
