@@ -197,11 +197,18 @@ export class Learn {
       if (this.guided) this._drawRail()
       this._hud()
     })
-    // Into a chapter with its own camera (docs/mission-packs.md): the simulator's view turns to it,
-    // and nothing else changes (the room, its course and the board stay as they are).
+    // Into a chapter (docs/mission-packs.md): the simulator's view is the camera of the nearest chapter
+    // at or before it that names one, else the journey's `sim` camera, however the student got there
+    // (straight on, a resume, back on the rail). Only the view changes: the room, its course and the
+    // board stay as they are. A view already that camera is left as the student turned it.
     this.journey.addEventListener('chapter', (e) => {
-      const camera = this.journey.item?.chapters?.[e.detail]?.camera
-      if (camera && this.runOn === 'sim') this.simCamera(camera)
+      if (!this.guided || this.runOn !== 'sim') return
+      const item = this.journey.item
+      const before = (item?.chapters ?? []).slice(0, e.detail + 1).reverse().find((c) => c.camera)
+      const camera = before?.camera ?? item?.sim?.camera
+      if (!camera || camera === this._chapterCamera) return
+      this._chapterCamera = camera
+      this.simCamera(camera)
     })
     this.journey.addEventListener('exit', () => {
       this._save({ journey: false })
@@ -266,6 +273,8 @@ export class Learn {
     // another mission, or the pack closed, while the board got ready: this one does not start
     if (this.tutorial.pack !== pack || this.tutorial.place?.mission !== mi || !this.isOpen) return
     if (this.runOn === 'sim' && this.tutorial.objective?.sim) this.startSim(this.tutorial.objective.sim)
+    // the view the mission began with: a first chapter with no camera of its own keeps it
+    this._chapterCamera = this.tutorial.objective?.sim?.camera
     if (!(await this.journey.start(pack, this.tutorial.objective, this.tutorial.mode, { now }))) return
     this._save({ journey: true })
     this._drawRail()

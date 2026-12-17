@@ -110,6 +110,37 @@ await page.waitForTimeout(500)
 now = await camera()
 check(now.mode === 'chase' && now.turn === 180, `chapter 3 has no camera of its own: the view stays (${JSON.stringify(now)})`)
 
+// However the student arrives, a chapter has the same view: back on the rail, and on again.
+const railTo = async (i) => {
+  await page.click(`[data-rail-chapter="${i}"]`)
+  await page.waitForTimeout(600)
+  // a chapter left half done may ask first: carry on to the one picked
+  const ask = page.locator('dialog[open] button.primary, dialog[open] [data-choice]').first()
+  if (await ask.isVisible().catch(() => false)) {
+    await ask.click()
+    await page.waitForTimeout(600)
+  }
+  return camera()
+}
+now = await railTo(0)
+check(now.turn === 0 && now.course === 'oval', `back on the rail to chapter 1: the journey's camera again (${JSON.stringify(now)})`)
+now = await railTo(2)
+check(now.turn === 180, `on the rail to chapter 3: chapter 2's camera, the nearest before it (${JSON.stringify(now)})`)
+
+// Resumed in chapter 3 after a reload: the same view as played straight through.
+await page.reload({ waitUntil: 'networkidle' })
+await page.waitForFunction(() => !!window.openCodeBot)
+if (!(await page.locator('.journey-bubble').isVisible().catch(() => false))) {
+  await page.click('#btn-learn').catch(() => {})
+  await page.waitForTimeout(600)
+  await into()
+}
+await page.waitForFunction(() => !!window.openCodeBot.device.sim?.view, null, { timeout: 30000 })
+await page.waitForTimeout(600)
+const at = await page.evaluate(() => window.openCodeBot.learn.journey.steps?.[window.openCodeBot.learn.journey.index]?.chapter)
+now = await camera()
+check(at === 2 && now.turn === 180, `resumed in chapter 3: chapter 2's camera, as played straight through (chapter ${at}, ${JSON.stringify(now)})`)
+
 await browser.close()
 server?.kill()
 if (problems.length) {
