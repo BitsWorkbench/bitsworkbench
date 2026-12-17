@@ -273,8 +273,8 @@ export class Learn {
     // another mission, or the pack closed, while the board got ready: this one does not start
     if (this.tutorial.pack !== pack || this.tutorial.place?.mission !== mi || !this.isOpen) return
     if (this.runOn === 'sim' && this.tutorial.objective?.sim) this.startSim(this.tutorial.objective.sim)
-    // the view the mission began with: a first chapter with no camera of its own keeps it
-    this._chapterCamera = this.tutorial.objective?.sim?.camera
+    // the view the mission began with, in the simulator: a first chapter with no camera of its own keeps it
+    this._chapterCamera = this.runOn === 'sim' ? this.tutorial.objective?.sim?.camera : null
     if (!(await this.journey.start(pack, this.tutorial.objective, this.tutorial.mode, { now }))) return
     this._save({ journey: true })
     this._drawRail()
