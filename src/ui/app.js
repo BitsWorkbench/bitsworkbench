@@ -21,6 +21,7 @@ import { SnippetPalette } from '../editor/palette.js'
 import { pythonToBlocks, loadConverter, converterLoaded, converterLoads } from '../convert/load.js'
 import { createFileStores } from '../files/store.js'
 import { companionsOf, CopiedFiles, copyable, isPython } from '../files/companions.js'
+import { setModules } from '../blocks/modules.js'
 import { copyName, earlierCopies, isLibrary, libraryName, boardNameProblem } from '../files/board-files.js'
 import { createMyBlocksStore } from '../my-blocks/store.js'
 import { installMyBlocks } from '../my-blocks/blocks.js'
@@ -2480,6 +2481,7 @@ export class App {
     this.filesPanel.setCurrent(file)
     this._refreshFile()
     this._libraryNote()
+    this._refreshModules()
   }
 
   /** The open file's name in the bar, with a dot while the program differs from it, and a loud button while saving fails. */
@@ -2504,6 +2506,31 @@ export class App {
 
   async _renderFiles() {
     await this.filesPanel.render()
+    this._refreshModules()
+  }
+
+  /**
+   * The functions of the other Python files beside the open program
+   * (blocks/modules.js), for the Functions category and for Python back to
+   * blocks: the ones a program could import (safety.py, not main.py or a
+   * name the board keeps for itself). None with no file open, or when the
+   * folder cannot be read.
+   */
+  async _refreshModules(f = this.openFile, store = f && this.stores[f.store]) {
+    const asked = (this._modulesAsked = (this._modulesAsked || 0) + 1)
+    let files = []
+    try {
+      if (f && store) {
+        const dir = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : ''
+        const own = baseName(f.path)
+        const entries = (await store.list(dir)).filter((e) => e.kind === 'file' && copyable(e.name) && e.name !== own)
+        files = await Promise.all(entries.map(async (e) => ({ name: e.name, text: await store.read(e.path) })))
+      }
+    } catch (err) {
+      console.warn('modules', err)
+    }
+    // A later ask (another file opened meanwhile) has the last word.
+    if (asked === this._modulesAsked) setModules(files)
   }
 
   /** A name like `name` that is not yet taken in `dir`: blink.py, then blink-2.py. */
@@ -2563,6 +2590,8 @@ export class App {
     const ws = this.workspace
     const kept = this._layoutFor(f, text)
     const missing = await this._librariesFor(`${text}\n${JSON.stringify(kept || null)}`)
+    // Its folder's other files first, so a call of one of their functions comes back as its block.
+    await this._refreshModules(f, store)
     // Blocks of a library whose part did not load cannot be laid out: the file opens from its Python instead.
     let layout = kept && !librariesIn(JSON.stringify(kept)).some((id) => missing.includes(id)) ? kept : null
     // The blocks as the file was left; on a layout that will not load, none: never a half-loaded canvas under an open file.

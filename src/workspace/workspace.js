@@ -8,6 +8,8 @@ import { t } from '../i18n/index.js'
 import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
 import { docstringUnwritten } from '../blocks/comments.js'
 import { MIN_CLEAR } from '../learn/journey/places.js'
+import { functionsFlyout } from '../blocks/module-calls.js'
+import { onModulesChange } from '../blocks/modules.js'
 
 const STORAGE_KEY = 'opencodebot.project.v1'
 /**
@@ -180,6 +182,10 @@ export class BlockWorkspace extends EventTarget {
         item.kind === 'block' && item.type === 'variables_set' && !item.inputs?.VALUE ? { ...item, inputs: { ...item.inputs, VALUE: { shadow: { type: 'math_number', fields: { NUM: 0 } } } } } : item,
       ),
     )
+
+    // Functions: Blockly's own, then a block for each function of the program's other files (safety.py).
+    this.workspace.registerToolboxCategoryCallback(Blockly.PROCEDURE_CATEGORY_NAME, functionsFlyout)
+    onModulesChange(() => this.workspace?.refreshToolboxSelection())
 
     this.workspace.addChangeListener((event) => {
       if (event.isUiEvent) return
