@@ -239,7 +239,8 @@ export class App {
         await this._classReady
         if (!demo) {
           await this.learn.restore()
-          if (this._welcomedFirst && !this.learn.isOpen && !this.classroom?.joined) this._pointToLearn()
+          const learning = this.learn.isOpen || $('learn-drawer').dataset.open === 'true'
+          if (this._welcomedFirst && !learning && !this.classroom?.joined) this._pointToLearn()
           return
         }
         await this.learn.openDemo()
