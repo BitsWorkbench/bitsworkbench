@@ -88,7 +88,8 @@ const into = async () => {
     for (const sel of ['.journey-centre [data-journey="begin"]', '#learn-pane [data-learn="journey"]', '#learn-pane [data-learn="next"]', '#learn-pane [data-mission="0"]']) {
       const el = page.locator(sel).first()
       if (await el.isVisible().catch(() => false)) {
-        await el.click()
+        // (It may go as the pack opens on its own: the next round looks again.)
+        await el.click({ timeout: 2000 }).catch(() => {})
         break
       }
     }
