@@ -12,6 +12,11 @@
  * copying a file never changes it. While a program runs the board cannot be
  * read (its prompt is the program's), so the section says to stop it.
  *
+ * A board with an SD card the page can read (the simulator's CodeAIR) lists
+ * the card's files below the drive's: a text file or a picture opens, a
+ * text file can be copied, and any can be deleted. Its paths are as a
+ * program opens them, under /sd.
+ *
  * "New library file" is here too: a library (files/board-files.js isLibrary)
  * is for advanced students, so it is made where they look, not in a
  * beginner's way.
@@ -29,6 +34,7 @@ export class BoardSection {
    *           place: () => string,
    *           copyOff: (name: string, bytes: Uint8Array, open: boolean) => Promise<void>,
    *           view: (name: string, bytes: Uint8Array) => Promise<void>,
+   *           picture: (name: string, bytes: Uint8Array) => Promise<void>,
    *           newLibrary: () => Promise<void>,
    *           confirmDelete: (name: string) => Promise<boolean>,
    *           listed: (names: string[]) => void,
@@ -37,12 +43,14 @@ export class BoardSection {
    *   place: where a copy goes, by name ("This browser", a folder's name);
    *   copyOff: a Python file is copied and opened (open), any file copied;
    *   view: a file that is not a program (log.txt) shown as it is;
+   *   picture: a picture (a BMP a program saved on the SD card) shown;
    *   listed, renamed, removed: what the board now holds, for Run's memory.
    */
   constructor(actions) {
     Object.assign(this, actions)
     this.open = false
     this.entries = null // the board's listing, once read
+    this.sd = null // the SD card's ({ in, files }), once read, where the board has one the page can read
     this.reading = false
     this.failed = false
     this.form = null // { name } while a file is being renamed
@@ -88,6 +96,7 @@ export class BoardSection {
       // Another board, or none: what was read was the last one's.
       this._lastBoard = board
       this.entries = null
+      this.sd = null
       this.form = null
     }
     // Read when the board comes to its prompt: connected, or a program ended
@@ -108,11 +117,13 @@ export class BoardSection {
     this.reading = true
     this.render()
     const listed = await this.device.listFiles().catch(() => null)
+    const sd = listed && (await this.device.listSd?.().catch(() => null))
     this.reading = false
     if (board === this._board) {
       this.failed = !listed
       if (listed) {
         this.entries = listed
+        this.sd = sd ?? null
         this.listed(listed.filter((e) => !e.dir).map((e) => e.name))
       }
     } else this._again = true
@@ -138,7 +149,7 @@ export class BoardSection {
       if (this._running) body = `<p class="files-note">${tHtml('boardFiles.running')}</p>`
       else if (this.reading && !this.entries) body = `<p class="files-note">${tHtml('boardFiles.reading')}</p>`
       else if (this.failed && !this.entries) body = `<p class="files-note">${tHtml('boardFiles.unread')}</p>`
-      else if (this.entries) body = this._list()
+      else if (this.entries) body = this._list() + this._sdList()
       // A library of the student's own functions: made here, where advanced students look.
       if (this._canChange) body += `<button type="button" class="btn btn-small btn-ghost files-board-new" data-act="new-library" title="${attr(t('boardFiles.newLibraryTitle'))}">📚 ${tHtml('boardFiles.newLibrary')}</button>`
       if (this.device.simulating) body = `<p class="files-note">${tHtml('boardFiles.simNote')}</p>${body}`
@@ -194,8 +205,51 @@ export class BoardSection {
     return `<ul class="files-tree" aria-label="${attr(t('boardFiles.listLabel'))}">${rows.join('')}${none}</ul>`
   }
 
+  /** The SD card's files, under their own heading; nothing where the board has no card the page reads. */
+  _sdList() {
+    if (!this.sd) return ''
+    const head = `<h3 class="files-board-sd">💾 ${tHtml('boardFiles.sdTitle')}</h3>`
+    if (!this.sd.in) return `${head}<p class="files-note">${tHtml('boardFiles.sdOut')}</p>`
+    const place = this.place()
+    const a = (act, emoji, title, label) =>
+      `<button type="button" class="btn-icon" data-act="${act}" title="${attr(title)}" aria-label="${attr(label)}">${emoji}</button>`
+    const rows = this.sd.files.map((e) => {
+      const path = `/sd/${e.name}`
+      const pic = isPicture(e.name)
+      return `<li>
+        <div class="files-row">
+          <button type="button" class="files-item is-other" data-act="sd-view" data-sd="${attr(e.name)}" title="${attr(t('boardFiles.viewNamed', { name: path }))}">
+            <span aria-hidden="true">${pic ? '🖼️' : '📄'}</span> ${esc(e.name)}</button>
+          <span class="files-actions">
+            ${pic ? '' : a('sd-copy', '📥', t('boardFiles.copyTo', { place }), t('boardFiles.copyNamed', { name: path, place }))}${
+              a('sd-delete', '🗑️', t('files.delete'), t('files.deleteNamed', { name: path }))
+            }
+          </span>
+        </div>
+      </li>`
+    })
+    const none = rows.length ? '' : `<li class="files-empty">${tHtml('boardFiles.sdNone')}</li>`
+    return `${head}<ul class="files-tree" aria-label="${attr(t('boardFiles.sdLabel'))}">${rows.join('')}${none}</ul>`
+  }
+
+  async _sdClick(act, name) {
+    const path = `/sd/${name}`
+    if (act === 'sd-delete') {
+      if (!(await this.confirmDelete(path))) return
+      await this.device.deleteSd(name)
+      return this.refresh()
+    }
+    const bytes = await this.device.readSd(name).catch(() => null)
+    if (!bytes) return
+    if (act === 'sd-view' && isPicture(name)) await this.picture(path, bytes)
+    else if (act === 'sd-view') await this.view(path, bytes)
+    else await this.copyOff(name.slice(name.lastIndexOf('/') + 1), bytes, false)
+  }
+
   async _click(e) {
     const act = e.target.closest('[data-act]')?.dataset.act
+    const sd = e.target.closest('li')?.querySelector('[data-sd]')?.dataset.sd
+    if (sd != null && act?.startsWith('sd-')) return this._running ? undefined : this._sdClick(act, sd)
     const name = e.target.closest('li')?.querySelector('[data-name]')?.dataset.name
     if (act === 'toggle') {
       this.open = !this.open
@@ -277,6 +331,9 @@ export class BoardSection {
     await this.refresh()
   }
 }
+
+/** A picture the page can show: what a CodeAIR's camera saves (img_utils' BMP), and the usual kinds. */
+const isPicture = (name) => /\.(bmp|png|jpe?g|gif|webp)$/i.test(name)
 
 function esc(text) {
   return String(text).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])

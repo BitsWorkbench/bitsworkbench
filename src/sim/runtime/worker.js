@@ -154,6 +154,9 @@ async function lay(kind) {
   spawn = placed.starts[kind] ?? env.spawns[0]
 }
 
+// Whether an SD card is in the slot (a mission's `sim.sd`), for a board with one.
+let sdIn = true
+
 function build(kind, seed) {
   world = new World(env, { seed })
   device = world.add(createDevice(kind, env, world.rng.fork(), spawn))
@@ -163,6 +166,7 @@ function build(kind, seed) {
   // The files saved on the board's drive stay on it through a move or a reset:
   // the page sends a file again only when it changes.
   const saved = engine?.userFiles
+  const sd = engine?.sd               // and the SD card in the slot, as it was
   engine = new Engine({
     loadMicroPython: vm.loadMicroPython, wasmUrl: vm.wasmUrl, world, files: pythonFiles(kind), drive: driveFiles(kind, CODEX_SOUNDS),
     bridge: device.bridge,
@@ -175,6 +179,8 @@ function build(kind, seed) {
     onState: (state, line) => post({ t: 'state', state, line: line ?? null }),
   })
   if (saved) engine.userFiles = saved
+  if (sd) engine.sd = sd
+  engine.sd.in = sdIn
 }
 
 // A move: a 'room' message (a new room), or a 'props' message that moves
@@ -248,6 +254,7 @@ self.onmessage = async (e) => {
       case 'init':
         // props sent while this loads come after it, and win (case 'props')
         props = m.props ?? []
+        sdIn = m.sdIn ?? true
         await useVm(m.vm)
         assetsBase = m.assetsBase
         env = await loadEnv(m.env, assetsBase)
@@ -334,10 +341,20 @@ self.onmessage = async (e) => {
             : m.op === 'read' ? engine.readDrive(m.name)
               : m.op === 'rename' ? engine.renameDrive(m.name, m.to)
                 : m.op === 'remove' ? engine.removeDrive(m.name)
-                  : null
+                  // the SD card's, on a board with a slot (kinds.js `sd`)
+                  : !BOARDS[device.kind]?.sd ? null
+                    : m.op === 'sd-list' ? engine.sdFiles()
+                      : m.op === 'sd-read' ? engine.readSd(m.name)
+                        : m.op === 'sd-remove' ? engine.removeSd(m.name)
+                          : null
         post({ t: 'drive', id: m.id, value })
         break
       }
+      // An SD card put in the slot or taken out (a mission's `sim.sd`); its files stay with it.
+      case 'sd':
+        sdIn = !!m.in
+        if (engine) engine.sd.in = sdIn
+        break
       case 'stop':
         if (waitingRuns) stopWaiting = true
         engine.stop()
