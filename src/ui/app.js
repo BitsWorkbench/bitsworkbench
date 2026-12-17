@@ -144,8 +144,12 @@ export class App {
       switchMode: (mode) => ((mode === 'python') !== (this.workspace.mode === 'text') ? this._toggleView() : null),
       prepare: (how) => this._prepareRun(how),
       stage: (step, how) => this._stage(step, how),
-      startSim: ({ room, course, camera }) => {
+      startSim: (mission) => {
         const sim = this.device.sim
+        // an SD card in a CodeAIR's slot, unless the mission has none in it (`sim.sd`: false)
+        sim.insertSd(mission?.sd !== false)
+        if (!mission) return
+        const { room, course, camera } = mission
         if (room) sim.setRoom(room)
         // a mission's course makes the room the mission's; one with none gives the student theirs back
         if (course !== undefined) sim.setCourse(course)
@@ -154,8 +158,11 @@ export class App {
       },
       onOpen: (open) => {
         this._showLearnOpen(open)
-        // the pack closed: the student's own props back in the room
-        if (this.learn?.pane.hidden) this.device.sim?.ownRoom?.()
+        // the pack closed: the student's own props back in the room, and an SD card in the slot
+        if (this.learn?.pane.hidden) {
+          this.device.sim?.ownRoom?.()
+          this.device.sim?.insertSd?.(true)
+        }
       },
       simStage: () => document.querySelector('#sim-host .sim-stage'),
     })

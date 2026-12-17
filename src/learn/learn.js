@@ -57,8 +57,8 @@ export class Learn {
    * For guided packs (guide.js): `prepare({ board, runOn })`, the board up in
    * the simulator or on USB (false when the board on USB did not connect);
    * `stage(step, { board, runOn })`, what a step points at put on screen;
-   * `startSim(sim)`, a mission's `sim` ({ room, course, camera }) applied
-   * to the simulator as the mission begins;
+   * `startSim(sim)`, a mission's `sim` ({ room, course, camera, sd }, or
+   * null for a mission with none) applied to the simulator as it begins;
    * `onOpen(open)` when a pack opens or closes (the Learn button follows).
    * `simStage()`: the simulator's stage, for the goals HUD (hud.js).
    */
@@ -257,7 +257,7 @@ export class Learn {
     if (!(await this._prepare(device))) return
     // another mission, or the pack closed, while the board got ready: this one does not start
     if (this.tutorial.pack !== pack || this.tutorial.place?.mission !== mi || !this.isOpen) return
-    if (this.runOn === 'sim' && this.tutorial.objective?.sim) this.startSim(this.tutorial.objective.sim)
+    if (this.runOn === 'sim') this.startSim(this.tutorial.objective?.sim ?? null)
     if (!(await this.journey.start(pack, this.tutorial.objective, this.tutorial.mode, { now }))) return
     this._save({ journey: true })
     this._drawRail()
