@@ -59,12 +59,15 @@ export class Learn {
    * `stage(step, { board, runOn })`, what a step points at put on screen;
    * `startSim(sim)`, a mission's `sim` ({ room, course, camera, sd }, or
    * null for a mission with none) applied to the simulator as it begins;
+   * `simCamera(camera)`, a chapter's camera ({ mode, turn, height,
+   * distance }), the view alone;
    * `onOpen(open)` when a pack opens or closes (the Learn button follows).
    * `simStage()`: the simulator's stage, for the goals HUD (hud.js).
    */
-  constructor({ pane, rail, workarea, onResize, device, program, connectedProgram = program, onTrek, onPalette = () => {}, blocksFromPython, toPython, blocks, simView, pythonView = () => null, useFile, switchMode, prepare = async () => true, stage = () => {}, startSim = () => {}, onOpen = () => {}, simStage = () => null }) {
+  constructor({ pane, rail, workarea, onResize, device, program, connectedProgram = program, onTrek, onPalette = () => {}, blocksFromPython, toPython, blocks, simView, pythonView = () => null, useFile, switchMode, prepare = async () => true, stage = () => {}, startSim = () => {}, simCamera = () => {}, onOpen = () => {}, simStage = () => null }) {
     this.prepare = prepare
     this.startSim = startSim
+    this.simCamera = simCamera
     this.onOpen = onOpen
     this.toPython = toPython
     this.switchMode = switchMode
@@ -195,6 +198,19 @@ export class Learn {
       if (this.guided) this._drawRail()
       this._hud()
     })
+    // Into a chapter (docs/mission-packs.md): the simulator's view is the camera of the nearest chapter
+    // at or before it that names one, else the journey's `sim` camera, however the student got there
+    // (straight on, a resume, back on the rail). Only the view changes: the room, its course and the
+    // board stay as they are. A view already that camera is left as the student turned it.
+    this.journey.addEventListener('chapter', (e) => {
+      if (!this.guided || this.runOn !== 'sim') return
+      const item = this.journey.item
+      const before = (item?.chapters ?? []).slice(0, e.detail + 1).reverse().find((c) => c.camera)
+      const camera = before?.camera ?? item?.sim?.camera
+      if (!camera || camera === this._chapterCamera) return
+      this._chapterCamera = camera
+      this.simCamera(camera)
+    })
     this.journey.addEventListener('exit', () => {
       this._save({ journey: false })
       // Leaving the guide of a guided pack leaves the tutorial: there is no drawer to go back to.
@@ -258,6 +274,8 @@ export class Learn {
     // another mission, or the pack closed, while the board got ready: this one does not start
     if (this.tutorial.pack !== pack || this.tutorial.place?.mission !== mi || !this.isOpen) return
     if (this.runOn === 'sim') this.startSim(this.tutorial.objective?.sim ?? null)
+    // the view the mission began with, in the simulator: a first chapter with no camera of its own keeps it
+    this._chapterCamera = this.runOn === 'sim' ? this.tutorial.objective?.sim?.camera : null
     if (!(await this.journey.start(pack, this.tutorial.objective, this.tutorial.mode, { now }))) return
     this._save({ journey: true })
     this._drawRail()

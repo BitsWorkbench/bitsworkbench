@@ -392,6 +392,20 @@ console.log('A palette: libraries, drawers, only')
   check('it is true or false', has(problemsOf(withSd('no')), 'flow[0].sim.sd: should be true or false'))
 }
 {
+  // A chapter's camera (format 4): the simulator's view as the chapter begins.
+  const withCamera = (camera, format = FORMAT) => {
+    const j = journey({})
+    j.chapters[0].camera = camera
+    return { ...good(), format, missions: [{ id: 'T_A', title: 'A', flow: [j] }] }
+  }
+  check('a chapter\'s camera reads', problemsOf(withCamera({ mode: 'chase', turn: 180, height: 0.2 })).length === 0, JSON.stringify(problemsOf(withCamera({ mode: 'chase', turn: 180, height: 0.2 }))))
+  check('it is read as given', readPack(JSON.stringify(withCamera({ mode: 'chase', turn: 180 }))).missions[0].flow[0].chapters[0].camera?.turn === 180)
+  check('a chapter\'s camera needs format 4: a pack that says 3 is told so', has(problemsOf(withCamera({ mode: 'chase' }, 3)), 'chapters[0].camera: needs format 4 or later (the pack says 3)'))
+  check('its mode is a camera mode', problemsOf(withCamera({ mode: 'sideways' })).some((p) => p.includes('chapters[0].camera.mode')))
+  check('its turn is degrees', has(problemsOf(withCamera({ mode: 'chase', turn: 720 })), 'should be degrees'))
+  check('a journey\'s sim camera reads as before', problemsOf({ ...good(), missions: [{ id: 'T_A', title: 'A', flow: [{ ...journey({}), sim: { room: 'gym', camera: { mode: 'chase', turn: 155 } } }] }] }).length === 0)
+}
+{
   const bad = (palette) => problemsOf({ ...good(), palette })
   check('a palette is an object', has(bad(['random']), 'palette: should be an object'))
   check('its libraries are a list of names', has(bad({ libraries: 'random' }), 'palette.libraries: should be a list'))

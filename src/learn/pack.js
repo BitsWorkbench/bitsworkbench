@@ -14,12 +14,12 @@ import { judgedThere, COLORS } from './checks.js'
  * The newest format this build reads. A pack says the format it is written
  * in, and a pack in a newer one is refused with "needs a newer" by builds
  * before it, rather than with a field they do not know. 2 added `palette`,
- * 3 the `toolbox`, SVG pictures in `assets` and a place's `field:2:`, 5 a
- * mission's `sim.sd`.
+ * 3 the `toolbox`, SVG pictures in `assets` and a place's `field:2:`, 4 a
+ * chapter's `camera`, 5 a mission's `sim.sd`.
  */
 export const FORMAT = 5
 /** The format each later field needs, for a pack that says an older one. */
-const SINCE = { palette: 2, toolbox: 3, svg: 3, fieldNth: 3, sd: 5 }
+const SINCE = { palette: 2, toolbox: 3, svg: 3, fieldNth: 3, chapterCamera: 4, sd: 5 }
 export const BOARDS = ['codebot', 'codex', 'codeair']
 export const SECTIONS = ['Blocks', 'Python', 'Concept', 'Caution', 'Peek', 'Remix', 'Run', 'Debug', 'Touch', 'ConsoleData', 'CheckTheTrek']
 export const EVENTS = ['edited', 'file-created', 'trek-used', 'stepped', 'switched', 'orbit', 'palette', 'toolbox', 'tool', 'goals', 'sim-tool', 'started', 'variable']
@@ -461,7 +461,6 @@ class Checker {
    */
   /** Where the simulated board starts: its room, a course, and the camera ({ mode, turn, height, distance }). */
   sim(v, at) {
-    const metres = (n, w) => (typeof n === 'number' && n > 0 && n <= 5) || this.problem(w, 'should be metres, more than 0 and at most 5')
     this.fields(v, at, {
       room: [this.text, false],
       course: [this.text, false],
@@ -470,12 +469,18 @@ class Checker {
         if (Number.isInteger(this.version) && this.version < SINCE.sd) this.problem(where, `needs format ${SINCE.sd} or later (the pack says ${this.version})`)
         if (typeof b !== 'boolean') this.problem(where, 'should be true or false')
       }, false],
-      camera: [(c, where) => this.fields(c, where, {
-        mode: (m, w) => this.oneOf(m, w, CAMERA_MODES),
-        turn: [(n, w) => (typeof n === 'number' && n >= -360 && n <= 360) || this.problem(w, 'should be degrees, -360 to 360'), false],
-        height: [metres, false],
-        distance: [metres, false],
-      }), false],
+      camera: [this.camera, false],
+    })
+  }
+
+  /** A camera for the simulator: { mode, turn, height, distance }. */
+  camera(v, at) {
+    const metres = (n, w) => (typeof n === 'number' && n > 0 && n <= 5) || this.problem(w, 'should be metres, more than 0 and at most 5')
+    this.fields(v, at, {
+      mode: (m, w) => this.oneOf(m, w, CAMERA_MODES),
+      turn: [(n, w) => (typeof n === 'number' && n >= -360 && n <= 360) || this.problem(w, 'should be degrees, -360 to 360'), false],
+      height: [metres, false],
+      distance: [metres, false],
     })
   }
 
@@ -504,6 +509,10 @@ class Checker {
       pyCode: [this.python, false],
       fresh: [this.yes, false],
       file: [this.pyFile, false],
+      camera: [(c, where) => {
+        if (Number.isInteger(this.version) && this.version < SINCE.chapterCamera) this.problem(where, `needs format ${SINCE.chapterCamera} or later (the pack says ${this.version})`)
+        this.camera(c, where)
+      }, false],
       steps: (s, where) => this.list(s, where, this.journeyStep),
     })
     if (v?.fresh && !v.code) this.problem(`${at}.fresh`, 'needs the chapter\'s code to start from')

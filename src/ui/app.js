@@ -156,8 +156,9 @@ export class App {
         // a mission's course makes the room the mission's; one with none gives the student theirs back
         if (course !== undefined) sim.setCourse(course)
         else sim.ownRoom()
-        if (camera) sim.setCamera(camera.mode, { turn: camera.turn ?? null, height: camera.height ?? null, distance: camera.distance ?? null })
+        if (camera) this._simCamera(camera)
       },
+      simCamera: (camera) => this._simCamera(camera),
       onOpen: (open) => {
         this._showLearnOpen(open)
         // the pack closed: the student's own props back in the room, and an SD card in the slot
@@ -890,6 +891,11 @@ export class App {
     if (board && (this.workspace.targetId !== board || (this.device.simulating && this.device.targetId !== board))) await this._pickTarget(board)
     await this._useSim()
     return this.device.simulating
+  }
+
+  /** A pack's camera ({ mode, turn, height, distance }, src/learn/pack.js) on the simulator. */
+  _simCamera({ mode, turn, height, distance }) {
+    this.device.sim?.setCamera(mode, { turn: turn ?? null, height: height ?? null, distance: distance ?? null })
   }
 
   /**
