@@ -80,7 +80,8 @@ export const haveFlight = () => !!fetchedFlight()
 // course id from world/courses.js, laid on the floor; the robot starts on it),
 // props (records as src/sim/props.js has them, in place of a course; with
 // propAssets, what their models and pictures need: world/props.js), seconds (simulated deadline), seed, spawn {x, y, heading}, trace (report
-// main.py's lines, as for stepping), setup(world, device) before the
+// main.py's lines, as for stepping), sd (the SD card: { in, files }, files by
+// path under /sd; the result's `sd` is the card after), setup(world, device) before the
 // run, inputs [{ t: seconds, fn(world, device) }], traceEveryMs, speed
 // (simulated seconds per wall second; flat out by default).
 export async function runHeadless(opts) {
@@ -144,6 +145,8 @@ async function prepare(opts, seconds = 10, lockstep = null) {
     lockstep, member,
     onOutput: (b) => chunks.push(Buffer.from(b)),
   })
+  // The SD card in a CodeAIR's slot, `opts.sd` ({ in, files }) to share one across runs.
+  if (opts.sd) engine.sd = opts.sd
   const deadlineUs = seconds * 1e6
   world.onTick((w) => { if (w.timeUs >= deadlineUs && engine.running && !engine.stopRequested) engine.stop() })
   const go = async () => {
@@ -155,7 +158,7 @@ async function prepare(opts, seconds = 10, lockstep = null) {
       // what the terminal would show, and the embedded data pipe's records (data-pipe.js)
       ...splitPipe(Buffer.concat(chunks)),
       simSeconds: world.timeUs / 1e6,
-      trace, world, device,
+      trace, world, device, sd: engine.sd,
     }
   }
   return { go, world, device }
