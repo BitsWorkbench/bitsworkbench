@@ -431,9 +431,11 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     await snap(`${missionId}-opening`)
     await tap('.journey-centre [data-journey="begin"]')
     const seen = new Set()
+    // Enough looks for every step and a few waits: three a step, and a margin.
     let guard = 0
+    let looks = 100
     for (;;) {
-      if (guard++ > 80) {
+      if (guard++ > looks) {
         check(false, `${missionId}: did not finish`)
         break
       }
@@ -441,6 +443,7 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       if (await page.$('#modal[open] button[value="choice:replace"]')) check(false, `${missionId}: asked about a file`)
       await pause(700)
       const w = await where()
+      looks = 3 * w.count + 20
       if (w.mission !== `${missionId}_J` || !w.running) break
       if (w.index >= w.count) break
       if (w.centre && w.index >= w.count - 1 && !w.step) break
@@ -448,8 +451,14 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
         if (await page.$('.journey-centre [data-journey="finish"]')) break
         continue
       }
+      // Met already, and the guide waits for Next (it showed after the last look): pressed now, as a
+      // student would. A step that moves on by itself (`onward`) has none, and is waited for.
+      if (w.good) {
+        if (await page.$('.journey-bubble [data-journey="next"]')) await tap('.journey-bubble [data-journey="next"]')
+        continue
+      }
       const label = `${missionId} step ${w.index + 1} of ${w.count} (${w.id})`
-      if (seen.has(w.id) && !w.good) {
+      if (seen.has(w.id)) {
         check(false, `${label}: stuck`)
         await snap(`${w.id}-stuck`)
         break
@@ -458,8 +467,6 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       await snap(w.id)
       const s = w.step
       if (s.ask) {
-        // Answered already, the question still showing while its cheer does: the guide moves on by itself.
-        if (w.good) continue
         const right = s.answers.findIndex((a) => a.correct)
         await tap(`.journey-answers [data-value="${right}"]`)
       } else if (s.do) {
@@ -479,9 +486,10 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
         }
         if (s.onward) continue
       }
-      await pause(300)
-      const now = await where()
-      if (now.id === w.id && (await page.$('.journey-bubble [data-journey="next"]'))) await tap('.journey-bubble [data-journey="next"]')
+      // Next once the guide shows it, which on a slow machine is a moment after the step is met or
+      // shown, unless the guide has moved on by itself.
+      const next = await page.waitForSelector('.journey-bubble [data-journey="next"]', { timeout: 5000 }).catch(() => null)
+      if (next && (await where()).id === w.id) await tap('.journey-bubble [data-journey="next"]')
     }
     await page.waitForSelector('.journey-centre [data-journey="finish"]', { timeout: 15000 }).catch(() => null)
     check(!!(await page.$('.journey-centre [data-journey="finish"]')), `${missionId}: its finish card`)
