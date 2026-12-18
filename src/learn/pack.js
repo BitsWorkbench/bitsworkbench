@@ -390,7 +390,11 @@ class Checker {
     this.fields(v, at, {
       id: this.id,
       title: this.text,
-      brief: [this.text, false],
+      // shown as Markdown when there is no overview (tutorial.js), where a demo has no place
+      brief: [(b, where) => {
+        this.text(b, where)
+        if (typeof b === 'string' && /--Demo\b/.test(b)) this.problem(where, 'a --Demo-- goes in an objective\'s instructions')
+      }, false],
       overview: [this.md, false],
       complete: [this.md, false],
       avatar: [this.asset, false],

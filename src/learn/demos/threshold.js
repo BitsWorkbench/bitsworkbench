@@ -6,6 +6,7 @@
  * goes dark with the line. The picture is the camera's size, 160 by 120.
  */
 import { t } from '../../i18n/index.js'
+import { esc } from '../esc.js'
 
 const W = 160
 const H = 120
@@ -32,17 +33,20 @@ export function floorPicture() {
   return grey
 }
 
+let mounted = 0
+
 export function mount(el) {
+  const id = `demo-threshold-${++mounted}`
   el.innerHTML = `
-    <p class="demo-title">${esc(t('demo.threshold.title'))}</p>
+    <p class="demo-title" role="heading" aria-level="3">${esc(t('demo.threshold.title'))}</p>
     <div class="demo-pictures">
-      <figure><canvas class="demo-grey" width="${W}" height="${H}"></canvas><figcaption>${esc(t('demo.threshold.camera'))}</figcaption></figure>
-      <figure><canvas class="demo-bw" width="${W}" height="${H}"></canvas><figcaption>${esc(t('demo.threshold.output'))}</figcaption></figure>
+      <figure><canvas class="demo-grey" width="${W}" height="${H}" role="img" aria-label="${esc(t('demo.threshold.cameraAlt'))}"></canvas><figcaption>${esc(t('demo.threshold.camera'))}</figcaption></figure>
+      <figure><canvas class="demo-bw" width="${W}" height="${H}" role="img" aria-label="${esc(t('demo.threshold.outputAlt'))}"></canvas><figcaption>${esc(t('demo.threshold.output'))}</figcaption></figure>
     </div>
-    <label class="demo-slider">
-      <span>${esc(t('demo.threshold.cutoff'))} <output class="demo-value">127</output></span>
-      <input type="range" min="0" max="255" value="127">
-    </label>`
+    <div class="demo-slider">
+      <span><label for="${id}">${esc(t('demo.threshold.cutoff'))}</label> <output class="demo-value" for="${id}">127</output></span>
+      <input type="range" id="${id}" min="0" max="255" value="127">
+    </div>`
   const grey = floorPicture()
   const draw = (canvas, value) => {
     const ctx = canvas.getContext('2d')
@@ -65,8 +69,4 @@ export function mount(el) {
   }
   slider.addEventListener('input', cut)
   cut()
-}
-
-function esc(text) {
-  return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 }

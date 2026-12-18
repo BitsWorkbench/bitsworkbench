@@ -407,7 +407,11 @@ console.log('A palette: libraries, drawers, only')
   check('it goes only in instructions', has(problemsOf(withDemo('--Demo name={threshold}/--', FORMAT, 'complete')), 'a --Demo-- goes in an objective\'s instructions'))
   const html = renderMarkdown('Look.\n\n--Demo name={threshold}/--\n\nThen code it.', { mode: 'python' })
   check('it renders as the app\'s demo, with no code from the pack', html.includes('<div class="pack-demo" data-demo="threshold"></div>') && !html.includes('Demo name'), html)
-  check('a name the app does not have renders as nothing', !renderMarkdown('--Demo name={x"><script>/--', { mode: 'python' }).includes('<script>'))
+  const unknown = renderMarkdown('--Demo name={x"><script>/--', { mode: 'python' })
+  check('a name the app does not have renders as nothing', !/pack-demo|lsec-demo|<script>/.test(unknown), unknown)
+  const inBrief = { ...good(), format: FORMAT }
+  inBrief.missions[0].brief = '--Demo name={threshold}/--'
+  check('nor in a mission\'s brief, which shows as Markdown', has(problemsOf(inBrief), 'a --Demo-- goes in an objective\'s instructions'))
 }
 {
   const bad = (palette) => problemsOf({ ...good(), palette })

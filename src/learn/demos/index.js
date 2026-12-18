@@ -16,16 +16,19 @@ export const DEMOS = {
 /** The demo's placeholder in rendered Markdown, filled once it is on the page (watch). */
 export const demoHtml = (name) => `<div class="pack-demo" data-demo="${name}"></div>`
 
-/** Fill each placeholder as it reaches the page, wherever the Markdown was put. */
+/** Fill each placeholder as it reaches the page, wherever the Markdown was put: only what was just added is looked through. */
 export function watch(root = document) {
-  const fill = () => {
-    for (const el of root.querySelectorAll('.pack-demo[data-demo]:not([data-mounted])')) {
+  const fill = (within) => {
+    for (const el of within.querySelectorAll('.pack-demo[data-demo]:not([data-mounted])')) {
       el.dataset.mounted = 'true'
-      DEMOS[el.dataset.demo]?.()
+      if (!Object.hasOwn(DEMOS, el.dataset.demo)) continue
+      DEMOS[el.dataset.demo]()
         .then((demo) => demo.mount(el))
         .catch((err) => console.warn('demo', err))
     }
   }
-  new MutationObserver(fill).observe(root.body ?? root, { childList: true, subtree: true })
-  fill()
+  new MutationObserver((records) => {
+    for (const r of records) for (const node of r.addedNodes) if (node.nodeType === 1 && (node.matches('.pack-demo') || node.querySelector('.pack-demo'))) fill(node.parentNode ?? node)
+  }).observe(root.body ?? root, { childList: true, subtree: true })
+  fill(root)
 }
