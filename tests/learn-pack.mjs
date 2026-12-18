@@ -371,7 +371,7 @@ console.log('A palette: libraries, drawers, only')
 }
 {
   const old = { ...good(), format: 1 }
-  check('format 4 is this build\'s', FORMAT === 4)
+  check('format 6 is this build\'s', FORMAT === 6)
   check('an SVG picture needs format 3: a pack that says 2 is told so', has(problemsOf({ ...good(), format: 2, assets: { ...good().assets, 'hue.svg': DIAGRAM } }), 'assets.hue.svg: an SVG picture needs format 3 or later (the pack says 2)'))
   check('a format 2 pack of PNGs still reads', problemsOf({ ...good(), format: 2 }).length === 0)
   check('a format 1 pack with no palette still reads', problemsOf(old).length === 0, JSON.stringify(problemsOf(old)))
@@ -392,6 +392,22 @@ console.log('A palette: libraries, drawers, only')
   check('its mode is a camera mode', problemsOf(withCamera({ mode: 'sideways' })).some((p) => p.includes('chapters[0].camera.mode')))
   check('its turn is degrees', has(problemsOf(withCamera({ mode: 'chase', turn: 720 })), 'should be degrees'))
   check('a journey\'s sim camera reads as before', problemsOf({ ...good(), missions: [{ id: 'T_A', title: 'A', flow: [{ ...journey({}), sim: { room: 'gym', camera: { mode: 'chase', turn: 155 } } }] }] }).length === 0)
+}
+{
+  // A demo of the app's own (format 6), placed in an objective's instructions by name.
+  const withDemo = (marker, format = FORMAT, field = 'instructions') => {
+    const raw = { ...good(), format }
+    raw.missions[0].flow[0][field] = `Try it.\n\n${marker}\n`
+    return raw
+  }
+  check('a demo in the instructions reads', problemsOf(withDemo('--Demo name={threshold}/--')).length === 0, JSON.stringify(problemsOf(withDemo('--Demo name={threshold}/--'))))
+  check('a demo needs format 6: a pack that says 5 is told so', has(problemsOf(withDemo('--Demo name={threshold}/--', 5)), 'a demo needs format 6 or later (the pack says 5)'))
+  check('a demo the app does not have is named', has(problemsOf(withDemo('--Demo name={wobble}/--')), 'no demo wobble (there are threshold)'))
+  check('it is written --Demo name={...}/--', has(problemsOf(withDemo('--Demo--')), 'place a demo as --Demo name={threshold}/--'))
+  check('it goes only in instructions', has(problemsOf(withDemo('--Demo name={threshold}/--', FORMAT, 'complete')), 'a --Demo-- goes in an objective\'s instructions'))
+  const html = renderMarkdown('Look.\n\n--Demo name={threshold}/--\n\nThen code it.', { mode: 'python' })
+  check('it renders as the app\'s demo, with no code from the pack', html.includes('<div class="pack-demo" data-demo="threshold"></div>') && !html.includes('Demo name'), html)
+  check('a name the app does not have renders as nothing', !renderMarkdown('--Demo name={x"><script>/--', { mode: 'python' }).includes('<script>'))
 }
 {
   const bad = (palette) => problemsOf({ ...good(), palette })

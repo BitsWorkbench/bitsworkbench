@@ -7,6 +7,9 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A mission's instructions can hold an interactive demo. The first lets the
+  student slide a threshold and watch a camera picture of a line turn black
+  and white, ready for Fly with Code's Line Patrol.
 - In a guided mission, the guide's bubble is headed by the objective the step
   works toward ("Objective 4: Name that number"), the same number and title as
   the objective on the right and in the goals list, in place of "Step 12 of
