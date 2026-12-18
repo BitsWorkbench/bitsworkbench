@@ -143,6 +143,23 @@ print(os.listdir("/sd/pics"))
   assert.deepEqual(Object.keys(sd.files), ['pics/a.txt'])
 })
 
+await airTest('a folder\'s last file deleted from the Files panel leaves the folder', async () => {
+  const sd = { in: true, files: { 'pics/a.txt': new TextEncoder().encode('a') } }
+  const { Engine } = engine
+  const e = Object.create(Engine.prototype)
+  e.sd = sd
+  e._sdFS = null
+  assert.equal(e.removeSd('pics/a.txt'), true)
+  const out = await run(sd, `from codeair import *
+sdcard.mount()
+with open("/sd/pics/b.txt", "w") as f:
+    f.write("b")
+print("saved")
+`)
+  assert.match(out, /saved/)
+  assert.deepEqual(Object.keys(sd.files), ['pics/b.txt'])
+})
+
 if (failed) {
   console.log(`\n${failed} failed`)
   process.exit(1)

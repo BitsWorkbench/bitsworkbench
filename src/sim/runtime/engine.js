@@ -543,6 +543,9 @@ export class Engine {
     this._saveSd()
     if (!this.sd.in || !(name in this.sd.files) || name.endsWith('/')) return false
     delete this.sd.files[name]
+    // its folder stays, as on a card, when this was its last file
+    const dir = name.includes('/') ? name.slice(0, name.lastIndexOf('/') + 1) : null
+    if (dir && !Object.keys(this.sd.files).some((k) => k.startsWith(dir))) this.sd.files[dir] = new Uint8Array(0)
     try {
       this._sdFS?.unlink('/sd/' + name)
     } catch {
