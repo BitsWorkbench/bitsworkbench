@@ -9,17 +9,19 @@ import { BRAND } from '../brand.js'
 import { CAMERA_MODES } from '../sim/kinds.js'
 import { libraryOf } from '../blocks/libraries.js'
 import { judgedThere, COLORS } from './checks.js'
+import { DEMOS } from './demos/index.js'
 
 /**
  * The newest format this build reads. A pack says the format it is written
  * in, and a pack in a newer one is refused with "needs a newer" by builds
  * before it, rather than with a field they do not know. 2 added `palette`,
  * 3 the `toolbox`, SVG pictures in `assets` and a place's `field:2:`, 4 a
- * chapter's `camera`, 5 a mission's `sim.sd`.
+ * chapter's `camera`, 5 a mission's `sim.sd`, 6 a `--Demo--` in an
+ * objective's instructions.
  */
-export const FORMAT = 5
+export const FORMAT = 6
 /** The format each later field needs, for a pack that says an older one. */
-const SINCE = { palette: 2, toolbox: 3, svg: 3, fieldNth: 3, chapterCamera: 4, sd: 5 }
+const SINCE = { palette: 2, toolbox: 3, svg: 3, fieldNth: 3, chapterCamera: 4, sd: 5, demo: 6 }
 export const BOARDS = ['codebot', 'codex', 'codeair']
 export const SECTIONS = ['Blocks', 'Python', 'Concept', 'Caution', 'Peek', 'Remix', 'Run', 'Debug', 'Touch', 'ConsoleData', 'CheckTheTrek']
 export const EVENTS = ['edited', 'file-created', 'trek-used', 'stepped', 'switched', 'orbit', 'palette', 'toolbox', 'tool', 'goals', 'sim-tool', 'started', 'variable']
@@ -347,11 +349,24 @@ class Checker {
     }
   }
 
+  /** An objective's instructions: Markdown, where a demo may go. */
+  instructions(v, at) {
+    this.md(v, at, { demo: true })
+  }
+
   /** Markdown: sections known and closed in order, images from the pack. */
-  md(v, at) {
+  md(v, at, { demo = false } = {}) {
     if (typeof v !== 'string') return this.problem(at, 'should be Markdown, as text')
     const open = []
     for (const [, close, name, rest, selfClosed] of v.matchAll(/--(\/?)([A-Za-z]+)([^\n]*?)(\/?)--/g)) {
+      if (name === 'Demo') {
+        const which = /^\s*name=\{([^}]+)\}\s*$/.exec(rest)?.[1]
+        if (!demo) this.problem(at, 'a --Demo-- goes in an objective\'s instructions')
+        else if (!selfClosed || !which) this.problem(at, 'place a demo as --Demo name={threshold}/--')
+        else if (!Object.hasOwn(DEMOS, which)) this.problem(at, `no demo ${which} (there are ${Object.keys(DEMOS).join(', ')})`)
+        else if (Number.isInteger(this.version) && this.version < SINCE.demo) this.problem(at, `a demo needs format ${SINCE.demo} or later (the pack says ${this.version})`)
+        continue
+      }
       if (name === 'File') {
         if (!selfClosed || !/^\s*title=\{[^}]+\}\s*$/.test(rest)) this.problem(at, 'write a new file as --File title={name}/--')
         continue
@@ -376,7 +391,11 @@ class Checker {
     this.fields(v, at, {
       id: this.id,
       title: this.text,
-      brief: [this.text, false],
+      // shown as Markdown when there is no overview (tutorial.js), where a demo has no place
+      brief: [(b, where) => {
+        this.text(b, where)
+        if (typeof b === 'string' && /--Demo\b/.test(b)) this.problem(where, 'a --Demo-- goes in an objective\'s instructions')
+      }, false],
       overview: [this.md, false],
       complete: [this.md, false],
       avatar: [this.asset, false],
@@ -440,7 +459,7 @@ class Checker {
       title: this.text,
       xp: [this.whole, false],
       board: [(b, where) => this.oneOf(b, where, BOARDS), false],
-      instructions: this.md,
+      instructions: this.instructions,
       code: [this.python, false],
       solution: [this.python, false],
       trek: [(t, where) => this.list(t, where, (chunk, w) => this.fields(chunk, w, { md: this.md, python: this.python })), false],

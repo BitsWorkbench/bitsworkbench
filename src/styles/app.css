@@ -583,6 +583,15 @@ kbd {
 .learn-md > :first-child { margin-top: 0; }
 .learn-md > :last-child { margin-bottom: 0; }
 .learn-md img { max-width: 100%; height: auto; border-radius: var(--r-xs); }
+/* An interactive demo of the app's own (src/learn/demos): two pictures side by side, a slider under them. */
+.pack-demo { margin: 12px 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--paper-2); border: 1px solid var(--line); }
+.pack-demo .demo-title { margin: 0 0 8px; font-weight: 800; }
+.pack-demo .demo-pictures { display: flex; flex-wrap: wrap; gap: 10px; }
+.pack-demo figure { flex: 1 1 140px; margin: 0; }
+.pack-demo canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; border-radius: var(--r-xs); }
+.pack-demo figcaption { font-size: 13px; color: var(--ink-soft); margin-top: 4px; }
+.pack-demo .demo-slider { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-weight: 700; }
+.pack-demo .demo-slider input { width: 100%; }
 .learn-md pre { background: var(--paper-2); padding: 8px 10px; border-radius: var(--r-xs); overflow-x: auto; }
 .learn-md code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.92em; }
 .lsec { margin: 12px 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--paper-2); border-left: 4px solid var(--line-strong); }
