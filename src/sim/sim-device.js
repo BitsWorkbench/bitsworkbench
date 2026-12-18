@@ -98,7 +98,7 @@ export class SimDevice extends EventTarget {
     const kind = KINDS[targetId]
     const room = kind.view === '3d' ? (this.room ?? kind.env) : kind.env
     const ready = new Promise((resolve) => (this._ready = resolve))
-    this.worker.postMessage({ t: 'init', kind: targetId, env: room, assetsBase, props: this.props, vm: simulatorVm(), sdIn: this._sdIn ?? true })
+    this.worker.postMessage({ t: 'init', kind: targetId, env: room, assetsBase, props: this.props, vm: simulatorVm(), sdIn: this._sdIn ?? true, sdFiles: this._sdFiles ?? null })
     this.speaker = new Speaker()
     this._roomMusic(room)
 
@@ -268,10 +268,13 @@ export class SimDevice extends EventTarget {
   }
 
   // Put an SD card in the slot, or take it out (a mission's `sim.sd`). What
-  // is on it stays with it.
-  insertSd(inserted) {
+  // is on it stays with it; `files` ({ path: bytes }) are put on it, each
+  // replacing a file of its name.
+  insertSd(inserted, files = null) {
     this._sdIn = !!inserted
-    this._post({ t: 'sd', in: this._sdIn })
+    // kept for a new worker (another board and back), whose card starts empty
+    if (files) this._sdFiles = { ...this._sdFiles, ...files }
+    this._post({ t: 'sd', in: this._sdIn, ...(files ? { files } : {}) })
   }
 
   _askDrive(msg) {

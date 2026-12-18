@@ -154,8 +154,16 @@ async function lay(kind) {
   spawn = placed.starts[kind] ?? env.spawns[0]
 }
 
-// Whether an SD card is in the slot (a mission's `sim.sd`), for a board with one.
+// Whether an SD card is in the slot (a mission's `sim.sd`), for a board with
+// one, and the files a mission puts on it not yet on it ({ path: bytes }).
 let sdIn = true
+let sdFiles = null
+function putSdFiles() {
+  if (!sdFiles || !engine?.sd.in) return
+  const left = engine.putSd(sdFiles)
+  if (left.length) console.warn('SD card full: not put on it:', left.join(', '))
+  sdFiles = null
+}
 
 function build(kind, seed) {
   world = new World(env, { seed })
@@ -182,6 +190,7 @@ function build(kind, seed) {
   if (saved) engine.userFiles = saved
   if (sd) engine.sd = sd
   engine.sd.in = sdIn
+  putSdFiles()
 }
 
 // A move: a 'room' message (a new room), or a 'props' message that moves
@@ -256,6 +265,7 @@ self.onmessage = async (e) => {
         // props sent while this loads come after it, and win (case 'props')
         props = m.props ?? []
         sdIn = m.sdIn ?? true
+        if (m.sdFiles) sdFiles = { ...sdFiles, ...m.sdFiles }
         await useVm(m.vm)
         assetsBase = m.assetsBase
         env = await loadEnv(m.env, assetsBase)
@@ -351,10 +361,15 @@ self.onmessage = async (e) => {
         post({ t: 'drive', id: m.id, value })
         break
       }
-      // An SD card put in the slot or taken out (a mission's `sim.sd`); its files stay with it.
+      // An SD card put in the slot or taken out (a mission's `sim.sd`); its
+      // files stay with it, and the mission's own go on it.
       case 'sd':
         sdIn = !!m.in
-        if (engine) engine.sd.in = sdIn
+        if (m.files) sdFiles = { ...sdFiles, ...m.files }
+        if (engine) {
+          engine.sd.in = sdIn
+          putSdFiles()
+        }
         break
       case 'stop':
         if (waitingRuns) stopWaiting = true

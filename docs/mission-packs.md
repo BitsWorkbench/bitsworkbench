@@ -35,14 +35,14 @@ once a pack is in use.
 
 | Field | Required | What it is |
 |---|---|---|
-| `format` | yes | `1`, `2` for a pack that uses `palette` (below), `3` for one with a `toolbox` or an SVG picture, `4` for one with a chapter's `camera`, `5` for one with a mission's `sim.sd`, or `6` for one with a `--Demo--`. A pack with a higher number than the app reads is refused with "needs a newer BitsWorkbench", so a pack written for this version says so plainly in an older one instead of failing on a field it does not know. |
+| `format` | yes | `1`, `2` for a pack that uses `palette` (below), `3` for one with a `toolbox` or an SVG picture, `4` for one with a chapter's `camera`, `5` for one with a mission's `sim.sd`, `6` for one with a `--Demo--`, or `7` for one that puts files on the SD card (`sim.sd.files`). A pack with a higher number than the app reads is refused with "needs a newer BitsWorkbench", so a pack written for this version says so plainly in an older one instead of failing on a field it does not know. |
 | `id`, `title`, `brief` | yes | Text. |
 | `overview`, `complete` | no | Markdown. |
 | `board` | yes | `codebot`, `codex` or `codeair`: the board an objective runs on unless it names its own. The student runs it in the simulator or on a board over USB. |
 | `licence` | no | Text: who owns the pack and on what terms it may be shared. Shown, small, under the pack's missions. |
 | `runs` | no | `sim` or `usb`: a pack made for one way of running, so a guided pack does not ask (the demo is `sim`). Left out, the student chooses. |
 | `avatar` | no | The name of an image in `assets`. |
-| `assets` | no | Images the Markdown and avatars use, by name: base64 `data:` URLs of PNG, JPEG, GIF, WebP or SVG. A pack is one file, so its pictures travel inside it. An SVG suits a diagram (below, "Images"), and needs `"format": 3`. |
+| `assets` | no | Images the Markdown and avatars use, by name: base64 `data:` URLs of PNG, JPEG, GIF, WebP or SVG. A pack is one file, so its pictures travel inside it. An SVG suits a diagram (below, "Images"), and needs `"format": 3`. A file a mission puts on the SD card that is not a picture, such as a trained model, is a `data:application/octet-stream;base64,` URL, and needs `"format": 7`. |
 | `toolbox` | no | The tools its words name (below, "The toolbox"). Needs `format` 3. |
 | `missions` | yes | The missions, in order. |
 
@@ -96,7 +96,7 @@ Any other field is an error, so a misspelt field name is caught rather than igno
 | `hints` | no | Markdown, up to three. |
 | `complete` | no | Markdown shown when the goals are met. |
 | `blocks` | no | Whether the objective is taught in blocks, `true` or `false`. Left out, BitsWorkbench decides (below). |
-| `sim` | no | `{ "room", "course", "camera", "sd" }`: where the simulated board starts, by the ids in `src/sim/kinds.js` (`ROOMS`) and `src/sim/world/courses.js` (`COURSES`), and the camera it starts with: `{ "mode": "chase", "turn": 155, "height": 0.2, "distance": 0.34 }`, a mode from `CAMERA_MODES` in `src/sim/kinds.js` and, for `chase`, degrees round from behind the robot (180 looks at its front) and, if wanted, how high above it and how far out from it the camera starts, in metres. A guided mission's `sim` is applied as it begins, in the simulator. `"sd": false` starts a CodeAIR with no SD card in its slot (format 5), for a mission about a program that finds none: `sdcard.mount()` says `False`. Left out, a card is in, and what programs saved on it stays there. |
+| `sim` | no | `{ "room", "course", "camera", "sd" }`: where the simulated board starts, by the ids in `src/sim/kinds.js` (`ROOMS`) and `src/sim/world/courses.js` (`COURSES`), and the camera it starts with: `{ "mode": "chase", "turn": 155, "height": 0.2, "distance": 0.34 }`, a mode from `CAMERA_MODES` in `src/sim/kinds.js` and, for `chase`, degrees round from behind the robot (180 looks at its front) and, if wanted, how high above it and how far out from it the camera starts, in metres. A guided mission's `sim` is applied as it begins, in the simulator. `"sd": false` starts a CodeAIR with no SD card in its slot (format 5), for a mission about a program that finds none: `sdcard.mount()` says `False`. Left out, a card is in, and what programs saved on it stays there. `"sd": { "files": { "firia.tflite": "firia.tflite" } }` puts files on the card as the mission begins (format 7): each a path on the card and the name of a file in `assets`, replacing a file of that name, as a student copies a file onto the real card before a mission that reads it (a model for `tflite_detect`). |
 
 The code is always Python. In blocks mode the student sees the same program as blocks, made by
 the round trip, so goals, code and solution are written once.

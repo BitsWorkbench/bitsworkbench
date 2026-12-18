@@ -13,6 +13,11 @@ adds a line under **Unreleased**.
   under **On the board**, where a log opens as text and a picture as a
   picture, ready to download. A mission can start with the slot empty, to
   show what a program does when there is no card.
+- The simulated CodeAIR runs trained neural networks: `tflite_detect` loads a
+  TensorFlow Lite model from the SD card and runs it on camera frames, giving
+  the scores the drone gives, in the time it takes the drone. A mission can
+  put the files it needs on the card as it begins, such as the model that
+  finds Cody and the helipad.
 - A mission's instructions can hold an interactive demo. The first lets the
   student slide a threshold and watch a camera picture of a line turn black
   and white, ready for Fly with Code's Line Patrol.

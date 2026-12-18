@@ -445,12 +445,7 @@ export class Engine {
     if (this._sdFS === this.mp.FS) return 1
     this.unmountSd()
     const fs = this.mp.FS
-    fs.mkdirTree('/sd')
-    for (const [path, bytes] of Object.entries(this.sd.files)) {
-      const dir = path.endsWith('/') ? path.slice(0, -1) : path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : null
-      if (dir) fs.mkdirTree('/sd/' + dir)
-      if (!path.endsWith('/')) fs.writeFile('/sd/' + path, bytes)
-    }
+    layCard(fs, this.sd.files)
     this._sdFS = fs
     return 1
   }
@@ -536,6 +531,42 @@ export class Engine {
     this._saveSd()
     const v = this.sd.in ? this.sd.files[name] : null
     return v == null ? null : v.slice()
+  }
+
+  // Put files on the card ({ path: bytes }), each replacing a file of its
+  // name (a mission's `sim.sd.files`); mounted, under /sd as well.
+  // Whatever is in a file's way goes: a file named as one of its folders,
+  // and a folder of its own name with what is in it. A file that would take
+  // the card past SD_CAP is not put, and its path is returned.
+  putSd(files) {
+    if (!this.sd.in) return []
+    this._saveSd()
+    const fs = this._sdFS
+    const left = []
+    for (const [path, bytes] of Object.entries(files)) {
+      const parts = path.split('/')
+      const ways = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'))
+      for (const k of Object.keys(this.sd.files)) {
+        if (ways.includes(k) || ways.some((w) => k === w + '/') || k === path + '/' || k.startsWith(path + '/')) delete this.sd.files[k]
+      }
+      const used = Object.entries(this.sd.files).reduce((n, [k, v]) => n + (k === path ? 0 : v.length), 0)
+      if (used + bytes.length > SD_CAP) {
+        left.push(path)
+        continue
+      }
+      this.sd.files[path] = bytes
+    }
+    // mounted: /sd on that VM made again from the card
+    if (fs) {
+      try {
+        if (fs.cwd() === '/sd' || fs.cwd().startsWith('/sd/')) fs.chdir('/')
+      } catch {
+        // the VM is gone
+      }
+      removeTree(fs, '/sd')
+      layCard(fs, this.sd.files)
+    }
+    return left
   }
 
   // Remove a card file; false if it is not there.
@@ -721,6 +752,16 @@ function driveKey(files, name) {
 }
 
 // Remove a folder and all under it from the VM's file system.
+// The card's files and folders under /sd on a VM's file system.
+function layCard(fs, files) {
+  fs.mkdirTree('/sd')
+  for (const [path, bytes] of Object.entries(files)) {
+    const dir = path.endsWith('/') ? path.slice(0, -1) : path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : null
+    if (dir) fs.mkdirTree('/sd/' + dir)
+    if (!path.endsWith('/')) fs.writeFile('/sd/' + path, bytes)
+  }
+}
+
 function removeTree(fs, dir) {
   let names
   try {
