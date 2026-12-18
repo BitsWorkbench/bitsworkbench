@@ -27,6 +27,8 @@ import { BRAND } from '../brand.js'
 import { flavorOf } from '../device/flavor.js'
 import { isPinSetupLine } from '../blocks/pins.js'
 import { endOfLineData } from '../blocks/comments.js'
+import { projectModules } from '../blocks/modules.js'
+import { moduleCallBlock } from '../blocks/module-calls.js'
 
 const cache = new Map()
 function patterns(targetId) {
@@ -100,6 +102,7 @@ export function pythonToBlocks(source, targetId, { imports = '' } = {}) {
   // Functions the blocks can hold come out of the program, as Blockly puts
   // every function before the rest; any other `def` stays where it is.
   ctx.functions = functionsOf(top, ctx.assigned)
+  ctx.fromModules = moduleFunctions(header.filter((s) => atTop.has(s)).map((s) => ctx.text(s)), ctx.own)
   const defs = top.filter((s) => ctx.functions.has(functionName(s)))
   top = top.filter((s) => !defs.includes(s))
 
@@ -368,6 +371,46 @@ function functionsOf(top, variables) {
     const returns = end?.name === 'ReturnStatement' && end.children.length === 2
     out.set(py, { name, params, returns })
   }
+  return out
+}
+
+/**
+ * The functions of the student's other files (blocks/modules.js) a program
+ * can call by name: those of a `from <file> import *` at its top, unless the
+ * program gives the name a meaning of its own (`own`), or another import
+ * might give it one: a later import of the name, a later `import *` of a
+ * module whose names are not known, or another of the student's files with
+ * a function of that name (the blocks write their imports in their own
+ * order, so which one wins could change). Python name -> { module, fn }.
+ */
+function moduleFunctions(lines, own) {
+  const modules = projectModules()
+  const star = (line) => /^from\s+([A-Za-z_][\w.]*)\s+import\s+\*$/.exec(line)?.[1]
+  const clean = lines.map((l) => l.replace(/#[^\n]*/, '').replace(/\s+/g, ' ').trim())
+  // Two of the student's files with a name in common: which one a call reaches rests on the
+  // order of their imports, so their calls stay as the student wrote them.
+  const starred = [...new Set(clean.map(star).filter((m) => modules.has(m)))]
+  const names = starred.flatMap((m) => modules.get(m).map((f) => f.name))
+  if (new Set(names).size !== names.length) return new Map()
+  // So too an import after one of theirs that names one of their functions (`from helpers import arm`):
+  // the blocks would write it before the student's files' imports, and another `arm` would run.
+  const after = (i) => clean.slice(i + 1).filter((l) => !star(l))
+  const named = clean.some((line, i) => modules.has(star(line)) && after(i).some((l) => modules.get(star(line)).some((f) => new RegExp(`\\b${f.name}\\b`).test(l))))
+  if (named) return new Map()
+  const out = new Map()
+  clean.forEach((line, i) => {
+    const module = star(line)
+    if (!modules.has(module)) return
+    for (const fn of modules.get(module)) {
+      if (own.has(fn.name)) continue
+      const later = clean.slice(i + 1).some((l) => {
+        const m = star(l)
+        if (m) return m !== module && !modules.has(m)
+        return new RegExp(`\\b${fn.name}\\b`).test(l)
+      })
+      if (!later) out.set(fn.name, { module, fn })
+    }
+  })
   return out
 }
 
@@ -674,10 +717,22 @@ class Context {
     node = unwrap(node)
     const callee = node.name === 'CallExpression' ? node.children[0] : null
     const info = callee?.name === 'VariableName' && this.functions.get(callee.text)
-    if (!info || info.returns !== value) return null
+    if (!info) return callee?.name === 'VariableName' ? this.moduleCall(node, callee.text, value) : null
+    if (info.returns !== value) return null
     const args = callArgs(node, callee.text)
     if (!args || args.length !== info.params.length) return null
     const block = { type: value ? 'procedures_callreturn' : 'procedures_callnoreturn', extraState: { name: info.name, params: info.params } }
+    if (args.length) block.inputs = Object.fromEntries(args.map((a, k) => [`ARG${k}`, { block: this.value(a) }]))
+    return block
+  }
+
+  /** A call of a function from another of the student's files (moduleFunctions): its block, or null. */
+  moduleCall(node, name, value) {
+    const from = this.fromModules?.get(name)
+    if (!from || from.fn.returns !== value) return null
+    const args = callArgs(node, name)
+    if (!args || args.length !== from.fn.params.length) return null
+    const block = moduleCallBlock(from.module, from.fn)
     if (args.length) block.inputs = Object.fromEntries(args.map((a, k) => [`ARG${k}`, { block: this.value(a) }]))
     return block
   }

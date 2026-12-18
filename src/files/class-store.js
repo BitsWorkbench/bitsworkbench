@@ -65,6 +65,18 @@ export class ClassStore {
     return [...seen.values()].sort(byKindThenName)
   }
 
+  /**
+   * A file's text as this computer already has it (waiting to be sent, or
+   * read or saved here), with no request: so it is not marked as seen, which
+   * a later save of it from here would go over (classroom.js). Null when this
+   * computer has none.
+   */
+  async peek(path) {
+    const waiting = await this.classroom.outbox.find(this.classroom.who, `work:${path}`)
+    if (waiting) return waiting.params.text
+    return this.texts.has(path) ? this.texts.get(path) : null
+  }
+
   async read(path) {
     this._mine()
     const waiting = await this.classroom.outbox.find(this.classroom.who, `work:${path}`)
