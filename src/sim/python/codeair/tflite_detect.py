@@ -8,9 +8,24 @@ from displayio import Bitmap
 class TFLiteModel:
     def __init__(self, ident, width, height, channels):
         self._id = ident
-        self.input_width = width
-        self.input_height = height
-        self.input_channels = channels
+        self._shape = (width, height, channels)
+
+    def _input(self, i):
+        if self._id is None:
+            raise AttributeError("'TFLiteModel' object has no attribute")
+        return self._shape[i]
+
+    @property
+    def input_width(self):
+        return self._input(0)
+
+    @property
+    def input_height(self):
+        return self._input(1)
+
+    @property
+    def input_channels(self):
+        return self._input(2)
 
     def infer(self, frame):
         if self._id is None:
@@ -19,9 +34,11 @@ class TFLiteModel:
             raise TypeError("Expected a displayio.Bitmap")
         if frame.bits_per_value != 16:
             raise ValueError("Only 16bpp bitmaps supported")
-        outs = _sim.tfl_infer(self._id, bytes(frame._buf).hex(), frame.width, frame.height)
+        outs = [o for o in _sim.tfl_infer(self._id, bytes(frame._buf).hex(), frame.width, frame.height)]
+        if outs[0]:
+            raise ValueError("TFLite: " + outs[1])
         try:
-            return [[float(v) for v in out.split(",")] if out else [] for out in outs]
+            return [[float(v) for v in out.split(",")] if out else [] for out in outs[1:]]
         finally:
             _sim.tfl_done()
 
@@ -29,7 +46,6 @@ class TFLiteModel:
         if self._id is not None:
             _sim.tfl_free(self._id)
             self._id = None
-            del self.input_width, self.input_height, self.input_channels
 
     def __del__(self):
         self.free()
@@ -41,7 +57,9 @@ def load_tflite_model(*args, **kwargs):
     if not 1 <= len(args) <= 2:
         raise TypeError("function takes 1 to 2 positional arguments")
     path = args[0]
-    arena_kb = int(args[1]) if len(args) > 1 else 512
+    arena_kb = args[1] if len(args) > 1 else 512
+    if not isinstance(arena_kb, int) or isinstance(arena_kb, bool):
+        raise TypeError("can't convert %s to int" % type(arena_kb).__name__)
     if arena_kb < 16 or arena_kb > 8192:
         raise ValueError("arena_kb must be between 16 and 8192")
     with open(path, "rb") as f:

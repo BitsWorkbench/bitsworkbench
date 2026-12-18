@@ -534,6 +534,9 @@ class Checker {
       if (typeof name !== 'string' || !name) this.problem(`${at}.${path}`, 'should be the name of a file in assets')
       else this.cardFiles.push([name, `${at}.${path}`])
     }
+    // a file cannot also be a folder of another
+    const paths = Object.keys(v)
+    for (const p of paths) for (const q of paths) if (q.startsWith(p + '/')) this.problem(`${at}.${q}`, `is in ${p}, which is a file`)
   }
 
   /** A camera for the simulator: { mode, turn, height, distance }. */

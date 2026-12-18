@@ -160,7 +160,8 @@ let sdIn = true
 let sdFiles = null
 function putSdFiles() {
   if (!sdFiles || !engine?.sd.in) return
-  engine.putSd(sdFiles)
+  const left = engine.putSd(sdFiles)
+  if (left.length) console.warn('SD card full: not put on it:', left.join(', '))
   sdFiles = null
 }
 
@@ -264,6 +265,7 @@ self.onmessage = async (e) => {
         // props sent while this loads come after it, and win (case 'props')
         props = m.props ?? []
         sdIn = m.sdIn ?? true
+        if (m.sdFiles) sdFiles = { ...sdFiles, ...m.sdFiles }
         await useVm(m.vm)
         assetsBase = m.assetsBase
         env = await loadEnv(m.env, assetsBase)

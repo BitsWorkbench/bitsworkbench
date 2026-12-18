@@ -28,16 +28,23 @@ export function tfliteCalls(engine) {
         throw e
       }
     },
-    // each output's scores for a 16-bit bitmap (its bytes as hex), one text
-    // of comma-separated numbers per output. The drone builds its lists in
-    // C, so no simulated time passes while the program makes them, until
-    // tfl_done().
+    // each output's scores for a 16-bit bitmap (its bytes as hex): '', then
+    // a text of comma-separated numbers per output (or [error kind,
+    // message]). The drone builds its lists in C, so no simulated time
+    // passes while the program makes them, until tfl_done().
     tfl_infer(id, hex, w, h) {
       const m = models.get(id)
       if (!m) return null
+      let outs
+      try {
+        outs = m.infer(fromHex(hex), w, h)
+      } catch (e) {
+        if (!(e instanceof ModelError)) throw e
+        return [e.kind, e.message]
+      }
       engine.charge(m.us)
       engine.hold()
-      return m.infer(fromHex(hex), w, h).map((out) => out.join(','))
+      return ['', ...outs.map((out) => out.join(','))]
     },
     tfl_done() {
       engine.release()

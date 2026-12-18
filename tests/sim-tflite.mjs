@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { runHeadless } from '../src/sim/headless.js'
 import { Model, ModelError, srdhm, roundingDivideByPOT, quantizeMultiplier } from '../src/sim/tflite.js'
+import { Engine, SD_CAP } from '../src/sim/runtime/engine.js'
 
 const DIR = new URL('./fixtures/tflite/', import.meta.url)
 const TINY = new Uint8Array(fs.readFileSync(new URL('tiny.tflite', DIR)))
@@ -159,6 +160,7 @@ await test('tflite_detect raises what the drone raises', async () => {
         print(label, type(e).__name__, e)
 
 tryit('arena', lambda: tflite_detect.load_tflite_model('/sd/tiny.tflite', 8))
+tryit('float', lambda: tflite_detect.load_tflite_model('/sd/tiny.tflite', 64.0))
 tryit('keyword', lambda: tflite_detect.load_tflite_model('/sd/tiny.tflite', arena_kb=64))
 tryit('missing', lambda: tflite_detect.load_tflite_model('/sd/nothere.tflite', 64))
 tryit('empty', lambda: tflite_detect.load_tflite_model('/sd/empty.tflite', 64))
@@ -167,6 +169,9 @@ m = tflite_detect.load_tflite_model('/sd/tiny.tflite')
 tryit('not a bitmap', lambda: m.infer([1, 2, 3]))
 tryit('8-bit', lambda: m.infer(displayio.Bitmap(32, 24, 256)))
 tryit('drawn', lambda: m.infer(displayio.Bitmap(32, 24, 65536)))
+def setw():
+    m.input_width = 5
+tryit('read-only', setw)
 m.free()
 tryit('freed', lambda: m.infer(displayio.Bitmap(32, 24, 65536)))
 tryit('freed shape', lambda: m.input_width)
@@ -177,6 +182,8 @@ print('done')
   const lines = Object.fromEntries(r.output.trim().split('\n').map((l) => l.trim()).filter((l) => l !== 'done').map((l) => [l.split(' ').slice(0, l.startsWith('not a') || l.startsWith('freed shape') ? 2 : 1).join(' '), l]))
   assert.equal(lines.arena, 'arena ValueError arena_kb must be between 16 and 8192')
   assert.match(lines.keyword, /^keyword TypeError/)
+  assert.match(lines.float, /^float TypeError/)
+  assert.match(lines['read-only'], /^read-only AttributeError/)
   assert.match(lines.missing, /^missing OSError/)
   assert.match(lines.empty, /^empty OSError/)
   assert.match(lines.text, /^text ValueError TFLite: /)
@@ -186,6 +193,21 @@ print('done')
   assert.equal(lines.freed, 'freed ValueError Model has been freed')
   assert.match(lines['freed shape'], /^freed shape AttributeError/)
   assert.match(r.output, /done/)
+})
+
+// A mission's files on the card (engine.putSd): what is in their way goes,
+// and the card's size holds.
+await test('a mission\'s files clear their way on the card and keep within its size', () => {
+  const card = (files) => ({ sd: { in: true, files }, _saveSd() {}, _sdFS: null })
+  const b = (n) => new Uint8Array(n)
+  // a file named as the new file's folder, and a folder of the new file's own name
+  const c = card({ models: b(3), 'firia.tflite/old.bin': b(2), 'firia.tflite/': b(0), 'keep.txt': b(1) })
+  Engine.prototype.putSd.call(c, { 'models/m.tflite': b(5), 'firia.tflite': b(4) })
+  assert.deepEqual(Object.keys(c.sd.files).sort(), ['firia.tflite', 'keep.txt', 'models/m.tflite'])
+  // one that would take the card past its size is not put, and said so
+  const full = card({ 'big.bin': b(SD_CAP - 10) })
+  assert.deepEqual(Engine.prototype.putSd.call(full, { 'm.tflite': b(20), 'small.bin': b(5) }), ['m.tflite'])
+  assert.deepEqual(Object.keys(full.sd.files).sort(), ['big.bin', 'small.bin'])
 })
 
 if (failed) {

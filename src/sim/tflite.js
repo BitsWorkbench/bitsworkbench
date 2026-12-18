@@ -4,11 +4,14 @@
 // same 8-bit integer arithmetic, kernel for kernel after TFLite's reference
 // kernels and gemmlowp's fixed point (Apache 2.0: THIRD_PARTY_NOTICES.md), so
 // a frame gives the drone's scores (its ESP32-S3 kernels may round a last
-// bit differently now and then). It runs the layers that
-// microcontroller image models such as FOMO and MobileNet are built from;
-// a model with another is refused as the drone refuses one it cannot run.
+// bit differently now and then). It runs 8-bit (INT8) models built of
+// convolutions, depthwise convolutions, add, pad, reshape and softmax, as
+// FOMO detectors such as Fly with Code's are; the drone runs many more
+// layers (pooling, fully connected and others) and float models, which the
+// simulator refuses as it loads them, naming the layer.
 
-// Builtin operator codes (TFLite schema BuiltinOperator).
+// Builtin operator codes (TFLite schema BuiltinOperator): the ones run here
+// (KERNELS), and others common in image models, named when refused.
 const OP = { ADD: 0, AVERAGE_POOL_2D: 1, CONV_2D: 3, DEPTHWISE_CONV_2D: 4, FULLY_CONNECTED: 9, LOGISTIC: 14, MAX_POOL_2D: 17, RESHAPE: 22, SOFTMAX: 25, PAD: 34, QUANTIZE: 114 }
 const OP_NAME = Object.fromEntries(Object.entries(OP).map(([k, v]) => [v, k]))
 // Tensor types (TFLite schema TensorType).
@@ -367,7 +370,7 @@ function pad(m, op, vals) {
 function softmax(m, op, vals) {
   const inT = m.tensors[op.inputs[0]], outT = m.tensors[op.outputs[0]]
   if ((outT.zeroPoint[0] ?? 0) !== -128 || Math.abs(outT.scale[0] - 1 / 256) > 1e-9) throw new ModelError('MemoryError', 'the model has a softmax the simulator does not run')
-  const beta = op.options ? op.options.float(0, 1) : 1
+  const beta = op.options ? op.options.float(0, 0) : 0
   const DIFF_BITS = 5
   const real = Math.min(beta * inT.scale[0] * (1 << (31 - DIFF_BITS)), P31 - 1)
   const [inMult, inShift] = quantizeMultiplier(real)
@@ -455,6 +458,14 @@ export class Model {
     if (arenaKb * 1024 < need) throw new ModelError('MemoryError', 'AllocateTensors failed — increase arena_kb')
     this.outputs = m.outputs.slice(0, 8).map((i) => m.tensors[i])
     this.us = this._cost()
+    // Once through, so a layer the simulator cannot run is refused now, as
+    // the model loads, never in the middle of a student's program.
+    try {
+      this.runRaw(new Int8Array(this.width * this.height * this.channels))
+    } catch (e) {
+      if (e instanceof ModelError) throw e
+      throw new ModelError('MemoryError', 'the model has a layer the simulator does not run')
+    }
   }
 
   // what a run costs the device, in microseconds
@@ -521,7 +532,12 @@ export class Model {
     const m = this.m
     const vals = new Map([[m.inputs[0], input]])
     for (const op of m.ops) {
-      const ins = Object.fromEntries(op.inputs.filter((i) => vals.has(i)).map((i) => [i, vals.get(i)]))
+      const ins = {}
+      for (const i of op.inputs) {
+        if (i < 0) continue
+        const t = m.tensors[i]
+        ins[i] = vals.get(i) ?? (t.type === INT8 && t.data.length ? asInt8(t) : undefined)
+      }
       vals.set(op.outputs[0], KERNELS[op.code](m, op, ins))
     }
     return this.outputs.map((t, i) => vals.get(m.outputs[i]))
