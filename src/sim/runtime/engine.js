@@ -54,7 +54,7 @@ export class Engine {
     // The SD card in the slot (a CodeAIR's): whether one is in, and its files
     // by path under /sd (bytes). On a VM only while a program has it mounted.
     this.sd = { in: true, files: {} }
-    this._sdMounted = false
+    this._sdFS = null              // the file system of the VM the card is mounted on, if any
     this._lines = []               // lines typed while a program runs, for its input() (typed)
     this._serialIn = []            // bytes for the program's sys.stdin (_answerPings)
     this._typing = ''
@@ -318,7 +318,7 @@ export class Engine {
     mp.registerJsModule('_simsd', {
       present: () => (live() && this.sd.in ? 1 : 0),
       mount: () => (live() ? this._mountSd() : 0),
-      umount: () => { if (live()) this._unmountSd() },
+      umount: () => { if (live()) this.unmountSd() },
     })
     // The console, for a running program's input(): the lines typed at the
     // terminal (typed()), taken one at a time.
@@ -352,10 +352,10 @@ export class Engine {
     this._ping = 0
     this._typing = ''            // the line being typed
     try {
+      this.unmountSd()               // mounted at the terminal: what it wrote stays on the card
       this.mp = await this._newVM()
       // What the drive held as this run began: _keepDrive keeps what the program changed of it.
       this._put = { ...this.userFiles }
-      this._sdMounted = false        // a fresh VM: the card is not mounted until the program mounts it
       this._enterRealm()
       this.mp.FS.writeFile('/main.py', source)
       this.mp.runPython(`import random\nrandom.seed(${(seed ?? 0) >>> 0})\ndel random`)
@@ -383,7 +383,7 @@ export class Engine {
     }
     this._flushOutput()
     this._keepDrive()
-    this._unmountSd()
+    this.unmountSd()
     this.running = false
     this.held = false
     this._abandon = null
@@ -437,39 +437,41 @@ export class Engine {
     }
   }
 
-  // Mount the card on /sd: its files there, for the program to open. 1 if
-  // mounted (or already), 0 with no card in the slot.
+  // Mount the card on /sd: its files and folders there, for the program to
+  // open. 1 if mounted (or already), 0 with no card in the slot. Mounted on
+  // another VM (the terminal's), what that one left goes on the card first.
   _mountSd() {
     if (!this.sd.in) return 0
-    if (this._sdMounted) return 1
+    if (this._sdFS === this.mp.FS) return 1
+    this.unmountSd()
     const fs = this.mp.FS
     fs.mkdirTree('/sd')
     for (const [path, bytes] of Object.entries(this.sd.files)) {
-      if (path.includes('/')) fs.mkdirTree('/sd/' + path.slice(0, path.lastIndexOf('/')))
-      fs.writeFile('/sd/' + path, bytes)
+      const dir = path.endsWith('/') ? path.slice(0, -1) : path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : null
+      if (dir) fs.mkdirTree('/sd/' + dir)
+      if (!path.endsWith('/')) fs.writeFile('/sd/' + path, bytes)
     }
-    this._sdMounted = true
+    this._sdFS = fs
     return 1
   }
 
-  // What the program left under /sd goes back on the card, and /sd goes from
-  // the VM. A file that would take the card past SD_CAP keeps the copy it
-  // had, if any.
-  _unmountSd() {
-    if (!this._sdMounted) return
-    this._sdMounted = false
-    const fs = this.mp?.FS
+  // What is under the mounted /sd now goes on the card: each file by its
+  // path, an empty folder as its path and a slash. Files the program left as
+  // they were are kept first; a changed or new file that would take the card
+  // past SD_CAP keeps the copy it had, if that fits.
+  _saveSd() {
+    const fs = this._sdFS
     if (!fs) return
     const now = {}
     const walk = (dir, rel) => {
       let names
       try {
-        names = fs.readdir(dir)
+        names = fs.readdir(dir).filter((n) => n !== '.' && n !== '..')
       } catch {
         return
       }
+      if (rel && !names.length) now[rel] = new Uint8Array(0)
       for (const name of names) {
-        if (name === '.' || name === '..') continue
         const path = `${dir}/${name}`
         try {
           const mode = fs.stat(path).mode
@@ -482,9 +484,16 @@ export class Engine {
     }
     walk('/sd', '')
     const was = this.sd.files
+    const same = (path) => was[path] != null && sameBytes(was[path], now[path])
     const files = {}
     let used = 0
+    for (const path of Object.keys(now)) {
+      if (!same(path)) continue
+      files[path] = now[path]
+      used += now[path].length
+    }
     for (const path of Object.keys(now).sort()) {
+      if (same(path)) continue
       let bytes = now[path]
       if (used + bytes.length > SD_CAP) bytes = was[path]
       if (!bytes || used + bytes.length > SD_CAP) continue
@@ -492,27 +501,53 @@ export class Engine {
       used += bytes.length
     }
     this.sd.files = files
+  }
+
+  // Unmount the card: what is on /sd goes back on it, and /sd goes from the
+  // VM it was mounted on. At a run's end, before the next run's VM, and
+  // before the worker builds a new engine.
+  unmountSd() {
+    const fs = this._sdFS
+    if (!fs) return
+    this._saveSd()
+    this._sdFS = null
+    try {
+      // a program that changed into /sd: out of it, so the folder can go
+      if (fs.cwd() === '/sd' || fs.cwd().startsWith('/sd/')) fs.chdir('/')
+    } catch {
+      // the VM is gone
+    }
     removeTree(fs, '/sd')
   }
 
   // The card's files: [{ name, size }] by path under /sd, or null with no card in.
+  // Mounted at the terminal, the card is read as it is there now.
   sdFiles() {
     if (!this.sd.in) return null
+    this._saveSd()
     return Object.entries(this.sd.files)
+      .filter(([name]) => !name.endsWith('/'))
       .map(([name, v]) => ({ name, size: v.length }))
       .sort((a, b) => (a.name < b.name ? -1 : 1))
   }
 
   // A card file's bytes, or null if it is not there (or no card is in).
   readSd(name) {
+    this._saveSd()
     const v = this.sd.in ? this.sd.files[name] : null
     return v == null ? null : v.slice()
   }
 
   // Remove a card file; false if it is not there.
   removeSd(name) {
-    if (!this.sd.in || !(name in this.sd.files)) return false
+    this._saveSd()
+    if (!this.sd.in || !(name in this.sd.files) || name.endsWith('/')) return false
     delete this.sd.files[name]
+    try {
+      this._sdFS?.unlink('/sd/' + name)
+    } catch {
+      // not on the terminal's VM
+    }
     return true
   }
 

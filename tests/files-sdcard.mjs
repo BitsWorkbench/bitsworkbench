@@ -136,18 +136,28 @@ check(await modal(), 'a delete asks first')
 await closeModal()
 check(await sdNames(['cody_1.bmp']), 'and the file is gone from the card')
 
+// Written at the terminal, not by a program: listed, and still on the card after a program runs.
+await page.evaluate(() => {
+  window.__out = ''
+  window.openCodeBot.device.sendRaw('from codeair import *; sdcard.mount(); f = open("/sd/repl.txt", "w"); f.write("typed"); f.close(); print("re" + "pl ok")\r')
+})
+check(await page.waitForFunction(() => /repl ok/.test(window.__out), null, { timeout: 20000 }).then(() => true, () => false), 'a file written to the card at the terminal')
+await page.click('.files-board [data-act="refresh"]')
+check(await sdNames(['cody_1.bmp', 'repl.txt']), 'is listed')
+check(await runProgram(MOUNT), 'a program runs after it')
+await page.click('.files-board [data-act="refresh"]')
+check(await sdNames(['cody_1.bmp', 'repl.txt']), 'and the file is still on the card')
+
 // as a mission with `"sim": { "sd": false }` begins (src/ui/app.js startSim)
 await page.evaluate(() => window.openCodeBot.learn.startSim({ sd: false }))
-await page.click('.files-board [data-act="refresh"]')
 const out = await page.waitForFunction(() => /No SD card is in the slot/.test(document.querySelector('.files-board').textContent), null, { timeout: 10000 }).then(() => true, () => false)
-check(out, 'a mission with sim.sd false starts with the slot empty, and the section says so')
+check(out, 'a mission with sim.sd false starts with the slot empty, and the open section says so at once')
 check(await runProgram(MOUNT), 'a program runs with the slot empty')
 check(/mounted False/.test(await page.evaluate(() => window.__out)), 'and sdcard.mount() says False')
 
 // as a mission with no `sim` begins
 await page.evaluate(() => window.openCodeBot.learn.startSim(null))
-await page.click('.files-board [data-act="refresh"]')
-check(await sdNames(['cody_1.bmp']), 'the next mission has the card back, its files still on it')
+check(await sdNames(['cody_1.bmp', 'repl.txt']), 'the next mission has the card back, its files still on it')
 
 await browser.close()
 server?.kill()

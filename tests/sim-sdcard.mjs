@@ -112,6 +112,37 @@ with open("/sd/zbig.bin", "wb") as f:
   assert.deepEqual(Object.keys(sd.files), ['small.txt'])
 })
 
+await airTest('near the card\'s size, a changed file that no longer fits keeps its old copy, and files left alone stay', async () => {
+  const big = new Uint8Array(SD_CAP - 100)
+  const sd = { in: true, files: { 'a_log.txt': new TextEncoder().encode('first\n'), 'pics/z.bin': big } }
+  await run(sd, `from codeair import *
+sdcard.mount()
+with open("/sd/a_log.txt", "a") as f:
+    f.write("x" * 200)
+`)
+  assert.equal(sd.files['pics/z.bin']?.length, big.length, 'the file the program did not touch is still there')
+  assert.equal(text(sd.files['a_log.txt']), 'first\n', 'the log keeps the copy it had')
+})
+
+await airTest('a folder made on the card is there for the next program, empty or not', async () => {
+  const sd = { in: true, files: {} }
+  await run(sd, `from codeair import *
+import os
+sdcard.mount()
+os.mkdir("/sd/pics")
+os.chdir("/sd/pics")
+`)
+  const out = await run(sd, `from codeair import *
+import os
+sdcard.mount()
+with open("/sd/pics/a.txt", "w") as f:
+    f.write("in the folder")
+print(os.listdir("/sd/pics"))
+`)
+  assert.match(out, /\['a.txt'\]/)
+  assert.deepEqual(Object.keys(sd.files), ['pics/a.txt'])
+})
+
 if (failed) {
   console.log(`\n${failed} failed`)
   process.exit(1)

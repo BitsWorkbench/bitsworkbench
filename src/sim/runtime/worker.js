@@ -166,6 +166,7 @@ function build(kind, seed) {
   // The files saved on the board's drive stay on it through a move or a reset:
   // the page sends a file again only when it changes.
   const saved = engine?.userFiles
+  engine?.unmountSd()                 // mounted at the terminal: what it wrote stays on the card
   const sd = engine?.sd               // and the SD card in the slot, as it was
   engine = new Engine({
     loadMicroPython: vm.loadMicroPython, wasmUrl: vm.wasmUrl, world, files: pythonFiles(kind), drive: driveFiles(kind, CODEX_SOUNDS),
