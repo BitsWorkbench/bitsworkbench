@@ -35,7 +35,7 @@ once a pack is in use.
 
 | Field | Required | What it is |
 |---|---|---|
-| `format` | yes | `1`, `2` for a pack that uses `palette` (below), `3` for one with a `toolbox` or an SVG picture, `4` for one with a chapter's `camera`, or `5` for one with a mission's `sim.sd`. A pack with a higher number than the app reads is refused with "needs a newer BitsWorkbench", so a pack written for this version says so plainly in an older one instead of failing on a field it does not know. |
+| `format` | yes | `1`, `2` for a pack that uses `palette` (below), `3` for one with a `toolbox` or an SVG picture, `4` for one with a chapter's `camera`, `5` for one with a mission's `sim.sd`, or `6` for one with a `--Demo--`. A pack with a higher number than the app reads is refused with "needs a newer BitsWorkbench", so a pack written for this version says so plainly in an older one instead of failing on a field it does not know. |
 | `id`, `title`, `brief` | yes | Text. |
 | `overview`, `complete` | no | Markdown. |
 | `board` | yes | `codebot`, `codex` or `codeair`: the board an objective runs on unless it names its own. The student runs it in the simulator or on a board over USB. |
@@ -393,6 +393,12 @@ Instructions, goals, hints and the rest are Markdown. On top of plain Markdown:
   handler (`onload=`) or `<foreignObject>` is refused. Give the `<svg>` a `width` and `height`
   (its size in CSS pixels) with its `viewBox`: without them it is drawn at a default size. It
   is never wider than the pane.
+- **Demos**: `--Demo name={threshold}/--` in an objective's `instructions` places one of the
+  app's interactive demos there (format 6). A demo is the app's own code, so a pack names one
+  and carries none: nothing a pack holds runs. The demos (`src/learn/demos/index.js`):
+  `threshold`, a camera's grey picture of a dark line on a light floor beside its black and
+  white copy, cut where the student slides (Fly with Code, Line Patrol). A mission that needs
+  another is a new demo in the app, built the first time a converted mission needs it.
 - **Videos** have no place in a pack: link to one (`[watch the kernel slide](https://...)`).
 - **The app's name**: write `{app}`, never the name itself ("{app} saves your work as you
   go"), here and in any of a pack's words: titles, briefs, CodeTrek captions, quiz answers,
