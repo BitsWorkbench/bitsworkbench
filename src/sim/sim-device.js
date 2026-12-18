@@ -268,10 +268,11 @@ export class SimDevice extends EventTarget {
   }
 
   // Put an SD card in the slot, or take it out (a mission's `sim.sd`). What
-  // is on it stays with it.
-  insertSd(inserted) {
+  // is on it stays with it; `files` ({ path: bytes }) are put on it, each
+  // replacing a file of its name.
+  insertSd(inserted, files = null) {
     this._sdIn = !!inserted
-    this._post({ t: 'sd', in: this._sdIn })
+    this._post({ t: 'sd', in: this._sdIn, ...(files ? { files } : {}) })
   }
 
   _askDrive(msg) {

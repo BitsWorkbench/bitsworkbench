@@ -231,6 +231,17 @@ POSSIBILITY OF SUCH DAMAGE.
 - **Licence:** Apache License 2.0, copyright Google LLC
   (<https://www.apache.org/licenses/LICENSE-2.0>).
 
+### TensorFlow Lite's and gemmlowp's 8-bit arithmetic
+
+- **Files:** `src/sim/tflite.js` (its fixed-point steps and kernels: the rounding
+  multiply, the quantized convolution, depthwise convolution, add and pad, and the
+  softmax with its exponential and reciprocal, written in JavaScript from TensorFlow
+  Lite's reference kernels and gemmlowp's fixed-point functions, with their constants).
+- **Origin:** TensorFlow (<https://github.com/tensorflow/tensorflow>, `tensorflow/lite/kernels/internal/`)
+  and gemmlowp (<https://github.com/google/gemmlowp>, `fixedpoint/fixedpoint.h`).
+- **Licence:** Apache License 2.0, copyright The TensorFlow Authors and Google Inc.
+  (<https://www.apache.org/licenses/LICENSE-2.0>).
+
 ### The showroom's sky: "Chinese Garden"
 
 - **Files:** `sim/assets/showroom/sky.jpg`, and the copy the build serves at

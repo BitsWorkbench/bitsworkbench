@@ -147,8 +147,9 @@ export class App {
       stage: (step, how) => this._stage(step, how),
       startSim: (mission) => {
         const sim = this.device.sim
-        // an SD card in a CodeAIR's slot, unless the mission has none in it (`sim.sd`: false)
-        sim.insertSd(mission?.sd !== false)
+        // an SD card in a CodeAIR's slot, unless the mission has none in it
+        // (`sim.sd`: false), with the files the mission puts on it
+        sim.insertSd(mission?.sd !== false, mission?.sdFiles)
         // the board's files, if shown, read again: the card may have gone in or come out
         if (this.boardSection?.open) this.boardSection.refresh()
         if (!mission) return

@@ -11,7 +11,7 @@ import { getTarget } from '../device/targets.js'
 import { isGuided, speaksPython, journeyOf, chapterStates, missionStates, firstToDo, runOn, setRunOn, runChoice, missionsHtml, unlockWarning, chapterUnlocked, MISSION_UNLOCKED } from './guide.js'
 import { Library } from './library.js'
 import { packWords } from './words.js'
-import { PackError, named, missionPalette } from './pack.js'
+import { PackError, named, missionPalette, cardFiles } from './pack.js'
 import { librariesIn, loadLibraries } from '../blocks/libraries.js'
 import { loadConverter, converterLoaded, converterLoads } from '../convert/load.js'
 import { Tutorial, loadMarkdown } from './tutorial.js'
@@ -57,8 +57,9 @@ export class Learn {
    * For guided packs (guide.js): `prepare({ board, runOn })`, the board up in
    * the simulator or on USB (false when the board on USB did not connect);
    * `stage(step, { board, runOn })`, what a step points at put on screen;
-   * `startSim(sim)`, a mission's `sim` ({ room, course, camera, sd }, or
-   * null for a mission with none) applied to the simulator as it begins;
+   * `startSim(sim)`, a mission's `sim` ({ room, course, camera, sd }, and
+   * `sdFiles`, the files it puts on the SD card as { path: bytes }; or null
+   * for a mission with none) applied to the simulator as it begins;
    * `simCamera(camera)`, a chapter's camera ({ mode, turn, height,
    * distance }), the view alone;
    * `onOpen(open)` when a pack opens or closes (the Learn button follows).
@@ -273,7 +274,11 @@ export class Learn {
     if (!(await this._prepare(device))) return
     // another mission, or the pack closed, while the board got ready: this one does not start
     if (this.tutorial.pack !== pack || this.tutorial.place?.mission !== mi || !this.isOpen) return
-    if (this.runOn === 'sim') this.startSim(this.tutorial.objective?.sim ?? null)
+    if (this.runOn === 'sim') {
+      const sim = this.tutorial.objective?.sim ?? null
+      const files = cardFiles(sim, pack.assets)
+      this.startSim(files ? { ...sim, sdFiles: files } : sim)
+    }
     // the view the mission began with, in the simulator: a first chapter with no camera of its own keeps it
     this._chapterCamera = this.runOn === 'sim' ? this.tutorial.objective?.sim?.camera : null
     if (!(await this.journey.start(pack, this.tutorial.objective, this.tutorial.mode, { now }))) return

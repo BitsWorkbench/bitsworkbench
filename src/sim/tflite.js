@@ -2,8 +2,9 @@
 // file read, and run on a camera frame as the drone runs it. The drone's
 // firmware (codeair_tflite.cpp) runs TensorFlow Lite Micro; this runs the
 // same 8-bit integer arithmetic, kernel for kernel after TFLite's reference
-// kernels, so a frame gives the drone's scores (its ESP32-S3 kernels may
-// round a last bit differently now and then). It runs the layers that
+// kernels and gemmlowp's fixed point (Apache 2.0: THIRD_PARTY_NOTICES.md), so
+// a frame gives the drone's scores (its ESP32-S3 kernels may round a last
+// bit differently now and then). It runs the layers that
 // microcontroller image models such as FOMO and MobileNet are built from;
 // a model with another is refused as the drone refuses one it cannot run.
 

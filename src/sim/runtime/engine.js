@@ -538,6 +538,23 @@ export class Engine {
     return v == null ? null : v.slice()
   }
 
+  // Put files on the card ({ path: bytes }), each replacing a file of its
+  // name (a mission's `sim.sd.files`); mounted, under /sd as well.
+  putSd(files) {
+    if (!this.sd.in) return
+    this._saveSd()
+    for (const [path, bytes] of Object.entries(files)) {
+      const parts = path.split('/')
+      for (let i = 1; i < parts.length; i++) delete this.sd.files[parts.slice(0, i).join('/') + '/']
+      this.sd.files[path] = bytes
+      const fs = this._sdFS
+      if (fs) {
+        if (parts.length > 1) fs.mkdirTree('/sd/' + parts.slice(0, -1).join('/'))
+        fs.writeFile('/sd/' + path, bytes)
+      }
+    }
+  }
+
   // Remove a card file; false if it is not there.
   removeSd(name) {
     this._saveSd()

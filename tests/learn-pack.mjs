@@ -4,7 +4,7 @@
  * pack split in two joins back into one.
  */
 import { readFileSync } from 'node:fs'
-import { readPack, readRest, joinRest, PackError, FORMAT, missionPalette } from '../src/learn/pack.js'
+import { readPack, readRest, joinRest, readMission, PackError, FORMAT, missionPalette, cardFiles } from '../src/learn/pack.js'
 import { paletteWarnings as warningsWith } from '../src/learn/palette-warnings.js'
 import { categoriesOf } from '../src/blocks/toolbox.js'
 const paletteWarnings = (pack) => warningsWith(pack, categoriesOf)
@@ -371,7 +371,7 @@ console.log('A palette: libraries, drawers, only')
 }
 {
   const old = { ...good(), format: 1 }
-  check('format 6 is this build\'s', FORMAT === 6)
+  check('format 7 is this build\'s', FORMAT === 7)
   check('an SVG picture needs format 3: a pack that says 2 is told so', has(problemsOf({ ...good(), format: 2, assets: { ...good().assets, 'hue.svg': DIAGRAM } }), 'assets.hue.svg: an SVG picture needs format 3 or later (the pack says 2)'))
   check('a format 2 pack of PNGs still reads', problemsOf({ ...good(), format: 2 }).length === 0)
   check('a format 1 pack with no palette still reads', problemsOf(old).length === 0, JSON.stringify(problemsOf(old)))
@@ -389,7 +389,36 @@ console.log('A palette: libraries, drawers, only')
   check('a mission\'s sim.sd reads', problemsOf(withSd(false)).length === 0, JSON.stringify(problemsOf(withSd(false))))
   check('it is read as given', readPack(JSON.stringify(withSd(false))).missions[0].flow[0].sim?.sd === false)
   check('sim.sd needs format 5: a pack that says 4 is told so', has(problemsOf(withSd(false, 4)), 'flow[0].sim.sd: needs format 5 or later (the pack says 4)'), JSON.stringify(problemsOf(withSd(false, 4))))
-  check('it is true or false', has(problemsOf(withSd('no')), 'flow[0].sim.sd: should be true or false'))
+  check('it is true or false, or the files it puts on the card', has(problemsOf(withSd('no')), 'flow[0].sim.sd: should be true, false or { "files": { path: asset } }'))
+}
+{
+  // Files a mission puts on the SD card (format 7), carried in the pack's assets.
+  const MODEL = 'data:application/octet-stream;base64,' + Buffer.from([0x1c, 0, 0, 0, 0x54, 0x46, 0x4c, 0x33]).toString('base64')
+  const withFiles = (files, { format = FORMAT, assets = { 'firia.tflite': MODEL } } = {}) => {
+    const raw = { ...good(), format, board: 'codeair', assets: { ...good().assets, ...assets } }
+    raw.missions[0].flow[0].sim = { sd: { files } }
+    return raw
+  }
+  const ok = withFiles({ 'firia.tflite': 'firia.tflite', 'models/also.tflite': 'firia.tflite' })
+  check('a mission\'s files for the SD card read', problemsOf(ok).length === 0, JSON.stringify(problemsOf(ok)))
+  const read = readPack(JSON.stringify(ok))
+  const files = cardFiles(read.missions[0].flow[0].sim, read.assets)
+  check('they come as their bytes, by their paths on the card', JSON.stringify(Object.keys(files)) === '["firia.tflite","models/also.tflite"]' && files['firia.tflite'] instanceof Uint8Array && Buffer.from(files['firia.tflite']).toString('hex') === '1c00000054464c33')
+  check('a mission with no files puts none', cardFiles({ sd: false }, read.assets) === null && cardFiles(null, read.assets) === null && cardFiles({ room: 'gym' }, read.assets) === null)
+  check('files on the card need format 7: a pack that says 6 is told so', has(problemsOf(withFiles({ 'firia.tflite': 'firia.tflite' }, { format: 6 })), 'flow[0].sim.sd: files on the card need format 7 or later (the pack says 6)'))
+  check('and so does a file in assets that is not a picture', has(problemsOf(withFiles({ 'firia.tflite': 'firia.tflite' }, { format: 6 })), 'assets.firia.tflite: a file that is not a picture needs format 7 or later (the pack says 6)'))
+  check('a file named must be in assets', has(problemsOf(withFiles({ 'firia.tflite': 'nothere.tflite' })), 'flow[0].sim.sd.files.firia.tflite: no file nothere.tflite in assets'))
+  for (const bad of ['/firia.tflite', '../firia.tflite', 'a/../b.tflite', 'a//b', 'models/', 'two words.tflite', ''])
+    check(`a path on the card is a path: ${JSON.stringify(bad)} is not`, has(problemsOf(withFiles({ [bad]: 'firia.tflite' })), 'should be a path on the card'))
+  check('at least one file', has(problemsOf(withFiles({})), 'should name at least one file'))
+  check('sd as an object has only files', has(problemsOf((() => { const r = withFiles({ 'a.bin': 'firia.tflite' }); r.missions[0].flow[0].sim.sd.extra = 1; return r })()), 'flow[0].sim.sd.extra'))
+  check('a file is not a picture: Markdown cannot show one', has(problemsOf((() => { const r = withFiles({ 'a.bin': 'firia.tflite' }); r.missions[0].flow[0].instructions = '![a model](firia.tflite)'; return r })()), 'firia.tflite in assets is a file, not a picture'))
+  check('an asset is a picture or a file, nothing else', has(problemsOf(withFiles({ 'a.bin': 'firia.tflite' }, { assets: { 'firia.tflite': 'data:text/html;base64,PGI+' } })), 'should be a data: URL of a PNG, JPEG, GIF, WebP or SVG image, or of a file'))
+  // a paid mission's file carries its own model
+  const paid = JSON.stringify({ format: FORMAT, id: 'P', mission: { ...withFiles({ 'firia.tflite': 'firia.tflite' }).missions[0] }, assets: { 'firia.tflite': MODEL } })
+  let paidProblems = []
+  try { readMission(paid, []) } catch (e) { paidProblems = e instanceof PackError ? e.problems : [e.message] }
+  check('a paid mission\'s file may carry the file it puts on the card', !paidProblems.some((p) => /sim\.sd|firia\.tflite/.test(p)), JSON.stringify(paidProblems))
 }
 {
   // A chapter's camera (format 4): the simulator's view as the chapter begins.

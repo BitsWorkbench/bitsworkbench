@@ -17,11 +17,12 @@ import { DEMOS } from './demos/index.js'
  * before it, rather than with a field they do not know. 2 added `palette`,
  * 3 the `toolbox`, SVG pictures in `assets` and a place's `field:2:`, 4 a
  * chapter's `camera`, 5 a mission's `sim.sd`, 6 a `--Demo--` in an
- * objective's instructions.
+ * objective's instructions, 7 files on the SD card (`sim.sd.files`) and
+ * files in `assets` that are not pictures.
  */
-export const FORMAT = 6
+export const FORMAT = 7
 /** The format each later field needs, for a pack that says an older one. */
-const SINCE = { palette: 2, toolbox: 3, svg: 3, fieldNth: 3, chapterCamera: 4, sd: 5, demo: 6 }
+const SINCE = { palette: 2, toolbox: 3, svg: 3, fieldNth: 3, chapterCamera: 4, sd: 5, demo: 6, sdFiles: 7 }
 export const BOARDS = ['codebot', 'codex', 'codeair']
 export const SECTIONS = ['Blocks', 'Python', 'Concept', 'Caution', 'Peek', 'Remix', 'Run', 'Debug', 'Touch', 'ConsoleData', 'CheckTheTrek']
 export const EVENTS = ['edited', 'file-created', 'trek-used', 'stepped', 'switched', 'orbit', 'palette', 'toolbox', 'tool', 'goals', 'sim-tool', 'started', 'variable']
@@ -193,7 +194,27 @@ function parse(text) {
 }
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+
+/**
+ * The files a mission's `sim` puts on the SD card, from the pack's `assets`:
+ * { path on the card: bytes }, or null when it puts none.
+ */
+export function cardFiles(sim, assets) {
+  const files = isObject(sim?.sd) && isObject(sim.sd.files) ? Object.entries(sim.sd.files) : []
+  const out = {}
+  for (const [path, name] of files) {
+    const url = assets?.[name]
+    if (typeof url !== 'string' || !url.includes(';base64,')) continue
+    const bin = atob(url.slice(url.indexOf(';base64,') + 8))
+    out[path] = Uint8Array.from(bin, (c) => c.charCodeAt(0))
+  }
+  return Object.keys(out).length ? out : null
+}
 const IMAGE = /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*$/
+// A file that is not a picture, such as a model a mission puts on the SD card.
+const FILE = /^data:application\/octet-stream;base64,[A-Za-z0-9+/]+=*$/
+// A path on the SD card: folders and a name, each of letters, digits, _ - and .
+const CARD_PATH = /^(?!.*(^|\/)\.\.?(\/|$))[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)*$/
 // A pack's pictures are only ever shown as <img>, where an SVG's scripts never
 // run and it loads nothing from elsewhere. Even so an SVG that carries a
 // script or an event handler is refused, so a pack that does is caught here
@@ -226,6 +247,8 @@ class Checker {
     this.problems = []
     this.ids = new Map()
     this.images = [] // [name, at]: checked in finish(), once the assets are known
+    this.cardFiles = [] // [name, at]: files for the SD card, checked likewise
+    this.fileAssets = new Set() // the assets that are files, not pictures
     this.assetNames = null
     // Each check is (value, where); the methods are bound so tables can name them.
     for (const name of Object.getOwnPropertyNames(Checker.prototype)) {
@@ -241,6 +264,10 @@ class Checker {
     if (this.assetNames) {
       for (const [name, at] of this.images) {
         if (!this.assetNames.has(name)) this.problem(at, `no image ${name} in assets`)
+        else if (this.fileAssets.has(name)) this.problem(at, `${name} in assets is a file, not a picture`)
+      }
+      for (const [name, at] of this.cardFiles) {
+        if (!this.assetNames.has(name)) this.problem(at, `no file ${name} in assets`)
       }
     }
     if (this.problems.length) throw new PackError(this.problems)
@@ -338,7 +365,10 @@ class Checker {
   assets(v, at) {
     if (!isObject(v)) return this.problem(at, 'should be an object of images by name')
     for (const [name, url] of Object.entries(v)) {
-      if (typeof url !== 'string' || !IMAGE.test(url)) this.problem(`${at}.${name}`, 'should be a data: URL of a PNG, JPEG, GIF, WebP or SVG image')
+      if (typeof url === 'string' && FILE.test(url)) {
+        this.fileAssets.add(name)
+        if (Number.isInteger(this.version) && this.version < SINCE.sdFiles) this.problem(`${at}.${name}`, `a file that is not a picture needs format ${SINCE.sdFiles} or later (the pack says ${this.version})`)
+      } else if (typeof url !== 'string' || !IMAGE.test(url)) this.problem(`${at}.${name}`, 'should be a data: URL of a PNG, JPEG, GIF, WebP or SVG image, or of a file (data:application/octet-stream)')
       else {
         const svg = svgProblem(url)
         if (svg) this.problem(`${at}.${name}`, svg)
@@ -483,13 +513,27 @@ class Checker {
     this.fields(v, at, {
       room: [this.text, false],
       course: [this.text, false],
-      // whether an SD card is in a CodeAIR's slot as the mission begins (left out, one is)
+      // whether an SD card is in a CodeAIR's slot as the mission begins (left
+      // out, one is), or the files the mission puts on it: { files: { path: asset } }
       sd: [(b, where) => {
         if (Number.isInteger(this.version) && this.version < SINCE.sd) this.problem(where, `needs format ${SINCE.sd} or later (the pack says ${this.version})`)
-        if (typeof b !== 'boolean') this.problem(where, 'should be true or false')
+        if (isObject(b)) {
+          if (Number.isInteger(this.version) && this.version < SINCE.sdFiles) this.problem(where, `files on the card need format ${SINCE.sdFiles} or later (the pack says ${this.version})`)
+          this.fields(b, where, { files: this.cardFilesOf })
+        } else if (typeof b !== 'boolean') this.problem(where, 'should be true, false or { "files": { path: asset } }')
       }, false],
       camera: [this.camera, false],
     })
+  }
+
+  /** Files for the SD card: each its path on the card and the name of a file in `assets`. */
+  cardFilesOf(v, at) {
+    if (!isObject(v) || !Object.keys(v).length) return this.problem(at, 'should name at least one file: { path on the card: name in assets }')
+    for (const [path, name] of Object.entries(v)) {
+      if (!CARD_PATH.test(path) || path.length > 255) this.problem(`${at}.${path}`, 'should be a path on the card, such as model.tflite or data/model.tflite')
+      if (typeof name !== 'string' || !name) this.problem(`${at}.${path}`, 'should be the name of a file in assets')
+      else this.cardFiles.push([name, `${at}.${path}`])
+    }
   }
 
   /** A camera for the simulator: { mode, turn, height, distance }. */
