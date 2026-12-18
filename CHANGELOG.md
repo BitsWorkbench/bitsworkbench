@@ -7,6 +7,12 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- The simulated CodeAIR has an SD card: `sdcard.mount()` works, and what a
+  program saves in `/sd` (a flight log, a picture from the camera) stays on
+  the card for the next program. The Files panel lists the card's files
+  under **On the board**, where a log opens as text and a picture as a
+  picture, ready to download. A mission can start with the slot empty, to
+  show what a program does when there is no card.
 - A mission's instructions can hold an interactive demo. The first lets the
   student slide a threshold and watch a camera picture of a line turn black
   and white, ready for Fly with Code's Line Patrol.

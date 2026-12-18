@@ -98,7 +98,7 @@ export class SimDevice extends EventTarget {
     const kind = KINDS[targetId]
     const room = kind.view === '3d' ? (this.room ?? kind.env) : kind.env
     const ready = new Promise((resolve) => (this._ready = resolve))
-    this.worker.postMessage({ t: 'init', kind: targetId, env: room, assetsBase, props: this.props, vm: simulatorVm() })
+    this.worker.postMessage({ t: 'init', kind: targetId, env: room, assetsBase, props: this.props, vm: simulatorVm(), sdIn: this._sdIn ?? true })
     this.speaker = new Speaker()
     this._roomMusic(room)
 
@@ -246,6 +246,32 @@ export class SimDevice extends EventTarget {
   async deleteFile(name) {
     if (!this.worker || this.state === State.RUNNING) return false
     return !!(await this._askDrive({ op: 'remove', name }))
+  }
+
+  // The SD card in the slot (a CodeAIR's): { in, files: [{ name, size }] },
+  // files by path under /sd, or null where the board has no slot. Not while
+  // a program runs: it may be writing to the card.
+  async listSd() {
+    if (!this.worker || this.state === State.RUNNING || !KINDS[this.targetId]?.sd) return null
+    const files = await this._askDrive({ op: 'sd-list' })
+    return { in: files !== null, files: files ?? [] }
+  }
+
+  async readSd(name) {
+    if (!this.worker || this.state === State.RUNNING) return null
+    return this._askDrive({ op: 'sd-read', name })
+  }
+
+  async deleteSd(name) {
+    if (!this.worker || this.state === State.RUNNING) return false
+    return !!(await this._askDrive({ op: 'sd-remove', name }))
+  }
+
+  // Put an SD card in the slot, or take it out (a mission's `sim.sd`). What
+  // is on it stays with it.
+  insertSd(inserted) {
+    this._sdIn = !!inserted
+    this._post({ t: 'sd', in: this._sdIn })
   }
 
   _askDrive(msg) {

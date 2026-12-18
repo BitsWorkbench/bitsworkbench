@@ -26,6 +26,9 @@
  *   readFile?(name: string): Promise<Uint8Array|null>,
  *   renameFile?(from: string, to: string): Promise<boolean>,
  *   deleteFile?(name: string): Promise<boolean>,
+ *   listSd?(): Promise<{in: boolean, files: {name: string, size: number}[]}|null>,
+ *   readSd?(name: string): Promise<Uint8Array|null>,
+ *   deleteSd?(name: string): Promise<boolean>,
  * }} DeviceTarget
  */
 

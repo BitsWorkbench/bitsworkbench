@@ -380,6 +380,18 @@ console.log('A palette: libraries, drawers, only')
   check('wherever it is', has(problemsOf(objective1), 'flow[0].palette: needs format 2'))
 }
 {
+  // An SD card in a CodeAIR's slot (format 5): a mission can start with none.
+  const withSd = (sd, format = FORMAT) => {
+    const raw = { ...good(), format, board: 'codeair' }
+    raw.missions[0].flow[0].sim = { sd }
+    return raw
+  }
+  check('a mission\'s sim.sd reads', problemsOf(withSd(false)).length === 0, JSON.stringify(problemsOf(withSd(false))))
+  check('it is read as given', readPack(JSON.stringify(withSd(false))).missions[0].flow[0].sim?.sd === false)
+  check('sim.sd needs format 5: a pack that says 4 is told so', has(problemsOf(withSd(false, 4)), 'flow[0].sim.sd: needs format 5 or later (the pack says 4)'), JSON.stringify(problemsOf(withSd(false, 4))))
+  check('it is true or false', has(problemsOf(withSd('no')), 'flow[0].sim.sd: should be true or false'))
+}
+{
   // A chapter's camera (format 4): the simulator's view as the chapter begins.
   const withCamera = (camera, format = FORMAT) => {
     const j = journey({})

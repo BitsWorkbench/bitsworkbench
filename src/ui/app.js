@@ -72,8 +72,14 @@ const APP_BUILD = typeof __APP_BUILD__ === 'string' ? __APP_BUILD__ : 'dev'
 /** A path's last part: its file name. */
 const baseName = (path) => path.split('/').pop()
 const escHtml = (text) => String(text).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
+const escAttr = (text) => escHtml(text).replace(/"/g, '&quot;')
 /** A text file is shown up to this many characters (a long log's start). */
 const VIEW_MAX = 100_000
+/** A picture file's type, by its ending, for the browser to draw it. */
+const pictureType = (name) => {
+  const end = name.slice(name.lastIndexOf('.') + 1).toLowerCase()
+  return end === 'jpg' ? 'image/jpeg' : `image/${end}`
+}
 /**
  * Are two programs the same, but for the header blocks write at a program's
  * top (the banner, the device), blank lines and spaces at line ends? Anything
@@ -139,8 +145,14 @@ export class App {
       switchMode: (mode) => ((mode === 'python') !== (this.workspace.mode === 'text') ? this._toggleView() : null),
       prepare: (how) => this._prepareRun(how),
       stage: (step, how) => this._stage(step, how),
-      startSim: ({ room, course, camera }) => {
+      startSim: (mission) => {
         const sim = this.device.sim
+        // an SD card in a CodeAIR's slot, unless the mission has none in it (`sim.sd`: false)
+        sim.insertSd(mission?.sd !== false)
+        // the board's files, if shown, read again: the card may have gone in or come out
+        if (this.boardSection?.open) this.boardSection.refresh()
+        if (!mission) return
+        const { room, course, camera } = mission
         if (room) sim.setRoom(room)
         // a mission's course makes the room the mission's; one with none gives the student theirs back
         if (course !== undefined) sim.setCourse(course)
@@ -150,8 +162,11 @@ export class App {
       simCamera: (camera) => this._simCamera(camera),
       onOpen: (open) => {
         this._showLearnOpen(open)
-        // the pack closed: the student's own props back in the room
-        if (this.learn?.pane.hidden) this.device.sim?.ownRoom?.()
+        // the pack closed: the student's own props back in the room, and an SD card in the slot
+        if (this.learn?.pane.hidden) {
+          this.device.sim?.ownRoom?.()
+          this.device.sim?.insertSd?.(true)
+        }
       },
       simStage: () => document.querySelector('#sim-host .sim-stage'),
     })
@@ -1903,10 +1918,12 @@ export class App {
       place: () => (this.openFile ? this._placeName(this.openFile) : t('files.thisBrowser')),
       copyOff: (name, bytes, open) => this._copyFromBoard(name, bytes, open),
       view: (name, bytes) => this._viewBoardFile(name, bytes),
+      picture: (name, bytes) => this._showPicture(name, bytes),
       confirmDelete: (name) =>
         showModal({
           title: t('boardFiles.deleteTitle', { name, device: this.device.target?.name || t('device.generic') }),
-          bodyHtml: t(isPython(name) ? 'boardFiles.deleteBodyHtml' : 'boardFiles.deleteOtherBodyHtml', { name, module: name.replace(/\.py$/i, '') }),
+          // a file on the SD card (/sd/...) is no module a program imports
+          bodyHtml: t(isPython(name) && !name.startsWith('/sd/') ? 'boardFiles.deleteBodyHtml' : 'boardFiles.deleteOtherBodyHtml', { name, module: name.replace(/\.py$/i, '') }),
           confirmText: t('files.deleteConfirm'),
           cancelText: t('files.cancel'),
         }),
@@ -2054,7 +2071,23 @@ export class App {
     const f = this.openFile
     const there = f && f.store !== 'browser' && this.stores[f.store]
     const place = this._placeName({ store: there ? f.store : 'browser', folder: there ? f.folder : null })
-    if (await this._showText(name, text, place)) await this._copyFromBoard(name, bytes, false)
+    // (a file on the SD card, /sd/log.txt, is copied by its own name)
+    if (await this._showText(name, text, place)) await this._copyFromBoard(baseName(name), bytes, false)
+  }
+
+  /** A picture from the board (a BMP a program saved on the SD card), shown, with a way to download it. */
+  async _showPicture(name, bytes) {
+    const url = URL.createObjectURL(new Blob([bytes], { type: pictureType(name) }))
+    try {
+      await showModal({
+        title: name,
+        bodyHtml: `<img class="file-picture" src="${url}" alt="${escAttr(t('fileView.pictureAlt', { name }))}" />
+          <p><a class="btn btn-small btn-ghost" href="${url}" download="${escAttr(baseName(name))}">${tHtml('fileView.download')}</a></p>`,
+        confirmText: t('fileView.close'),
+      })
+    } finally {
+      URL.revokeObjectURL(url)
+    }
   }
 
   async _viewEntry({ store, path }) {
