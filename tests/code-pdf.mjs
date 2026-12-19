@@ -63,17 +63,32 @@ async function read(bytes, { plain = false } = {}) {
     // Inside a span that says what its text is (ActualText), that is what copies, as a reader that
     // honours it (Acrobat, Chrome's, Poppler) copies it. pdf.js's operator list drops the span's
     // properties, so they are read from the page's own content, in order.
-    let span = null
+    // A run marked ReversedChars is drawn from its end (right-to-left text, as browsers print it):
+    // its pieces are read back last first, as a reader that honours the mark reads them.
+    const marks = []
+    const span = () => marks.findLast((m) => m.text !== undefined)
+    const reversed = () => marks.find((m) => m.reversed)
     fnArray.forEach((fn, k) => {
       const args = argsArray[k]
       if (fn === OPS.setFont) size = args[1]
       else if (fn === OPS.setTextMatrix) at = [args[0][4] ?? args[4], args[0][5] ?? args[5]]
-      else if (fn === OPS.beginMarkedContentProps && args[0] === 'Span' && !plain) span = { text: spans[n - 1].shift() }
-      else if (fn === OPS.endMarkedContent) span = null
-      else if (fn === OPS.showText) {
+      else if (fn === OPS.beginMarkedContentProps) {
+        const text = args[0] === 'Span' ? spans[n - 1].shift() : undefined
+        marks.push(plain ? {} : { text })
+      } else if (fn === OPS.beginMarkedContent) marks.push((args[0]?.name ?? args[0]) === 'ReversedChars' && !plain ? { reversed: [] } : {})
+      else if (fn === OPS.endMarkedContent) {
+        const mark = marks.pop()
+        // At the line's own height: a mark the font raises or lowers is drawn above or below it.
+        const ys = mark?.reversed?.map((i) => i.y) || []
+        const y = ys.sort((a, b) => ys.filter((v) => v === b).length - ys.filter((v) => v === a).length)[0]
+        if (mark?.reversed?.length) items.push({ ...mark.reversed[0], y, str: mark.reversed.map((i) => i.str).reverse().join('') })
+      } else if (fn === OPS.showText) {
         let str = args[0].map((g) => (typeof g === 'object' && g ? g.unicode : '')).join('')
-        if (span) [str, span.text] = [span.text ?? str, '']
-        if (str) items.push({ str, x: at[0], y: at[1], size })
+        const inSpan = span()
+        if (inSpan) [str, inSpan.text] = [inSpan.text ?? str, '']
+        const item = { str, x: at[0], y: at[1], size }
+        if (reversed()) reversed().reversed.push(item)
+        else if (str) items.push(item)
       }
     })
     pages.push(items)
@@ -253,13 +268,15 @@ for (const size of [10, 11, 12]) {
   check(missing.map((m) => `${m.line}:${m.chars}`).join() === '1:U+200D,2:U+200C,3:U+200D,4:U+200D,5:U+200C,6:U+200C', `only the stray joiner is named: ${missing.map((m) => `${m.line}:${m.chars}`)}`)
 }
 {
-  // Other scripts print, shaped and in their order, and copy as written: Chinese, Japanese and Korean,
-  // Hebrew with its points, Arabic joined (a non-joiner keeping two letters apart), Devanagari's
-  // conjuncts and vowel signs, and a right-to-left comment with a number and brackets in it.
+  // Other scripts print, shaped and in their order: Chinese, Japanese and Korean, Hebrew with its
+  // points, Arabic joined (a non-joiner keeping two letters apart), Devanagari's conjuncts and vowel
+  // signs, and right-to-left comments with numbers, brackets and an emoji in them.
   const SCRIPTS = [
     '# 你好，世界 こんにちは カタカナ 안녕하세요',
-    'name = "שָׁלוֹם"  # (עולם) [2] ok',
-    'x = 1  # مرحبا بالعالم 123 (Arabic)',
+    '# שָׁלוֹם עולם',
+    '# שלום (עולם) 😀 ok',
+    '# שלום 😀 עולם',
+    'x = 1  # مرحبا بالعالم 123',
     'n = 5  # العدد ١٢٣ هنا',
     'print("سلام")  # فارسی\u200cزبان',
     '# नमस्ते दुनिया, क्षत्रिय किताब',
@@ -267,12 +284,27 @@ for (const size of [10, 11, 12]) {
   ].join('\n')
   const { bytes, missing, offline } = await codePdf([{ path: 'main.py', text: SCRIPTS }], FONTS, { size: 11 })
   check(!missing.length && !offline, `every character has a font: ${JSON.stringify(missing)}`)
+  // A right-to-left piece is marked as drawn from its end, so it reads back as written; a reader
+  // then puts the pieces of a line in order itself (a number reads before the Arabic it follows).
+  const COPIED = SCRIPTS.replace('# مرحبا بالعالم 123', '# 123مرحبا بالعالم ').replace('# العدد ١٢٣ هنا', '#  هنا١٢٣العدد ')
   const { code } = contents(await read(bytes))
-  check(sameCode(code['main.py'], SCRIPTS) === true, `each line copies as written: ${JSON.stringify(code['main.py'])}`)
-  // Drawn, a right-to-left word reads from the right: its glyphs are shown last letter first.
+  check(sameCode(code['main.py'], COPIED) === true, `each right-to-left piece copies as written: ${JSON.stringify(code['main.py'])}`)
+  // Drawn, right-to-left text reads from the right: its glyphs are shown last letter first, a bracket
+  // mirrored and an emoji in its place among the words; a number in it reads left to right.
   const shown = (await read(bytes, { plain: true })).pages.flat().map((i) => i.str).join('')
   check(shown.includes('םלוע') && !shown.includes('עולם'), `Hebrew is drawn right to left: ${JSON.stringify(shown.slice(0, 120))}`)
-  check(shown.includes('١٢٣') && !shown.includes('٣٢١'), `and a number in Arabic text left to right, as numbers are: ${JSON.stringify(shown.slice(0, 160))}`)
+  check(shown.includes('(םלוע) םולש') && shown.includes('םלוע 😀 םולש'), `with its brackets mirrored and an emoji among its words: ${JSON.stringify(shown.slice(0, 160))}`)
+  check(shown.includes('١٢٣') && !shown.includes('٣٢١'), `and a number in Arabic text left to right, as numbers are: ${JSON.stringify(shown.slice(0, 200))}`)
+  // Copied by glyph alone (as pdf.js does), Arabic has no unknown characters: a letter's dots, drawn apart, copy as nothing.
+  check(!/[\ufffd\u0100-\u024f]/u.test(shown.replace(/\u034f/g, '')) && shown.replace(/\u034f/g, '').includes('ابحرم'), `Arabic copies by glyph with nothing visible in its letters' dots: ${JSON.stringify(shown.slice(0, 220))}`)
+}
+{
+  // Only the fonts a character is drawn in are fetched: a Chinese font's part that lists a few
+  // Devanagari or Arabic letters is not, so offline, text that prints in full is not reported.
+  const loaded = new Set()
+  const counted = FONTS.map((f, i) => ({ ...f, load: async () => (loaded.add(i), i > 30 ? Promise.reject(new Error('offline')) : f.load()) }))
+  const { missing, offline } = await codePdf([{ path: 'main.py', text: '# नमस्ते बिल्ली\n# بِسْمِ اللَّهِ\n' }], counted, { size: 11 })
+  check(!missing.length && !offline && [...loaded].every((i) => i <= 9), `Hindi and Arabic fetch only their own fonts: ${JSON.stringify({ loaded: [...loaded], missing, offline })}`)
 }
 {
   // A font that cannot be fetched (offline, never used before) leaves its characters as boxes, and says so.
@@ -366,6 +398,32 @@ try {
   await page.waitForTimeout(500)
   check(!again, 'Cancel saves nothing')
   await context.close()
+
+  // A Japanese browser draws Chinese characters as Japanese writes them, and still prints the
+  // simplified ones Japanese's font has no letters for.
+  const ja = await browser.newContext({ locale: 'ja-JP', viewport: { width: 1280, height: 860 }, acceptDownloads: true })
+  await ja.addInitScript(() => localStorage.setItem('opencodebot.welcome.v1', 'off'))
+  const jaPage = await ja.newPage()
+  jaPage.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
+  await jaPage.goto(BASE, { waitUntil: 'networkidle' })
+  await jaPage.waitForFunction(() => !!window.openCodeBot)
+  const JA = '# 这是我们的程序 気 ㄅ\nprint("hi")\n'
+  await jaPage.evaluate(async (text) => {
+    const app = window.openCodeBot
+    await app.stores.browser.write('ja/main.py', text)
+    await app._openRef({ store: 'browser', path: 'ja/main.py' })
+    if (app.workspace.mode !== 'text') app._toText()
+  }, JA)
+  await jaPage.waitForFunction(() => window.openCodeBot.openFile?.path === 'ja/main.py')
+  await jaPage.click('#btn-menu')
+  await jaPage.click('#app-menu [data-action="pdf"]')
+  await jaPage.waitForSelector('#modal[open] .pdf-files li')
+  const [jaDownload] = await Promise.all([jaPage.waitForEvent('download'), jaPage.click('#modal button[value="ok"]')])
+  const jaPdf = await read(readFileSync(await jaDownload.path()))
+  await jaPage.waitForSelector('.toast')
+  const jaToasts = await jaPage.$$eval('.toast', (ts) => ts.map((t) => t.innerText).join(' | '))
+  check(sameCode(contents(jaPdf).code['ja/main.py'], JA) === true && !/这|気|ㄅ/.test(jaToasts), `with a Japanese browser, simplified Chinese and bopomofo print too: ${jaToasts}`)
+  await ja.close()
 } finally {
   await browser.close()
   server?.kill()

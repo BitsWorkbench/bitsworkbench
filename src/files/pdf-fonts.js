@@ -51,7 +51,8 @@ const parts = (ranges, files, family) => Object.entries(ranges).filter(([key]) =
  * The chain, Latin first: [{ ranges, load, shaped }]. Chinese characters are
  * drawn as Japanese or Korean writes them when the first of the reader's
  * `languages` (the browser's) that is Chinese, Japanese or Korean is that
- * one, and as Simplified Chinese writes them otherwise.
+ * one, and as Simplified Chinese writes them otherwise; the others follow, for
+ * characters the first has no letter for.
  */
 export function pdfFonts(languages = globalThis.navigator?.languages || []) {
   const order = ['latin', 'latin-ext', 'greek', 'greek-ext', 'cyrillic', 'cyrillic-ext', 'vietnamese']
@@ -66,6 +67,10 @@ export function pdfFonts(languages = globalThis.navigator?.languages || []) {
   const korean = parts(krRanges, KR, 'noto-sans-kr')
   // Hangul from Korean's font whichever comes first, so a word is never set in two.
   const hangul = korean.map((part) => ({ ...part, ranges: within(part.ranges, HANGUL) })).filter((part) => part.ranges.length)
-  const cjk = { ja: [...hangul, ...parts(jpRanges, JP, 'noto-sans-jp')], ko: korean }[first] || [...hangul, ...parts(scRanges, SC, 'noto-sans-sc')]
+  const chinese = parts(scRanges, SC, 'noto-sans-sc')
+  const japanese = parts(jpRanges, JP, 'noto-sans-jp')
+  // The others after the one chosen, for what it lacks (Japanese's font has no simplified
+  // characters, Korean's no kana-only ones): a part is fetched only for a character it is first for.
+  const cjk = { ja: [...hangul, ...japanese, ...chinese], ko: [...korean, ...chinese, ...japanese] }[first] || [...hangul, ...chinese, ...japanese]
   return [...mono, ...shaped, ...emoji, ...cjk]
 }
