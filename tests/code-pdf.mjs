@@ -305,15 +305,22 @@ for (const size of [10, 11, 12]) {
   check(!/[\ufffd\u034f\u0100-\u024f]/u.test(shown) && shown.includes('ابحرم'), `Arabic letters' dots add no characters: ${JSON.stringify(shown.slice(0, 220))}`)
 }
 {
-  // Arabic letters that share one drawing (ب ت ن ي before another letter): each copies as itself,
-  // whichever was drawn first, and only the ones the drawing's own entry does not say are in a span.
-  const SHARED = '# بيت نبت\n# تين يبن\n'
-  const { bytes } = await codePdf([{ path: 'main.py', text: SHARED }], FONTS, { size: 11 })
+  // Arabic letters that share one drawing (ب ت ث ن ي before another letter) each copy as themselves,
+  // and pdf.js (Firefox) reads each word whole, so search finds it. Letters whose dots the font
+  // leaves unattached (ڢ ڣ ڥ) print too.
+  const ARABIC = '# كتاب جديد\n# بيت نبت ثبت\n# تين يبن\nx = 1  # مرحبا بالعالم\n# ڢ ڣڣ بڥب\n'
+  const { bytes, missing } = await codePdf([{ path: 'main.py', text: ARABIC }], FONTS, { size: 11 })
+  check(!missing.length, `every Arabic letter prints: ${JSON.stringify(missing)}`)
   const { code } = contents(await read(bytes))
-  check(sameCode(code['main.py'], SHARED) === true, `letters sharing a drawing copy as written: ${JSON.stringify(code['main.py'])}`)
-  const spans = (await actualTexts(bytes)).flat()
-  check(spans.join() === 'ب,ت', `only the letters the shared drawing does not stand for are in spans: ${JSON.stringify(spans)}`)
-  // With no right-to-left shaping, there are no such spans: the Hindi and the code print as before.
+  check(sameCode(code['main.py'], ARABIC) === true, `letters sharing a drawing copy as written: ${JSON.stringify(code['main.py'])}`)
+  const doc = await getDocument({ data: new Uint8Array(bytes), verbosity: 0 }).promise
+  const items = (await (await doc.getPage(1)).getTextContent()).items.map((i) => i.str)
+  const words = ['كتاب', 'جديد', 'بيت', 'نبت', 'ثبت', 'تين', 'يبن', 'مرحبا', 'بالعالم', 'ڢ', 'ڣڣ', 'بڥب']
+  check(words.every((word) => items.includes(word)), `pdf.js reads each Arabic word whole, in written order: ${JSON.stringify(items.filter((s) => s.trim()))}`)
+  check(!(await actualTexts(bytes)).flat().length, `with no span to split a word: ${JSON.stringify(await actualTexts(bytes))}`)
+}
+{
+  // Shaped left-to-right text, with nothing drawn right to left, prints as before.
   const HINDI = '# नमस्ते दुनिया\nx = 1  # क्षत्रिय\n'
   const hindi = await codePdf([{ path: 'main.py', text: HINDI }], FONTS, { size: 11 })
   check(sameCode(contents(await read(hindi.bytes)).code['main.py'], HINDI) === true, 'shaped left-to-right text copies as written')

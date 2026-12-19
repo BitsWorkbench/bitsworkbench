@@ -252,7 +252,46 @@ class Fonts {
     if (!embedder?.glyphCache || !embedder.font?.layout) throw new Error('pdf-lib has changed: its font embedder is not as code-pdf.js expects')
     // A glyph that stands for no character (an Arabic letter's dots, drawn apart) is drawn as a
     // shape, not text (drawShaped), so it has no entry.
-    embedder.glyphCache = { access: () => [...f.drawn.values()].filter((g) => g.codePoints.length).sort((a, b) => a.id - b.id) }
+    // A glyph drawn for other text than its entry (one of Arabic's dotless forms, for a second
+    // letter) is shown by a character id of its own past the font's glyphs, which the font's
+    // CID-to-glyph map sends to the same drawing, with its own entry and width (own()).
+    f.own = new Map()
+    embedder.glyphCache = { access: () => [...f.drawn.values()].filter((g) => g.codePoints.length).sort((a, b) => a.id - b.id).concat([...f.own.values()]) }
+    const cidFontDict = embedder.embedCIDFontDict
+    if (typeof cidFontDict !== 'function') throw new Error('pdf-lib has changed: its font embedder is not as code-pdf.js expects')
+    embedder.embedCIDFontDict = async function (context) {
+      const ref = await cidFontDict.call(this, context)
+      if (!f.own.size) return ref
+      const glyphs = this.font.numGlyphs
+      const map = new Uint8Array((glyphs + f.own.size) * 2)
+      const put = (cid, gid) => {
+        map[cid * 2] = gid >> 8
+        map[cid * 2 + 1] = gid & 0xff
+      }
+      for (let id = 0; id < glyphs; id++) put(id, id)
+      for (const own of f.own.values()) put(own.id, own.gid)
+      context.lookup(ref).set(PDFName.of('CIDToGIDMap'), context.register(context.flateStream(map)))
+      return ref
+    }
+  }
+
+  /**
+   * The character id glyph `id` is shown by when drawn for `text`, which is
+   * not its entry: one of its own, made the first time (see embed). Null for a
+   * font whose drawings a PDF cannot map that way (a CFF font) or that has no
+   * ids left: the caller says the text in a span instead.
+   */
+  own(f, id, text) {
+    const key = `${id} ${text}`
+    let own = f.own.get(key)
+    if (!own) {
+      const face = f.font.embedder.font
+      const cid = face.numGlyphs + f.own.size
+      if (face.cff || cid > 0xffff) return null
+      own = { id: cid, gid: id, advanceWidth: face.getGlyph(id).advanceWidth, codePoints: [...text].map((ch) => ch.codePointAt(0)) }
+      f.own.set(key, own)
+    }
+    return own.id
   }
 
   async first() {
@@ -358,8 +397,8 @@ class Fonts {
     if (run.f.shaped) {
       // A shaped glyph stands for the characters fontkit shaped it from: a letter's form for
       // that letter, a ligature for its letters, and a mark drawn apart (an Arabic letter's dots)
-      // for nothing. One drawing can stand for several letters (Arabic's dotless forms): each is
-      // drawn in a span that says which (drawShaped).
+      // for nothing. One drawing can stand for several letters (Arabic's dotless forms): the first
+      // is its entry, and each other is shown by a character id of its own (own, drawShaped).
       for (const glyph of this.shape(run).glyphs) {
         const codePoints = [...glyph.text].map((ch) => ch.codePointAt(0))
         const had = run.f.drawn.get(glyph.id)
@@ -411,6 +450,16 @@ class Fonts {
     // glyph, losing which it was: here the space glyph keeps the ignorable's characters.
     const engine = face._layoutEngine
     if (!face._glyphs || !engine?.hideDefaultIgnorables) throw new Error('fontkit has changed: its layout is not as code-pdf.js expects')
+    // A font may leave a mark no anchor on a base (Noto Sans Arabic does for the dots of ڢ ڣ ڥ):
+    // the mark does not attach there, and fontkit, reading the missing anchor, would throw.
+    const gpos = engine.engine?.GPOSProcessor
+    if (gpos && !gpos.skipsMissingAnchors) {
+      const applyAnchor = gpos.applyAnchor
+      gpos.applyAnchor = function (markRecord, baseAnchor, baseGlyphIndex) {
+        if (baseAnchor && markRecord.markAnchor) applyAnchor.call(this, markRecord, baseAnchor, baseGlyphIndex)
+      }
+      gpos.skipsMissingAnchors = true
+    }
     const getGlyph = face.getGlyph
     face.getGlyph = function (id, codePoints) {
       const kept = this._glyphs[id]
@@ -684,10 +733,12 @@ export async function codePdf(files, fonts, { size = 11, numbers = true, paper =
   }
   // A shaped run, glyph by glyph where its font places each (pdf-lib draws text by advance alone).
   // Left to right it is in one span saying its text (Devanagari's glyphs are not in the order of
-  // its letters). Right to left (`each`), a glyph is in a span of its own characters only where its
-  // text map entry says otherwise (one of Arabic's dotless forms stands for several letters): a
-  // reader such as pdf.js starts a new piece of text at every span, and orders each piece alone.
-  // A glyph that stands for no character (an Arabic letter's dots) is drawn as a shape.
+  // its letters). Right to left (`each`), each glyph copies by its text map entry, with no span: a
+  // reader such as pdf.js starts a new piece of text at every span and orders each piece alone,
+  // which would break a word apart. A glyph drawn for other text than its entry (one of Arabic's
+  // dotless forms, for a second letter) is shown by a character id of its own for that text, or in
+  // a span saying it where the font cannot have one. A glyph that stands for no character (an
+  // Arabic letter's dots) is drawn as a shape.
   const drawShaped = (page, run, x, y, at, each = false) => {
     chain.drawn(run)
     const { glyphs, advance } = chain.shape(run)
@@ -697,7 +748,10 @@ export async function codePdf(files, fonts, { size = 11, numbers = true, paper =
     const shows = []
     for (const g of glyphs) {
       if (!g.text) drawShape(page, face.getGlyph(g.id).path.scale(k, -k).toSVG(), x + g.x * at, y + g.y * at, BLACK)
-      else shows.push({ x: x + g.x * at, y: y + g.y * at, ids: [g.id], text: each && g.text !== entry(g.id) ? g.text : undefined })
+      else {
+        const own = each && g.text !== entry(g.id) ? chain.own(run.f, g.id, g.text) : undefined
+        shows.push({ x: x + g.x * at, y: y + g.y * at, ids: [own ?? g.id], text: own === null ? g.text : undefined })
+      }
     }
     show(page, run.font, at, shows, each ? undefined : run.text)
     return x + advance * at
@@ -759,7 +813,8 @@ export async function codePdf(files, fonts, { size = 11, numbers = true, paper =
     drawShape(page, svg, x, y, GREY)
   }
 
-  // Right to left, drawShaped gives a glyph a span where its text is not its text map entry, so
+  // Right to left, drawShaped shows a glyph by an id of its own where its text is not its text map
+  // entry, so
   // when any shaped run is drawn right to left, every shaped glyph's entry is settled first (the
   // shortest text it is drawn for), its runs noted in the order they are drawn. Only shaped runs
   // are noted: a font that shapes is never drawn as plain text.
