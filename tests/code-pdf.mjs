@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { PDFDocument, PDFArray, decodePDFRawStream } from 'pdf-lib'
-import { codePdf, paperFor, pdfName, expandTabs, sfnt } from '../src/files/code-pdf.js'
+import { codePdf, paperFor, pdfName, expandTabs, sfnt, skipMissingAnchors } from '../src/files/code-pdf.js'
 
 const problems = []
 const check = (ok, label) => {
@@ -318,6 +318,29 @@ for (const size of [10, 11, 12]) {
   const words = ['كتاب', 'جديد', 'بيت', 'نبت', 'ثبت', 'تين', 'يبن', 'مرحبا', 'بالعالم', 'ڢ', 'ڣڣ', 'بڥب']
   check(words.every((word) => items.includes(word)), `pdf.js reads each Arabic word whole, in written order: ${JSON.stringify(items.filter((s) => s.trim()))}`)
   check(!(await actualTexts(bytes)).flat().length, `with no span to split a word: ${JSON.stringify(await actualTexts(bytes))}`)
+}
+{
+  // A mark with no anchor on its base does not attach by that subtable, so the next one gets its
+  // try: fontkit's positioning, as here, stops at the first subtable that says it applied.
+  const placed = []
+  const gpos = {
+    applyAnchor(markRecord, baseAnchor) {
+      placed.push(baseAnchor.name)
+    },
+    applyLookup(lookupType, table) {
+      this.applyAnchor({ markAnchor: {} }, table.baseAnchor)
+      return true
+    },
+  }
+  skipMissingAnchors(gpos)
+  skipMissingAnchors(gpos)
+  const used = [{ baseAnchor: null }, { baseAnchor: { name: 'second' } }].find((table) => gpos.applyLookup(4, table))
+  check(used?.baseAnchor?.name === 'second' && placed.join() === 'second', `a subtable with no anchor for the mark is passed over for the next: ${JSON.stringify(placed)}`)
+  let other = null
+  const failing = { applyAnchor() {}, applyLookup() { throw new Error('broken table') } }
+  skipMissingAnchors(failing)
+  try { failing.applyLookup(4, {}) } catch (err) { other = err }
+  check(other?.message === 'broken table', 'any other error still reaches the caller')
 }
 {
   // Only the fonts a character is drawn in are fetched: a Chinese font's part that lists a few

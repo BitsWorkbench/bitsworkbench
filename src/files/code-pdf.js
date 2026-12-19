@@ -135,6 +135,35 @@ export async function sfnt(bytes) {
 }
 
 /**
+ * Makes fontkit's mark positioning (`gpos`, its GPOS processor) treat a mark
+ * with no anchor on its base as not attaching there, as OpenType means it: the
+ * subtable does not apply, so the lookup's next one gets its try. A font may
+ * leave one out (Noto Sans Arabic does for the dots of ڢ ڣ ڥ on some bases),
+ * and fontkit would read the missing anchor and throw.
+ */
+export function skipMissingAnchors(gpos) {
+  if (gpos.skipsMissingAnchors) return
+  if (typeof gpos.applyAnchor !== 'function' || typeof gpos.applyLookup !== 'function') throw new Error('fontkit has changed: its mark positioning is not as code-pdf.js expects')
+  const missing = Symbol('no anchor')
+  const applyAnchor = gpos.applyAnchor
+  const applyLookup = gpos.applyLookup
+  // fontkit attaches a mark as the last step of a subtable that applies, so nothing has moved yet.
+  gpos.applyAnchor = function (markRecord, baseAnchor, baseGlyphIndex) {
+    if (!baseAnchor || !markRecord?.markAnchor) throw missing
+    return applyAnchor.call(this, markRecord, baseAnchor, baseGlyphIndex)
+  }
+  gpos.applyLookup = function (lookupType, table) {
+    try {
+      return applyLookup.call(this, lookupType, table)
+    } catch (err) {
+      if (err === missing) return false
+      throw err
+    }
+  }
+  gpos.skipsMissingAnchors = true
+}
+
+/**
  * A chain of fonts, the first that has a character drawing it: each
  * { ranges, load } is loaded (load() gives its bytes) only when the text
  * uses a character in its ranges.
@@ -438,16 +467,8 @@ class Fonts {
     // glyph, losing which it was: here the space glyph keeps the ignorable's characters.
     const engine = face._layoutEngine
     if (!face._glyphs || !engine?.hideDefaultIgnorables) throw new Error('fontkit has changed: its layout is not as code-pdf.js expects')
-    // A font may leave a mark no anchor on a base (Noto Sans Arabic does for the dots of ڢ ڣ ڥ):
-    // the mark does not attach there, and fontkit, reading the missing anchor, would throw.
     const gpos = engine.engine?.GPOSProcessor
-    if (gpos && !gpos.skipsMissingAnchors) {
-      const applyAnchor = gpos.applyAnchor
-      gpos.applyAnchor = function (markRecord, baseAnchor, baseGlyphIndex) {
-        if (baseAnchor && markRecord.markAnchor) applyAnchor.call(this, markRecord, baseAnchor, baseGlyphIndex)
-      }
-      gpos.skipsMissingAnchors = true
-    }
+    if (gpos) skipMissingAnchors(gpos)
     const getGlyph = face.getGlyph
     face.getGlyph = function (id, codePoints) {
       const kept = this._glyphs[id]
