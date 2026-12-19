@@ -73,7 +73,14 @@ the drone writes at startup), which is GPLv3. Its source is public at
 one tag per release (`CodeAIR-1.1.1` is in the Dec 9, 2026 image). An image goes
 in the list only once the release it carries is tagged there; that repository's
 README shows how to build a release and compare it with an image, which matches
-apart from the commit id in its version stamp.
+apart from the commit id in its version stamp. While the list names a CodeAIR
+image, every build serves the GPL's version 3 text at `licenses/GPL-3.0.txt`, and its version 2
+text at `licenses/GPL-2.0.txt` for the flight library frozen into CircuitPython (both from
+`licenses/` in this repository), and links them from the licenses page. THIRD_PARTY_NOTICES.md
+says what else the image carries, and under which terms. The offline app keeps neither the list
+nor the images: the list is fetched afresh, so it always names what the site serves.
+
+The list names no image yet, so the updater offers nothing.
 
 ## Writing, and the loopback board
 
