@@ -3,8 +3,10 @@
  * kept whole among what the board says: one that comes while the board is
  * part way through a line waits for that line to end, so it never splits
  * it (the board's banner, read in two parts), and waits no longer than
- * `wait` ms, so a prompt left open still gets it. Its words wrap at spaces
- * to the terminal's width, not in the middle of a word.
+ * `wait` ms, so a prompt left open still gets it. A line said just before
+ * a run starts (`now`) does not wait: it ends the open line itself, so the
+ * program's first output comes after it. Its words wrap at spaces to the
+ * terminal's width, not in the middle of a word.
  */
 const NEWLINE = 10
 
@@ -32,10 +34,17 @@ export class AppLines {
     if (at + 1 < data.length) this._drawBoard(data.slice(at + 1))
   }
 
-  /** An app line, in the colour `sgr` starts (an SGR sequence such as \x1b[32m). */
-  line(text, sgr) {
+  /**
+   * An app line, in the colour `sgr` starts (an SGR sequence such as \x1b[32m).
+   * `now`: drawn at once, after any line still waiting, ending the board's open line.
+   */
+  line(text, sgr, { now = false } = {}) {
     const lines = wrapWords(text, this.cols()).map((l) => `${sgr}${l}\x1b[0m`).join('\r\n')
     const drawn = `\r\n${lines}\r\n`
+    if (now) {
+      this._flush()
+      return this.drawApp(drawn)
+    }
     if (!this.open && !this.held.length) return this.drawApp(drawn)
     this.held.push(drawn)
     this.timer ??= setTimeout(() => this._flush(), this.wait)

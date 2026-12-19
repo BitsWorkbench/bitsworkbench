@@ -100,6 +100,15 @@ test('an app line at the start of a line is drawn at once', () => {
     assert.equal(s.out, '>>> \r\n\x1b[32mone\x1b[0m\r\n\r\n\x1b[33mtwo\x1b[0m\r\n')
   })
 }
+test('a line said just before a run does not wait for an open line: it ends it, after any line waiting', () => {
+  const s = screen()
+  s.lines.board('>>> 1+1\r\n2\r\n>>> ')
+  s.lines.line('one', '\x1b[32m')
+  s.lines.line('Copied to the board: helper.py', '\x1b[32m', { now: true })
+  s.lines.board('first line\r\n')
+  assert.equal(s.out, '>>> 1+1\r\n2\r\n>>> \r\n\x1b[32mone\x1b[0m\r\n\r\n\x1b[32mCopied to the board: helper.py\x1b[0m\r\nfirst line\r\n')
+  assert.equal(s.lines.timer, null)
+})
 test('an app line wraps at spaces to the terminal\'s width, each row in its colour', () => {
   const s = screen({ cols: 20 })
   s.lines.line('CodeBot connected, firmware 6.1.0 (2021-10-20)', '\x1b[32m')

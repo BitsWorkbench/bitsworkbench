@@ -94,9 +94,12 @@ export class TerminalPanel {
     this._put(() => this.term.write(text))
   }
 
-  /** A friendly line from the app itself, in brand green, never inside a line the board is writing (app-lines.js). */
-  say(text) {
-    this.lines.line(text, '\x1b[32m')
+  /**
+   * A friendly line from the app itself, in brand green, never inside a line the board is writing
+   * (app-lines.js). `{ now: true }` for a line said just before a run, which must come before its output.
+   */
+  say(text, opts) {
+    this.lines.line(text, '\x1b[32m', opts)
   }
 
   warn(text) {

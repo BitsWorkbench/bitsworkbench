@@ -171,6 +171,19 @@ await sim.evaluate(() => window.openCodeBot._run())
 const heard = await sim.waitForFunction(() => /hi from safety/.test(window.__out), null, { timeout: 20000 }).then(() => true, () => false)
 check(heard, `import safety finds the folder's safety.py on the simulator's drive (${JSON.stringify((await sim.evaluate(() => window.__out)).slice(-200))})`)
 
+// Typed at the prompt, then run with safety.py changed: the app's line saying it was copied
+// comes before the program's output, though the prompt's line was still open. An app line
+// waits a long while here for an open line to end, so only drawing it at once puts it first.
+await sim.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 20000 })
+await sim.evaluate(() => { window.openCodeBot.terminal.lines.wait = 60000; window.__out = ''; window.openCodeBot.device.sendRaw('1+1\r') })
+await sim.waitForFunction(() => /\b2\b/.test(window.__out), null, { timeout: 10000 })
+await sim.evaluate((t) => window.openCodeBot.stores.browser.write('proj/safety.py', t), SAFETY.replace('hello from', 'hey from'))
+await sim.evaluate(() => { window.__out = ''; return window.openCodeBot._run() })
+await sim.waitForFunction(() => /hey from safety/.test(window.__out), null, { timeout: 20000 })
+const screen = await sim.evaluate(() => window.openCodeBot.terminal.text())
+const copiedAt = screen.lastIndexOf('safety.py')
+check(copiedAt >= 0 && copiedAt < screen.lastIndexOf('hey from safety'), `after typing at the prompt, the line that safety.py was copied comes before the program's output (${JSON.stringify(screen.slice(-300))})`)
+
 await browser.close()
 server?.kill()
 if (problems.length) {
