@@ -286,7 +286,8 @@ class Checker {
       } else check(value[key], where)
     }
     for (const key of Object.keys(value)) {
-      if (!(key in spec)) this.problem(at ? `${at}.${key}` : key, 'not a field of the format')
+      // Own keys only: `constructor` or `toString` is no field of the format.
+      if (!Object.hasOwn(spec, key)) this.problem(at ? `${at}.${key}` : key, 'not a field of the format')
     }
   }
 

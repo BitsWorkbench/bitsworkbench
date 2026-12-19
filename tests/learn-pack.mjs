@@ -162,6 +162,18 @@ const mistakes = [
   ['a journey step with an unknown effect', 'should start with one of ghost', (p) => (p.missions[0].flow.push(journey({ fx: ['sparkle'] })), p)],
   ['a journey question with no right answer', 'answers: none is correct', (p) => (p.missions[0].flow.push(journey({ say: undefined, do: undefined, ask: 'Which?', answers: [{ a: 'x' }, { a: 'y' }] })), p)],
 ]
+// A field named as something every object inherits is no field of the format either.
+for (const name of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) {
+  const text = JSON.stringify(good()).replace('"title":"Test pack"', `"title":"Test pack","${name}":1`).replace('"title":"A"', `"title":"A","${name}":1`)
+  let problems
+  try {
+    readPack(text)
+    problems = []
+  } catch (err) {
+    problems = err instanceof PackError ? err.problems : [`threw ${err.message}`]
+  }
+  check(`a field named ${name} is not a field of the format, on the pack or a mission`, problems.includes(`${name}: not a field of the format`) && problems.includes(`missions[0].${name}: not a field of the format`), JSON.stringify(problems))
+}
 // A journey (docs/mission-packs.md, "Journeys") reads, with its defaults.
 {
   const raw = good()
