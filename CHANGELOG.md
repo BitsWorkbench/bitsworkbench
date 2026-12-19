@@ -7,6 +7,14 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- **Save code as PDF**, in the ⋯ menu: the program and every file it imports,
+  in the order it imports them, as one PDF ready to hand in (such as the
+  program code an AP Computer Science Principles Create task asks for). The
+  code is exactly as written, comments and all, in a monospaced font at 10,
+  11 or 12 point with line numbers (they can be turned off). A long line
+  wraps with a mark rather than being cut off. The other files in the folder
+  can be added. The PDF is made in the browser, offline too, and holds
+  nothing but the code: no name, no class, no lesson.
 - The terminal's own lines, such as "CodeBot connected", no longer break into
   the middle of a line the board is writing (its start-up banner), and wrap
   at spaces rather than in the middle of a word.
