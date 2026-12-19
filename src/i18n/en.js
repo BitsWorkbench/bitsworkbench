@@ -506,6 +506,7 @@ export default {
   'licenses.code': 'The code: MIT',
   'licenses.notices': 'Code by others that the site carries, and their licenses',
   'licenses.gpl': 'GNU General Public License, version 2 (part of CodeAIR\'s flight code)',
+  'licenses.gpl3': 'GNU General Public License, version 3 (the flight controller\'s firmware in the CodeAIR update)',
   'licenses.packs': 'Mission packs: CC BY-NC 4.0, copyright Firia Labs',
   'licenses.art': 'The simulator\'s artwork, 3D models and rooms: Creative Commons Attribution-NonCommercial 4.0',
   'licenses.marks': 'Firia Labs, CodeBot, CodeX, CodeAIR and {app} are trademarks of Firia Labs, covered by neither license.',

@@ -7,6 +7,7 @@
  */
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { createHash } from 'node:crypto'
 
 const problems = []
 const check = (ok, label) => {
@@ -70,6 +71,19 @@ if (!existsSync('dist/index.html')) {
     const local = [...page.matchAll(/href="([^"]+)"/g)].map((m) => m[1]).filter((h) => !/^https?:/.test(h))
     const missing = local.map((h) => new URL(h, 'https://x/licenses/').pathname).filter((p) => p !== '/' && !files.includes(p))
     check(local.length >= 3 && missing.length === 0, `and every file it links is on the site${missing.length ? ': not ' + missing.join(', ') : ''}`)
+  }
+  // Each image the updater lists is on the site as listed, and a CodeAIR image brings the
+  // GPL's version 3 text for the flight controller's firmware inside it (THIRD_PARTY_NOTICES.md).
+  const listed = Object.entries(JSON.parse(readFileSync('dist/firmware/firmware.json', 'utf8')).boards ?? {})
+  for (const [board, e] of listed) {
+    const at = `dist/firmware/${e.file}`
+    const bytes = existsSync(at) ? readFileSync(at) : null
+    check(bytes && bytes.length === e.size && createHash('sha256').update(bytes).digest('hex') === e.sha256, `${board}'s image ${e.file} is on the site, its size and SHA-256 as listed`)
+  }
+  if (listed.some(([board]) => board === 'codeair')) {
+    const gpl = existsSync('dist/licenses/GPL-3.0.txt') ? readFileSync('dist/licenses/GPL-3.0.txt', 'utf8') : ''
+    check(/GNU GENERAL PUBLIC LICENSE\s+Version 3, 29 June 2007/.test(gpl), 'with a CodeAIR image listed, the GPL\'s version 3 text is at licenses/GPL-3.0.txt')
+    check(readFileSync('dist/licenses/index.html', 'utf8').includes('href="GPL-3.0.txt"'), 'and the licenses page links it')
   }
 }
 

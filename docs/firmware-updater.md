@@ -73,7 +73,12 @@ the drone writes at startup), which is GPLv3. Its source is public at
 one tag per release (`CodeAIR-1.1.1` is in the Dec 9, 2026 image). An image goes
 in the list only once the release it carries is tagged there; that repository's
 README shows how to build a release and compare it with an image, which matches
-apart from the commit id in its version stamp.
+apart from the commit id in its version stamp. While the list names a CodeAIR
+image, the build serves the GPL's version 3 text at `licenses/GPL-3.0.txt` (from
+`licenses/` in this repository) and links it from the licenses page.
+
+The list names one image now: CodeAIR's of Dec 9, 2026, the same build CodeSpace
+serves, with `CodeAIR-1.1.1` inside. CodeBot and CodeX have none listed yet.
 
 ## Writing, and the loopback board
 

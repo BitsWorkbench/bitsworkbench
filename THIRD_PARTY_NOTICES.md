@@ -289,11 +289,13 @@ POSSIBILITY OF SUCH DAMAGE.
   image carries the flight controller's firmware, which the drone writes to its STM32 chip
   as it starts.
 - **Copyright:** Bitcraze AB (crazyflie-firmware), with Firia Labs' changes for CodeAIR.
-- **Licence:** GNU General Public License, version 3. The MIT licence does not cover it. It
+- **Licence:** GNU General Public License, version 3; the site serves its text at
+  `licenses/GPL-3.0.txt`. The MIT licence does not cover it. It
   includes parts under their own licences, among them Zephyr's NVS library (Apache-2.0),
   FreeRTOS, CMSIS and ST's drivers, each named in the source repository.
 - **Source:** <https://github.com/firialabs/codeair-flight-firmware>, tagged per release
   (`CodeAIR-1.1.1`, `CodeAIR-1.1`), with how to build each and compare it with an image.
+  The image listed now, `public/firmware/codeair-2026-12-09.bin`, carries `CodeAIR-1.1.1`.
 
 ## Bundled into the built site from npm
 
