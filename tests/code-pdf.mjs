@@ -305,6 +305,20 @@ for (const size of [10, 11, 12]) {
   check(!/[\ufffd\u034f\u0100-\u024f]/u.test(shown) && shown.includes('ابحرم'), `Arabic letters' dots add no characters: ${JSON.stringify(shown.slice(0, 220))}`)
 }
 {
+  // Arabic letters that share one drawing (ب ت ن ي before another letter): each copies as itself,
+  // whichever was drawn first, and only the ones the drawing's own entry does not say are in a span.
+  const SHARED = '# بيت نبت\n# تين يبن\n'
+  const { bytes } = await codePdf([{ path: 'main.py', text: SHARED }], FONTS, { size: 11 })
+  const { code } = contents(await read(bytes))
+  check(sameCode(code['main.py'], SHARED) === true, `letters sharing a drawing copy as written: ${JSON.stringify(code['main.py'])}`)
+  const spans = (await actualTexts(bytes)).flat()
+  check(spans.join() === 'ب,ت', `only the letters the shared drawing does not stand for are in spans: ${JSON.stringify(spans)}`)
+  // With no right-to-left shaping, there are no such spans: the Hindi and the code print as before.
+  const HINDI = '# नमस्ते दुनिया\nx = 1  # क्षत्रिय\n'
+  const hindi = await codePdf([{ path: 'main.py', text: HINDI }], FONTS, { size: 11 })
+  check(sameCode(contents(await read(hindi.bytes)).code['main.py'], HINDI) === true, 'shaped left-to-right text copies as written')
+}
+{
   // Only the fonts a character is drawn in are fetched: a Chinese font's part that lists a few
   // Devanagari or Arabic letters is not, so offline, text that prints in full is not reported.
   const loaded = new Set()
@@ -332,6 +346,7 @@ for (const size of [10, 11, 12]) {
 }
 check(paperFor('en-US') === 'letter' && paperFor('es-MX') === 'letter' && paperFor('en-GB') === 'a4' && paperFor('es') === 'a4' && paperFor('xx') === 'a4', 'letter paper in the US and Mexico, A4 elsewhere')
 check(pdfName('my_program.py') === 'my_program-code.pdf', "the PDF is named for the program, never the student")
+check(pdfName('a\u200bb\tc:d?.py') === 'a_b_c_d_-code.pdf' && pdfName('\u200b.py') === '_-code.pdf', `a character a file's name cannot hold is _, as Chrome makes it: ${pdfName('a\u200bb\tc:d?.py')}`)
 check((await sfnt(new Uint8Array([0, 1, 0, 0, 9]))).length === 5, 'a font that is not WOFF is used as it is')
 
 console.log('In the app')
@@ -403,6 +418,28 @@ try {
   await page.click('#modal button[value="cancel"]')
   await page.waitForTimeout(500)
   check(!again, 'Cancel saves nothing')
+
+  // A program whose name has an invisible character in it: the toasts name it by code, so the
+  // student can tell which file they mean.
+  await page.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove()))
+  await page.evaluate(async () => {
+    const app = window.openCodeBot
+    await app.stores.browser.write('zw/a\u200bb.py', 'print(  "broken"\n')
+    await app._openRef({ store: 'browser', path: 'zw/a\u200bb.py' })
+    if (app.workspace.mode !== 'text') app._toText()
+  })
+  await page.waitForFunction(() => window.openCodeBot.openFile?.path === 'zw/a\u200bb.py')
+  await page.click('#btn-menu')
+  await page.click('#app-menu [data-action="pdf"]')
+  await page.waitForSelector('#modal[open] .pdf-files li')
+  const [zwDownload] = await Promise.all([page.waitForEvent('download'), page.click('#modal button[value="ok"]')])
+  check(zwDownload.suggestedFilename() === 'a_b-code.pdf', `it downloads with the invisible character as _: ${JSON.stringify(zwDownload.suggestedFilename())}`)
+  await page.waitForFunction(() => document.querySelectorAll('.toast').length >= 3)
+  const zwToasts = await page.$$eval('.toast', (ts) => ts.map((t) => t.innerText))
+  const saved = zwToasts.find((t) => /PDF saved/.test(t)) || ''
+  const error = zwToasts.find((t) => /line 1\b/.test(t) && /Fix it/.test(t)) || ''
+  check(saved.includes(`for ${zwDownload.suggestedFilename()}`), `the saved toast names the file as it downloaded: ${JSON.stringify(saved)}`)
+  check(error.includes('aU+200Bb.py') && !error.includes('\u200b'), `and so does the toast about the program's error: ${JSON.stringify(error)}`)
   await context.close()
 
   // A Japanese browser draws Chinese characters as Japanese writes them, and still prints the

@@ -41,8 +41,13 @@ export function paperFor(locale) {
   return ['US', 'CA', 'MX', 'PR', 'PH', 'CL', 'CO', 'VE', 'GT', 'CR', 'PA', 'DO', 'SV', 'NI'].includes(region) ? 'letter' : 'a4'
 }
 
-/** The name the PDF downloads as: the program's own name, never the student's. */
-export const pdfName = (programName) => `${programName.replace(/\.py$/i, '') || 'program'}-code.pdf`
+/**
+ * The name the PDF downloads as: the program's own name, never the student's.
+ * A character a browser will not put in a file's name (one with no look of its
+ * own, or one a folder cannot hold) is `_`, as Chrome makes it, so the name a
+ * message gives is the name the file has.
+ */
+export const pdfName = (programName) => `${programName.replace(/\.py$/i, '').replace(/[\p{Cc}\p{Default_Ignorable_Code_Point}\u2028\u2029\\/:*?"<>|]/gu, '_') || 'program'}-code.pdf`
 
 const MARGIN = 54 // three quarters of an inch
 const FOOTER = 10 // points, the footer's type
@@ -747,13 +752,21 @@ export async function codePdf(files, fonts, { size = 11, numbers = true, paper =
     drawShape(page, svg, x, y, GREY)
   }
 
-  // Every glyph's text map entry is settled before anything is drawn (the shortest text a glyph is
-  // drawn for), so drawShaped knows where a glyph's text is not its entry.
-  const nowhere = { pushOperators() {}, drawSvgPath() {}, node: { newFontDictionary: () => PDFName.of('F') } }
-  pages.forEach((steps, i) => {
-    for (const step of steps) if (step.text) drawText(nowhere, step.text, 0, 0, size)
-    drawText(nowhere, pageOf(i + 1, pages.length), 0, 0, FOOTER)
-  })
+  // Right to left, drawShaped gives a glyph a span where its text is not its text map entry, so
+  // when any shaped run is drawn right to left, every shaped glyph's entry is settled first (the
+  // shortest text it is drawn for), its runs noted in the order they are drawn. Only shaped runs
+  // are noted: a font that shapes is never drawn as plain text.
+  const shapedRuns = (text) =>
+    chain.visual(text).flatMap((part) => {
+      if (!part.pieces) return chain.runs(part.text).filter((run) => run.shaped)
+      return part.pieces.flatMap((piece) => {
+        const runs = chain.runs(piece.text).filter((run) => run.shaped).map((run) => ({ ...run, rtl: piece.rtl }))
+        return piece.rtl ? runs.reverse() : runs
+      })
+    })
+  const texts = pages.flatMap((steps, i) => [...steps.filter((step) => step.text).map((step) => step.text), pageOf(i + 1, pages.length)])
+  const shaped = texts.map(shapedRuns)
+  if (shaped.some((runs) => runs.some((run) => run.rtl))) for (const runs of shaped) for (const run of runs) chain.drawn(run)
   pages.forEach((steps, i) => {
     const page = pdf.addPage([width, height])
     for (const step of steps) {
