@@ -6,7 +6,9 @@
  * Each file is under a heading with its path; its code is exactly as written
  * (comments, blank lines, indentation and trailing spaces kept, a tab as four
  * spaces), in a monospaced font at 10, 11 or 12 point, as real text a reader
- * can select and copy. A line wider than the page wraps at the margin with a
+ * can select and copy. A character none of its fonts has (a script beyond
+ * Latin, Greek, Cyrillic and Vietnamese, or a control character) prints as an
+ * empty box, and the caller is told where. A line wider than the page wraps at the margin with a
  * mark in the gutter; it is never cut. Line numbers in the gutter are drawn
  * as shapes, not text, so copying the code copies only the code. The footer
  * says "page n of m", and nothing else is added: no name, no class, no lesson.
@@ -47,6 +49,18 @@ export function readRanges(text) {
     return [parseInt(from, 16), parseInt(to, 16)]
   })
 }
+
+/** What `Fonts` gives for a character no font has: it is drawn as an empty box, not as text. */
+const MISSING = { missing: true }
+
+/** A missing character's box, as wide as a character of the monospaced font, in ems. */
+const BOX = 0.6
+
+/**
+ * Characters pdf-lib cannot draw as they are (it breaks a line at them or
+ * drops them): other control characters, and line and paragraph separators.
+ */
+const UNDRAWABLE = (code) => (code < 0x20 && code !== 0x09) || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029
 
 /** Characters drawn as nothing on their own: variation selectors, joiners, zero-width spaces. */
 const INVISIBLE = (code) => (code >= 0xfe00 && code <= 0xfe0f) || (code >= 0x200b && code <= 0x200f) || (code >= 0x2060 && code <= 0x2064) || code === 0xfeff
@@ -107,19 +121,19 @@ class Fonts {
     for (const ch of text) codes.add(ch.codePointAt(0))
     for (const code of codes) {
       if (this.byCode.has(code) || INVISIBLE(code)) continue
-      let chosen = null
-      for (const f of this.chain) {
-        if (!f.ranges.some(([a, b]) => code >= a && code <= b)) continue
-        await this.load(f)
-        if (f.face.hasGlyphForCodePoint(code)) {
-          chosen = f
-          break
+      let chosen = MISSING
+      if (!UNDRAWABLE(code)) {
+        for (const f of this.chain) {
+          if (!f.ranges.some(([a, b]) => code >= a && code <= b)) continue
+          await this.load(f)
+          if (f.face.hasGlyphForCodePoint(code)) {
+            chosen = f
+            break
+          }
         }
       }
-      // A character no font has is drawn by the first, as its missing-glyph box.
-      chosen ||= await this.first()
       // Only a font something is drawn in goes into the PDF.
-      chosen.font ||= await this.pdf.embedFont(chosen.bytes, { subset: false })
+      if (chosen !== MISSING) await this.embed(chosen)
       this.byCode.set(code, chosen)
     }
   }
@@ -135,14 +149,30 @@ class Fonts {
     f.face = fontkit.create(f.bytes)
   }
 
+  /**
+   * A font into the PDF. Its text map (what a reader copying the text gets)
+   * is made from the glyphs drawn, each with the characters it was drawn for:
+   * pdf-lib's own map for a whole font takes each glyph's characters from the
+   * font's character map, which has none for a glyph that draws several (an
+   * emoji family, a flag), so those would copy as some other character.
+   */
+  async embed(f) {
+    if (f.font) return
+    f.font = await this.pdf.embedFont(f.bytes, { subset: false })
+    f.drawn = new Map()
+    const embedder = f.font.embedder
+    if (!embedder?.glyphCache || !embedder.font?.layout) throw new Error('pdf-lib has changed: its font embedder is not as code-pdf.js expects')
+    embedder.glyphCache = { access: () => [...f.drawn.values()].sort((a, b) => a.id - b.id) }
+  }
+
   async first() {
     const f = this.chain[0]
     await this.load(f)
-    f.font ||= await this.pdf.embedFont(f.bytes, { subset: false })
+    await this.embed(f)
     return f
   }
 
-  /** `text` as runs of one font each: [{ font, text }]. */
+  /** `text` as runs of one font each: [{ font, text }], with { missing: true, text } for what no font has. */
   runs(text) {
     const out = []
     for (const ch of text) {
@@ -152,14 +182,25 @@ class Fonts {
       if (out.length && out.at(-1).f === f) out.at(-1).text += ch
       else out.push({ f, text: ch })
     }
-    return out.map(({ f, text }) => ({ font: f.font, text }))
+    return out.map(({ f, text }) => (f === MISSING ? { missing: true, text } : { font: f.font, f, text }))
+  }
+
+  /** The characters of `text` no font has (or that cannot be drawn as text), each once. */
+  missing(text) {
+    return [...new Set([...text].filter((ch) => this.byCode.get(ch.codePointAt(0)) === MISSING))]
+  }
+
+  /** Notes the glyphs a run is drawn with, for its font's text map. */
+  drawn(run) {
+    const embedder = run.font.embedder
+    for (const glyph of embedder.font.layout(run.text, embedder.fontFeatures).glyphs) if (glyph.id) run.f.drawn.set(glyph.id, glyph)
   }
 
   /** The width of `text` at 1 point. */
   width(text) {
     let w = this.widths.get(text)
     if (w === undefined) {
-      w = this.runs(text).reduce((sum, r) => sum + r.font.widthOfTextAtSize(r.text, 1), 0)
+      w = this.runs(text).reduce((sum, r) => sum + (r.missing ? graphemes(r.text).length * BOX : r.font.widthOfTextAtSize(r.text, 1)), 0)
       this.widths.set(text, w)
     }
     return w
@@ -198,11 +239,14 @@ function wrap(line, room, size, fonts) {
 }
 
 /**
- * The PDF of `files` ([{ path, text }], in the order to print them) as bytes.
- * `fonts` is the font chain ([{ ranges, load }], the monospaced font first).
- * Options: `size` (10, 11 or 12), `numbers` (line numbers in the gutter),
- * `paper` ('letter' or 'a4'), `title` (the PDF's title), and the words it
- * prints that are not code: `pageOf(n, m)` and `empty` (an empty file's line).
+ * The PDF of `files` ([{ path, text }], in the order to print them):
+ * { bytes, missing }. `missing` lists the lines with a character no font has
+ * ([{ path, line, chars }]): each prints as an empty box, so the student can
+ * be told. `fonts` is the font chain ([{ ranges, load }], the monospaced font
+ * first). Options: `size` (10, 11 or 12), `numbers` (line numbers in the
+ * gutter), `paper` ('letter' or 'a4'), `title` (the PDF's title), and the
+ * words it prints that are not code: `pageOf(n, m)` and `empty` (an empty
+ * file's line).
  */
 export async function codePdf(files, fonts, { size = 11, numbers = true, paper = 'letter', title = '', pageOf = (n, m) => `page ${n} of ${m}`, empty = '(empty file)' } = {}) {
   if (!SIZES.includes(size)) throw new Error(`size ${size} is not one of ${SIZES.join(', ')}`)
@@ -231,6 +275,7 @@ export async function codePdf(files, fonts, { size = 11, numbers = true, paper =
 
   // Lay out first, into pages of drawing steps, so the footer knows the page count.
   const pages = []
+  const missing = []
   let steps
   let y
   const newPage = () => {
@@ -240,12 +285,15 @@ export async function codePdf(files, fonts, { size = 11, numbers = true, paper =
   }
   newPage()
   sources.forEach((s, i) => {
-    // A heading needs room for itself and a line under it, or it starts the next page.
-    if (i > 0) {
-      y -= lead
-      if (y - lead * 2.5 < bottom) newPage()
-    }
-    steps.push({ kind: 'heading', text: s.path, y })
+    if (i > 0) y -= lead
+    // A long path wraps like a long line of code.
+    const titled = wrap(s.path, width - 2 * MARGIN, heading, chain)
+    // A heading needs room for itself and two lines under it, or it starts the next page.
+    if (i > 0 && y - heading * 1.3 * (titled.length - 1) - lead * 2.5 < bottom) newPage()
+    titled.forEach((piece, k) => {
+      if (k) y -= heading * 1.3
+      steps.push({ kind: 'heading', text: piece, y })
+    })
     y -= heading * 0.5
     steps.push({ kind: 'rule', y })
     y -= lead * 1.2
@@ -255,6 +303,9 @@ export async function codePdf(files, fonts, { size = 11, numbers = true, paper =
       return
     }
     s.lines.forEach((line, n) => {
+      const lost = chain.missing(line)
+      // Named as they are, or by code when they have no look of their own (a form feed is U+000C).
+      if (lost.length) missing.push({ path: s.path, line: n + 1, chars: lost.map((ch) => (UNDRAWABLE(ch.codePointAt(0)) ? `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}` : ch)).join(' ') })
       wrap(line, room, size, chain).forEach((piece, k) => {
         if (y < bottom) newPage()
         steps.push({ kind: 'code', text: piece, y, number: k === 0 ? n + 1 : null, more: k > 0 })
@@ -265,6 +316,17 @@ export async function codePdf(files, fonts, { size = 11, numbers = true, paper =
 
   const drawText = (page, text, x, y, at) => {
     for (const run of chain.runs(text)) {
+      if (run.missing) {
+        // An empty box per character, as a shape: there is no glyph to draw, and no text to copy.
+        for (const g of graphemes(run.text)) {
+          const w = BOX * at
+          const svg = `M ${w * 0.15} 0 L ${w * 0.85} 0 L ${w * 0.85} ${-at * 0.72} L ${w * 0.15} ${-at * 0.72} Z`
+          page.drawSvgPath(svg, { x, y, borderColor: BLACK, borderWidth: 0.6 })
+          x += w
+        }
+        continue
+      }
+      chain.drawn(run)
       page.drawText(run.text, { x, y, size: at, font: run.font, color: BLACK })
       x += run.font.widthOfTextAtSize(run.text, at)
     }
@@ -307,5 +369,5 @@ export async function codePdf(files, fonts, { size = 11, numbers = true, paper =
     const footer = pageOf(i + 1, pages.length)
     drawText(page, footer, (width - chain.width(footer) * FOOTER) / 2, MARGIN, FOOTER)
   })
-  return pdf.save()
+  return { bytes: await pdf.save(), missing }
 }

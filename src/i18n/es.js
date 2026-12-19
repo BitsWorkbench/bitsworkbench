@@ -44,6 +44,11 @@ export default {
   'pdf.empty': '(archivo vacío)',
   'pdf.savedTitle': 'PDF guardado',
   'pdf.long': 'Tiene {lines} líneas: comprueba que cada archivo que incluye lo usa tu programa.',
+  'pdf.missingTitle': 'Algunos caracteres no se pueden mostrar',
+  'pdf.missingDetail': {
+    one: 'La línea {line} de {file} tiene caracteres que el PDF no puede escribir ({chars}): se imprimen como cuadros vacíos.',
+    other: 'La línea {line} de {file} tiene caracteres que el PDF no puede escribir ({chars}): se imprimen como cuadros vacíos. Hay {count} líneas con caracteres así.',
+  },
   'pdf.errorTitle': 'Tu programa tiene un error',
   'pdf.errorDetail': 'El PDF muestra {file} tal como está, con el error en la línea {line}. Corrígelo y vuelve a guardar el PDF.',
   'pdf.failedTitle': 'No se pudo crear el PDF',

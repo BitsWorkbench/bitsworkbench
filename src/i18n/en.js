@@ -49,6 +49,11 @@ export default {
   'pdf.empty': '(empty file)',
   'pdf.savedTitle': 'PDF saved',
   'pdf.long': 'It has {lines} lines: check that every file in it is one your program uses.',
+  'pdf.missingTitle': "Some characters can't be shown",
+  'pdf.missingDetail': {
+    one: '{file} line {line} has characters the PDF has no letters for ({chars}): they print as empty boxes.',
+    other: '{file} line {line} has characters the PDF has no letters for ({chars}): they print as empty boxes. {count} lines have such characters.',
+  },
   'pdf.errorTitle': 'Your program has an error',
   'pdf.errorDetail': 'The PDF shows {file} as it is, with the error on line {line}. Fix it, then save the PDF again.',
   'pdf.failedTitle': "Couldn't make the PDF",

@@ -96,12 +96,14 @@ function contents(pdf) {
     let next = null
     for (const row of rows) {
       if (row.x < 55) {
-        at = row.text
+        // A long path wraps over several heading lines.
+        at = next === 'heading' ? headings.pop() + row.text : row.text
         headings.push(at)
         code[at] = []
-        next = null
+        next = 'heading'
         continue
       }
+      if (next === 'heading') next = null
       const lead = row.size * 1.3
       if (next !== null) for (let k = Math.round((next - row.y) / lead); k > 0; k--) code[at].push('')
       code[at].push(row.text)
@@ -117,7 +119,7 @@ function sameCode(drawn, source) {
   let i = 0
   for (const line of want) {
     let got = drawn[i++] ?? null
-    while (got !== null && got.length < line.length && line.startsWith(got)) got += drawn[i++] ?? ''
+    while (got !== null && i < drawn.length && got.length < line.length && line.startsWith(got)) got += drawn[i++]
     if (got !== line) return `line "${line.slice(0, 40)}" came out as "${String(got).slice(0, 40)}"`
   }
   return i === drawn.length ? true : `${drawn.length - i} lines more than the code`
@@ -132,11 +134,12 @@ const TRICKY = [
   '    # five: a blank line above',
   `message = "${'x'.repeat(200)}"  # six: 200 characters and more`,
   'ΑΒΓ = "Ελληνικά"; Д = "кириллица"  # seven',
+  'team = "👨‍👩‍👧 🇺🇸 🏳️‍🌈 👍🏽"  # eight: a family, flags and a skin tone, each one emoji of several characters',
   '',
 ].join('\n')
 const HELPER = 'def add(a, b):\n    return a + b  # the sum\n'
 for (const size of [10, 11, 12]) {
-  const bytes = await codePdf([{ path: 'proj/main.py', text: TRICKY }, { path: 'proj/helper.py', text: HELPER }, { path: 'proj/empty.py', text: '' }], FONTS, { size, title: 'main.py' })
+  const { bytes } = await codePdf([{ path: 'proj/main.py', text: TRICKY }, { path: 'proj/helper.py', text: HELPER }, { path: 'proj/empty.py', text: '' }], FONTS, { size, title: 'main.py' })
   const pdf = await read(bytes)
   const { headings, code, footers } = contents(pdf)
   check(headings.join() === 'proj/main.py,proj/helper.py,proj/empty.py', `${size} pt: a heading for each file, in order`)
@@ -153,17 +156,34 @@ for (const size of [10, 11, 12]) {
   check(footers.every((f, n) => f === `page ${n + 1} of ${footers.length}`), `${size} pt: each page's footer is "page n of m" and nothing else`)
 }
 {
-  const pdf = await read(await codePdf([{ path: 'main.py', text: TRICKY }], FONTS, { size: 11, title: 'main.py' }))
+  const pdf = await read((await codePdf([{ path: 'main.py', text: TRICKY }], FONTS, { size: 11, title: 'main.py' })).bytes)
   check(pdf.info.Title === 'main.py' && !pdf.info.Author && !pdf.info.Subject && !pdf.info.Keywords, `the document names only the program: ${JSON.stringify({ Title: pdf.info.Title, Author: pdf.info.Author })}`)
-  const plain = await read(await codePdf([{ path: 'main.py', text: 'x = 1\ny = 2\n' }], FONTS, { numbers: false }))
+  const plain = await read((await codePdf([{ path: 'main.py', text: 'x = 1\ny = 2\n' }], FONTS, { numbers: false })).bytes)
   check(sameCode(contents(plain).code['main.py'], 'x = 1\ny = 2\n') === true, 'without line numbers, the same code')
 }
 {
   const long = Array.from({ length: 600 }, (_, i) => `value_${i} = ${i} * 2  # line ${i + 1} of a long program`).join('\n')
-  const bytes = await codePdf([{ path: 'main.py', text: long }], FONTS, { size: 11 })
+  const { bytes } = await codePdf([{ path: 'main.py', text: long }], FONTS, { size: 11 })
   check(bytes.length < 1024 * 1024, `a 600-line program's PDF is under 1 MB: ${Math.round(bytes.length / 1024)} KB`)
   const pdf = await read(bytes)
   check(sameCode(contents(pdf).code['main.py'], long) === true && pdf.pages.length > 10, `all 600 lines, over ${pdf.pages.length} pages`)
+}
+{
+  // Characters no font has: other scripts, and control characters pdf-lib cannot draw as text.
+  const OTHER = '# 你好世界 こんにちは\nx = "مرحبا שלום नमस्ते"\ny = 1\f\vz = 2\u2028\u0085\n# ok é\n'
+  const { bytes, missing } = await codePdf([{ path: 'main.py', text: OTHER }], FONTS, { size: 11 })
+  check(JSON.stringify(missing.map((m) => [m.path, m.line])) === '[["main.py",1],["main.py",2],["main.py",3]]', `the lines with characters it cannot show are named: ${JSON.stringify(missing)}`)
+  check(missing[0].chars === '你 好 世 界 こ ん に ち は' && missing[2].chars === 'U+000C U+000B U+2028 U+0085', `each such character once, a control character by its code: ${missing.map((m) => m.chars).join(' | ')}`)
+  const drawn = contents(await read(bytes)).code['main.py']
+  const strip = (text) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]|[^\u0000-\u024f\s]/gu, '')
+  check(sameCode(drawn, strip(OTHER)) === true, `the text read back holds the rest exactly and nothing in their place (no other character copied for them): ${JSON.stringify(drawn)}`)
+}
+{
+  // A long path wraps rather than running off the page.
+  const path = `${'a_long_folder_name/'.repeat(5)}main_program.py`
+  const doc = await getDocument({ data: (await codePdf([{ path, text: 'x = 1\n' }], FONTS, { size: 12 })).bytes, verbosity: 0 }).promise
+  const items = (await (await doc.getPage(1)).getTextContent()).items.filter((i) => i.transform[4] < 55 && i.str)
+  check(items.length > 1 && items.every((i) => i.transform[4] + i.width <= 612 - 54 + 0.5), `a ${path.length}-character heading wraps within the margins: ${items.map((i) => Math.round(i.transform[4] + i.width))}`)
 }
 {
   let error = null
@@ -203,7 +223,7 @@ try {
   await page.waitForFunction(() => !!window.openCodeBot)
   // main imports helper and then other; helper imports util, which imports main again (each file
   // once). codex.py is the board's own name: the board's codex is what runs, so it is only offered.
-  const MAIN = 'import helper\n# says hi 👋\nimport other, codex\nhelper.hi()\nprint(  "broken"\n'
+  const MAIN = 'import helper\n# says hi 👋 你好\nimport other, codex\nhelper.hi()\nprint(  "broken"\n'
   await page.evaluate(async (main) => {
     const app = window.openCodeBot
     const files = { 'proj/main.py': main, 'proj/helper.py': 'import util\ndef hi():\n    print(util.WHO)\n', 'proj/util.py': 'import main\nWHO = "me"\n', 'proj/other.py': 'from helper import hi\n', 'proj/codex.py': 'x = 1\n', 'other/far.py': 'import main\n', 'proj/spare.py': 'pass\n', 'proj/readings.csv': 't,v\n1,2\n' }
@@ -226,11 +246,12 @@ try {
   const pdf = await read(readFileSync(await download.path()))
   const { headings, code } = contents(pdf)
   check(headings.join() === 'proj/main.py,proj/helper.py,proj/util.py,proj/other.py,proj/spare.py', `the PDF holds those files, the ticked one last: ${headings}`)
-  check(sameCode(code['proj/main.py'], MAIN) === true, 'the program as written, emoji and all')
+  check(sameCode(code['proj/main.py'], MAIN.replace('你好', '')) === true, 'the program as written, emoji and all, but for the two characters no font has')
   check(pdf.pages.flat().every((i) => i.y < 60 || i.x < 55 || Math.abs(i.size - 12) < 0.01), 'at the 12 point chosen')
   await page.waitForSelector('.toast')
   const toasts = await page.$$eval('.toast', (ts) => ts.map((t) => t.innerText).join(' | '))
   check(/main-code\.pdf/.test(toasts) && /line 5/.test(toasts), `it says where the PDF went, and that main.py has an error on line 5: ${toasts}`)
+  check(/main\.py line 2 .*你 好/.test(toasts), 'and that line 2 has characters it prints as boxes, naming them')
   check(!elsewhere.length, `nothing was asked of anywhere else${elsewhere.length ? `: ${elsewhere.join(', ')}` : ''}`)
   // Cancelled, nothing is saved.
   await page.click('#btn-menu')

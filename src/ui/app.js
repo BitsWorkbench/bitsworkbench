@@ -2960,11 +2960,12 @@ export class App {
     const found = store ? await programFiles(store, path, code).catch(() => alone) : alone
     const choice = await pdfDialog(found)
     if (!choice) return
+    let made
     try {
       const extra = await Promise.all(choice.extra.map(async (e) => ({ path: e.path, text: await store.read(e.path) })))
       const files = [...found.files, ...extra]
       const [{ codePdf, paperFor, pdfName }, { pdfFonts }, { tree }] = await Promise.all([import('../files/code-pdf.js'), import('../files/pdf-fonts.js'), import('../convert/tree.js')])
-      const bytes = await codePdf(files, pdfFonts(), {
+      const { bytes, missing } = await codePdf(files, pdfFonts(), {
         size: choice.size,
         numbers: choice.numbers,
         paper: paperFor(navigator.language),
@@ -2972,16 +2973,22 @@ export class App {
         pageOf: (n, m) => t('pdf.pageOf', { n, m }),
         empty: t('pdf.empty'),
       })
-      const name = pdfName(baseName(path))
-      download(name, bytes, 'application/pdf')
-      const lines = files.reduce((sum, file) => sum + file.text.split('\n').length, 0)
-      toast({ kind: 'info', title: t('pdf.savedTitle'), detail: [t('saved.detail', { file: name }), lines > 2000 ? t('pdf.long', { lines }) : ''].join(' ').trim() })
+      const lines = files.reduce((sum, file) => sum + (file.text ? file.text.replace(/\n$/, '').split('\n').length : 0), 0)
       const broken = files.filter((file) => isPython(file.path)).map((file) => ({ file, error: tree(file.text).root.error })).find((x) => x.error)
-      if (broken) toast({ kind: 'warn', title: t('pdf.errorTitle'), detail: t('pdf.errorDetail', { file: baseName(broken.file.path), line: broken.error.line }) })
+      made = { name: pdfName(baseName(path)), bytes, missing, lines, broken }
     } catch (err) {
       console.warn('pdf', err)
       toast({ kind: 'error', title: t('pdf.failedTitle'), detail: t('pdf.failedDetail') })
+      return
     }
+    const { name } = made
+    download(name, made.bytes, 'application/pdf')
+    toast({ kind: 'info', title: t('pdf.savedTitle'), detail: [t('saved.detail', { file: name }), made.lines > 2000 ? t('pdf.long', { lines: made.lines }) : ''].join(' ').trim() })
+    if (made.missing.length) {
+      const first = made.missing[0]
+      toast({ kind: 'warn', title: t('pdf.missingTitle'), detail: t('pdf.missingDetail', { file: baseName(first.path), line: first.line, chars: first.chars, count: made.missing.length }) })
+    }
+    if (made.broken) toast({ kind: 'warn', title: t('pdf.errorTitle'), detail: t('pdf.errorDetail', { file: baseName(made.broken.file.path), line: made.broken.error.line }) })
   }
 
   /** One item per language in the ⋯ menu, each named in its own language. */
