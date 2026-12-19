@@ -429,11 +429,11 @@ console.log('A palette: libraries, drawers, only')
   }
   {
     // Whatever a field holds, the checker names the problem: it never throws past it.
-    const odd = [null, undefined, 7, true, [], ['1.6.A'], {}, 'constructor', '__proto__', '']
+    const odd = [null, undefined, 7, true, [], ['1.6.A'], {}, { toString: 1 }, { toString: 1, valueOf: 1 }, 'constructor', '__proto__', '']
     const thrown = []
     for (const field of ['framework', 'lo', 'ek', 'skills', 'fit']) {
       for (const value of odd) {
-        for (const ek of [undefined, ['null.1'], ['undefined.1'], ['7.1'], ['constructor.1']]) {
+        for (const ek of [undefined, ['null.1'], ['undefined.1'], ['7.1'], ['constructor.1'], ['x']]) {
           try {
             bad((t) => {
               if (ek) t.ek = ek

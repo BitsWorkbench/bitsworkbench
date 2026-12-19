@@ -692,11 +692,13 @@ class Checker {
     if (Number.isInteger(this.version) && this.version < SINCE.standards) this.problem(at, `needs format ${SINCE.standards} or later (the pack says ${this.version})`)
     const tagged = new Set()
     this.list(v, at, (tag, w) => {
-      // Own keys only: a framework named `constructor` is no framework.
-      const fw = isObject(tag) && Object.hasOwn(FRAMEWORKS, tag.framework) ? FRAMEWORKS[tag.framework] : null
-      if (fw && typeof tag.lo === 'string' && Object.hasOwn(fw.objectives, tag.lo)) {
-        if (tagged.has(`${tag.framework} ${tag.lo}`)) this.problem(`${w}.lo`, `${tag.lo} is tagged twice: one tag per learning objective`)
-        tagged.add(`${tag.framework} ${tag.lo}`)
+      // Text and own keys only: a framework named `constructor`, or an object that can't be
+      // made text ({ "toString": 1 }), is no framework, and is never put into a message.
+      const fw = isObject(tag) && typeof tag.framework === 'string' && Object.hasOwn(FRAMEWORKS, tag.framework) ? FRAMEWORKS[tag.framework] : null
+      const lo = isObject(tag) && typeof tag.lo === 'string' ? tag.lo : null
+      if (fw && lo !== null && Object.hasOwn(fw.objectives, lo)) {
+        if (tagged.has(`${tag.framework} ${lo}`)) this.problem(`${w}.lo`, `${lo} is tagged twice: one tag per learning objective`)
+        tagged.add(`${tag.framework} ${lo}`)
       }
       const codes = (list, where, known, what) => {
         const seen = new Set()
@@ -714,10 +716,10 @@ class Checker {
           else if (fw && !Object.hasOwn(fw.objectives, lo)) this.problem(where, `${lo} is not a learning objective of ${tag.framework}`)
         },
         ek: [(ek, where) => codes(ek, where, (code) => {
-          const n = typeof tag.lo === 'string' && code.startsWith(`${tag.lo}.`) ? code.slice(tag.lo.length + 1) : ''
-          return /^[1-9]\d*$/.test(n) && Object.hasOwn(fw.objectives, tag.lo) && Number(n) <= fw.objectives[tag.lo]
-        }, `essential knowledge of ${tag.lo}`), false],
-        skills: [(s, where) => codes(s, where, (code) => fw.skills.includes(code), `a skill of ${tag.framework}`), false],
+          const n = lo !== null && code.startsWith(`${lo}.`) ? code.slice(lo.length + 1) : ''
+          return /^[1-9]\d*$/.test(n) && Object.hasOwn(fw.objectives, lo) && Number(n) <= fw.objectives[lo]
+        }, `essential knowledge of ${lo ?? 'its learning objective'}`), false],
+        skills: [(s, where) => codes(s, where, (code) => fw.skills.includes(code), `a skill of ${fw ? tag.framework : 'its framework'}`), false],
         fit: (f, where) => this.oneOf(f, where, FITS),
       })
     })
