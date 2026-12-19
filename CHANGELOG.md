@@ -7,6 +7,9 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- The terminal's own lines, such as "CodeBot connected", no longer break into
+  the middle of a line the board is writing (its start-up banner), and wrap
+  at spaces rather than in the middle of a word.
 - The simulated CodeAIR has an SD card: `sdcard.mount()` works, and what a
   program saves in `/sd` (a flight log, a picture from the camera) stays on
   the card for the next program. The Files panel lists the card's files
