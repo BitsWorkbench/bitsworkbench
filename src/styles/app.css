@@ -1173,6 +1173,12 @@ kbd {
 .value-prompt-label input { padding: 10px 12px; border: 2px solid var(--line-strong); border-radius: var(--r-xs); font: 600 18px/1.2 var(--font-body); color: var(--ink); background: var(--surface); }
 .value-prompt-label input:focus { outline: 3px solid var(--green-soft); border-color: var(--green-deep); }
 .value-prompt .modal-actions { margin-top: 12px; }
+/* Save code as PDF: the files going in, the others to tick, then the type size and line numbers. */
+.pdf-files { padding-left: 24px; margin: 0 0 12px; font-family: var(--font-mono); overflow-wrap: anywhere; }
+.pdf-others { border: 1px solid var(--line); border-radius: var(--r-xs); padding: 8px 12px; margin: 0 0 12px; }
+.pdf-others label { display: block; font-family: var(--font-mono); overflow-wrap: anywhere; line-height: 1.8; }
+.pdf-options { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+.pdf-options select { font: inherit; padding: 2px 6px; }
 /* A dialog's lower left, across from its buttons (the welcome's language menu). */
 .modal-corner { margin-right: auto; align-self: center; }
 /* The welcome's language menu: a globe and the language in use, quiet; its list opens upward. */

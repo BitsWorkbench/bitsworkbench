@@ -1,0 +1,311 @@
+/**
+ * "Save code as PDF": a program's files as one PDF, made in the page at the
+ * size the student chose, so no print setting can shrink it. Loaded only when
+ * a student saves one.
+ *
+ * Each file is under a heading with its path; its code is exactly as written
+ * (comments, blank lines, indentation and trailing spaces kept, a tab as four
+ * spaces), in a monospaced font at 10, 11 or 12 point, as real text a reader
+ * can select and copy. A line wider than the page wraps at the margin with a
+ * mark in the gutter; it is never cut. Line numbers in the gutter are drawn
+ * as shapes, not text, so copying the code copies only the code. The footer
+ * says "page n of m", and nothing else is added: no name, no class, no lesson.
+ */
+import { PDFDocument, rgb } from 'pdf-lib'
+import fontkit from '@pdf-lib/fontkit'
+import { BRAND } from '../brand.js'
+
+/** The type sizes a student may pick, in points. College Board asks for at least 10. */
+export const SIZES = [10, 11, 12]
+
+const PAPER = { letter: [612, 792], a4: [595.28, 841.89] }
+
+/** Letter where it is the usual paper (the Americas' letter countries and the Philippines), else A4. */
+export function paperFor(locale) {
+  const region = (() => {
+    try {
+      return new Intl.Locale(locale).maximize().region
+    } catch {
+      return undefined
+    }
+  })()
+  return ['US', 'CA', 'MX', 'PR', 'PH', 'CL', 'CO', 'VE', 'GT', 'CR', 'PA', 'DO', 'SV', 'NI'].includes(region) ? 'letter' : 'a4'
+}
+
+/** The name the PDF downloads as: the program's own name, never the student's. */
+export const pdfName = (programName) => `${programName.replace(/\.py$/i, '') || 'program'}-code.pdf`
+
+const MARGIN = 54 // three quarters of an inch
+const FOOTER = 10 // points, the footer's type
+const BLACK = rgb(0, 0, 0)
+const GREY = rgb(0.4, 0.4, 0.4)
+
+/** A code point list, as `U+41-5A,U+20` ranges read into [[from, to], ...]. */
+export function readRanges(text) {
+  return text.split(',').map((part) => {
+    const [from, to = from] = part.trim().replace(/^U\+/i, '').split('-')
+    return [parseInt(from, 16), parseInt(to, 16)]
+  })
+}
+
+/** Characters drawn as nothing on their own: variation selectors, joiners, zero-width spaces. */
+const INVISIBLE = (code) => (code >= 0xfe00 && code <= 0xfe0f) || (code >= 0x200b && code <= 0x200f) || (code >= 0x2060 && code <= 0x2064) || code === 0xfeff
+
+/** A font's bytes as TrueType (or OpenType): a WOFF font unpacked, any other as it is. */
+export async function sfnt(bytes) {
+  bytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (view.getUint32(0) !== 0x774f4646) return bytes // 'wOFF'
+  const count = view.getUint16(12)
+  const tables = []
+  for (let i = 0; i < count; i++) {
+    const at = 44 + i * 20
+    const [tag, offset, packed, size, checksum] = [0, 4, 8, 12, 16].map((k) => view.getUint32(at + k))
+    let data = bytes.subarray(offset, offset + packed)
+    if (packed < size) data = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer())
+    tables.push({ tag, checksum, data })
+  }
+  const head = 12 + count * 16
+  const total = tables.reduce((sum, t) => sum + ((t.data.length + 3) & ~3), head)
+  const out = new Uint8Array(total)
+  const put = new DataView(out.buffer)
+  let shift = 0
+  while (2 ** (shift + 1) <= count) shift++
+  put.setUint32(0, view.getUint32(4)) // the font's own flavor
+  put.setUint16(4, count)
+  put.setUint16(6, 16 * 2 ** shift)
+  put.setUint16(8, shift)
+  put.setUint16(10, count * 16 - 16 * 2 ** shift)
+  let offset = head
+  tables.forEach((t, i) => {
+    put.setUint32(12 + i * 16, t.tag)
+    put.setUint32(16 + i * 16, t.checksum)
+    put.setUint32(20 + i * 16, offset)
+    put.setUint32(24 + i * 16, t.data.length)
+    out.set(t.data, offset)
+    offset += (t.data.length + 3) & ~3
+  })
+  return out
+}
+
+/**
+ * A chain of fonts, the first that has a character drawing it: each
+ * { ranges, load } is loaded (load() gives its bytes) only when the text
+ * uses a character in its ranges.
+ */
+class Fonts {
+  constructor(pdf, chain) {
+    this.pdf = pdf
+    this.chain = chain.map((f) => ({ ...f, ranges: typeof f.ranges === 'string' ? readRanges(f.ranges) : f.ranges }))
+    this.byCode = new Map()
+    this.widths = new Map()
+  }
+
+  /** Loads every font any of these characters needs, and picks each character's. */
+  async prepare(text) {
+    const codes = new Set()
+    for (const ch of text) codes.add(ch.codePointAt(0))
+    for (const code of codes) {
+      if (this.byCode.has(code) || INVISIBLE(code)) continue
+      let chosen = null
+      for (const f of this.chain) {
+        if (!f.ranges.some(([a, b]) => code >= a && code <= b)) continue
+        await this.load(f)
+        if (f.face.hasGlyphForCodePoint(code)) {
+          chosen = f
+          break
+        }
+      }
+      // A character no font has is drawn by the first, as its missing-glyph box.
+      chosen ||= await this.first()
+      // Only a font something is drawn in goes into the PDF.
+      chosen.font ||= await this.pdf.embedFont(chosen.bytes, { subset: false })
+      this.byCode.set(code, chosen)
+    }
+  }
+
+  /**
+   * A font's face, read to see what it has. A WOFF font is unpacked to the
+   * TrueType a PDF holds, and embedded whole: pdf-lib's subsetter writes some
+   * fonts' glyphs (Noto Emoji's) damaged, and a font of one subset is small.
+   */
+  async load(f) {
+    if (f.face) return
+    f.bytes = await sfnt(await f.load())
+    f.face = fontkit.create(f.bytes)
+  }
+
+  async first() {
+    const f = this.chain[0]
+    await this.load(f)
+    f.font ||= await this.pdf.embedFont(f.bytes, { subset: false })
+    return f
+  }
+
+  /** `text` as runs of one font each: [{ font, text }]. */
+  runs(text) {
+    const out = []
+    for (const ch of text) {
+      const code = ch.codePointAt(0)
+      // A variation selector or joiner goes with the character before it.
+      const f = INVISIBLE(code) ? (out.at(-1)?.f ?? this.chain[0]) : this.byCode.get(code)
+      if (out.length && out.at(-1).f === f) out.at(-1).text += ch
+      else out.push({ f, text: ch })
+    }
+    return out.map(({ f, text }) => ({ font: f.font, text }))
+  }
+
+  /** The width of `text` at 1 point. */
+  width(text) {
+    let w = this.widths.get(text)
+    if (w === undefined) {
+      w = this.runs(text).reduce((sum, r) => sum + r.font.widthOfTextAtSize(r.text, 1), 0)
+      this.widths.set(text, w)
+    }
+    return w
+  }
+}
+
+const graphemes = (() => {
+  const seg = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
+  return (text) => (seg ? [...seg.segment(text)].map((s) => s.segment) : [...text])
+})()
+
+/** A line's text as drawn: each tab as four spaces. */
+export const expandTabs = (line) => line.replace(/\t/g, '    ')
+
+/**
+ * Splits one line of code into the pieces that fit `room` points across at
+ * `size`, by whole characters (an emoji or an accented letter is never split).
+ */
+function wrap(line, room, size, fonts) {
+  if (fonts.width(line) * size <= room) return [line]
+  const pieces = []
+  let piece = ''
+  let used = 0
+  for (const g of graphemes(line)) {
+    const w = fonts.width(g) * size
+    if (piece && used + w > room) {
+      pieces.push(piece)
+      piece = ''
+      used = 0
+    }
+    piece += g
+    used += w
+  }
+  pieces.push(piece)
+  return pieces
+}
+
+/**
+ * The PDF of `files` ([{ path, text }], in the order to print them) as bytes.
+ * `fonts` is the font chain ([{ ranges, load }], the monospaced font first).
+ * Options: `size` (10, 11 or 12), `numbers` (line numbers in the gutter),
+ * `paper` ('letter' or 'a4'), `title` (the PDF's title), and the words it
+ * prints that are not code: `pageOf(n, m)` and `empty` (an empty file's line).
+ */
+export async function codePdf(files, fonts, { size = 11, numbers = true, paper = 'letter', title = '', pageOf = (n, m) => `page ${n} of ${m}`, empty = '(empty file)' } = {}) {
+  if (!SIZES.includes(size)) throw new Error(`size ${size} is not one of ${SIZES.join(', ')}`)
+  const pdf = await PDFDocument.create()
+  pdf.registerFontkit(fontkit)
+  pdf.setTitle(title)
+  pdf.setCreator(BRAND.name)
+  pdf.setProducer(BRAND.name)
+  const chain = new Fonts(pdf, fonts)
+
+  const sources = files.map((f) => ({ path: f.path, lines: f.text === '' ? null : f.text.replace(/\r\n?/g, '\n').split('\n').map(expandTabs) }))
+  // A file's last newline ends its last line; it does not start another.
+  for (const s of sources) if (s.lines && s.lines.length > 1 && s.lines.at(-1) === '') s.lines.pop()
+  const most = Math.max(1, ...sources.map((s) => (s.lines ? s.lines.length : 0)))
+  await chain.prepare([...sources.flatMap((s) => [s.path, ...(s.lines || [empty])]), pageOf(most, most), '0123456789'].join('\n'))
+  const digits = (await chain.first()).face
+
+  const [width, height] = PAPER[paper] || PAPER.letter
+  const lead = size * 1.3
+  const heading = size + 1
+  const gutter = numbers ? (Math.max(2, String(most).length) + 1.5) * 0.6 * size : 1.5 * 0.6 * size
+  const left = MARGIN + gutter
+  const room = width - MARGIN - left
+  const top = height - MARGIN - size
+  const bottom = MARGIN + FOOTER * 2
+
+  // Lay out first, into pages of drawing steps, so the footer knows the page count.
+  const pages = []
+  let steps
+  let y
+  const newPage = () => {
+    steps = []
+    pages.push(steps)
+    y = top
+  }
+  newPage()
+  sources.forEach((s, i) => {
+    // A heading needs room for itself and a line under it, or it starts the next page.
+    if (i > 0) {
+      y -= lead
+      if (y - lead * 2.5 < bottom) newPage()
+    }
+    steps.push({ kind: 'heading', text: s.path, y })
+    y -= heading * 0.5
+    steps.push({ kind: 'rule', y })
+    y -= lead * 1.2
+    if (!s.lines) {
+      steps.push({ kind: 'note', text: empty, y })
+      y -= lead
+      return
+    }
+    s.lines.forEach((line, n) => {
+      wrap(line, room, size, chain).forEach((piece, k) => {
+        if (y < bottom) newPage()
+        steps.push({ kind: 'code', text: piece, y, number: k === 0 ? n + 1 : null, more: k > 0 })
+        y -= lead
+      })
+    })
+  })
+
+  const drawText = (page, text, x, y, at) => {
+    for (const run of chain.runs(text)) {
+      page.drawText(run.text, { x, y, size: at, font: run.font, color: BLACK })
+      x += run.font.widthOfTextAtSize(run.text, at)
+    }
+  }
+  // Shapes, not text: the gutter is not part of the code a reader copies.
+  const drawShape = (page, svg, x, y, color) => page.drawSvgPath(svg, { x, y, color, borderWidth: 0 })
+  const glyphShape = (ch, at) => {
+    const glyph = digits.glyphForCodePoint(ch.codePointAt(0))
+    const k = at / digits.unitsPerEm
+    return { svg: glyph.path.scale(k, -k).toSVG(), advance: glyph.advanceWidth * k }
+  }
+  const drawNumber = (page, n, y) => {
+    let x = left - 0.9 * 0.6 * size
+    for (const ch of [...String(n)].reverse()) {
+      const { svg, advance } = glyphShape(ch, size * 0.85)
+      x -= advance
+      drawShape(page, svg, x, y, GREY)
+    }
+  }
+  // A hooked arrow: this line goes on from the one above.
+  const drawMore = (page, y) => {
+    const s = size * 0.6
+    const x = left - s * 1.4
+    const svg = `M ${0} ${-s * 0.9} L ${0} ${-s * 0.35} L ${s * 0.8} ${-s * 0.35} L ${s * 0.8} ${-s * 0.1} L ${s * 1.2} ${-s * 0.45} L ${s * 0.8} ${-s * 0.8} L ${s * 0.8} ${-s * 0.55} L ${s * 0.2} ${-s * 0.55} L ${s * 0.2} ${-s * 0.9} Z`
+    drawShape(page, svg, x, y, GREY)
+  }
+
+  pages.forEach((steps, i) => {
+    const page = pdf.addPage([width, height])
+    for (const step of steps) {
+      if (step.kind === 'heading') drawText(page, step.text, MARGIN, step.y, heading)
+      else if (step.kind === 'rule') page.drawLine({ start: { x: MARGIN, y: step.y }, end: { x: width - MARGIN, y: step.y }, thickness: 0.5, color: GREY })
+      else if (step.kind === 'note') drawText(page, step.text, left, step.y, size)
+      else {
+        if (step.text) drawText(page, step.text, left, step.y, size)
+        if (numbers && step.number) drawNumber(page, step.number, step.y)
+        if (step.more) drawMore(page, step.y)
+      }
+    }
+    const footer = pageOf(i + 1, pages.length)
+    drawText(page, footer, (width - chain.width(footer) * FOOTER) / 2, MARGIN, FOOTER)
+  })
+  return pdf.save()
+}

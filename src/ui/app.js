@@ -21,6 +21,8 @@ import { SnippetPalette } from '../editor/palette.js'
 import { pythonToBlocks, loadConverter, converterLoaded, converterLoads } from '../convert/load.js'
 import { createFileStores } from '../files/store.js'
 import { companionsOf, CopiedFiles, copyable, isPython } from '../files/companions.js'
+import { programFiles } from '../files/program-files.js'
+import { pdfDialog } from './pdf-dialog.js'
 import { setModules } from '../blocks/modules.js'
 import { copyName, earlierCopies, isLibrary, libraryName, boardNameProblem } from '../files/board-files.js'
 import { createMyBlocksStore } from '../my-blocks/store.js'
@@ -2926,6 +2928,9 @@ export class App {
 
   async _menuAction(action) {
     switch (action) {
+      case 'pdf':
+        this._savePdf()
+        break
       case 'help':
         this.help.open()
         break
@@ -2937,6 +2942,45 @@ export class App {
         break
       default:
         if (action.startsWith('lang:') && action.slice(5) !== language) setLanguage(action.slice(5))
+    }
+  }
+
+  /**
+   * Save code as PDF (the ⋯ menu): the open program and the files it imports
+   * (files/program-files.js), with any other file of its folder the student
+   * ticks, as one PDF (files/code-pdf.js, loaded now), made in this page and
+   * sent nowhere. A program with an error still prints, and says so.
+   */
+  async _savePdf() {
+    const f = this.openFile
+    const path = f?.path || FIRST_FILE
+    const code = this._currentPython()
+    const store = f && this.stores[f.store]
+    const alone = { files: [{ path, name: baseName(path), text: code }], others: [] }
+    const found = store ? await programFiles(store, path, code).catch(() => alone) : alone
+    const choice = await pdfDialog(found)
+    if (!choice) return
+    try {
+      const extra = await Promise.all(choice.extra.map(async (e) => ({ path: e.path, text: await store.read(e.path) })))
+      const files = [...found.files, ...extra]
+      const [{ codePdf, paperFor, pdfName }, { pdfFonts }, { tree }] = await Promise.all([import('../files/code-pdf.js'), import('../files/pdf-fonts.js'), import('../convert/tree.js')])
+      const bytes = await codePdf(files, pdfFonts(), {
+        size: choice.size,
+        numbers: choice.numbers,
+        paper: paperFor(navigator.language),
+        title: baseName(path),
+        pageOf: (n, m) => t('pdf.pageOf', { n, m }),
+        empty: t('pdf.empty'),
+      })
+      const name = pdfName(baseName(path))
+      download(name, bytes, 'application/pdf')
+      const lines = files.reduce((sum, file) => sum + file.text.split('\n').length, 0)
+      toast({ kind: 'info', title: t('pdf.savedTitle'), detail: [t('saved.detail', { file: name }), lines > 2000 ? t('pdf.long', { lines }) : ''].join(' ').trim() })
+      const broken = files.filter((file) => isPython(file.path)).map((file) => ({ file, error: tree(file.text).root.error })).find((x) => x.error)
+      if (broken) toast({ kind: 'warn', title: t('pdf.errorTitle'), detail: t('pdf.errorDetail', { file: baseName(broken.file.path), line: broken.error.line }) })
+    } catch (err) {
+      console.warn('pdf', err)
+      toast({ kind: 'error', title: t('pdf.failedTitle'), detail: t('pdf.failedDetail') })
     }
   }
 

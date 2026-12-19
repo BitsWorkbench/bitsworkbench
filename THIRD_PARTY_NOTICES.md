@@ -336,7 +336,10 @@ serves it in `firmware/` in every build, and with it the GPL texts at `licenses/
 | markdown-it, and its helpers `mdurl`, `uc.micro`, `linkify-it`, `punycode.js` | MIT |
 | `entities` (markdown-it's) | BSD-2-Clause |
 | esptool-js (Espressif's, the firmware updater's), loaded only when an update starts | Apache-2.0 |
-| pako (esptool-js's) | MIT and Zlib |
+| pako (esptool-js's, and pdf-lib's) | MIT and Zlib |
+| pdf-lib, and its `@pdf-lib/fontkit`, `@pdf-lib/standard-fonts`, `@pdf-lib/upng`, loaded only when a student saves code as PDF | MIT |
+| tslib (pdf-lib's) | 0BSD |
+| Noto Sans Mono and Noto Emoji fonts (`@fontsource`), loaded only when a student saves code as PDF, and embedded in the PDF | SIL Open Font License 1.1 |
 | atob-lite (esptool-js's) | MIT |
 
 Each package's licence text is in its folder under `node_modules/` after `npm ci`.
