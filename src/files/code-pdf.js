@@ -158,7 +158,9 @@ class Fonts {
         if (!chars.some((ch) => f.ranges.some(([a, b]) => ch.codePointAt(0) >= a && ch.codePointAt(0) <= b))) continue
         await this.load(f)
         if (!chars.every((ch) => f.face.hasGlyphForCodePoint(ch.codePointAt(0)))) continue
-        const glyphs = f.face.layout(g).glyphs.length
+        // A stray ignorable after the sequence lays out as a space glyph: it is not part of the join.
+        f.space ??= f.face.glyphForCodePoint(0x20)?.id ?? -1
+        const glyphs = f.face.layout(g).glyphs.filter((glyph) => glyph.id !== f.space).length
         if (glyphs < chars.length && (!best || glyphs < best.glyphs)) best = { f, glyphs }
       }
       if (best) await this.embed(best.f)

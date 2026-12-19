@@ -40,9 +40,11 @@ const FONTS = [
  * piece of text shown, each glyph by the Unicode its font maps it to) and its
  * document info. Read from what is drawn rather than with getTextContent(),
  * which (as most text extractors do) rebuilds spaces from where the glyphs
- * sit and so drops an indent or a second space that is there.
+ * sit and so drops an indent or a second space that is there. With `plain`,
+ * a span's ActualText is ignored: each glyph reads as its font maps it, in
+ * the order drawn.
  */
-async function read(bytes) {
+async function read(bytes, { plain = false } = {}) {
   const doc = await getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, verbosity: 0 }).promise
   const spans = await actualTexts(bytes)
   const pages = []
@@ -59,7 +61,7 @@ async function read(bytes) {
       const args = argsArray[k]
       if (fn === OPS.setFont) size = args[1]
       else if (fn === OPS.setTextMatrix) at = [args[0][4] ?? args[4], args[0][5] ?? args[5]]
-      else if (fn === OPS.beginMarkedContentProps && args[0] === 'Span') span = { text: spans[n - 1].shift() }
+      else if (fn === OPS.beginMarkedContentProps && args[0] === 'Span' && !plain) span = { text: spans[n - 1].shift() }
       else if (fn === OPS.endMarkedContent) span = null
       else if (fn === OPS.showText) {
         let str = args[0].map((g) => (typeof g === 'object' && g ? g.unicode : '')).join('')
@@ -234,11 +236,14 @@ for (const size of [10, 11, 12]) {
 }
 {
   // A stray joiner after a joined emoji or a tag-sequence flag is a box: never a space, and the emoji keeps its own.
-  const STRAY = 'a = "👨‍👩‍👦\u200d"\nb = "🏳️‍🌈\u200c"\nc = "🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}\u200d"\n'
+  const STRAY = 'a = "👨‍👩‍👦\u200d"\nb = "🏳️‍🌈\u200c"\nc = "🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}\u200d"\nd = "🧑‍💻\u200d"\ne = "1️⃣\u200c"\n'
   const { bytes, missing } = await codePdf([{ path: 'main.py', text: STRAY }], FONTS, { size: 11 })
   const { code } = contents(await read(bytes))
   check(sameCode(code['main.py'], STRAY.replace(/[\u200c\u200d](?=")/g, '')) === true, `the emoji copy as written, the stray joiner as nothing: ${JSON.stringify(code['main.py'])}`)
-  check(missing.map((m) => `${m.line}:${m.chars}`).join() === '1:U+200D,2:U+200C,3:U+200D', `only the stray joiner is named: ${missing.map((m) => `${m.line}:${m.chars}`)}`)
+  // Read by the glyphs alone (no span), each is one drawing: drawn apart, 🧑 and 💻 would read as two.
+  const glyphs = (await read(bytes, { plain: true })).pages.flat().map((i) => i.str).join('')
+  check(glyphs.includes('🧑‍💻') && glyphs.includes('1️⃣') && !glyphs.includes('🧑💻'), `each is drawn as one glyph: ${JSON.stringify(glyphs)}`)
+  check(missing.map((m) => `${m.line}:${m.chars}`).join() === '1:U+200D,2:U+200C,3:U+200D,4:U+200D,5:U+200C', `only the stray joiner is named: ${missing.map((m) => `${m.line}:${m.chars}`)}`)
 }
 {
   // A long path wraps rather than running off the page.
