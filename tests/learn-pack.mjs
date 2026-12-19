@@ -171,7 +171,7 @@ for (const name of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) {
   } catch (err) {
     problems = err instanceof PackError ? err.problems : [`threw ${err.message}`]
   }
-  check(`a field named ${name} is not a field of the format, on the pack or a mission`, has(problems, `${name}: not a field of the format`) && has(problems, `missions[0].${name}: not a field of the format`), JSON.stringify(problems))
+  check(`a field named ${name} is not a field of the format, on the pack or a mission`, problems.includes(`${name}: not a field of the format`) && problems.includes(`missions[0].${name}: not a field of the format`), JSON.stringify(problems))
 }
 // A journey (docs/mission-packs.md, "Journeys") reads, with its defaults.
 {
