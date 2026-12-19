@@ -412,6 +412,22 @@ console.log('A palette: libraries, drawers, only')
   check('a skill the framework does not have is named', has(bad((t) => (t.skills = ['6.A'])), 'missions[0].flow[0].standards[0].skills[0]: 6.A is not a skill of AP-CSP-2027'))
   check('a fit outside the three is named', has(bad((t) => (t.fit = 'strong')), 'missions[0].flow[0].standards[0].fit: should be one of direct, partial, lab'))
   check('an unknown framework is named', has(bad((t) => (t.framework = 'CSTA-2017')), 'missions[0].flow[0].standards[0].framework: should be one of AP-CSP-2027'))
+  for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    let problems
+    try {
+      problems = bad((t) => (t.framework = name))
+    } catch (e) {
+      problems = [`threw ${e.message}`]
+    }
+    check(`a framework named ${name} is no framework, and named as one would be`, has(problems, 'missions[0].flow[0].standards[0].framework: should be one of AP-CSP-2027'), JSON.stringify(problems))
+  }
+  {
+    const raw = tagged()
+    const tags = raw.missions[0].flow[0].standards
+    tags.push({ ...tags[0], fit: 'lab' })
+    check('a learning objective tagged twice in one place is named', has(problemsOf(raw), 'missions[0].flow[0].standards[2].lo: 1.6.A is tagged twice: one tag per learning objective'), JSON.stringify(problemsOf(raw)))
+  }
+  check('a code listed twice in a tag is named', has(bad((t) => (t.ek = ['1.6.A.1', '1.6.A.1'])), 'standards[0].ek[1]: 1.6.A.1 is listed twice'))
   check('a misspelt field in a tag is named', has(bad((t) => (t.skill = ['2.A'])), 'standards[0].skill: not a field of the format'))
   check('a tag without its learning objective is named', has(bad((t) => delete t.lo), 'standards[0].lo: missing'))
   check('standards need format 8: a pack that says 7 is told so', has(problemsOf(tagged(7)), 'missions[0].flow[0].standards: needs format 8 or later (the pack says 7)'))

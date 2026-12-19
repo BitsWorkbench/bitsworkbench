@@ -690,13 +690,23 @@ class Checker {
    */
   standards(v, at) {
     if (Number.isInteger(this.version) && this.version < SINCE.standards) this.problem(at, `needs format ${SINCE.standards} or later (the pack says ${this.version})`)
+    const tagged = new Set()
     this.list(v, at, (tag, w) => {
-      const fw = isObject(tag) ? FRAMEWORKS[tag.framework] : null
-      const codes = (list, where, known, what) =>
+      // Own keys only: a framework named `constructor` is no framework.
+      const fw = isObject(tag) && Object.hasOwn(FRAMEWORKS, tag.framework) ? FRAMEWORKS[tag.framework] : null
+      if (fw && typeof tag.lo === 'string') {
+        if (tagged.has(`${tag.framework} ${tag.lo}`)) this.problem(`${w}.lo`, `${tag.lo} is tagged twice: one tag per learning objective`)
+        tagged.add(`${tag.framework} ${tag.lo}`)
+      }
+      const codes = (list, where, known, what) => {
+        const seen = new Set()
         this.list(list, where, (code, cw) => {
           if (typeof code !== 'string') this.problem(cw, 'should be a code, as text')
           else if (fw && !known(code)) this.problem(cw, `${code} is not ${what}`)
+          else if (seen.has(code)) this.problem(cw, `${code} is listed twice`)
+          seen.add(code)
         })
+      }
       this.fields(tag, w, {
         framework: (f, where) => this.oneOf(f, where, Object.keys(FRAMEWORKS)),
         lo: (lo, where) => {
@@ -705,7 +715,7 @@ class Checker {
         },
         ek: [(ek, where) => codes(ek, where, (code) => {
           const n = code.startsWith(`${tag.lo}.`) ? code.slice(tag.lo.length + 1) : ''
-          return /^[1-9]\d*$/.test(n) && Number(n) <= (fw.objectives[tag.lo] ?? 0)
+          return /^[1-9]\d*$/.test(n) && Object.hasOwn(fw.objectives, tag.lo) && Number(n) <= fw.objectives[tag.lo]
         }, `essential knowledge of ${tag.lo}`), false],
         skills: [(s, where) => codes(s, where, (code) => fw.skills.includes(code), `a skill of ${tag.framework}`), false],
         fit: (f, where) => this.oneOf(f, where, FITS),
