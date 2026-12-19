@@ -2983,7 +2983,7 @@ export class App {
     }
     const { name } = made
     download(name, made.bytes, 'application/pdf')
-    toast({ kind: 'info', title: t('pdf.savedTitle'), detail: [t('saved.detail', { file: made.readable(name) }), made.lines > 2000 ? t('pdf.long', { lines: made.lines }) : ''].join(' ').trim() })
+    toast({ kind: 'info', title: t('pdf.savedTitle'), detail: [t('saved.detail', { file: name }), made.lines > 2000 ? t('pdf.long', { lines: made.lines }) : ''].join(' ').trim() })
     if (made.missing.length) {
       const first = made.missing[0]
       const detail = t(first.line == null ? 'pdf.missingNameDetail' : 'pdf.missingDetail', { file: made.readable(baseName(first.path)), path: made.readable(first.path), line: first.line, chars: first.chars, count: made.missing.length })
