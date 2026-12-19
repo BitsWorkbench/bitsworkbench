@@ -17,7 +17,11 @@ adds a line under **Unreleased**.
   nothing but the code: no name, no class, no lesson. Emoji, joined ones like
   👩‍💻 too, are drawn whole and copy out as written (in a reader that keeps
   what a PDF says its text is; one built on pdf.js, such as Firefox's, can
-  copy 👩‍💻 as 👨‍💻, as both are one drawing).
+  copy 👩‍💻 as 👨‍💻, as both are one drawing), and so are comments in
+  Chinese, Japanese, Korean, Hebrew, Arabic and Hindi: right-to-left text
+  reads right to left, and Arabic and Devanagari letters join as they should.
+  It is marked as browsers mark it; how it copies depends on the reader, as
+  with a PDF a browser prints.
 - The terminal's own lines, such as "CodeBot connected", no longer break into
   the middle of a line the board is writing (its start-up banner), and wrap
   at spaces rather than in the middle of a word.
