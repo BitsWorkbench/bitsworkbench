@@ -283,11 +283,39 @@ POSSIBILITY OF SUCH DAMAGE.
 
 ## In a CodeAIR firmware image, when the updater lists one
 
+`public/firmware/codeair-2026-12-09.bin`, listed in `public/firmware/firmware.json`, is a
+whole-flash image Firia Labs built for CodeAIR, the same one Firia Labs' CodeSpace serves.
+The MIT licence does not cover it: each part inside it is under its own terms, below. The site
+serves it in `firmware/` in every build, and with it the GPL texts at `licenses/`.
+
+### CircuitPython, as CodeAIR runs it
+
+- **Copyright:** Damien P. George and the MicroPython contributors, Adafruit Industries and the
+  CircuitPython contributors, with Firia Labs' changes and modules for CodeAIR.
+- **Licence:** MIT. Its upstream source is <https://github.com/adafruit/circuitpython>.
+
+### CodeAIR's flight library, frozen into CircuitPython
+
+- **Files:** the `cflib` modules the image carries (`commander`, `crtpstack`,
+  `high_level_commander`, `motion_commander`, `position_hl_commander`).
+- **Copyright:** Bitcraze AB (crazyflie-lib-python), with Firia Labs' port for CodeAIR.
+- **Licence:** GNU General Public License, version 2 or (at your option) any later version; the
+  site serves its text at `licenses/GPL-2.0.txt`. The MIT licence does not cover it.
+- **Source:** <https://github.com/firialabs/crazyflie-lib-python>.
+
+### Espressif's ESP-IDF and the libraries it builds in
+
+- **Copyright:** Espressif Systems and the authors of each component, among them Mbed TLS and
+  TensorFlow Lite Micro (as Espressif's `esp-tflite-micro`).
+- **Licence:** Apache-2.0, with each component's own notices in its source. The Wi-Fi and
+  coexistence libraries come from Espressif as binaries, under Apache-2.0.
+- **Source:** <https://github.com/espressif/esp-idf>, <https://github.com/espressif/esp32-wifi-lib>,
+  <https://github.com/espressif/esp-tflite-micro>.
+
 ### CodeAIR's flight firmware
 
-- **Files:** when the updater lists a CodeAIR image (`public/firmware/firmware.json`), that
-  image carries the flight controller's firmware, which the drone writes to its STM32 chip
-  as it starts.
+- **Files:** the flight controller's firmware, which the drone writes to its STM32 chip as it
+  starts.
 - **Copyright:** Bitcraze AB (crazyflie-firmware), with Firia Labs' changes for CodeAIR.
 - **Licence:** GNU General Public License, version 3; the site serves its text at
   `licenses/GPL-3.0.txt`. The MIT licence does not cover it. It
@@ -295,7 +323,7 @@ POSSIBILITY OF SUCH DAMAGE.
   FreeRTOS, CMSIS and ST's drivers, each named in the source repository.
 - **Source:** <https://github.com/firialabs/codeair-flight-firmware>, tagged per release
   (`CodeAIR-1.1.1`, `CodeAIR-1.1`), with how to build each and compare it with an image.
-  The image listed now, `public/firmware/codeair-2026-12-09.bin`, carries `CodeAIR-1.1.1`.
+  The image listed now carries `CodeAIR-1.1.1`.
 
 ## Bundled into the built site from npm
 
