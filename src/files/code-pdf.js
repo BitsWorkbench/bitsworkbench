@@ -136,7 +136,7 @@ export async function sfnt(bytes) {
 
 /**
  * Makes fontkit's mark positioning (`gpos`, its GPOS processor) treat a mark
- * with no anchor on its base as not attaching there, as OpenType means it: the
+ * with no anchor on its base as not attaching there, as HarfBuzz does: the
  * subtable does not apply, so the lookup's next one gets its try. A font may
  * leave one out (Noto Sans Arabic does for the dots of ڢ ڣ ڥ on some bases),
  * and fontkit would read the missing anchor and throw.
