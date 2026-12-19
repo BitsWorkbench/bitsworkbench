@@ -14,7 +14,8 @@ import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { PDFDocument, PDFArray, decodePDFRawStream } from 'pdf-lib'
-import { codePdf, paperFor, pdfName, expandTabs, sfnt } from '../src/files/code-pdf.js'
+import fontkit from '@pdf-lib/fontkit'
+import { codePdf, paperFor, pdfName, expandTabs, sfnt, skipMissingAnchors } from '../src/files/code-pdf.js'
 
 const problems = []
 const check = (ok, label) => {
@@ -318,6 +319,29 @@ for (const size of [10, 11, 12]) {
   const words = ['كتاب', 'جديد', 'بيت', 'نبت', 'ثبت', 'تين', 'يبن', 'مرحبا', 'بالعالم', 'ڢ', 'ڣڣ', 'بڥب']
   check(words.every((word) => items.includes(word)), `pdf.js reads each Arabic word whole, in written order: ${JSON.stringify(items.filter((s) => s.trim()))}`)
   check(!(await actualTexts(bytes)).flat().length, `with no span to split a word: ${JSON.stringify(await actualTexts(bytes))}`)
+}
+{
+  // A mark with no anchor on its base does not attach by that subtable, so the lookup's next one
+  // gets its try. Noto Sans Arabic leaves the dots of ڢ ڣ ڥ no anchor on some bases, with one
+  // subtable per lookup: given a second that has an anchor everywhere, those marks are placed by it.
+  const face = fontkit.create(await sfnt(readFileSync(new URL('files/noto-sans-arabic-arabic-400-normal.woff', pkg('noto-sans-arabic')))))
+  face.layout('ب')
+  skipMissingAnchors(face._layoutEngine.engine.GPOSProcessor)
+  const bySecond = () => face.layout('ڢ ڣڣ بڥب', [], undefined, undefined, 'rtl').positions.filter((p) => p.xOffset === 1111 && p.yOffset === 2222).length
+  const before = bySecond()
+  const everywhere = { xCoordinate: 1111, yCoordinate: 2222 }
+  for (const lookup of face.GPOS.lookupList.toArray()) {
+    if (lookup.lookupType !== 4) continue
+    const [first] = lookup.subTables
+    lookup.subTables.push({ ...first, markArray: first.markArray.map((m) => ({ ...m, markAnchor: { xCoordinate: 0, yCoordinate: 0 } })), baseArray: first.baseArray.map((row) => row.map(() => everywhere)) })
+  }
+  const after = bySecond()
+  check(before === 0 && after > 0, `a mark with no anchor in a lookup's first subtable is placed by its next: ${JSON.stringify({ before, after })}`)
+  let other = null
+  const failing = { applyAnchor() {}, applyLookup() { throw new Error('broken table') } }
+  skipMissingAnchors(failing)
+  try { failing.applyLookup(4, {}) } catch (err) { other = err }
+  check(other?.message === 'broken table', 'any other error still reaches the caller')
 }
 {
   // Shaped left-to-right text, with nothing drawn right to left, prints as before.
