@@ -427,6 +427,27 @@ console.log('A palette: libraries, drawers, only')
     tags.push({ ...tags[0], fit: 'lab' })
     check('a learning objective tagged twice in one place is named', has(problemsOf(raw), 'missions[0].flow[0].standards[2].lo: 1.6.A is tagged twice: one tag per learning objective'), JSON.stringify(problemsOf(raw)))
   }
+  {
+    // Whatever a field holds, the checker names the problem: it never throws past it.
+    const odd = [null, undefined, 7, true, [], ['1.6.A'], {}, 'constructor', '__proto__', '']
+    const thrown = []
+    for (const field of ['framework', 'lo', 'ek', 'skills', 'fit']) {
+      for (const value of odd) {
+        for (const ek of [undefined, ['null.1'], ['undefined.1'], ['7.1'], ['constructor.1']]) {
+          try {
+            bad((t) => {
+              if (ek) t.ek = ek
+              if (value === undefined) delete t[field]
+              else t[field] = value
+            })
+          } catch (e) {
+            thrown.push(`${field}=${JSON.stringify(value)} ek=${JSON.stringify(ek)}: ${e.message}`)
+          }
+        }
+      }
+    }
+    check('an odd value in any field of a tag is named as a problem, never thrown past the checker', thrown.length === 0, thrown.slice(0, 3).join('; '))
+  }
   check('a code listed twice in a tag is named', has(bad((t) => (t.ek = ['1.6.A.1', '1.6.A.1'])), 'standards[0].ek[1]: 1.6.A.1 is listed twice'))
   check('a misspelt field in a tag is named', has(bad((t) => (t.skill = ['2.A'])), 'standards[0].skill: not a field of the format'))
   check('a tag without its learning objective is named', has(bad((t) => delete t.lo), 'standards[0].lo: missing'))

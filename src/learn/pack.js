@@ -694,7 +694,7 @@ class Checker {
     this.list(v, at, (tag, w) => {
       // Own keys only: a framework named `constructor` is no framework.
       const fw = isObject(tag) && Object.hasOwn(FRAMEWORKS, tag.framework) ? FRAMEWORKS[tag.framework] : null
-      if (fw && typeof tag.lo === 'string') {
+      if (fw && typeof tag.lo === 'string' && Object.hasOwn(fw.objectives, tag.lo)) {
         if (tagged.has(`${tag.framework} ${tag.lo}`)) this.problem(`${w}.lo`, `${tag.lo} is tagged twice: one tag per learning objective`)
         tagged.add(`${tag.framework} ${tag.lo}`)
       }
@@ -714,7 +714,7 @@ class Checker {
           else if (fw && !Object.hasOwn(fw.objectives, lo)) this.problem(where, `${lo} is not a learning objective of ${tag.framework}`)
         },
         ek: [(ek, where) => codes(ek, where, (code) => {
-          const n = code.startsWith(`${tag.lo}.`) ? code.slice(tag.lo.length + 1) : ''
+          const n = typeof tag.lo === 'string' && code.startsWith(`${tag.lo}.`) ? code.slice(tag.lo.length + 1) : ''
           return /^[1-9]\d*$/.test(n) && Object.hasOwn(fw.objectives, tag.lo) && Number(n) <= fw.objectives[tag.lo]
         }, `essential knowledge of ${tag.lo}`), false],
         skills: [(s, where) => codes(s, where, (code) => fw.skills.includes(code), `a skill of ${tag.framework}`), false],

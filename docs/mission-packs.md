@@ -403,7 +403,8 @@ learning objective once with the strongest fit any of them has (`missionStandard
 
 Each code must be one the framework has, and each essential knowledge code one of its own
 learning objective's: the pack checker names any that is not, so a framework that changes its
-codes gives a list to fix rather than a hunt. The frameworks' codes ship with BitsWorkbench in
+codes gives a list to fix rather than a hunt. It also names a learning objective tagged twice in
+one list (one tag per learning objective) and a code listed twice in one tag. The frameworks' codes ship with BitsWorkbench in
 `src/learn/standards.js`, codes and short names only, never the framework's own statements.
 
 ## Markdown
