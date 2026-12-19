@@ -284,7 +284,8 @@ class Checker {
       } else check(value[key], where)
     }
     for (const key of Object.keys(value)) {
-      if (!(key in spec)) this.problem(at ? `${at}.${key}` : key, 'not a field of the format')
+      // Own keys only: `constructor` or `toString` is no field of the format.
+      if (!Object.hasOwn(spec, key)) this.problem(at ? `${at}.${key}` : key, 'not a field of the format')
     }
   }
 
@@ -679,7 +680,7 @@ class Checker {
   check(v, at) {
     if (this.paid) return judgedThere(v) && v.server >= 0 ? null : this.problem(at, 'in a paid mission, a check is { "server": n }')
     if (!isObject(v)) return this.problem(at, 'should be a check')
-    const kinds = Object.keys(CHECKS).filter((k) => k in v)
+    const kinds = Object.keys(CHECKS).filter((k) => Object.hasOwn(v, k))
     if (kinds.length !== 1) return this.problem(at, `should be one check of ${Object.keys(CHECKS).join(', ')}`)
     this.fields(v, at, CHECKS[kinds[0]](this))
     if (v.min !== undefined && v.max !== undefined && v.max < v.min) this.problem(at, 'max is less than min')
