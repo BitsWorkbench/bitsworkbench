@@ -339,7 +339,8 @@ serves it in `firmware/` in every build, and with it the GPL texts at `licenses/
 | pako (esptool-js's, and pdf-lib's) | MIT and Zlib |
 | pdf-lib, and its `@pdf-lib/fontkit`, `@pdf-lib/standard-fonts`, `@pdf-lib/upng`, loaded only when a student saves code as PDF | MIT |
 | tslib (pdf-lib's) | 0BSD |
-| Noto Sans Mono and Noto Emoji fonts (`@fontsource`), loaded only when a student saves code as PDF, and embedded in the PDF | SIL Open Font License 1.1 |
+| regenerator-runtime (for `@pdf-lib/fontkit`'s shaping), and bidi-js, loaded only when a student saves code as PDF | MIT |
+| Noto Sans Mono, Noto Sans Hebrew, Arabic, Devanagari, SC, JP and KR, and Noto Emoji fonts (`@fontsource`), loaded only when a student saves code as PDF, and embedded in the PDF | SIL Open Font License 1.1 |
 | atob-lite (esptool-js's) | MIT |
 
 Each package's licence text is in its folder under `node_modules/` after `npm ci`.

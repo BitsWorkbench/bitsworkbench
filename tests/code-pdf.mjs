@@ -1,7 +1,7 @@
 /**
  * Save code as PDF. With no browser: the PDF's text, read back, is the code
- * exactly (comments, blank lines, indentation, trailing spaces, accents and
- * emoji), a long line wrapped and never cut, every glyph at 10 point or more,
+ * exactly (comments, blank lines, indentation, trailing spaces, accents,
+ * emoji and other scripts, right-to-left ones read right to left), a long line wrapped and never cut, every glyph at 10 point or more,
  * line numbers kept out of the text, and nothing added but headings and
  * "page n of m". In the app: the ⋯ menu's dialog lists the program's files in
  * the order Python first imports them, each once, and offers the folder's
@@ -29,10 +29,17 @@ const FONTS = [
     ranges: JSON.parse(readFileSync(new URL('unicode.json', pkg('noto-sans-mono'))))[part],
     load: async () => readFileSync(new URL(`files/noto-sans-mono-${part}-400-normal.woff`, pkg('noto-sans-mono'))),
   })),
-  ...Object.entries(JSON.parse(readFileSync(new URL('unicode.json', pkg('noto-emoji'))))).map(([key, ranges]) => ({
-    ranges,
-    load: async () => readFileSync(new URL(`files/noto-emoji-${key.slice(1, -1)}-400-normal.woff`, pkg('noto-emoji'))),
+  ...['hebrew', 'arabic', 'devanagari'].map((script) => ({
+    ranges: JSON.parse(readFileSync(new URL('unicode.json', pkg(`noto-sans-${script}`))))[script],
+    load: async () => readFileSync(new URL(`files/noto-sans-${script}-${script}-400-normal.woff`, pkg(`noto-sans-${script}`))),
+    shaped: true,
   })),
+  ...['noto-emoji', 'noto-sans-sc', 'noto-sans-kr'].flatMap((family) =>
+    Object.entries(JSON.parse(readFileSync(new URL('unicode.json', pkg(family))))).filter(([key]) => key.startsWith('[')).map(([key, ranges]) => ({
+      ranges,
+      load: async () => readFileSync(new URL(`files/${family}-${key.slice(1, -1)}-400-normal.woff`, pkg(family))),
+    })),
+  ),
 ]
 
 /**
@@ -40,9 +47,11 @@ const FONTS = [
  * piece of text shown, each glyph by the Unicode its font maps it to) and its
  * document info. Read from what is drawn rather than with getTextContent(),
  * which (as most text extractors do) rebuilds spaces from where the glyphs
- * sit and so drops an indent or a second space that is there.
+ * sit and so drops an indent or a second space that is there. With `plain`,
+ * a span's ActualText is ignored: each glyph reads as its font maps it, in
+ * the order drawn.
  */
-async function read(bytes) {
+async function read(bytes, { plain = false } = {}) {
   const doc = await getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, verbosity: 0 }).promise
   const spans = await actualTexts(bytes)
   const pages = []
@@ -59,7 +68,7 @@ async function read(bytes) {
       const args = argsArray[k]
       if (fn === OPS.setFont) size = args[1]
       else if (fn === OPS.setTextMatrix) at = [args[0][4] ?? args[4], args[0][5] ?? args[5]]
-      else if (fn === OPS.beginMarkedContentProps && args[0] === 'Span') span = { text: spans[n - 1].shift() }
+      else if (fn === OPS.beginMarkedContentProps && args[0] === 'Span' && !plain) span = { text: spans[n - 1].shift() }
       else if (fn === OPS.endMarkedContent) span = null
       else if (fn === OPS.showText) {
         let str = args[0].map((g) => (typeof g === 'object' && g ? g.unicode : '')).join('')
@@ -193,12 +202,12 @@ for (const size of [10, 11, 12]) {
 }
 {
   // Characters no font has: other scripts, and control characters pdf-lib cannot draw as text.
-  const OTHER = '# 你好世界 こんにちは\nx = "مرحبا שלום नमस्ते"\ny = 1\f\vz = 2\u2028\u0085\n# ok é\n'
+  const OTHER = '# ሰላም გამარჯობა\nx = "ሰላም"\ny = 1\f\vz = 2\u2028\u0085\n# ok é\n'
   const { bytes, missing } = await codePdf([{ path: 'main.py', text: OTHER }], FONTS, { size: 11 })
   check(JSON.stringify(missing.map((m) => [m.path, m.line])) === '[["main.py",1],["main.py",2],["main.py",3]]', `the lines with characters it cannot show are named: ${JSON.stringify(missing)}`)
-  check(missing[0].chars === '你 好 世 界 こ ん に ち は' && missing[2].chars === 'U+000C U+000B U+2028 U+0085', `each such character once, a control character by its code: ${missing.map((m) => m.chars).join(' | ')}`)
+  check(missing[0].chars === 'ሰ ላ ም გ ა მ რ ჯ ო ბ' && missing[2].chars === 'U+000C U+000B U+2028 U+0085', `each such character once, a control character by its code: ${missing.map((m) => m.chars).join(' | ')}`)
   const drawn = contents(await read(bytes)).code['main.py']
-  const strip = (text) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]|[^\u0000-\u024f\s]/gu, '')
+  const strip = (text) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u1200-\u137f\u10a0-\u10ff]/gu, '')
   check(sameCode(drawn, strip(OTHER)) === true, `the text read back holds the rest exactly and nothing in their place (no other character copied for them): ${JSON.stringify(drawn)}`)
 }
 {
@@ -211,8 +220,8 @@ for (const size of [10, 11, 12]) {
 }
 {
   // A file's name is checked too, and characters with no look of their own are boxes, named by code.
-  const { bytes, missing } = await codePdf([{ path: 'main.py', text: 'import 程序\na = "x\u200by\u202e"  # soft\u00adhyphen\n' }, { path: '程序.py', text: 'x = 1\n' }], FONTS, { size: 11 })
-  check(JSON.stringify(missing) === JSON.stringify([{ path: 'main.py', line: 1, chars: '程 序' }, { path: 'main.py', line: 2, chars: 'U+200B U+202E U+00AD' }, { path: '程序.py', line: null, chars: '程 序' }]), `a name with them is reported, and invisible characters by code: ${JSON.stringify(missing)}`)
+  const { bytes, missing } = await codePdf([{ path: 'main.py', text: 'import ሰላም\na = "x\u200by\u00ad"  # soft\u00adhyphen\n' }, { path: 'ሰላም.py', text: 'x = 1\n' }], FONTS, { size: 11 })
+  check(JSON.stringify(missing) === JSON.stringify([{ path: 'main.py', line: 1, chars: 'ሰ ላ ም' }, { path: 'main.py', line: 2, chars: 'U+200B U+00AD' }, { path: 'ሰላም.py', line: null, chars: 'ሰ ላ ም' }]), `a name with them is reported, and invisible characters by code: ${JSON.stringify(missing)}`)
   const { code } = contents(await read(bytes))
   check(code['main.py'][1] === 'a = "xy"  # softhyphen', `nothing is copied in their place: ${JSON.stringify(code['main.py'][1])}`)
 }
@@ -239,6 +248,32 @@ for (const size of [10, 11, 12]) {
   const { code } = contents(await read(bytes))
   check(sameCode(code['main.py'], STRAY.replace(/[\u200c\u200d](?=")/g, '')) === true, `the emoji copy as written, the stray joiner as nothing: ${JSON.stringify(code['main.py'])}`)
   check(missing.map((m) => `${m.line}:${m.chars}`).join() === '1:U+200D,2:U+200C,3:U+200D', `only the stray joiner is named: ${missing.map((m) => `${m.line}:${m.chars}`)}`)
+}
+{
+  // Other scripts print, shaped and in their order, and copy as written: Chinese, Japanese and Korean,
+  // Hebrew with its points, Arabic joined (a non-joiner keeping two letters apart), Devanagari's
+  // conjuncts and vowel signs, and a right-to-left comment with a number and brackets in it.
+  const SCRIPTS = [
+    '# 你好，世界 こんにちは カタカナ 안녕하세요',
+    'name = "שָׁלוֹם"  # (עולם) [2] ok',
+    'x = 1  # مرحبا بالعالم 123 (Arabic)',
+    'print("سلام")  # فارسی\u200cزبان',
+    '# नमस्ते दुनिया, क्षत्रिय किताब',
+    '',
+  ].join('\n')
+  const { bytes, missing, offline } = await codePdf([{ path: 'main.py', text: SCRIPTS }], FONTS, { size: 11 })
+  check(!missing.length && !offline, `every character has a font: ${JSON.stringify(missing)}`)
+  const { code } = contents(await read(bytes))
+  check(sameCode(code['main.py'], SCRIPTS) === true, `each line copies as written: ${JSON.stringify(code['main.py'])}`)
+  // Drawn, a right-to-left word reads from the right: its glyphs are shown last letter first.
+  const shown = (await read(bytes, { plain: true })).pages.flat().map((i) => i.str).join('')
+  check(shown.includes('םלוע') && !shown.includes('עולם'), `Hebrew is drawn right to left: ${JSON.stringify(shown.slice(0, 120))}`)
+}
+{
+  // A font that cannot be fetched (offline, never used before) leaves its characters as boxes, and says so.
+  const unfetched = FONTS.map((f, i) => (i > 9 ? { ...f, load: async () => Promise.reject(new Error('offline')) } : f))
+  const { missing, offline } = await codePdf([{ path: 'main.py', text: '# 你好\nx = 1\n' }], unfetched, { size: 11 })
+  check(offline === true && missing.map((m) => `${m.line}:${m.chars}`).join() === '1:你 好', `the PDF is still made, the characters named and the fetch reported: ${JSON.stringify({ missing, offline })}`)
 }
 {
   // A long path wraps rather than running off the page.
@@ -285,7 +320,7 @@ try {
   await page.waitForFunction(() => !!window.openCodeBot)
   // main imports helper and then other; helper imports util, which imports main again (each file
   // once). codex.py is the board's own name: the board's codex is what runs, so it is only offered.
-  const MAIN = 'import helper\n# says hi 👋 你好\nimport other, codex\nhelper.hi()\nprint(  "broken"\n'
+  const MAIN = 'import helper\n# says hi 👋 你好 ሰላም\nimport other, codex\nhelper.hi()\nprint(  "broken"\n'
   await page.evaluate(async (main) => {
     const app = window.openCodeBot
     const files = { 'proj/main.py': main, 'proj/helper.py': 'import util\ndef hi():\n    print(util.WHO)\n', 'proj/util.py': 'import main\nWHO = "me"\n', 'proj/other.py': 'from helper import hi\n', 'proj/codex.py': 'x = 1\n', 'other/far.py': 'import main\n', 'proj/spare.py': 'pass\n', 'proj/readings.csv': 't,v\n1,2\n' }
@@ -308,12 +343,12 @@ try {
   const pdf = await read(readFileSync(await download.path()))
   const { headings, code } = contents(pdf)
   check(headings.join() === 'proj/main.py,proj/helper.py,proj/util.py,proj/other.py,proj/spare.py', `the PDF holds those files, the ticked one last: ${headings}`)
-  check(sameCode(code['proj/main.py'], MAIN.replace('你好', '')) === true, 'the program as written, emoji and all, but for the two characters no font has')
+  check(sameCode(code['proj/main.py'], MAIN.replace('ሰላም', '')) === true, `the program as written, emoji and Chinese and all, but for the three characters no font has: ${JSON.stringify(code['proj/main.py'])}`)
   check(pdf.pages.flat().every((i) => i.y < 60 || i.x < 55 || Math.abs(i.size - 12) < 0.01), 'at the 12 point chosen')
   await page.waitForSelector('.toast')
   const toasts = await page.$$eval('.toast', (ts) => ts.map((t) => t.innerText).join(' | '))
   check(/main-code\.pdf/.test(toasts) && /line 5/.test(toasts), `it says where the PDF went, and that main.py has an error on line 5: ${toasts}`)
-  check(/main\.py line 2 .*你 好/.test(toasts), 'and that line 2 has characters it prints as boxes, naming them')
+  check(/main\.py line 2 .*ሰ ላ ም/.test(toasts) && !/你/.test(toasts), `and that line 2 has characters it prints as boxes, naming them: ${toasts}`)
   check(!elsewhere.length, `nothing was asked of anywhere else${elsewhere.length ? `: ${elsewhere.join(', ')}` : ''}`)
   // Cancelled, nothing is saved.
   await page.click('#btn-menu')

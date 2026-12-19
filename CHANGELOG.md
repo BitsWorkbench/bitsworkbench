@@ -15,7 +15,9 @@ adds a line under **Unreleased**.
   wraps with a mark rather than being cut off. The other files in the folder
   can be added. The PDF is made in the browser, offline too, and holds
   nothing but the code: no name, no class, no lesson. Emoji, joined ones like
-  👩‍💻 too, are drawn whole and copy out as written.
+  👩‍💻 too, are drawn whole and copy out as written, and so are comments in
+  Chinese, Japanese, Korean, Hebrew, Arabic and Hindi: right-to-left text
+  reads right to left, and Arabic and Devanagari letters join as they should.
 - The terminal's own lines, such as "CodeBot connected", no longer break into
   the middle of a line the board is writing (its start-up banner), and wrap
   at spaces rather than in the middle of a word.
