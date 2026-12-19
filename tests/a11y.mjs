@@ -401,7 +401,7 @@ await page.evaluate(() =>
 )
 const shown = () =>
   page.evaluate(() => ['btn-run', 'btn-stop', 'btn-pause', 'btn-step'].filter((id) => !document.getElementById(id).hidden).join(' '))
-check((await shown()) === 'btn-run', `at rest only Run shows (${await shown()})`)
+check((await shown()) === 'btn-run btn-step', `at rest in the simulator Run and Step show (${await shown()})`)
 await page.focus('#btn-run')
 await page.keyboard.press('Enter')
 await page.waitForFunction(() => window.openCodeBot.device.state === 'running')
@@ -419,7 +419,7 @@ check((await shown()) === 'btn-stop btn-pause btn-step', `resumed: Step stays un
 await page.focus('#btn-stop')
 await page.keyboard.press('Enter')
 await page.waitForFunction(() => window.openCodeBot.device.state === 'ready')
-check((await shown()) === 'btn-run', `stopped: Run alone again (${await shown()})`)
+check((await shown()) === 'btn-run btn-step', `stopped: Run and Step again (${await shown()})`)
 check(await page.evaluate(() => document.activeElement.id === 'btn-run'), 'Stop hands the keyboard back to Run')
 
 // The terminal panel under the simulator: closed to its header at first,

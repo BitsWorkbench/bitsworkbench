@@ -14,9 +14,10 @@ const ROOMY = 300 // px: a view this tall has room for the goals in full
 const SHORT = 160 // px: a view shorter than this has no room for the HUD
 
 export class GoalsHud {
-  /** `host()`: the simulator's stage, while it is on the page (null when not). */
-  constructor(host) {
+  /** `host()`: the simulator's stage, while it is on the page (null when not); `toggled(open)` when the student folds or opens it. */
+  constructor(host, { toggled = () => {} } = {}) {
     this.host = host
+    this.toggled = toggled
     this.el = document.createElement('section')
     this.el.className = 'goals-hud'
     this.el.setAttribute('aria-label', t('hud.label'))
@@ -30,6 +31,7 @@ export class GoalsHud {
         // kept for this visit only
       }
       this._draw()
+      this.toggled(this.choice)
     })
     try {
       const kept = localStorage.getItem(OPEN)

@@ -231,6 +231,17 @@ POSSIBILITY OF SUCH DAMAGE.
 - **Licence:** Apache License 2.0, copyright Google LLC
   (<https://www.apache.org/licenses/LICENSE-2.0>).
 
+### TensorFlow Lite's and gemmlowp's 8-bit arithmetic
+
+- **Files:** `src/sim/tflite.js` (its fixed-point steps and kernels: the rounding
+  multiply, the quantized convolution, depthwise convolution, add and pad, and the
+  softmax with its exponential and reciprocal, written in JavaScript from TensorFlow
+  Lite's reference kernels and gemmlowp's fixed-point functions, with their constants).
+- **Origin:** TensorFlow (<https://github.com/tensorflow/tensorflow>, `tensorflow/lite/kernels/internal/`)
+  and gemmlowp (<https://github.com/google/gemmlowp>, `fixedpoint/fixedpoint.h`).
+- **Licence:** Apache License 2.0, copyright The TensorFlow Authors and Google Inc.
+  (<https://www.apache.org/licenses/LICENSE-2.0>).
+
 ### The showroom's sky: "Chinese Garden"
 
 - **Files:** `sim/assets/showroom/sky.jpg`, and the copy the build serves at
@@ -270,6 +281,49 @@ POSSIBILITY OF SUCH DAMAGE.
   Bitcraze's originals are at <https://github.com/bitcraze/crazyflie-lib-python>.
 <!-- /flight -->
 
+## In a CodeAIR firmware image, when the updater lists one
+
+A CodeAIR image the updater lists in `public/firmware/firmware.json` is a whole-flash image
+Firia Labs built for CodeAIR, the same one Firia Labs' CodeSpace serves. The MIT licence does
+not cover it: each part inside it is under its own terms, below. While one is listed, the site
+serves it in `firmware/` in every build, and with it the GPL texts at `licenses/`.
+
+### CircuitPython, as CodeAIR runs it
+
+- **Copyright:** Damien P. George and the MicroPython contributors, Adafruit Industries and the
+  CircuitPython contributors, with Firia Labs' changes and modules for CodeAIR.
+- **Licence:** MIT. Its upstream source is <https://github.com/adafruit/circuitpython>.
+
+### CodeAIR's flight library, frozen into CircuitPython
+
+- **Files:** the `cflib` modules the image carries (`commander`, `crtpstack`,
+  `high_level_commander`, `motion_commander`, `position_hl_commander`).
+- **Copyright:** Bitcraze AB (crazyflie-lib-python), with Firia Labs' port for CodeAIR.
+- **Licence:** GNU General Public License, version 2 or (at your option) any later version; the
+  site serves its text at `licenses/GPL-2.0.txt`. The MIT licence does not cover it.
+- **Source:** <https://github.com/firialabs/crazyflie-lib-python>.
+
+### Espressif's ESP-IDF and the libraries it builds in
+
+- **Copyright:** Espressif Systems and the authors of each component, among them Mbed TLS and
+  TensorFlow Lite Micro (as Espressif's `esp-tflite-micro`).
+- **Licence:** Apache-2.0, with each component's own notices in its source. The Wi-Fi and
+  coexistence libraries come from Espressif as binaries, under Apache-2.0.
+- **Source:** <https://github.com/espressif/esp-idf>, <https://github.com/espressif/esp32-wifi-lib>,
+  <https://github.com/espressif/esp-tflite-micro>.
+
+### CodeAIR's flight firmware
+
+- **Files:** the flight controller's firmware, which the drone writes to its STM32 chip as it
+  starts.
+- **Copyright:** Bitcraze AB (crazyflie-firmware), with Firia Labs' changes for CodeAIR.
+- **Licence:** GNU General Public License, version 3; the site serves its text at
+  `licenses/GPL-3.0.txt`. The MIT licence does not cover it. It
+  includes parts under their own licences, among them Zephyr's NVS library (Apache-2.0),
+  FreeRTOS, CMSIS and ST's drivers, each named in the source repository.
+- **Source:** <https://github.com/firialabs/codeair-flight-firmware>, tagged per release
+  (`CodeAIR-1.1.1`, `CodeAIR-1.1`), with how to build each and compare it with an image.
+
 ## Bundled into the built site from npm
 
 | Package | Licence |
@@ -281,5 +335,11 @@ POSSIBILITY OF SUCH DAMAGE.
 | Fredoka and Nunito fonts (`@fontsource-variable`) | SIL Open Font License 1.1 |
 | markdown-it, and its helpers `mdurl`, `uc.micro`, `linkify-it`, `punycode.js` | MIT |
 | `entities` (markdown-it's) | BSD-2-Clause |
+| esptool-js (Espressif's, the firmware updater's), loaded only when an update starts | Apache-2.0 |
+| pako (esptool-js's, and pdf-lib's) | MIT and Zlib |
+| pdf-lib, and its `@pdf-lib/fontkit`, `@pdf-lib/standard-fonts`, `@pdf-lib/upng`, loaded only when a student saves code as PDF | MIT |
+| tslib (pdf-lib's) | 0BSD |
+| Noto Sans Mono and Noto Emoji fonts (`@fontsource`), loaded only when a student saves code as PDF, and embedded in the PDF | SIL Open Font License 1.1 |
+| atob-lite (esptool-js's) | MIT |
 
 Each package's licence text is in its folder under `node_modules/` after `npm ci`.

@@ -18,16 +18,16 @@
   {
     "id": "LCX",
     "file": "LCX.json",
-    "title": "Python with CodeX",
-    "brief": "Learn Python fundamentals through fun projects with the CodeX.",
+    "title": "Coding with CodeX",
+    "brief": "Learn to code through fun projects with CodeX, in blocks or Python.",
     "board": "codex",
     "avatar": "avatars/LCX.png"
   },
   {
     "id": "FLY",
     "file": "FLY.json",
-    "title": "Fly with Python",
-    "brief": "Learn Python fundamentals as you explore the world of autonomous drones with CodeAIR",
+    "title": "Fly with Code",
+    "brief": "Learn to code a real drone, CodeAIR, in blocks or Python: lights, sound, sensors and flight.",
     "board": "codeair",
     "avatar": "avatars/FLY.jpg"
   }

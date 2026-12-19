@@ -22,6 +22,15 @@ const wait = (secs) => b('ocb_wait', {}, { SECS: secs })
 const say = (text) => b('ocb_print', {}, { TEXT: text })
 const prox = (side) => b('codebot_prox', { SIDE: side })
 const lineSees = (num) => b('codebot_line_sees', { NUM: num })
+// A program that drives waits for button 0 first, its front lights on meanwhile: the
+// program on CodeBot runs again whenever it is switched on or plugged in, on a
+// desk too, with no terminal to read.
+const botGo = () => [
+  b('codebot_ls_leds_all', { ON: '0b11111' }),
+  say(t('example.text.pressToGo')),
+  until(b('codebot_button_was', { NUM: '0' }), [wait(0.05)]),
+  b('codebot_ls_leds_all', { ON: '0b00000' }),
+]
 
 const codebot = [
   {
@@ -43,7 +52,7 @@ const codebot = [
     id: 'square',
     blocks: () =>
       program({
-        start: [repeat(4, [driveFor('forward', 50, 1), driveFor('right', 40, 0.45)]), b('codebot_stop')],
+        start: [...botGo(), repeat(4, [driveFor('forward', 50, 1), driveFor('right', 40, 0.45)]), b('codebot_stop')],
       }),
   },
   {
@@ -52,6 +61,7 @@ const codebot = [
       program({
         variables: { count: t('example.var.count') },
         start: [
+          ...botGo(),
           countWith('count', 3, 1, 1, [say(getVar('count')), botTone(440, 0.2), wait(0.8)]),
           botTone(880, 0.5),
           driveFor('forward', 70, 1.5),
@@ -62,6 +72,7 @@ const codebot = [
     id: 'wall',
     blocks: () =>
       program({
+        start: botGo(),
         forever: [
           ifElse([[or(prox('0'), prox('1')), [b('codebot_stop'), botTone(330, 0.2)]]], [drive('forward', 40)]),
           wait(0.05),
@@ -72,6 +83,7 @@ const codebot = [
     id: 'explore',
     blocks: () =>
       program({
+        start: botGo(),
         forever: [
           ifElse(
             [
@@ -88,6 +100,7 @@ const codebot = [
     id: 'line',
     blocks: () =>
       program({
+        start: botGo(),
         forever: [
           ifElse(
             [
@@ -200,6 +213,13 @@ const airFill = (name, bright = 40) => b('codeair_pixels_fill', { BRIGHT: bright
 const beep = (freq, ms) => b('codeair_beep', {}, { FREQ: freq, MS: ms })
 const flight = (steps) => b('codeair_safe_flight', {}, { DO: steps })
 const takeOff = (height) => b('codeair_take_off', {}, { HEIGHT: height })
+// A program that flies waits for button 0 first, lit blue meanwhile, as one that drives does.
+const airGo = () => [
+  airFill('BLUE'),
+  say(t('example.text.pressToGo')),
+  until(b('codeair_button_was', { NUM: 'BTN_0' }), [wait(0.05)]),
+  b('codeair_pixels_off'),
+]
 
 const codeair = [
   {
@@ -231,7 +251,7 @@ const codeair = [
     id: 'hop',
     blocks: () =>
       program({
-        start: [flight([takeOff(0.4), b('codeair_hover', {}, { SECS: 2 }), b('codeair_land')])],
+        start: [...airGo(), flight([takeOff(0.4), b('codeair_hover', {}, { SECS: 2 }), b('codeair_land')])],
       }),
   },
   {
@@ -239,6 +259,7 @@ const codeair = [
     blocks: () =>
       program({
         start: [
+          ...airGo(),
           flight([
             takeOff(0.5),
             repeat(4, [

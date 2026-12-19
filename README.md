@@ -179,8 +179,11 @@ npm run preview  # serve dist/ locally
   after a reload, and a slow regex stopped without hanging the page.
 
 The suite's list is in `tests/run.mjs`, which runs it; a new test goes there.
-`npm test -- --shard 2/3` runs one of three parts of about the same length,
+`npm test -- --shard 2/8` runs one of eight parts of about the same length,
 as CI runs them side by side, and the run ends with how long each test took.
+`npm test -- --plan 8` prints each part's planned minutes; a part may plan no
+more than 22, so a test that takes more than a few minutes gives its time in
+`tests/run.mjs`.
 
 ### Deploying your own copy
 
@@ -383,4 +386,5 @@ This project uses three kinds of terms:
 | **Artwork, 3D models and environments** (the simulator's assets live in `sim/assets/`, with their own `LICENSE`) | [Creative Commons Attribution-NonCommercial 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (CC BY-NC 4.0) |
 | **Mission packs**: the curriculum text, code and pictures in `public/learn/packs/` (not `index.json`) | CC BY-NC 4.0, copyright Firia Labs. See that folder's `LICENSE`. |
 | **Firia Labs names, logos and the mascot** (including everything in `brand/`, the `firia-bot` icons in `public/icons/` and `public/social-card.png`) | Trademarks of Firia Labs. Neither licence above covers them. See [TRADEMARKS.md](TRADEMARKS.md). |
-| **Others' code** the repository or the site carries: MicroPython (MIT); and, only in a site built with CodeAIR flight, part of Bitcraze's Crazyflie library as CodeAIR's firmware carries it, fetched at build time and not in the repository (**GPL-2.0-or-later**, not MIT; `sim/README.md`, "CodeAIR flight") | See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The built site serves the notices and licence texts at `licenses/`. |
+| **Others' code** the repository or the site carries: MicroPython (MIT); and, only in a site built with CodeAIR flight, part of Bitcraze's Crazyflie library as CodeAIR's firmware carries it, fetched at build time (**GPL-2.0-or-later**, not MIT; `sim/README.md`, "CodeAIR flight") | See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The built site serves the notices and licence texts at `licenses/`. |
+| **Firmware images** in `public/firmware/`, which the updater offers (none listed yet): whole-flash images Firia Labs built, each carrying CircuitPython (MIT), Espressif's ESP-IDF (Apache-2.0) and, in CodeAIR's, its flight library (**GPL-2.0-or-later**) and flight controller firmware (**GPL-3.0**) | Not MIT. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), "In a CodeAIR firmware image", for each part's terms and source. |

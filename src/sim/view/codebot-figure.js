@@ -72,6 +72,18 @@ export class CodeBotFigure {
     return best ?? this.parts?.at(raycaster) ?? null
   }
 
+  // What partAt names, each with its box (parts.js pickables): an LED's is
+  // the cube about its centre that its 3 mm reach holds from any side (3.4 mm
+  // across), so a tap on its box on the page is a tap on the LED.
+  pickables() {
+    const leds = Object.entries(this.leds).flatMap(([group, list]) => list.map((led, n) => ({
+      name: `LED_${group}_${n}`,
+      box: new THREE.Box3().setFromCenterAndSize(led.mesh.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(0.0034, 0.0034, 0.0034)),
+      space: null,
+    })))
+    return [...leds, ...(this.parts?.pickables() ?? [])]
+  }
+
   // env: studio light for the metal to reflect (view.js)
   async load(loader, base, env) {
     const [body, wheel, parts] = await Promise.all([

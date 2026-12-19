@@ -7,7 +7,7 @@
  * output and the clicked parts have matched (the caller tests those, time-boxed:
  * see regex.js).
  */
-import { tree } from '../convert/tree.js'
+import { lineAt, tree } from '../convert/tree.js'
 
 /** The single statement a pattern is, parsed once. */
 const patterns = new Map()
@@ -20,10 +20,27 @@ function patternOf(source) {
   return patterns.get(source)
 }
 
-/** The program, parsed once per text. */
-let parsed = { source: null, root: null }
+/**
+ * The comment at the end of a pattern's first line, or null: a pattern that
+ * has one (`pass  # TODO: Motors off`) matches only a statement with that
+ * comment (`withComment`), so a step can tell two alike lines apart by it.
+ */
+const patternComments = new Map()
+function patternComment(source) {
+  if (!patternComments.has(source)) {
+    const c = tree(source).comments.find((c) => c.line === 1 && !c.ownLine)
+    patternComments.set(source, c?.text.trim() ? c.text.trim() : null)
+  }
+  return patternComments.get(source)
+}
+
+/** The program, parsed once per text: its tree, and its comments. */
+let parsed = { source: null, root: null, comments: [] }
 function programOf(source) {
-  if (parsed.source !== source) parsed = { source, root: tree(source).root }
+  if (parsed.source !== source) {
+    const { root, comments } = tree(source)
+    parsed = { source, root, comments }
+  }
   return parsed.root
 }
 
@@ -36,9 +53,11 @@ export const judgedThere = (check) => !!check && typeof check === 'object' && Ob
 
 /**
  * Is `check` met? `seen` is what has happened since the objective opened:
- * { program, runs: [{ ok, seconds }], events: [{ name, detail }],
+ * { program, runs: [{ ok, seconds, pressed: [the simulated board's buttons pressed], or null on a
+ *   board over USB, which meets any }], events: [{ name, detail }],
  *   printed: Set of `prints` regexes a line of output matched,
- *   picked: Set of `pick` regexes a clicked part matched }.
+ *   picked: Set of `pick` regexes a clicked part matched,
+ *   shown: Set of "n:r,g,b", each color a pixel showed while a program ran (pixelShown) }.
  */
 export function met(check, seen) {
   if ('all' in check) return check.all.every((c) => met(c, seen))
@@ -46,19 +65,115 @@ export function met(check, seen) {
   if ('has' in check) return hasMet(check, seen.program)
   if ('order' in check) return inOrder(check.order, seen.program)
   if ('prints' in check) return seen.printed.has(check.prints)
-  if ('runs' in check) return seen.runs.some((r) => r.ok && r.seconds >= (check.seconds ?? 0))
+  if ('runs' in check) return seen.runs.some((r) => r.ok && r.seconds >= (check.seconds ?? 0) && (check.pressed === undefined || r.pressed === null || !!r.pressed?.includes(check.pressed)))
   if ('event' in check) return seen.events.some((e) => e.name === check.event && (check.name === undefined || e.detail === check.name))
   if ('pick' in check) return seen.picked.has(check.pick)
+  if ('pixel' in check) return pixelShown(check, seen.shown)
+  if ('comment' in check) return commented(check.comment, seen.program)
+  return false
+}
+
+/**
+ * Has a statement matching `pattern` a comment with words in it: at the end
+ * of its first line, or among the comment lines just above it (where a
+ * block's comment is written)? An empty comment (Add Comment, nothing typed:
+ * `#`) is none.
+ */
+function commented(pattern, source) {
+  const nodes = find(source, pattern)
+  if (!nodes.length || parsed.root.error) return false
+  // Words: a letter or two at least, not a stray mark.
+  return nodes.some((n) => commentsOf(source, n).some((c) => /\p{L}{2}/u.test(c)))
+}
+
+/**
+ * The comments a matched node's statement has: the one at the end of its
+ * first line, then the comment lines just above it, nearest first (where a
+ * block's comment is written), empty ones (`#`) among them.
+ */
+function commentsOf(source, node) {
+  programOf(source)
+  const { comments, root } = parsed
+  const first = lineAt(source, statementAt(root, node.from)?.from ?? node.from)
+  const out = comments.filter((c) => c.line === first && !c.ownLine).map((c) => c.text)
+  for (let line = first - 1; line >= 1; line--) {
+    const c = comments.find((c) => c.line === line && c.ownLine)
+    if (!c) break
+    out.push(c.text)
+  }
+  return out
+}
+
+/** The innermost statement holding position `pos` (a pattern may match an expression on its later lines). */
+function statementAt(node, pos, found = null) {
+  if (pos < node.from || pos >= node.to) return found
+  const here = /Statement$/.test(node.name) ? node : found
+  for (const child of node.children ?? []) {
+    if (pos >= child.from && pos < child.to) return statementAt(child, pos, here)
+  }
+  return here
+}
+
+/** The boards' named colors (their colors.py), for a `pixel` check. */
+export const COLORS = {
+  BLACK: [0, 0, 0], WHITE: [255, 255, 255], RED: [255, 0, 0], GREEN: [0, 255, 0], BLUE: [0, 0, 255],
+  YELLOW: [255, 255, 0], CYAN: [0, 255, 255], MAGENTA: [255, 0, 255], BROWN: [111, 78, 55], PINK: [255, 20, 147],
+  LIGHT_GRAY: [211, 211, 211], GRAY: [96, 96, 96], ORANGE: [255, 165, 0], DARK_GREEN: [34, 139, 34],
+  DARK_BLUE: [0, 0, 139], PURPLE: [106, 13, 173],
+}
+
+/**
+ * The dimmest a pixel can be and still show a color a check can name: below
+ * it, a color's smaller channels round down to the next color's (a dark
+ * green that dim is green; a white that dim is red).
+ */
+export const PIXEL_DIMMEST = 12
+
+/**
+ * Did a run show pixel `check.pixel` in `check.color` (a name of COLORS, or
+ * [r, g, b])? `shown`: the "n:r,g,b" each pixel showed while a program ran,
+ * with "*" once a run on a board over USB, which meets any. A color dimmed
+ * (scale_rgb, the same color less bright) is that color, down to
+ * PIXEL_DIMMEST. Black is no color to check: a board's pixels start off.
+ */
+function pixelShown(check, shown) {
+  if (!shown) return false
+  if (shown.has('*')) return true
+  const want = typeof check.color === 'string' ? COLORS[check.color] : check.color
+  const top = want ? Math.max(...want) : 0
+  if (!top) return false
+  for (const key of shown) {
+    const [n, rgb] = key.split(':')
+    if (Number(n) !== check.pixel) continue
+    const got = rgb.split(',').map(Number)
+    const bright = Math.max(...got)
+    if (bright < PIXEL_DIMMEST) continue
+    // The same color at some brightness: each channel the same share of the brightest, within rounding.
+    const k = bright / top
+    if (got.every((v, i) => Math.abs(v - want[i] * k) <= 2)) return true
+  }
   return false
 }
 
 /** The nodes of a program's text matching a pattern, in order ([] when it does not parse). */
 export function find(source, pattern) {
   try {
-    return matches(programOf(source), patternOf(pattern))
+    return matched(source, pattern)
   } catch {
     return []
   }
+}
+
+/**
+ * The nodes of a program (its text) matching a pattern, inside one matching
+ * `within` if given, and with the pattern's comment where it has one.
+ */
+function matched(source, pattern, within = null) {
+  const nodes = matches(programOf(source), patternOf(pattern), within && patternOf(within))
+  const want = patternComment(pattern)
+  if (!want) return nodes
+  const words = (text) => text.toLowerCase().replace(/\s+/g, ' ').trim()
+  return nodes.filter((n) => commentsOf(source, n).some((c) => words(c).includes(words(want))))
 }
 
 /** Every regex in a check (with `prints` or `pick`), for the caller to test what happens against. */
@@ -70,7 +185,7 @@ export function regexesOf(check, kind) {
 function hasMet(check, program) {
   const root = program != null && programOf(program)
   if (!root || root.error) return false
-  const found = matches(root, patternOf(check.has), check.in && patternOf(check.in)).length
+  const found = matched(program, check.has, check.in).length
   const max = check.max ?? Infinity
   // At least one, unless the check says how many: `"max": 0` asks for none.
   return found >= (check.min ?? Math.min(1, max)) && found <= max
@@ -81,7 +196,7 @@ function inOrder(list, program) {
   if (!root || root.error) return false
   let after = -1
   for (const p of list) {
-    const next = matches(root, patternOf(p)).find((n) => n.from > after)
+    const next = matched(program, p).find((n) => n.from > after)
     if (!next) return false
     after = next.from
   }

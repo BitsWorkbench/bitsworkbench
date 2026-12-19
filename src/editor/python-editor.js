@@ -4,9 +4,9 @@
  * (value, change, focus, the paused line, snippets) and never touches
  * CodeMirror itself.
  */
-import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, dropCursor, Decoration, gutter, GutterMarker } from '@codemirror/view'
+import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, dropCursor, Decoration, gutter, GutterMarker, showPanel } from '@codemirror/view'
 import { EditorState, StateEffect, StateField, RangeSet } from '@codemirror/state'
-import { defaultKeymap, history, historyKeymap, indentWithTab, temporarilySetTabFocusMode } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, indentWithTab, indentMore, indentLess, temporarilySetTabFocusMode } from '@codemirror/commands'
 import { syntaxHighlighting, HighlightStyle, indentOnInput, indentUnit, bracketMatching, foldGutter, foldKeymap } from '@codemirror/language'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { search, searchKeymap, highlightSelectionMatches } from '@codemirror/search'
@@ -103,6 +103,38 @@ const noBlockGutter = gutter({ class: 'cm-no-block-gutter', markers: (view) => v
 /** How long typing pauses before the marks are worked out again (ms). */
 const NO_BLOCK_PAUSE = 400
 
+/**
+ * Outdent and Indent, over the program on a touch screen: a phone's keyboard
+ * has no Tab, and Python's blocks are made by indenting. Each works on the
+ * lines of the cursor or selection. Pressing one keeps the editor's focus, so
+ * the keyboard stays up.
+ */
+function indentPanel(view) {
+  const dom = document.createElement('div')
+  dom.className = 'cm-indent-panel'
+  for (const [key, command, glyph] of [['editor.outdent', indentLess, '⇤'], ['editor.indent', indentMore, '⇥']]) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'cm-indent-button'
+    b.dataset.indent = command === indentMore ? 'more' : 'less'
+    const mark = document.createElement('span')
+    mark.setAttribute('aria-hidden', 'true')
+    mark.textContent = `${glyph} `
+    b.append(mark, t(key))
+    b.addEventListener('pointerdown', (e) => e.preventDefault())
+    b.addEventListener('mousedown', (e) => e.preventDefault())
+    b.addEventListener('click', () => {
+      command(view)
+      view.focus()
+    })
+    dom.append(b)
+  }
+  return { dom, top: true }
+}
+
+/** A touch screen without a mouse: the Indent pair is shown. */
+const touchFirst = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+
 export class PythonEditor {
   /**
    * @param {HTMLElement} parent where the editor goes
@@ -135,6 +167,7 @@ export class PythonEditor {
       noBlock,
       snippetDrop,
       phrases(),
+      touchFirst() ? showPanel.of(indentPanel) : [],
       keymap.of([
         // Escape, then Tab, leaves the editor (the help text says so).
         { key: 'Escape', run: temporarilySetTabFocusMode },
@@ -243,8 +276,12 @@ export class PythonEditor {
     insertSnippet(this.view, snippet)
   }
 
-  /** Mark and select the line a paused program is at; null clears it. */
-  showLine(line) {
+  /**
+   * Mark the line a paused program is at, scrolled to and selected; null
+   * clears it. `select: false` marks it without taking the selection (an
+   * error's line, which can arrive while the student types).
+   */
+  showLine(line, { select = true } = {}) {
     const doc = this.view.state.doc
     if (!line || line > doc.lines) {
       this.view.dispatch({ effects: setRunLine.of(null) })
@@ -253,7 +290,7 @@ export class PythonEditor {
     const { from, to } = doc.line(line)
     this.view.dispatch({
       effects: [setRunLine.of(line), EditorView.scrollIntoView(from, { y: 'center' })],
-      selection: { anchor: from, head: to },
+      ...(select ? { selection: { anchor: from, head: to } } : {}),
     })
   }
 }

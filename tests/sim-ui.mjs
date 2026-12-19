@@ -412,7 +412,8 @@ for (const [type, code] of codes) {
 }
 console.log(`sim-ui: ran ${ran} CodeBot blocks on the simulator`)
 
-// The starter project, with the Run button.
+// The starter project, with the Run button: it waits for button 0 (it would drive off a desk
+// whenever the robot is switched on), pressed on the simulated robot once it runs.
 await page.evaluate(() => window.openCodeBot.device.sim.setSpeed(1))
 await page.evaluate(() => {
   window.__sim.out = ''
@@ -424,7 +425,15 @@ await page.evaluate(() => {
   })
 })
 await page.click('#btn-run')
+// Pressed once it says so: after its imports, where a press before them is cleared.
+await page.waitForFunction(() => /Press button 0 to go/.test(window.__sim.out), null, { timeout: 20000 })
+await page.waitForTimeout(300)
+const waited = await page.evaluate(() => !window.__run.ended)
+await page.evaluate(() => window.openCodeBot.device.sim.press(0, true))
+await page.waitForTimeout(150)
+await page.evaluate(() => window.openCodeBot.device.sim.press(0, false))
 await page.waitForFunction(() => window.__run.ended && /Program finished|stopped with an error/.test(document.getElementById('status-msg').textContent), null, { timeout: 20000 })
+if (!waited) problems.push('starter project: it ended before button 0 was pressed')
 const status = await page.locator('#status-msg').textContent()
 if (!/Program finished/.test(status)) problems.push(`starter project: ${status}`)
 else console.log('sim-ui: the starter project ran to the end')
@@ -906,8 +915,9 @@ if (!problems.some((p) => p.startsWith('rooms'))) console.log('sim-ui: the room 
   if (problems.length === before) console.log('sim-ui: the four cameras sit where they should, Universal flies, and Center brings one home')
 }
 
-// The run controls: at rest Run alone; running, Stop and Pause; paused, Step
-// too, and Pause and Step stay until the program stops.
+// The run controls: at rest Run, and Step (it starts the program paused);
+// running, Stop and Pause; paused, Step too, and Pause and Step stay until the
+// program stops.
 const shown = () =>
   page.evaluate(() => ['btn-run', 'btn-stop', 'btn-pause', 'btn-step'].filter((id) => !document.getElementById(id).hidden).join(' '))
 const runPaused = async () => {
@@ -964,10 +974,10 @@ await page.click('#btn-stop')
 await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 20000 })
 const stopped = await shown()
 const buttons = { atRest, whileRunning, whilePaused, resumed, stopped }
-if (atRest !== 'btn-run' || whileRunning !== 'btn-stop btn-pause' || whilePaused !== 'btn-stop btn-pause btn-step' ||
-    resumed !== 'btn-stop btn-pause btn-step' || stopped !== 'btn-run') {
+if (atRest !== 'btn-run btn-step' || whileRunning !== 'btn-stop btn-pause' || whilePaused !== 'btn-stop btn-pause btn-step' ||
+    resumed !== 'btn-stop btn-pause btn-step' || stopped !== 'btn-run btn-step') {
   problems.push(`run controls: ${JSON.stringify(buttons)}`)
-} else console.log('sim-ui: Run alone at rest; Stop and Pause running; Step once paused, until stopped')
+} else console.log('sim-ui: Run and Step at rest; Stop and Pause running; Step once paused, until stopped')
 if (!first.n || !first.block || !second.n || second.n === first.n || !second.block) {
   problems.push(`step by line: ${JSON.stringify({ first, second })}`)
 } else console.log(`sim-ui: stepped by line, ${first.n} then ${second.n} (${second.text.trim()}), on their blocks`)
@@ -1004,6 +1014,34 @@ if (!first.n || !first.block || !second.n || second.n === first.n || !second.blo
   if (!ranTyped || line1 !== 'sleep(2)' || line2 !== "print('typed one')" || !marked1) {
     problems.push(`text mode: ${JSON.stringify({ out: out.slice(-200), line1, line2, marked1 })}`)
   } else console.log('sim-ui: text mode ran the typed Python, and stepped it line by line in the editor')
+}
+
+// Step at rest: a program that runs straight through (no sleep to pause in)
+// starts paused at its first line, which has not run yet; each Step runs one
+// line. Stepped to its end, it finishes, and Run and Step are back.
+{
+  const typed = "print('first')\nprint('second')\n"
+  await page.click('#btn-view')
+  await page.evaluate((text) => { window.openCodeBot.pythonEditor.value = text }, typed)
+  await page.evaluate(() => { window.__sim.out = '' })
+  await page.click('#btn-step')
+  await page.waitForFunction(() => window.openCodeBot.device.sim.paused && window.openCodeBot.pythonEditor.selectedText, null, { timeout: 10000 }).catch(() => {})
+  const at1 = await page.evaluate(() => ({ line: window.openCodeBot.pythonEditor.selectedText, out: window.__sim.out, shown: ['btn-run', 'btn-stop', 'btn-pause', 'btn-step'].filter((id) => !document.getElementById(id).hidden).join(' ') }))
+  await page.click('#btn-step')
+  await page.waitForFunction(() => /first/.test(window.__sim.out), null, { timeout: 10000 }).catch(() => {})
+  const at2 = await page.evaluate(() => ({ line: window.openCodeBot.pythonEditor.selectedText, out: window.__sim.out }))
+  for (let i = 0; i < 4 && (await page.evaluate(() => window.openCodeBot.device.state)) === 'running'; i++) {
+    await page.click('#btn-step')
+    await page.waitForTimeout(400)
+  }
+  await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 10000 }).catch(() => {})
+  const end = await shown()
+  await page.click('#btn-view')
+  await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'blocks', null, { timeout: 15000 })
+  if (at1.line !== "print('first')" || /first/.test(at1.out) || at1.shown !== 'btn-stop btn-pause btn-step' ||
+      at2.line !== "print('second')" || !/first/.test(at2.out) || /second/.test(at2.out) || end !== 'btn-run btn-step') {
+    problems.push(`step at rest: ${JSON.stringify({ at1, at2, end })}`)
+  } else console.log('sim-ui: Step at rest starts the program paused at its first line, not yet run, and steps it to its end')
 }
 
 // CodeX: switch boards, run every CodeX block, draw, and press a button

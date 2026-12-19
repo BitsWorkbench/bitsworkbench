@@ -49,6 +49,9 @@ const module = (name) => name.replace(/\.py$/i, '').toLowerCase()
 /** Whether a file of this name is Python, however its extension is written. */
 export const isPython = (name) => /\.py$/i.test(name)
 
+/** Whether a file of this name is one the board needs for itself (boot.py, botcore.py), in any capitals. */
+export const isBoardsOwn = (name) => isPython(name) && RESERVED.has(module(name))
+
 /** Whether Run may put a file of this name on a board. */
 export function copyable(name) {
   return /^[A-Za-z_]\w*\.py$/.test(name) && !RESERVED.has(module(name))
@@ -124,6 +127,30 @@ export class CopiedFiles {
   copied(board, files) {
     if (!this.boards.has(board)) this.boards.set(board, new Map())
     for (const f of files) this.boards.get(board).set(f.name, f.text)
+  }
+
+  /** A file was renamed on this board: it is what was copied, under its new name. */
+  renamed(board, from, to) {
+    const had = this.boards.get(board)
+    const key = had && [...had.keys()].find((k) => k.toLowerCase() === from.toLowerCase())
+    if (key == null) return
+    const text = had.get(key)
+    had.delete(key)
+    had.set(to, text)
+  }
+
+  /** These files are not on this board (deleted, or not in its listing): Run copies them again. */
+  removed(board, names) {
+    const had = this.boards.get(board)
+    const gone = new Set(names.map((n) => n.toLowerCase()))
+    for (const key of [...(had?.keys() ?? [])]) if (gone.has(key.toLowerCase())) had.delete(key)
+  }
+
+  /** The board holds only these files now (its listing): anything else copied is gone. */
+  present(board, names) {
+    const had = this.boards.get(board)
+    const there = new Set(names.map((n) => n.toLowerCase()))
+    for (const key of [...(had?.keys() ?? [])]) if (!there.has(key.toLowerCase())) had.delete(key)
   }
 
   /** The board may no longer hold what was copied (another board, a new simulator). */

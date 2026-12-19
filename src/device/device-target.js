@@ -22,6 +22,13 @@
  *   stop(opts?: {quiet?: boolean}): Promise<boolean>,
  *   sendRaw(data: string|Uint8Array): void,
  *   writeFile(name: string, contents: string): Promise<boolean>,
+ *   listFiles?(): Promise<{name: string, dir: boolean, size: number}[]|null>,
+ *   readFile?(name: string): Promise<Uint8Array|null>,
+ *   renameFile?(from: string, to: string): Promise<boolean>,
+ *   deleteFile?(name: string): Promise<boolean>,
+ *   listSd?(): Promise<{in: boolean, files: {name: string, size: number}[]}|null>,
+ *   readSd?(name: string): Promise<Uint8Array|null>,
+ *   deleteSd?(name: string): Promise<boolean>,
  * }} DeviceTarget
  */
 

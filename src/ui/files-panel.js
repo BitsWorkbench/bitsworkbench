@@ -22,11 +22,13 @@ export class FilesPanel {
    * @param {{ stores: { browser: object, folder: object | null, class?: object },
    *           open: (ref) => Promise<void>,
    *           create: (store: string, path: string, kind: 'file' | 'dir') => Promise<string | null>,
+   *           view: (ref: { store: string, path: string }) => Promise<void>,
    *           rename: (store: string, from: string, to: string) => Promise<string | null>,
    *           remove: (store: string, path: string, kind: 'file' | 'dir') => Promise<void>,
    *           attach: () => Promise<void>, reopen: () => Promise<void>,
  *           download: (store: string, path: string) => Promise<void>, importFile: () => void,
- *           joinClass?: () => void }} actions
+ *           joinClass?: () => void, board?: { el: HTMLElement, render: () => void } }} actions
+   *   board: the On the board section (board-section.js), kept at the foot.
    */
   constructor(host, actions) {
     Object.assign(this, actions)
@@ -35,13 +37,16 @@ export class FilesPanel {
     this.expanded = new Set() // `${store}:${path}`
     this.form = null // { act, store, dir, path }
     host.setAttribute('aria-label', t('files.label'))
-    host.addEventListener('click', (e) => this._click(e))
+    // The board's section (board-section.js) at the foot answers its own clicks.
+    const own = (e) => !e.target.closest('.files-board')
+    host.addEventListener('click', (e) => own(e) && this._click(e))
     host.addEventListener('submit', (e) => {
+      if (!own(e)) return
       e.preventDefault()
       this._submit()
     })
     host.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.form) {
+      if (own(e) && e.key === 'Escape' && this.form) {
         e.stopPropagation()
         this._closeForm()
       }
@@ -73,6 +78,10 @@ export class FilesPanel {
     }
     this.host.innerHTML = top + this._section('browser', `💻 ${tHtml('files.thisBrowser')}`, t('files.browserLabel'), false, true)
     for (const list of this.host.querySelectorAll('.files-tree')) await this._fill(list, list.dataset.store, '')
+    if (this.board) {
+      this.host.append(this.board.el)
+      this.board.render()
+    }
     if (this.form) this._placeForm()
   }
 
@@ -130,7 +139,7 @@ export class FilesPanel {
           <div class="files-row">
             <button type="button" class="files-item${py || e.kind === 'dir' ? '' : ' is-other'}${current ? ' is-current' : ''}"
               data-store="${store}" data-path="${attr(e.path)}" data-kind="${e.kind}"
-              ${e.kind === 'dir' ? `aria-expanded="${open}"` : ''}${py || e.kind === 'dir' ? '' : ' aria-disabled="true"'}
+              ${e.kind === 'dir' ? `aria-expanded="${open}"` : ''}${py || e.kind === 'dir' ? '' : ` title="${attr(t('files.viewNamed', { name: e.name }))}"`}
               ${current ? 'aria-current="true"' : ''}><span aria-hidden="true">${icon}</span> ${esc(e.name)}</button>
             <span class="files-actions">
               ${e.kind === 'dir' ? a('new-file', '📄', 'files.newFileHere') : ''}
@@ -169,7 +178,9 @@ export class FilesPanel {
     const item = e.target.closest('.files-item')
     if (!item || item.getAttribute('aria-disabled') === 'true') return
     if (item.dataset.kind === 'dir') await this._expand(item, !this.expanded.has(`${item.dataset.store}:${item.dataset.path}`))
-    else await this.open({ store: item.dataset.store, path: item.dataset.path })
+    // A program opens in the editor; any other file (a log copied off the board) is shown as it is.
+    else if (/\.py$/i.test(item.dataset.path)) await this.open({ store: item.dataset.store, path: item.dataset.path })
+    else await this.view({ store: item.dataset.store, path: item.dataset.path })
   }
 
   async _expand(item, open) {

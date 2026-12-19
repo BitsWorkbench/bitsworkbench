@@ -7,6 +7,9 @@ import { toolboxFor, cuteTheme, generatePython } from '../blocks/index.js'
 import { t } from '../i18n/index.js'
 import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
 import { docstringUnwritten } from '../blocks/comments.js'
+import { MIN_CLEAR } from '../learn/journey/places.js'
+import { functionsFlyout } from '../blocks/module-calls.js'
+import { onModulesChange } from '../blocks/modules.js'
 
 const STORAGE_KEY = 'opencodebot.project.v1'
 /**
@@ -42,6 +45,28 @@ export const PROJECT_FORMAT_VERSION = 7
 /** A project from a version newer than this one (loadProject). */
 class NewerProjectError extends Error {}
 
+/**
+ * Blockly lets the program scroll until its edge reaches the middle of the
+ * view. An open category's blocks lie over the program and can cover more
+ * than that (Screen's, most of a Chromebook's blocks area), so while one is
+ * open the program may scroll right until it sits just clear of them: a
+ * mission can bring the block it points at out from under them
+ * (journey/places.js reveal). The room the view is in now always stays, so a
+ * category closing does not snap the program back; the student's own
+ * scrolling gives it up. Blockly measures these in pixels.
+ */
+class ClearOfFlyout extends Blockly.MetricsManager {
+  getPaddedContent_(view, content) {
+    const padded = super.getPaddedContent_(view, content)
+    const flyout = this.workspace_.getFlyout?.()
+    const width = flyout?.isVisible?.() ? flyout.getWidth() : 0
+    // only where the category leaves room beside it (not a phone): as clearArea in places.js
+    const under = width && view.width - width >= MIN_CLEAR ? width : 0
+    const left = Math.min(padded.left, under ? content.left - under - 32 : Infinity, view.left)
+    return left < padded.left ? { ...padded, left } : padded
+  }
+}
+
 /** A load error from a newer version's save: a newer format, a block type or a slot this version does not have. */
 function fromNewerVersion(err) {
   return (
@@ -76,6 +101,50 @@ export function fileNameFor(name, extension) {
   return `${base || 'project'}.${extension}`
 }
 
+/**
+ * Add Comment opens the comment's note, ready to type in. Blockly's leaves it
+ * closed behind a "?" on the block, which a student new to comments does not
+ * know to press (Micro Musician's review: Add Comment seemed to add only a "?").
+ */
+let commentsOpen = false
+function openNewComments() {
+  if (commentsOpen) return
+  commentsOpen = true
+  watchCommentTyping()
+  const item = Blockly.ContextMenuRegistry.registry.getItem('blockComment')
+  if (!item) return
+  const COMMENT = Blockly.icons.IconType.COMMENT
+  const add = item.callback
+  item.callback = (scope, ...rest) => {
+    const block = scope.block
+    const adding = !!block && !block.hasIcon(COMMENT)
+    add(scope, ...rest)
+    if (!adding) return
+    const icon = block.getIcon(COMMENT)
+    Promise.resolve(icon?.setBubbleVisible(true)).then(() => {
+      // Its text box, to type in (on a phone the keyboard comes up).
+      const editor = icon?.getBubble?.()?.getEditor?.()
+      if (editor) Blockly.getFocusManager().focusNode(editor)
+    })
+  }
+}
+
+/**
+ * A comment's words reach its block as they are typed (a pause in typing),
+ * not only once its text box loses the focus: Blockly keeps them on the
+ * textarea's change, so a step on the comment waited for the student to tap
+ * elsewhere. The change, fired, leaves the caret be.
+ */
+function watchCommentTyping() {
+  let typed = null
+  document.addEventListener('input', (e) => {
+    const box = e.target
+    if (!box.matches?.('textarea.blocklyCommentText')) return
+    clearTimeout(typed)
+    typed = setTimeout(() => box.isConnected && box.dispatchEvent(new Event('change')), 400)
+  }, true)
+}
+
 export class BlockWorkspace extends EventTarget {
   /**
    * `palette(board)` says what the toolbox shows beyond the default
@@ -92,6 +161,7 @@ export class BlockWorkspace extends EventTarget {
     this.pythonText = ''
     const toolbox = this._toolbox()
     this._toolboxDrawn = JSON.stringify(toolbox)
+    openNewComments()
     this.workspace = Blockly.inject(container, {
       toolbox,
       theme: cuteTheme,
@@ -103,7 +173,19 @@ export class BlockWorkspace extends EventTarget {
       grid: { spacing: 28, length: 3, colour: '#ece9e1', snap: true },
       zoom: { controls: true, wheel: true, startScale: 0.85, minScale: 0.4, maxScale: 2, scaleSpeed: 1.1 },
       move: { scrollbars: true, drag: true, wheel: true },
+      plugins: { metricsManager: ClearOfFlyout },
     })
+    // Variables: Blockly's own, with a number in **set x to** (as **change x by** has), so the
+    // value is there to click and type: an empty slot writes `x = 0`, and plugging a 0 in changes nothing a guide could see.
+    this.workspace.registerToolboxCategoryCallback(Blockly.VARIABLE_CATEGORY_NAME, (ws) =>
+      Blockly.Variables.flyoutCategory(ws).map((item) =>
+        item.kind === 'block' && item.type === 'variables_set' && !item.inputs?.VALUE ? { ...item, inputs: { ...item.inputs, VALUE: { shadow: { type: 'math_number', fields: { NUM: 0 } } } } } : item,
+      ),
+    )
+
+    // Functions: Blockly's own, then a block for each function of the program's other files (safety.py).
+    this.workspace.registerToolboxCategoryCallback(Blockly.PROCEDURE_CATEGORY_NAME, functionsFlyout)
+    onModulesChange(() => this.workspace?.refreshToolboxSelection())
 
     this.workspace.addChangeListener((event) => {
       if (event.isUiEvent) return
@@ -128,17 +210,24 @@ export class BlockWorkspace extends EventTarget {
     return this.hasNoBlocks && !(this.mode === 'text' && this.pythonText.trim())
   }
 
-  /** The canvas holds its board's starter program as it came: nothing of the student's yet. */
+  /**
+   * The canvas holds its board's starter program as it came: nothing of the
+   * student's yet. A starter this version retired, kept from an earlier visit,
+   * counts too, so it is replaced as today's would be.
+   */
   get isStarter() {
-    const starter = STARTER_PROJECTS[this.targetId]
-    if (this.mode === 'text' || !starter) return false
-    const scratch = new Blockly.Workspace()
-    try {
-      Blockly.serialization.workspaces.load(starter.blocks, scratch)
-      return generatePython(scratch, this.targetId) === generatePython(this.workspace, this.targetId)
-    } finally {
-      scratch.dispose()
-    }
+    const starters = [STARTER_PROJECTS[this.targetId], ...(RETIRED_STARTERS[this.targetId] ?? [])].filter(Boolean)
+    if (this.mode === 'text' || !starters.length) return false
+    const mine = generatePython(this.workspace, this.targetId)
+    return starters.some((starter) => {
+      const scratch = new Blockly.Workspace()
+      try {
+        Blockly.serialization.workspaces.load(starter.blocks, scratch)
+        return generatePython(scratch, this.targetId) === mine
+      } finally {
+        scratch.dispose()
+      }
+    })
   }
 
   /** Swap the toolbox when the teacher (or a plugged-in board) picks a device. */
@@ -475,6 +564,53 @@ export class BlockWorkspace extends EventTarget {
   }
 }
 
+// A starter that moves the board waits for a button first: `was` is the
+// board's "button was pressed" block, `fields` names the button.
+const pressToGo = (was, fields) => ({
+  type: 'controls_whileUntil',
+  fields: { MODE: 'UNTIL' },
+  inputs: {
+    BOOL: { block: { type: was, fields } },
+    DO: { block: { type: 'ocb_wait', inputs: { SECS: { shadow: { type: 'math_number', fields: { NUM: 0.05 } } } } } },
+  },
+})
+// ...saying so first: "Press button 0 to go", then `block`.
+const prompt = (block) => ({
+  type: 'ocb_print',
+  inputs: { TEXT: { shadow: { type: 'text', fields: { TEXT: t('example.text.pressToGo') } } } },
+  next: { block },
+})
+
+// The starters before they waited for a button (Dec 2026): one kept from an
+// earlier visit, as it came, is still the starter (isStarter).
+const RETIRED_STARTERS = {
+  codebot: [{
+    blocks: { blocks: { languageVersion: 0, blocks: [{
+      type: 'ocb_on_start', x: 60, y: 60,
+      inputs: { DO: { block: {
+        type: 'codebot_drive_for', fields: { DIR: 'forward' },
+        inputs: { POWER: { shadow: { type: 'math_number', fields: { NUM: 50 } } }, SECS: { shadow: { type: 'math_number', fields: { NUM: 1 } } } },
+        next: { block: { type: 'codebot_leds_all', fields: { ON: '0xFF' } } },
+      } } },
+    }] } },
+  }],
+  codeair: [{
+    blocks: { blocks: { languageVersion: 0, blocks: [{
+      type: 'ocb_on_start', x: 60, y: 60,
+      inputs: { DO: { block: {
+        type: 'codeair_safe_flight',
+        inputs: { DO: { block: {
+          type: 'codeair_take_off', inputs: { HEIGHT: { shadow: { type: 'math_number', fields: { NUM: 0.4 } } } },
+          next: { block: {
+            type: 'codeair_hover', inputs: { SECS: { shadow: { type: 'math_number', fields: { NUM: 2 } } } },
+            next: { block: { type: 'codeair_land' } },
+          } },
+        } } },
+      } } },
+    }] } },
+  }],
+}
+
 export const STARTER_PROJECTS = {
   codex: {
     device: 'codex',
@@ -518,14 +654,33 @@ export const STARTER_PROJECTS = {
             y: 60,
             inputs: {
               DO: {
+                // Waits for button 0, a light on meanwhile: the program on CodeBot runs again
+                // whenever it is switched on or plugged in, on a desk too.
                 block: {
-                  type: 'codebot_drive_for',
-                  fields: { DIR: 'forward' },
-                  inputs: {
-                    POWER: { shadow: { type: 'math_number', fields: { NUM: 50 } } },
-                    SECS: { shadow: { type: 'math_number', fields: { NUM: 1 } } },
+                  type: 'codebot_ls_leds_all',
+                  fields: { ON: '0b11111' },
+                  next: {
+                    block: prompt({
+                      ...pressToGo('codebot_button_was', { NUM: '0' }),
+                      next: {
+                        block: {
+                          type: 'codebot_ls_leds_all',
+                          fields: { ON: '0b00000' },
+                          next: {
+                            block: {
+                          type: 'codebot_drive_for',
+                          fields: { DIR: 'forward' },
+                          inputs: {
+                            POWER: { shadow: { type: 'math_number', fields: { NUM: 50 } } },
+                            SECS: { shadow: { type: 'math_number', fields: { NUM: 1 } } },
+                          },
+                          next: { block: { type: 'codebot_leds_all', fields: { ON: '0xFF' } } },
+                            },
+                          },
+                        },
+                      },
+                    }),
                   },
-                  next: { block: { type: 'codebot_leds_all', fields: { ON: '0xFF' } } },
                 },
               },
             },
@@ -546,7 +701,16 @@ export const STARTER_PROJECTS = {
             y: 60,
             inputs: {
               DO: {
+                // Waits for button 0, lit blue meanwhile, as CodeBot's does.
                 block: {
+                  type: 'codeair_pixels_fill',
+                  fields: { BRIGHT: 40 },
+                  inputs: { COLOR: { shadow: { type: 'ocb_color', fields: { COLOR: 'BLUE' } } } },
+                  next: {
+                    block: prompt({
+                      ...pressToGo('codeair_button_was', { NUM: 'BTN_0' }),
+                      next: {
+                        block: {
                   type: 'codeair_safe_flight',
                   inputs: {
                     DO: {
@@ -562,6 +726,10 @@ export const STARTER_PROJECTS = {
                         },
                       },
                     },
+                  },
+                },
+                      },
+                    }),
                   },
                 },
               },
