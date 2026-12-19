@@ -346,7 +346,13 @@ for (const size of [10, 11, 12]) {
 }
 check(paperFor('en-US') === 'letter' && paperFor('es-MX') === 'letter' && paperFor('en-GB') === 'a4' && paperFor('es') === 'a4' && paperFor('xx') === 'a4', 'letter paper in the US and Mexico, A4 elsewhere')
 check(pdfName('my_program.py') === 'my_program-code.pdf', "the PDF is named for the program, never the student")
-check(pdfName('a\u200bb\tc:d?.py') === 'a_b_c_d_-code.pdf' && pdfName('\u200b.py') === '_-code.pdf', `a character a file's name cannot hold is _, as Chrome makes it: ${pdfName('a\u200bb\tc:d?.py')}`)
+{
+  // As Chrome names a download: control and format characters and those a folder cannot hold are
+  // _, dots at the start go, a space at the start is _, and an emoji keeps its variation selector.
+  const NAMES = { 'a\u200bb\tc:d?.py': 'a_b_c_d_', '\u200b.py': '_', 'x\u0600y.py': 'x_y', 'a\u00adb\u202ec.py': 'a_b_c', '.hidden.py': 'hidden', ' lead.py': '_lead', '  two.py': '_ two', '\u2764\ufe0f.py': '\u2764\ufe0f', 'caf\u00e9\u034f.py': 'caf\u00e9\u034f', '..py': 'program' }
+  const wrong = Object.entries(NAMES).filter(([name, want]) => pdfName(name) !== `${want}-code.pdf`).map(([name]) => `${JSON.stringify(name)} -> ${JSON.stringify(pdfName(name))}`)
+  check(!wrong.length, `the PDF's name is the name Chrome gives the file${wrong.length ? `: ${wrong.join(', ')}` : ''}`)
+}
 check((await sfnt(new Uint8Array([0, 1, 0, 0, 9]))).length === 5, 'a font that is not WOFF is used as it is')
 
 console.log('In the app')
@@ -440,6 +446,22 @@ try {
   const error = zwToasts.find((t) => /line 1\b/.test(t) && /Fix it/.test(t)) || ''
   check(saved.includes(`for ${zwDownload.suggestedFilename()}`), `the saved toast names the file as it downloaded: ${JSON.stringify(saved)}`)
   check(error.includes('aU+200Bb.py') && !error.includes('\u200b'), `and so does the toast about the program's error: ${JSON.stringify(error)}`)
+  // Chrome keeps each name the PDF is given as it is, so the toast names the file it saved.
+  const renamed = []
+  for (const name of ['a\u200bb\tc:d?.py', 'x\u0600y.py', '.hidden.py', ' lead.py', '\u2764\ufe0f.py', 'caf\u00e9\u034f.py']) {
+    const want = pdfName(name)
+    const [got] = await Promise.all([
+      page.waitForEvent('download'),
+      page.evaluate((file) => {
+        const a = document.createElement('a')
+        a.href = URL.createObjectURL(new Blob(['%PDF']))
+        a.download = file
+        a.click()
+      }, want),
+    ])
+    if (got.suggestedFilename() !== want) renamed.push(`${JSON.stringify(want)} -> ${JSON.stringify(got.suggestedFilename())}`)
+  }
+  check(!renamed.length, `Chrome saves each PDF under the name it was given${renamed.length ? `: ${renamed.join(', ')}` : ''}`)
   await context.close()
 
   // A Japanese browser draws Chinese characters as Japanese writes them, and still prints the

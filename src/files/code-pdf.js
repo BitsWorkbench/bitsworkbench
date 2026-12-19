@@ -43,11 +43,18 @@ export function paperFor(locale) {
 
 /**
  * The name the PDF downloads as: the program's own name, never the student's.
- * A character a browser will not put in a file's name (one with no look of its
- * own, or one a folder cannot hold) is `_`, as Chrome makes it, so the name a
- * message gives is the name the file has.
+ * Made as Chrome would make it, so the name a message gives is the name the
+ * file has: a control or format character, or one a folder cannot hold, is
+ * `_`; dots at the start go, and a space at the start is `_`.
  */
-export const pdfName = (programName) => `${programName.replace(/\.py$/i, '').replace(/[\p{Cc}\p{Default_Ignorable_Code_Point}\u2028\u2029\\/:*?"<>|]/gu, '_') || 'program'}-code.pdf`
+export const pdfName = (programName) => {
+  const name = programName
+    .replace(/\.py$/i, '')
+    .replace(/[\p{Cc}\p{Cf}\\/:*?"<>|]/gu, '_')
+    .replace(/^\.+/, '')
+    .replace(/^\s/, '_')
+  return `${name || 'program'}-code.pdf`
+}
 
 const MARGIN = 54 // three quarters of an inch
 const FOOTER = 10 // points, the footer's type
