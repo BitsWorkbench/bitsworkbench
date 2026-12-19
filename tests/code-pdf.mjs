@@ -194,6 +194,16 @@ for (const size of [10, 11, 12]) {
   check(code['main.py'][1] === 'a = "xy"  # softhyphen', `nothing is copied in their place: ${JSON.stringify(code['main.py'][1])}`)
 }
 {
+  // A character with no look of its own that the font makes nothing of is a box, named, never a space:
+  // at a line's start (before any space is drawn), between letters, and as a stray tag.
+  const ZW = '\u200cprint("hi")\nx = 1\na = "x\u200dy"\n\ufeffy = 2\nt = "\u{e0073}"\n'
+  const { bytes, missing } = await codePdf([{ path: 'main.py', text: ZW }], FONTS, { size: 11 })
+  const { code, footers } = contents(await read(bytes))
+  check(sameCode(code['main.py'], ZW.replace(/[\u200c\u200d\ufeff\u{e0073}]/gu, '')) === true, `they copy as nothing, and every space as a space: ${JSON.stringify(code['main.py'])}`)
+  check(footers[0] === 'page 1 of 1', `the footer too: ${JSON.stringify(footers[0])}`)
+  check(missing.map((m) => `${m.line}:${m.chars}`).join() === '1:U+200C,3:U+200D,4:U+FEFF,5:U+E0073', `each is named by code, on its line: ${missing.map((m) => `${m.line}:${m.chars}`)}`)
+}
+{
   // A long path wraps rather than running off the page.
   const path = `${'a_long_folder_name/'.repeat(5)}main_program.py`
   const doc = await getDocument({ data: (await codePdf([{ path, text: 'x = 1\n' }], FONTS, { size: 12 })).bytes, verbosity: 0 }).promise

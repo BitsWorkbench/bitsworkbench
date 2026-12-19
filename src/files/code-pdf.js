@@ -57,26 +57,20 @@ const MISSING = { missing: true }
 const BOX = 0.6
 
 /**
- * Characters drawn as a box and named by code: control characters and line
- * and paragraph separators (pdf-lib breaks a line at them or drops them), and
- * those with no look of their own.
+ * Characters drawn as a box and named by code, as no font draws them as
+ * text: control characters, and line and paragraph separators (pdf-lib
+ * breaks a line at them or drops them).
  */
-const UNDRAWABLE = (code) =>
-  (code < 0x20 && code !== 0x09) ||
-  (code >= 0x7f && code <= 0x9f) ||
-  code === 0x2028 ||
-  code === 0x2029 ||
-  // Characters that are there but not seen (a soft hyphen, a zero-width
-  // space, the marks that set which way text runs): a box shows they are.
-  code === 0xad ||
-  code === 0x200b ||
-  code === 0x200e ||
-  code === 0x200f ||
-  (code >= 0x202a && code <= 0x202e) ||
-  (code >= 0x2060 && code <= 0x2069)
+const UNDRAWABLE = (code) => (code < 0x20 && code !== 0x09) || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029
 
-/** Characters that only change the one before them: variation selectors, joiners, and a byte order mark. */
-const INVISIBLE = (code) => (code >= 0xfe00 && code <= 0xfe0f) || code === 0x200c || code === 0x200d || code === 0xfeff
+/**
+ * Characters with no look of their own (Unicode's default ignorables: a
+ * joiner, a variation selector, a tag, a zero-width space, a soft hyphen, a
+ * mark that sets which way text runs). One counts only where the font makes
+ * something of it with the character before it.
+ */
+const IGNORABLE = /\p{Default_Ignorable_Code_Point}/u
+const IGNORABLES = /\p{Default_Ignorable_Code_Point}/gu
 
 /** A font's bytes as TrueType (or OpenType): a WOFF font unpacked, any other as it is. */
 export async function sfnt(bytes) {
@@ -133,7 +127,8 @@ class Fonts {
     const codes = new Set()
     for (const ch of text) codes.add(ch.codePointAt(0))
     for (const code of codes) {
-      if (this.byCode.has(code) || INVISIBLE(code)) continue
+      const ch = String.fromCodePoint(code)
+      if (this.byCode.has(code) || IGNORABLE.test(ch)) continue
       let chosen = MISSING
       if (!UNDRAWABLE(code)) {
         for (const f of this.chain) {
@@ -189,19 +184,45 @@ class Fonts {
   /** `text` as runs of one font each: [{ font, text }], with { missing: true, text } for what no font has. */
   runs(text) {
     const out = []
-    for (const ch of text) {
-      const code = ch.codePointAt(0)
-      // A variation selector or joiner goes with the character before it.
-      const f = INVISIBLE(code) ? (out.at(-1)?.f ?? this.chain[0]) : this.byCode.get(code)
-      if (out.length && out.at(-1).f === f) out.at(-1).text += ch
-      else out.push({ f, text: ch })
+    for (const g of graphemes(text)) {
+      for (const [f, piece] of this.pieces(g)) {
+        if (out.length && out.at(-1).f === f) out.at(-1).text += piece
+        else out.push({ f, text: piece })
+      }
     }
     return out.map(({ f, text }) => (f === MISSING ? { missing: true, text } : { font: f.font, f, text }))
   }
 
-  /** The characters of `text` no font has (or that cannot be drawn as text), each once. */
+  /**
+   * One grapheme as [font, text] pieces. A character with no look of its own
+   * goes with the one before it, in that one's font, and stays only where the
+   * font makes something of the two (one glyph for an emoji family, a flag,
+   * a variation): fontkit lays out one the font ignores as a whole space, so
+   * it is drawn as a box instead, and named. On its own it is a box.
+   */
+  pieces(g) {
+    this.cut ||= new Map()
+    let out = this.cut.get(g)
+    if (out) return out
+    const parts = []
+    for (const ch of g) {
+      const f = IGNORABLE.test(ch) ? (parts.at(-1)?.[0] ?? MISSING) : this.byCode.get(ch.codePointAt(0))
+      if (parts.length && parts.at(-1)[0] === f) parts.at(-1)[1] += ch
+      else parts.push([f, ch])
+    }
+    out = []
+    for (const [f, text] of parts) {
+      const bare = text.replace(IGNORABLES, '')
+      if (f === MISSING || bare === text || f.face.layout(text).glyphs.length <= f.face.layout(bare).glyphs.length) out.push([f, text])
+      else out.push([f, bare], [MISSING, text.match(IGNORABLES).join('')])
+    }
+    this.cut.set(g, out)
+    return out
+  }
+
+  /** The characters of `text` no font draws, each once. */
   missing(text) {
-    return [...new Set([...text].filter((ch) => this.byCode.get(ch.codePointAt(0)) === MISSING))]
+    return [...new Set(this.runs(text).filter((r) => r.missing).flatMap((r) => [...r.text]))]
   }
 
   /**
@@ -285,8 +306,13 @@ function wrap(line, room, size, fonts) {
   return pieces
 }
 
-/** Characters for a person to read: as they are, or by code when they have no look of their own (a form feed is U+000C). */
-const named = (chars) => chars.map((ch) => (UNDRAWABLE(ch.codePointAt(0)) || /\p{M}/u.test(ch) ? `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}` : ch)).join(' ')
+/** Characters for a person to read: as they are, or by code when they have no look of their own (a form feed is U+000C, a lone accent U+0301). */
+const unseen = (ch) => UNDRAWABLE(ch.codePointAt(0)) || IGNORABLE.test(ch) || /\p{M}/u.test(ch)
+const code = (ch) => `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`
+const named = (chars) => chars.map((ch) => (unseen(ch) ? code(ch) : ch)).join(' ')
+
+/** Text for a person to read in a message, each character with no look of its own named by code. */
+export const readable = (text) => [...text].map((ch) => (UNDRAWABLE(ch.codePointAt(0)) || IGNORABLE.test(ch) ? code(ch) : ch)).join('')
 
 /**
  * The PDF of `files` ([{ path, text }], in the order to print them):
