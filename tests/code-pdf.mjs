@@ -257,6 +257,7 @@ for (const size of [10, 11, 12]) {
     '# 你好，世界 こんにちは カタカナ 안녕하세요',
     'name = "שָׁלוֹם"  # (עולם) [2] ok',
     'x = 1  # مرحبا بالعالم 123 (Arabic)',
+    'n = 5  # العدد ١٢٣ هنا',
     'print("سلام")  # فارسی\u200cزبان',
     '# नमस्ते दुनिया, क्षत्रिय किताब',
     '',
@@ -268,6 +269,7 @@ for (const size of [10, 11, 12]) {
   // Drawn, a right-to-left word reads from the right: its glyphs are shown last letter first.
   const shown = (await read(bytes, { plain: true })).pages.flat().map((i) => i.str).join('')
   check(shown.includes('םלוע') && !shown.includes('עולם'), `Hebrew is drawn right to left: ${JSON.stringify(shown.slice(0, 120))}`)
+  check(shown.includes('١٢٣') && !shown.includes('٣٢١'), `and a number in Arabic text left to right, as numbers are: ${JSON.stringify(shown.slice(0, 160))}`)
 }
 {
   // A font that cannot be fetched (offline, never used before) leaves its characters as boxes, and says so.

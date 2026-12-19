@@ -353,10 +353,12 @@ class Fonts {
    * A run in a font that shapes its script (joins Arabic letters, reorders
    * and stacks Devanagari's, places marks): its glyphs where the font puts
    * them, left to right as drawn, at 1 point: { glyphs: [{ id, x, y }], advance }.
+   * It runs the way the line's order gives it (`run.rtl`), not the way fontkit
+   * would guess from its script: Arabic's digits run left to right.
    */
   shape(run) {
     const face = run.font.embedder.font
-    const { glyphs, positions } = face.layout(run.text, run.font.embedder.fontFeatures)
+    const { glyphs, positions } = face.layout(run.text, run.font.embedder.fontFeatures, undefined, undefined, run.rtl ? 'rtl' : 'ltr')
     const k = 1 / face.unitsPerEm
     let pen = 0
     const placed = glyphs.map((glyph, i) => {
@@ -616,7 +618,7 @@ export async function codePdf(files, fonts, { size = 11, numbers = true, paper =
         const runs = chain.runs(piece.text)
         for (const run of piece.rtl ? runs.reverse() : runs) {
           if (run.missing) x = drawBoxes(page, run.text, x, y, at)
-          else if (run.shaped) x = drawShaped(page, run, x, y, at)
+          else if (run.shaped) x = drawShaped(page, { ...run, rtl: piece.rtl }, x, y, at)
           else if (!piece.rtl) x = drawPlain(page, run, x, y, at, true)
           else {
             for (const g of graphemes(run.text).reverse()) {
