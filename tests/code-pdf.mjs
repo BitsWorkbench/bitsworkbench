@@ -13,6 +13,7 @@ import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { PDFDocument, PDFArray, decodePDFRawStream } from 'pdf-lib'
 import { codePdf, paperFor, pdfName, expandTabs, sfnt } from '../src/files/code-pdf.js'
 
 const problems = []
@@ -39,22 +40,32 @@ const FONTS = [
  * piece of text shown, each glyph by the Unicode its font maps it to) and its
  * document info. Read from what is drawn rather than with getTextContent(),
  * which (as most text extractors do) rebuilds spaces from where the glyphs
- * sit and so drops an indent or a second space that is there.
+ * sit and so drops an indent or a second space that is there. With `plain`,
+ * a span's ActualText is ignored: each glyph reads as its font maps it, in
+ * the order drawn.
  */
-async function read(bytes) {
+async function read(bytes, { plain = false } = {}) {
   const doc = await getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, verbosity: 0 }).promise
+  const spans = await actualTexts(bytes)
   const pages = []
   for (let n = 1; n <= doc.numPages; n++) {
     const { fnArray, argsArray } = await (await doc.getPage(n)).getOperatorList()
     const items = []
     let size = 0
     let at = [0, 0]
+    // Inside a span that says what its text is (ActualText), that is what copies, as a reader that
+    // honours it (Acrobat, Chrome's, Poppler) copies it. pdf.js's operator list drops the span's
+    // properties, so they are read from the page's own content, in order.
+    let span = null
     fnArray.forEach((fn, k) => {
       const args = argsArray[k]
       if (fn === OPS.setFont) size = args[1]
       else if (fn === OPS.setTextMatrix) at = [args[0][4] ?? args[4], args[0][5] ?? args[5]]
+      else if (fn === OPS.beginMarkedContentProps && args[0] === 'Span' && !plain) span = { text: spans[n - 1].shift() }
+      else if (fn === OPS.endMarkedContent) span = null
       else if (fn === OPS.showText) {
-        const str = args[0].map((g) => (typeof g === 'object' && g ? g.unicode : '')).join('')
+        let str = args[0].map((g) => (typeof g === 'object' && g ? g.unicode : '')).join('')
+        if (span) [str, span.text] = [span.text ?? str, '']
         if (str) items.push({ str, x: at[0], y: at[1], size })
       }
     })
@@ -62,6 +73,20 @@ async function read(bytes) {
   }
   const { info } = await doc.getMetadata()
   return { pages, info }
+}
+
+/** Each page's ActualText strings, in the order its content gives them. */
+async function actualTexts(bytes) {
+  const pdf = await PDFDocument.load(bytes)
+  return pdf.getPages().map((page) => {
+    const contents = page.node.Contents()
+    const streams = contents instanceof PDFArray ? contents.asArray().map((ref) => pdf.context.lookup(ref)) : [contents]
+    const text = streams.map((stream) => Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1')).join('\n')
+    return [...text.matchAll(/\/ActualText\s*<([0-9A-Fa-f]*)>/g)].map(([, hex]) => {
+      const units = Buffer.from(hex, 'hex')
+      return units.subarray(2).swap16().toString('utf16le') // UTF-16BE after its byte order mark
+    })
+  })
 }
 
 /** One page's items as lines, top to bottom, each its items' text left to right: [{ y, x, size, text }]. */
@@ -179,11 +204,11 @@ for (const size of [10, 11, 12]) {
   check(sameCode(drawn, strip(OTHER)) === true, `the text read back holds the rest exactly and nothing in their place (no other character copied for them): ${JSON.stringify(drawn)}`)
 }
 {
-  // A glyph drawn both in a sequence and alone (`1` in 1️⃣, and 1) copies as the character alone, everywhere.
+  // Keycaps are drawn whole, and a 1 or # alone (the footer's too) still copies as itself.
   const KEYCAPS = 'menu = "1️⃣ start  #️⃣ settings"\n# choose an option\nchoice = 1\n'
   const pdf = await read((await codePdf([{ path: 'main.py', text: KEYCAPS }], FONTS, { size: 11 })).bytes)
   const { code, footers } = contents(pdf)
-  check(sameCode(code['main.py'], KEYCAPS.replace(/\ufe0f/g, '')) === true, `a 1 or # drawn alone copies as itself, after the same glyph in a keycap: ${JSON.stringify(code['main.py'])}`)
+  check(sameCode(code['main.py'], KEYCAPS) === true, `keycaps copy as written, and a 1 or # alone as itself: ${JSON.stringify(code['main.py'])}`)
   check(footers[0] === 'page 1 of 1', `the footer too: ${JSON.stringify(footers[0])}`)
 }
 {
@@ -202,6 +227,23 @@ for (const size of [10, 11, 12]) {
   check(sameCode(code['main.py'], ZW.replace(/[\u200c\u200d\ufeff\u{e0073}]/gu, '')) === true, `they copy as nothing, and every space as a space: ${JSON.stringify(code['main.py'])}`)
   check(footers[0] === 'page 1 of 1', `the footer too: ${JSON.stringify(footers[0])}`)
   check(missing.map((m) => `${m.line}:${m.chars}`).join() === '1:U+200C,3:U+200D,4:U+FEFF,5:U+E0073', `each is named by code, on its line: ${missing.map((m) => `${m.line}:${m.chars}`)}`)
+}
+{
+  // Joined emoji whose parts the first-choice fonts hold apart are drawn whole by a font that joins them.
+  const JOINED = 's = "🧑‍💻 ❤️‍🔥 🤷‍♀️ 🐈‍⬛ 🧑‍🤝‍🧑 🙋🏾‍♀️ 👩‍💻"\n'
+  const { bytes, missing } = await codePdf([{ path: 'main.py', text: JOINED }], FONTS, { size: 11 })
+  check(sameCode(contents(await read(bytes)).code['main.py'], JOINED) === true && !missing.length, `common joined emoji copy as written, with no warning: ${JSON.stringify(missing)}`)
+}
+{
+  // A stray joiner after a joined emoji or a tag-sequence flag is a box: never a space, and the emoji keeps its own.
+  const STRAY = 'a = "👨‍👩‍👦\u200d"\nb = "🏳️‍🌈\u200c"\nc = "🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}\u200d"\nd = "🧑‍💻\u200d"\ne = "1️⃣\u200c"\n'
+  const { bytes, missing } = await codePdf([{ path: 'main.py', text: STRAY }], FONTS, { size: 11 })
+  const { code } = contents(await read(bytes))
+  check(sameCode(code['main.py'], STRAY.replace(/[\u200c\u200d](?=")/g, '')) === true, `the emoji copy as written, the stray joiner as nothing: ${JSON.stringify(code['main.py'])}`)
+  // Read by the glyphs alone (no span), each is one drawing: drawn apart, 🧑 and 💻 would read as two.
+  const glyphs = (await read(bytes, { plain: true })).pages.flat().map((i) => i.str).join('')
+  check(glyphs.includes('🧑‍💻') && glyphs.includes('1️⃣') && !glyphs.includes('🧑💻'), `each is drawn as one glyph: ${JSON.stringify(glyphs)}`)
+  check(missing.map((m) => `${m.line}:${m.chars}`).join() === '1:U+200D,2:U+200C,3:U+200D,4:U+200D,5:U+200C', `only the stray joiner is named: ${missing.map((m) => `${m.line}:${m.chars}`)}`)
 }
 {
   // A long path wraps rather than running off the page.

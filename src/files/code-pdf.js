@@ -13,7 +13,7 @@
  * as shapes, not text, so copying the code copies only the code. The footer
  * says "page n of m", and nothing else is added: no name, no class, no lesson.
  */
-import { PDFDocument, rgb } from 'pdf-lib'
+import { PDFDocument, PDFHexString, PDFName, PDFOperator, PDFOperatorNames as Ops, rgb } from 'pdf-lib'
 import fontkit from '@pdf-lib/fontkit'
 import { BRAND } from '../brand.js'
 
@@ -119,6 +119,7 @@ class Fonts {
     this.pdf = pdf
     this.chain = chain.map((f) => ({ ...f, ranges: typeof f.ranges === 'string' ? readRanges(f.ranges) : f.ranges }))
     this.byCode = new Map()
+    this.byGrapheme = new Map()
     this.widths = new Map()
   }
 
@@ -143,6 +144,27 @@ class Fonts {
       // Only a font something is drawn in goes into the PDF.
       if (chosen !== MISSING) await this.embed(chosen)
       this.byCode.set(code, chosen)
+    }
+    // A grapheme of several characters (an emoji with joiners, a flag, a skin
+    // tone) is drawn whole by the font that joins the most of it: Noto Emoji
+    // comes in parts, each holding the joined glyphs of the characters it
+    // carries, so a part further down the chain may join what the first
+    // choice for each character would draw apart.
+    for (const g of new Set(graphemes(text))) {
+      const chars = [...g].filter((ch) => !IGNORABLE.test(ch))
+      if (this.byGrapheme.has(g) || [...g].length < 2 || !chars.length) continue
+      let best = null
+      for (const f of this.chain) {
+        if (!chars.some((ch) => f.ranges.some(([a, b]) => ch.codePointAt(0) >= a && ch.codePointAt(0) <= b))) continue
+        await this.load(f)
+        if (!chars.every((ch) => f.face.hasGlyphForCodePoint(ch.codePointAt(0)))) continue
+        // A stray ignorable after the sequence lays out as a space glyph: it is not part of the join.
+        f.space ??= f.face.glyphForCodePoint(0x20)?.id ?? -1
+        const glyphs = f.face.layout(g).glyphs.filter((glyph) => glyph.id !== f.space).length
+        if (glyphs < chars.length && (!best || glyphs < best.glyphs)) best = { f, glyphs }
+      }
+      if (best) await this.embed(best.f)
+      this.byGrapheme.set(g, best?.f ?? null)
     }
   }
 
@@ -204,20 +226,52 @@ class Fonts {
     this.cut ||= new Map()
     let out = this.cut.get(g)
     if (out) return out
-    const parts = []
-    for (const ch of g) {
-      const f = IGNORABLE.test(ch) ? (parts.at(-1)?.[0] ?? MISSING) : this.byCode.get(ch.codePointAt(0))
-      if (parts.length && parts.at(-1)[0] === f) parts.at(-1)[1] += ch
-      else parts.push([f, ch])
+    const whole = this.byGrapheme.get(g)
+    const parts = whole ? [[whole, g]] : []
+    if (!whole) {
+      for (const ch of g) {
+        const f = IGNORABLE.test(ch) ? (parts.at(-1)?.[0] ?? MISSING) : this.byCode.get(ch.codePointAt(0))
+        if (parts.length && parts.at(-1)[0] === f) parts.at(-1)[1] += ch
+        else parts.push([f, ch])
+      }
     }
     out = []
     for (const [f, text] of parts) {
-      const bare = text.replace(IGNORABLES, '')
-      if (f === MISSING || bare === text || f.face.layout(text).glyphs.length <= f.face.layout(bare).glyphs.length) out.push([f, text])
-      else out.push([f, bare], [MISSING, text.match(IGNORABLES).join('')])
+      if (f === MISSING) {
+        out.push([f, text])
+        continue
+      }
+      const [kept, dropped] = this.settle(f, text)
+      out.push([f, kept])
+      if (dropped) out.push([MISSING, dropped])
     }
     this.cut.set(g, out)
     return out
+  }
+
+  /**
+   * `text` in font `f` as [kept, dropped]: the characters with no look of
+   * their own that the font makes something of are kept; one that only adds a
+   * space glyph (fontkit lays out an ignorable the font has no use for as a
+   * whole space) is dropped, to be drawn as a box. Tried one at a time from
+   * the end, so a joiner after a flag goes and the flag's own tags stay.
+   */
+  settle(f, text) {
+    const bare = text.replace(IGNORABLES, '')
+    if (bare === text) return [text, '']
+    f.space ??= f.face.glyphForCodePoint(0x20)?.id ?? -1
+    const glyphs = (t) => f.face.layout(t).glyphs
+    const spaces = (t) => glyphs(t).filter((g) => g.id === f.space).length
+    const fine = (t) => spaces(t) <= spaces(bare) && glyphs(t).length <= glyphs(bare).length
+    if (fine(text)) return [text, '']
+    const kept = [...text]
+    const dropped = []
+    for (let i = kept.length - 1; i >= 0 && !fine(kept.join('')); i--) {
+      if (!IGNORABLE.test(kept[i])) continue
+      const without = [...kept.slice(0, i), ...kept.slice(i + 1)].join('')
+      if (spaces(without) < spaces(kept.join(''))) dropped.unshift(...kept.splice(i, 1))
+    }
+    return fine(kept.join('')) ? [kept.join(''), dropped.join('')] : [bare, text.match(IGNORABLES).join('')]
   }
 
   /** The characters of `text` no font draws, each once. */
@@ -403,9 +457,22 @@ export async function codePdf(files, fonts, { size = 11, numbers = true, paper =
         }
         continue
       }
-      chain.drawn(run)
-      page.drawText(run.text, { x, y, size: at, font: run.font, color: BLACK })
-      x += run.font.widthOfTextAtSize(run.text, at)
+      // A grapheme of several characters is drawn in a span that says what it is (ActualText): its
+      // glyph may stand for others too (a keycap's 1 is also the plain 1, and some emoji share one
+      // drawing), and a reader that copies by the span copies it exactly as written.
+      const segments = []
+      for (const g of graphemes(run.text)) {
+        const several = [...g].length > 1
+        if (!several && segments.length && !segments.at(-1).several) segments.at(-1).text += g
+        else segments.push({ text: g, several })
+      }
+      for (const { text: piece, several } of segments) {
+        chain.drawn({ ...run, text: piece })
+        if (several) page.pushOperators(PDFOperator.of(Ops.BeginMarkedContentSequence, [PDFName.of('Span'), pdf.context.obj({ ActualText: PDFHexString.fromText(piece) })]))
+        page.drawText(piece, { x, y, size: at, font: run.font, color: BLACK })
+        if (several) page.pushOperators(PDFOperator.of(Ops.EndMarkedContent))
+        x += run.font.widthOfTextAtSize(piece, at)
+      }
     }
   }
   // Shapes, not text: the gutter is not part of the code a reader copies.

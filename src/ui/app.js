@@ -2983,12 +2983,12 @@ export class App {
     }
     const { name } = made
     download(name, made.bytes, 'application/pdf')
-    toast({ kind: 'info', title: t('pdf.savedTitle'), detail: [t('saved.detail', { file: name }), made.lines > 2000 ? t('pdf.long', { lines: made.lines }) : ''].join(' ').trim() })
+    toast({ kind: 'info', title: t('pdf.savedTitle'), detail: [t('saved.detail', { file: made.readable(name) }), made.lines > 2000 ? t('pdf.long', { lines: made.lines }) : ''].join(' ').trim() })
     if (made.missing.length) {
       const first = made.missing[0]
       toast({ kind: 'warn', title: t('pdf.missingTitle'), detail: t(first.line == null ? 'pdf.missingNameDetail' : 'pdf.missingDetail', { file: made.readable(baseName(first.path)), path: made.readable(first.path), line: first.line, chars: first.chars, count: made.missing.length }) })
     }
-    if (made.broken) toast({ kind: 'warn', title: t('pdf.errorTitle'), detail: t('pdf.errorDetail', { file: baseName(made.broken.file.path), line: made.broken.error.line }) })
+    if (made.broken) toast({ kind: 'warn', title: t('pdf.errorTitle'), detail: t('pdf.errorDetail', { file: made.readable(baseName(made.broken.file.path)), line: made.broken.error.line }) })
   }
 
   /** One item per language in the ⋯ menu, each named in its own language. */
