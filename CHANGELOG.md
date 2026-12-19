@@ -7,6 +7,12 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- Mission packs can say what they teach by the codes of a curriculum
+  framework, starting with AP Computer Science Principles as redesigned for
+  fall 2027: each mission, objective, journey, quiz and question can carry
+  its learning objectives, essential knowledge and skills, and how fully it
+  teaches each. A code the framework does not have is caught when the pack
+  is read. Students never see these tags. Packs that use them say format 8.
 - The simulated CodeAIR has an SD card: `sdcard.mount()` works, and what a
   program saves in `/sd` (a flight log, a picture from the camera) stays on
   the card for the next program. The Files panel lists the card's files

@@ -10,6 +10,7 @@ import { CAMERA_MODES } from '../sim/kinds.js'
 import { libraryOf } from '../blocks/libraries.js'
 import { judgedThere, COLORS } from './checks.js'
 import { DEMOS } from './demos/index.js'
+import { FRAMEWORKS, FITS } from './standards.js'
 
 /**
  * The newest format this build reads. A pack says the format it is written
@@ -18,11 +19,11 @@ import { DEMOS } from './demos/index.js'
  * 3 the `toolbox`, SVG pictures in `assets` and a place's `field:2:`, 4 a
  * chapter's `camera`, 5 a mission's `sim.sd`, 6 a `--Demo--` in an
  * objective's instructions, 7 files on the SD card (`sim.sd.files`) and
- * files in `assets` that are not pictures.
+ * files in `assets` that are not pictures, 8 `standards`.
  */
-export const FORMAT = 7
+export const FORMAT = 8
 /** The format each later field needs, for a pack that says an older one. */
-const SINCE = { palette: 2, toolbox: 3, svg: 3, fieldNth: 3, chapterCamera: 4, sd: 5, demo: 6, sdFiles: 7 }
+const SINCE = { palette: 2, toolbox: 3, svg: 3, fieldNth: 3, chapterCamera: 4, sd: 5, demo: 6, sdFiles: 7, standards: 8 }
 export const BOARDS = ['codebot', 'codex', 'codeair']
 export const SECTIONS = ['Blocks', 'Python', 'Concept', 'Caution', 'Peek', 'Remix', 'Run', 'Debug', 'Touch', 'ConsoleData', 'CheckTheTrek']
 export const EVENTS = ['edited', 'file-created', 'trek-used', 'stepped', 'switched', 'orbit', 'palette', 'toolbox', 'tool', 'goals', 'sim-tool', 'started', 'variable']
@@ -65,6 +66,7 @@ export function readPack(text) {
     assets: [c.assets, false],
     palette: [c.palette, false],
     toolbox: [c.toolbox, false],
+    standards: [c.standards, false],
     missions: (v, at) => c.list(v, at, c.mission),
   })
   // Images are checked once every asset name is known.
@@ -430,6 +432,7 @@ class Checker {
       complete: [this.md, false],
       avatar: [this.asset, false],
       palette: [this.palette, false],
+      standards: [this.standards, false],
       flow: (f, where) => this.list(f, where, this.step),
     })
   }
@@ -499,6 +502,7 @@ class Checker {
       blocks: [this.yes, false],
       sim: [this.sim, false],
       palette: [this.palette, false],
+      standards: [this.standards, false],
     })
     if (Array.isArray(v.hints) && v.hints.length > 3) this.problem(`${at}.hints`, 'three at most')
   }
@@ -564,6 +568,7 @@ class Checker {
       complete: [this.md, false],
       sim: [this.sim, false],
       palette: [this.palette, false],
+      standards: [this.standards, false],
     })
   }
 
@@ -646,6 +651,7 @@ class Checker {
       title: this.text,
       overview: [this.md, false],
       complete: [this.md, false],
+      standards: [this.standards, false],
       questions: (q, where) => this.list(q, where, this.question),
     })
   }
@@ -656,6 +662,7 @@ class Checker {
       q: this.md,
       xp: [this.whole, false],
       answers: this.answers,
+      standards: [this.standards, false],
       ...this.judged(),
     })
     this.someCorrect(v, at)
@@ -673,6 +680,37 @@ class Checker {
 
   someCorrect(v, at) {
     if (!this.paid && Array.isArray(v?.answers) && !v.answers.some((a) => a?.correct === true)) this.problem(`${at}.answers`, 'none is correct')
+  }
+
+  /**
+   * What a piece of work teaches, by a framework's codes (docs/mission-packs.md,
+   * "Standards"): [{ framework, lo, ek?, skills?, fit }]. Each code must be one
+   * the framework has, and each essential knowledge code one of its learning
+   * objective's.
+   */
+  standards(v, at) {
+    if (Number.isInteger(this.version) && this.version < SINCE.standards) this.problem(at, `needs format ${SINCE.standards} or later (the pack says ${this.version})`)
+    this.list(v, at, (tag, w) => {
+      const fw = isObject(tag) ? FRAMEWORKS[tag.framework] : null
+      const codes = (list, where, known, what) =>
+        this.list(list, where, (code, cw) => {
+          if (typeof code !== 'string') this.problem(cw, 'should be a code, as text')
+          else if (fw && !known(code)) this.problem(cw, `${code} is not ${what}`)
+        })
+      this.fields(tag, w, {
+        framework: (f, where) => this.oneOf(f, where, Object.keys(FRAMEWORKS)),
+        lo: (lo, where) => {
+          if (typeof lo !== 'string') this.problem(where, 'should be a learning objective\'s code, as text')
+          else if (fw && !Object.hasOwn(fw.objectives, lo)) this.problem(where, `${lo} is not a learning objective of ${tag.framework}`)
+        },
+        ek: [(ek, where) => codes(ek, where, (code) => {
+          const n = code.startsWith(`${tag.lo}.`) ? code.slice(tag.lo.length + 1) : ''
+          return /^[1-9]\d*$/.test(n) && Number(n) <= (fw.objectives[tag.lo] ?? 0)
+        }, `essential knowledge of ${tag.lo}`), false],
+        skills: [(s, where) => codes(s, where, (code) => fw.skills.includes(code), `a skill of ${tag.framework}`), false],
+        fit: (f, where) => this.oneOf(f, where, FITS),
+      })
+    })
   }
 
   /** A goal's check: exactly one kind, with that kind's fields; in a paid mission, only `{ "server": n }`. */

@@ -12,6 +12,7 @@ import { renderMarkdown } from '../src/learn/markdown.js'
 import { Tools, missionTools } from '../src/learn/tools.js'
 import { BRAND } from '../src/brand.js'
 import { offersBlocks, greyShare, codeLines, MOST_GREY } from '../src/learn/offer.js'
+import { missionStandards, FRAMEWORKS } from '../src/learn/standards.js'
 
 let failures = 0
 const check = (name, condition, detail = '') => {
@@ -371,13 +372,58 @@ console.log('A palette: libraries, drawers, only')
 }
 {
   const old = { ...good(), format: 1 }
-  check('format 7 is this build\'s', FORMAT === 7)
+  check('format 8 is this build\'s', FORMAT === 8)
   check('an SVG picture needs format 3: a pack that says 2 is told so', has(problemsOf({ ...good(), format: 2, assets: { ...good().assets, 'hue.svg': DIAGRAM } }), 'assets.hue.svg: an SVG picture needs format 3 or later (the pack says 2)'))
   check('a format 2 pack of PNGs still reads', problemsOf({ ...good(), format: 2 }).length === 0)
   check('a format 1 pack with no palette still reads', problemsOf(old).length === 0, JSON.stringify(problemsOf(old)))
   check('a palette needs format 2: a pack that says 1 is told so', has(problemsOf({ ...old, palette: { libraries: ['random'] } }), 'palette: needs format 2 or later (the pack says 1)'))
   const objective1 = { ...old, missions: [{ ...old.missions[0], flow: [{ ...old.missions[0].flow[0], palette: { libraries: ['random'] } }] }] }
   check('wherever it is', has(problemsOf(objective1), 'flow[0].palette: needs format 2'))
+}
+{
+  // Standards (format 8): what a piece of work teaches, by a framework's codes.
+  const tag = (lo, more = {}) => ({ framework: 'AP-CSP-2027', lo, skills: ['2.A'], fit: 'direct', ...more })
+  const tagged = (format = FORMAT) => {
+    const raw = { ...good(), format }
+    raw.standards = [tag('1.5.B', { fit: 'partial' })]
+    const [m] = raw.missions
+    m.standards = [tag('2.1.A', { fit: 'lab' })]
+    m.flow[0].standards = [tag('1.6.A', { ek: ['1.6.A.1', '1.6.A.7'], skills: ['2.A', '3.E'] }), tag('4.7.A', { fit: 'partial' })]
+    m.flow[1].standards = [tag('1.6.A', { fit: 'lab' })]
+    m.flow[1].questions[0].standards = [tag('4.7.A')]
+    m.flow[2].standards = [tag('1.7.B', { fit: 'lab' }), tag('1.6.A', { fit: 'partial' })]
+    raw.missions[1].flow = [journey(), objective('T_B_1')]
+    raw.missions[1].flow[0].standards = [tag('2.4.B')]
+    return raw
+  }
+  const bad = (change) => {
+    const raw = tagged()
+    change(raw.missions[0].flow[0].standards[0])
+    return problemsOf(raw)
+  }
+  check('a pack tagged on itself, a mission, objectives, a quiz, a question and a journey reads', problemsOf(tagged()).length === 0, JSON.stringify(problemsOf(tagged())))
+  const pack = readPack(JSON.stringify(tagged()))
+  check('and keeps its tags as written', pack.missions[0].flow[0].standards[0].ek.join() === '1.6.A.1,1.6.A.7' && pack.standards[0].lo === '1.5.B')
+  check('the framework has 62 learning objectives, 395 essential knowledge statements and 22 skills',
+    Object.keys(FRAMEWORKS['AP-CSP-2027'].objectives).length === 62 && Object.values(FRAMEWORKS['AP-CSP-2027'].objectives).reduce((a, b) => a + b, 0) === 395 && FRAMEWORKS['AP-CSP-2027'].skills.length === 22)
+  check('a learning objective the framework does not have is named', has(bad((t) => (t.lo = '4.8.A')), 'missions[0].flow[0].standards[0].lo: 4.8.A is not a learning objective of AP-CSP-2027'))
+  check('essential knowledge of another learning objective is named', has(bad((t) => (t.lo = '4.7.A', t.ek = ['4.5.A.3'])), 'missions[0].flow[0].standards[0].ek[0]: 4.5.A.3 is not essential knowledge of 4.7.A'))
+  check('and so is a statement past its objective\'s last', has(bad((t) => (t.ek = ['1.6.A.8'])), 'standards[0].ek[0]: 1.6.A.8 is not essential knowledge of 1.6.A'))
+  check('a skill the framework does not have is named', has(bad((t) => (t.skills = ['6.A'])), 'missions[0].flow[0].standards[0].skills[0]: 6.A is not a skill of AP-CSP-2027'))
+  check('a fit outside the three is named', has(bad((t) => (t.fit = 'strong')), 'missions[0].flow[0].standards[0].fit: should be one of direct, partial, lab'))
+  check('an unknown framework is named', has(bad((t) => (t.framework = 'CSTA-2017')), 'missions[0].flow[0].standards[0].framework: should be one of AP-CSP-2027'))
+  check('a misspelt field in a tag is named', has(bad((t) => (t.skill = ['2.A'])), 'standards[0].skill: not a field of the format'))
+  check('a tag without its learning objective is named', has(bad((t) => delete t.lo), 'standards[0].lo: missing'))
+  check('standards need format 8: a pack that says 7 is told so', has(problemsOf(tagged(7)), 'missions[0].flow[0].standards: needs format 8 or later (the pack says 7)'))
+  check('a format 7 pack with no tags still reads', problemsOf({ ...good(), format: 7 }).length === 0)
+  const paid = JSON.stringify({ format: FORMAT, id: 'T', mission: { ...tagged().missions[0], flow: [{ ...tagged().missions[0].flow[0], goals: [{ md: 'On', check: { server: 0 } }] }] } })
+  check('a paid mission\'s file carries tags under the same checks', readMission(paid).mission.flow[0].standards.length === 2)
+  const covered = missionStandards(pack.missions[0])
+  const fitOf = (lo) => covered.find((c) => c.lo === lo)?.fit
+  check('a mission covers every learning objective its work and itself are tagged with, once each',
+    covered.map((c) => c.lo).sort().join() === '1.6.A,1.7.B,2.1.A,4.7.A', JSON.stringify(covered))
+  check('each with the strongest fit any of them has', fitOf('1.6.A') === 'direct' && fitOf('4.7.A') === 'direct' && fitOf('1.7.B') === 'lab', JSON.stringify(covered))
+  check('a journey\'s tags count toward its mission', missionStandards(pack.missions[1]).map((c) => c.lo).join() === '2.4.B')
 }
 {
   // An SD card in a CodeAIR's slot (format 5): a mission can start with none.
