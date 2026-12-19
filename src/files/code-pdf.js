@@ -177,7 +177,8 @@ class Fonts {
         if (!chars.some((ch) => f.ranges.some(([a, b]) => ch.codePointAt(0) >= a && ch.codePointAt(0) <= b))) continue
         await this.load(f)
         if (!f.face || !chars.every((ch) => f.face.hasGlyphForCodePoint(ch.codePointAt(0)))) continue
-        // A stray ignorable after the sequence lays out as a space glyph: it is not part of the join.
+        // Space glyphs are not part of a join: a stray ignorable after the sequence lays out as one
+        // (and a space a mark sits on is drawn whole in the mark's font, which reads the same).
         f.space ??= f.face.glyphForCodePoint(0x20)?.id ?? -1
         const glyphs = f.face.layout(g).glyphs.filter((glyph) => glyph.id !== f.space).length
         if (glyphs < chars.length && (!best || glyphs < best.glyphs)) best = { f, glyphs }
