@@ -305,6 +305,21 @@ for (const size of [10, 11, 12]) {
   check(!/[\ufffd\u034f\u0100-\u024f]/u.test(shown) && shown.includes('ابحرم'), `Arabic letters' dots add no characters: ${JSON.stringify(shown.slice(0, 220))}`)
 }
 {
+  // Arabic letters that share one drawing (ب ت ث ن ي before another letter) each copy as themselves,
+  // and pdf.js (Firefox) reads each word whole, so search finds it. Letters whose dots the font
+  // leaves unattached (ڢ ڣ ڥ) print too.
+  const ARABIC = '# كتاب جديد\n# بيت نبت ثبت\n# تين يبن\nx = 1  # مرحبا بالعالم\n# ڢ ڣڣ بڥب\n'
+  const { bytes, missing } = await codePdf([{ path: 'main.py', text: ARABIC }], FONTS, { size: 11 })
+  check(!missing.length, `every Arabic letter prints: ${JSON.stringify(missing)}`)
+  const { code } = contents(await read(bytes))
+  check(sameCode(code['main.py'], ARABIC) === true, `letters sharing a drawing copy as written: ${JSON.stringify(code['main.py'])}`)
+  const doc = await getDocument({ data: new Uint8Array(bytes), verbosity: 0 }).promise
+  const items = (await (await doc.getPage(1)).getTextContent()).items.map((i) => i.str)
+  const words = ['كتاب', 'جديد', 'بيت', 'نبت', 'ثبت', 'تين', 'يبن', 'مرحبا', 'بالعالم', 'ڢ', 'ڣڣ', 'بڥب']
+  check(words.every((word) => items.includes(word)), `pdf.js reads each Arabic word whole, in written order: ${JSON.stringify(items.filter((s) => s.trim()))}`)
+  check(!(await actualTexts(bytes)).flat().length, `with no span to split a word: ${JSON.stringify(await actualTexts(bytes))}`)
+}
+{
   // Only the fonts a character is drawn in are fetched: a Chinese font's part that lists a few
   // Devanagari or Arabic letters is not, so offline, text that prints in full is not reported.
   const loaded = new Set()
