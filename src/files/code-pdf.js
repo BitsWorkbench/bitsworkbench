@@ -6,15 +6,22 @@
  * Each file is under a heading with its path; its code is exactly as written
  * (comments, blank lines, indentation and trailing spaces kept, a tab as four
  * spaces), in a monospaced font at 10, 11 or 12 point, as real text a reader
- * can select and copy. A character none of its fonts has (a script beyond
- * Latin, Greek, Cyrillic and Vietnamese, or a control character) prints as an
- * empty box, and the caller is told where. A line wider than the page wraps at the margin with a
- * mark in the gutter; it is never cut. Line numbers in the gutter are drawn
+ * can select and copy. Code is set left to right; a run of right-to-left
+ * text in it (a Hebrew or Arabic comment) reads right to left, as an editor
+ * shows it, and a script that joins or reorders its letters (Arabic,
+ * Devanagari) is shaped by its font. A character none of its fonts has (or a
+ * control character) prints as an empty box, and the caller is told where. A
+ * line wider than the page wraps at the margin with a mark in the gutter; it
+ * is never cut. Line numbers in the gutter are drawn
  * as shapes, not text, so copying the code copies only the code. The footer
  * says "page n of m", and nothing else is added: no name, no class, no lesson.
  */
-import { PDFDocument, PDFHexString, PDFName, PDFOperator, PDFOperatorNames as Ops, rgb } from 'pdf-lib'
+import { PDFDocument, PDFHexString, PDFName, PDFOperator, PDFOperatorNames as Ops, beginText, endText, popGraphicsState, pushGraphicsState, rgb, setFillingRgbColor, setFontAndSize, setTextMatrix, showText } from 'pdf-lib'
+// fontkit's shaper for Devanagari (and other scripts whose syllables it finds) runs a generator
+// compiled for a runtime it does not bring: without this, shaping one throws.
+import 'regenerator-runtime/runtime.js'
 import fontkit from '@pdf-lib/fontkit'
+import bidiFactory from 'bidi-js'
 import { BRAND } from '../brand.js'
 
 /** The type sizes a student may pick, in points. College Board asks for at least 10. */
@@ -71,6 +78,30 @@ const UNDRAWABLE = (code) => (code < 0x20 && code !== 0x09) || (code >= 0x7f && 
  */
 const IGNORABLE = /\p{Default_Ignorable_Code_Point}/u
 const IGNORABLES = /\p{Default_Ignorable_Code_Point}/gu
+
+/**
+ * The marks that set which way text runs (left-to-right and right-to-left
+ * marks, embeddings, overrides and isolates): they say how the line is
+ * ordered, and are not drawn.
+ */
+const BIDI_CONTROL = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u
+
+/** A character of a right-to-left script: a line without one is drawn as it is written. */
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u
+
+let bidi = null
+
+/** A character below U+10000 that the bidirectional algorithm treats as it does `ch`, one beyond it. */
+function standIn(ch) {
+  const code = ch.codePointAt(0)
+  if (code >= 0x1ee00 && code <= 0x1eeff) return '\u0627' // Arabic mathematical letters
+  if (RTL.test(ch)) return '\u05d0'
+  if (code >= 0x1d7ce && code <= 0x1d7ff) return '0' // mathematical digits
+  if (code >= 0xe0000 && code <= 0xe007f) return '\u200b' // tags
+  if (/\p{M}/u.test(ch)) return '\u0300'
+  if (/[\p{L}\p{N}]/u.test(ch)) return 'a'
+  return '\ufffc' // an emoji, a symbol: neutral
+}
 
 /** A font's bytes as TrueType (or OpenType): a WOFF font unpacked, any other as it is. */
 export async function sfnt(bytes) {
@@ -129,13 +160,13 @@ class Fonts {
     for (const ch of text) codes.add(ch.codePointAt(0))
     for (const code of codes) {
       const ch = String.fromCodePoint(code)
-      if (this.byCode.has(code) || IGNORABLE.test(ch)) continue
+      if (this.byCode.has(code) || IGNORABLE.test(ch) || BIDI_CONTROL.test(ch)) continue
       let chosen = MISSING
       if (!UNDRAWABLE(code)) {
         for (const f of this.chain) {
           if (!f.ranges.some(([a, b]) => code >= a && code <= b)) continue
           await this.load(f)
-          if (f.face.hasGlyphForCodePoint(code)) {
+          if (f.face?.hasGlyphForCodePoint(code)) {
             chosen = f
             break
           }
@@ -155,10 +186,13 @@ class Fonts {
       if (this.byGrapheme.has(g) || [...g].length < 2 || !chars.length) continue
       let best = null
       for (const f of this.chain) {
-        if (!chars.some((ch) => f.ranges.some(([a, b]) => ch.codePointAt(0) >= a && ch.codePointAt(0) <= b))) continue
+        // Only a font that holds every character of it (not one that lists a few of them: a
+        // Chinese font's part can name some Arabic or Devanagari letters) is fetched for it.
+        if (!chars.every((ch) => f.ranges.some(([a, b]) => ch.codePointAt(0) >= a && ch.codePointAt(0) <= b))) continue
         await this.load(f)
-        if (!chars.every((ch) => f.face.hasGlyphForCodePoint(ch.codePointAt(0)))) continue
-        // A stray ignorable after the sequence lays out as a space glyph: it is not part of the join.
+        if (!f.face || !chars.every((ch) => f.face.hasGlyphForCodePoint(ch.codePointAt(0)))) continue
+        // Space glyphs are not part of a join: a stray ignorable after the sequence lays out as one
+        // (and a space a mark sits on is drawn whole in the mark's font, which reads the same).
         f.space ??= f.face.glyphForCodePoint(0x20)?.id ?? -1
         const glyphs = f.face.layout(g).glyphs.filter((glyph) => glyph.id !== f.space).length
         if (glyphs < chars.length && (!best || glyphs < best.glyphs)) best = { f, glyphs }
@@ -174,9 +208,19 @@ class Fonts {
    * fonts' glyphs (Noto Emoji's) damaged, and a font of one subset is small.
    */
   async load(f) {
-    if (f.face) return
-    f.bytes = await sfnt(await f.load())
-    f.face = fontkit.create(f.bytes)
+    if (f.face !== undefined) return
+    try {
+      f.bytes = await sfnt(await f.load())
+      f.face = fontkit.create(f.bytes)
+    } catch (err) {
+      // Fetched when first used, and kept from then on: offline, one never
+      // fetched is not there. Its characters go to the next font that has
+      // them, or print as boxes, and the caller is told.
+      if (f === this.chain[0]) throw err
+      console.warn('pdf font', err)
+      f.face = null
+      this.unfetched = true
+    }
   }
 
   /**
@@ -193,7 +237,10 @@ class Fonts {
     f.seen = new Set()
     const embedder = f.font.embedder
     if (!embedder?.glyphCache || !embedder.font?.layout) throw new Error('pdf-lib has changed: its font embedder is not as code-pdf.js expects')
-    embedder.glyphCache = { access: () => [...f.drawn.values()].sort((a, b) => a.id - b.id) }
+    // A glyph that stands for no character (an Arabic letter's dots, drawn apart) maps to the
+    // combining grapheme joiner, which has no look and leaves joining alone: a reader copying by
+    // glyph reads a glyph with no entry, or an empty one, as some other character.
+    embedder.glyphCache = { access: () => [...f.drawn.values()].map((g) => (g.codePoints.length ? g : { ...g, codePoints: [0x34f] })).sort((a, b) => a.id - b.id) }
   }
 
   async first() {
@@ -212,7 +259,7 @@ class Fonts {
         else out.push({ f, text: piece })
       }
     }
-    return out.map(({ f, text }) => (f === MISSING ? { missing: true, text } : { font: f.font, f, text }))
+    return out.map(({ f, text }) => (f === MISSING ? { missing: true, text } : { font: f.font, f, text, shaped: !!f.shaped }))
   }
 
   /**
@@ -230,6 +277,7 @@ class Fonts {
     const parts = whole ? [[whole, g]] : []
     if (!whole) {
       for (const ch of g) {
+        if (BIDI_CONTROL.test(ch)) continue
         const f = IGNORABLE.test(ch) ? (parts.at(-1)?.[0] ?? MISSING) : this.byCode.get(ch.codePointAt(0))
         if (parts.length && parts.at(-1)[0] === f) parts.at(-1)[1] += ch
         else parts.push([f, ch])
@@ -258,9 +306,12 @@ class Fonts {
    */
   settle(f, text) {
     const bare = text.replace(IGNORABLES, '')
-    if (bare === text) return [text, '']
+    // A shaped run is drawn where its font places each glyph, and fontkit places an ignorable as
+    // nothing (no width): kept, it still steers the shaping (a non-joiner keeps Arabic letters apart).
+    if (bare === text || f.shaped) return [text, '']
     f.space ??= f.face.glyphForCodePoint(0x20)?.id ?? -1
-    const glyphs = (t) => f.face.layout(t).glyphs
+    // A glyph with no width and no ink of its own (a font's zero-width joiner) is the font making something of it too.
+    const glyphs = (t) => f.face.layout(t).glyphs.filter((g) => !g.id || g.advanceWidth > 0)
     const spaces = (t) => glyphs(t).filter((g) => g.id === f.space).length
     const fine = (t) => spaces(t) <= spaces(bare) && glyphs(t).length <= glyphs(bare).length
     if (fine(text)) return [text, '']
@@ -292,6 +343,19 @@ class Fonts {
   drawn(run) {
     const embedder = run.font.embedder
     const layout = (text) => embedder.font.layout(text, embedder.fontFeatures).glyphs.filter((g) => g.id)
+    if (run.f.shaped) {
+      // A shaped glyph stands for the characters fontkit shaped it from: a letter's form for
+      // that letter, a ligature for its letters, and a mark drawn apart (an Arabic letter's dots)
+      // for nothing. One drawing can stand for several letters (Arabic's dotless forms): each is
+      // drawn in a span that says which (drawShaped).
+      for (const glyph of this.shape(run).glyphs) {
+        const codePoints = [...glyph.text].map((ch) => ch.codePointAt(0))
+        const had = run.f.drawn.get(glyph.id)
+        const rank = codePoints.length || Infinity
+        if (!had || rank < had.rank) run.f.drawn.set(glyph.id, { id: glyph.id, advanceWidth: embedder.font.getGlyph(glyph.id).advanceWidth, codePoints, rank })
+      }
+      return
+    }
     const note = (glyph, text) => {
       let codePoints = [...text].map((ch) => ch.codePointAt(0))
       if (!codePoints.length) codePoints = glyph.codePoints?.length ? glyph.codePoints : [0xfffd]
@@ -318,11 +382,116 @@ class Fonts {
     }
   }
 
+  /**
+   * A run in a font that shapes its script (joins Arabic letters, reorders
+   * and stacks Devanagari's, places marks): its glyphs where the font puts
+   * them, left to right as drawn, at 1 point, each with the characters it was
+   * shaped from (none for a mark the font draws apart, such as an Arabic
+   * letter's dots): { glyphs: [{ id, x, y, text }], advance }.
+   * It runs the way the line's order gives it (`run.rtl`), not the way fontkit
+   * would guess from its script: Arabic's digits run left to right.
+   */
+  shape(run) {
+    const face = run.font.embedder.font
+    // fontkit keeps each glyph it makes, with the characters of the first text it was shaped
+    // from, so one drawing for several letters (an Arabic dotless form) would keep the first
+    // one's: here each is made afresh. And it hides an ignorable (a non-joiner) as the space
+    // glyph, losing which it was: here the space glyph keeps the ignorable's characters.
+    const engine = face._layoutEngine
+    if (!face._glyphs || !engine?.hideDefaultIgnorables) throw new Error('fontkit has changed: its layout is not as code-pdf.js expects')
+    const getGlyph = face.getGlyph
+    face.getGlyph = function (id, codePoints) {
+      const kept = this._glyphs[id]
+      delete this._glyphs[id]
+      try {
+        return getGlyph.call(this, id, codePoints)
+      } finally {
+        if (kept) this._glyphs[id] = kept
+        else delete this._glyphs[id]
+      }
+    }
+    engine.hideDefaultIgnorables = function (glyphs, positions) {
+      const space = this.font.glyphForCodePoint(0x20).id
+      glyphs.forEach((glyph, i) => {
+        if (!this.isDefaultIgnorable(glyph.codePoints[0])) return
+        glyphs[i] = this.font.getGlyph(space, glyph.codePoints)
+        positions[i].xAdvance = positions[i].yAdvance = 0
+      })
+    }
+    let laid
+    try {
+      laid = face.layout(run.text, run.font.embedder.fontFeatures, undefined, undefined, run.rtl ? 'rtl' : 'ltr')
+    } finally {
+      face.getGlyph = getGlyph
+      delete engine.hideDefaultIgnorables
+    }
+    const { glyphs, positions } = laid
+    const k = 1 / face.unitsPerEm
+    let pen = 0
+    const placed = glyphs.map((glyph, i) => {
+      const at = { id: glyph.id, x: (pen + positions[i].xOffset) * k, y: positions[i].yOffset * k, text: String.fromCodePoint(...(glyph.codePoints || [])), mark: !positions[i].xAdvance }
+      pen += positions[i].xAdvance
+      return at
+    })
+    return { glyphs: placed, advance: pen * k }
+  }
+
+  /**
+   * `text` (one line) in the order it is drawn, left to right: [{ text }] for
+   * what runs left to right as written, and [{ text, pieces }] for a stretch
+   * of right-to-left text (with any numbers or Latin inside it), `pieces`
+   * being its runs in the order they are drawn: [{ text, rtl }]. The line runs
+   * left to right, as code does; a stretch is turned round as Unicode's
+   * bidirectional algorithm orders it, so a Hebrew or Arabic comment reads as
+   * it does in the editor. A piece with `rtl` is drawn from its end.
+   */
+  visual(text) {
+    if (!RTL.test(text) && !BIDI_CONTROL.test(text)) return [{ text }]
+    bidi ||= bidiFactory()
+    // bidi-js reads a line a UTF-16 unit at a time, and takes half of a character beyond U+FFFF
+    // (an emoji) as a strong left-to-right letter: it reads a stand-in, each such character as
+    // two of a character of its kind, so the levels still line up with the line's own units.
+    const { levels } = bidi.getEmbeddingLevels(text.replace(/[\u{10000}-\u{10ffff}]/gu, (ch) => standIn(ch).repeat(2)), 'ltr')
+    const out = []
+    let at = 0
+    for (const g of graphemes(text)) {
+      const level = levels[at]
+      at += g.length
+      const last = out.at(-1)
+      if (level === 0) {
+        if (last && !last.pieces) last.text += g
+        else out.push({ text: g })
+        continue
+      }
+      if (!last?.pieces) out.push({ text: '', pieces: [] })
+      const stretch = out.at(-1)
+      stretch.text += g
+      if (stretch.pieces.at(-1)?.level === level) stretch.pieces.at(-1).text += g
+      else stretch.pieces.push({ text: g, level })
+    }
+    for (const stretch of out) {
+      if (!stretch.pieces) continue
+      // From the highest level down to 1, each run of pieces at that level or above is reversed.
+      const pieces = stretch.pieces
+      for (let level = Math.max(...pieces.map((p) => p.level)); level >= 1; level--) {
+        for (let i = 0; i < pieces.length; i++) {
+          if (pieces[i].level < level) continue
+          let j = i
+          while (j + 1 < pieces.length && pieces[j + 1].level >= level) j++
+          pieces.splice(i, j - i + 1, ...pieces.slice(i, j + 1).reverse())
+          i = j
+        }
+      }
+      stretch.pieces = pieces.map((p) => ({ text: p.text, rtl: p.level % 2 === 1 }))
+    }
+    return out
+  }
+
   /** The width of `text` at 1 point. */
   width(text) {
     let w = this.widths.get(text)
     if (w === undefined) {
-      w = this.runs(text).reduce((sum, r) => sum + (r.missing ? graphemes(r.text).length * BOX : r.font.widthOfTextAtSize(r.text, 1)), 0)
+      w = this.runs(text).reduce((sum, r) => sum + (r.missing ? graphemes(r.text).length * BOX : r.shaped ? this.shape(r).advance : r.font.widthOfTextAtSize(r.text, 1)), 0)
       this.widths.set(text, w)
     }
     return w
@@ -370,7 +539,8 @@ export const readable = (text) => [...text].map((ch) => (UNDRAWABLE(ch.codePoint
 
 /**
  * The PDF of `files` ([{ path, text }], in the order to print them):
- * { bytes, missing }. `missing` lists the lines with a character no font has
+ * { bytes, missing, offline }. `offline` says a font the code needs could
+ * not be fetched (its characters print as boxes too). `missing` lists the lines with a character no font has
  * ([{ path, line, chars }], `line` null for the file's name): each prints as an empty box, so the student can
  * be told. `fonts` is the font chain ([{ ranges, load }], the monospaced font
  * first). Options: `size` (10, 11 or 12), `numbers` (line numbers in the
@@ -445,33 +615,113 @@ export async function codePdf(files, fonts, { size = 11, numbers = true, paper =
     })
   })
 
+  // A span that says what its drawing is (ActualText): a reader that copies by it copies the text as written.
+  const spanOf = (text) => PDFOperator.of(Ops.BeginMarkedContentSequence, [PDFName.of('Span'), pdf.context.obj({ ActualText: PDFHexString.fromText(text) })])
+  // An empty box per character, as a shape: there is no glyph to draw, and no text to copy.
+  const drawBoxes = (page, text, x, y, at) => {
+    for (const g of graphemes(text)) {
+      const w = BOX * at
+      const svg = `M ${w * 0.15} 0 L ${w * 0.85} 0 L ${w * 0.85} ${-at * 0.72} L ${w * 0.15} ${-at * 0.72} Z`
+      page.drawSvgPath(svg, { x, y, borderColor: BLACK, borderWidth: 0.6 })
+      x += w
+    }
+    return x
+  }
+  // Text is shown glyph by glyph number, in text objects of its own: a span saying what text is
+  // goes inside the text object, around the glyphs it is for (as browsers print it), since some
+  // readers place a span by where the text was when it ended, and outside the object that is
+  // nowhere in particular. `shows` ([{ x, y, ids, text }]) go in one object, each with `text` in a
+  // span of its own; `whole`, when given, is a span around them all.
+  const fontKeys = new Map()
+  const show = (page, font, at, shows, whole) => {
+    if (!fontKeys.has(page)) fontKeys.set(page, new Map())
+    const keys = fontKeys.get(page)
+    if (!keys.has(font)) keys.set(font, page.node.newFontDictionary(font.name, font.ref))
+    const ops = [pushGraphicsState(), setFillingRgbColor(0, 0, 0), beginText(), setFontAndSize(keys.get(font), at)]
+    if (whole !== undefined) ops.push(spanOf(whole))
+    for (const s of shows) {
+      if (s.text !== undefined) ops.push(spanOf(s.text))
+      ops.push(setTextMatrix(1, 0, 0, 1, s.x, s.y), showText(PDFHexString.of(s.ids.map((id) => id.toString(16).padStart(4, '0')).join(''))))
+      if (s.text !== undefined) ops.push(PDFOperator.of(Ops.EndMarkedContent))
+    }
+    if (whole !== undefined) ops.push(PDFOperator.of(Ops.EndMarkedContent))
+    ops.push(endText(), popGraphicsState())
+    page.pushOperators(...ops)
+  }
+  // A run in a font that does not shape, as its glyphs laid out (the glyphs pdf-lib would draw). A
+  // grapheme of several characters is in a span of its own: its glyph may stand for others too (a
+  // keycap's 1 is also the plain 1, and some emoji share one drawing). `said`: the whole run in a
+  // span saying that instead (a bracket drawn mirrored is the bracket written).
+  const drawPlain = (page, run, x, y, at, said) => {
+    const embedder = run.font.embedder
+    const segments = []
+    for (const g of graphemes(run.text)) {
+      const several = said === undefined && [...g].length > 1
+      if (!several && segments.length && !segments.at(-1).several) segments.at(-1).text += g
+      else segments.push({ text: g, several })
+    }
+    const shows = []
+    for (const { text: piece, several } of segments) {
+      chain.drawn({ ...run, text: piece })
+      const ids = embedder.font.layout(piece, embedder.fontFeatures).glyphs.map((g) => g.id)
+      shows.push({ x, y, ids, text: several ? piece : undefined })
+      x += run.font.widthOfTextAtSize(piece, at)
+    }
+    show(page, run.font, at, shows, said)
+    return x
+  }
+  // A shaped run, glyph by glyph where its font places each (pdf-lib draws text by advance alone).
+  // Left to right it is in one span saying its text (Devanagari's glyphs are not in the order of
+  // its letters); right to left (`each`), every glyph is in a span of its own characters, as one
+  // of Arabic's dotless forms stands for several letters.
+  const drawShaped = (page, run, x, y, at, each = false) => {
+    chain.drawn(run)
+    const { glyphs, advance } = chain.shape(run)
+    // Drawn right to left, a letter's marks (points, vowel signs, a non-joiner) come just before
+    // it: the letter's span says the letter and its marks as written, and theirs say nothing, so a
+    // reader turning the run round copies each mark after its letter.
+    const texts = glyphs.map((g) => g.text)
+    let marks = []
+    glyphs.forEach((g, i) => {
+      if (g.mark && i < glyphs.length - 1) return marks.push(i)
+      texts[i] = g.text + marks.map((m) => glyphs[m].text).reverse().join('')
+      for (const m of marks) texts[m] = ''
+      marks = []
+    })
+    show(page, run.font, at, glyphs.map((g, i) => ({ x: x + g.x * at, y: y + g.y * at, ids: [g.id], text: each ? texts[i] : undefined })), each ? undefined : run.text)
+    return x + advance * at
+  }
   const drawText = (page, text, x, y, at) => {
-    for (const run of chain.runs(text)) {
-      if (run.missing) {
-        // An empty box per character, as a shape: there is no glyph to draw, and no text to copy.
-        for (const g of graphemes(run.text)) {
-          const w = BOX * at
-          const svg = `M ${w * 0.15} 0 L ${w * 0.85} 0 L ${w * 0.85} ${-at * 0.72} L ${w * 0.15} ${-at * 0.72} Z`
-          page.drawSvgPath(svg, { x, y, borderColor: BLACK, borderWidth: 0.6 })
-          x += w
+    for (const part of chain.visual(text)) {
+      if (!part.pieces) {
+        for (const run of chain.runs(part.text)) {
+          if (run.missing) x = drawBoxes(page, run.text, x, y, at)
+          else if (run.shaped) x = drawShaped(page, run, x, y, at)
+          else x = drawPlain(page, run, x, y, at)
         }
         continue
       }
-      // A grapheme of several characters is drawn in a span that says what it is (ActualText): its
-      // glyph may stand for others too (a keycap's 1 is also the plain 1, and some emoji share one
-      // drawing), and a reader that copies by the span copies it exactly as written.
-      const segments = []
-      for (const g of graphemes(run.text)) {
-        const several = [...g].length > 1
-        if (!several && segments.length && !segments.at(-1).several) segments.at(-1).text += g
-        else segments.push({ text: g, several })
-      }
-      for (const { text: piece, several } of segments) {
-        chain.drawn({ ...run, text: piece })
-        if (several) page.pushOperators(PDFOperator.of(Ops.BeginMarkedContentSequence, [PDFName.of('Span'), pdf.context.obj({ ActualText: PDFHexString.fromText(piece) })]))
-        page.drawText(piece, { x, y, size: at, font: run.font, color: BLACK })
-        if (several) page.pushOperators(PDFOperator.of(Ops.EndMarkedContent))
-        x += run.font.widthOfTextAtSize(piece, at)
+      // A right-to-left stretch, its pieces in the order they are drawn. A right-to-left piece is
+      // drawn from its end and marked as such (ReversedChars, as browsers print it), so a reader
+      // copies its characters back in the order they were written: a font shaping a
+      // right-to-left script lays its run out right to left itself, and any other run is drawn a
+      // grapheme at a time, a bracket mirrored (and copied as the bracket written).
+      for (const piece of part.pieces) {
+        const runs = chain.runs(piece.text)
+        if (piece.rtl) page.pushOperators(PDFOperator.of(Ops.BeginMarkedContent, [PDFName.of('ReversedChars')]))
+        for (const run of piece.rtl ? runs.reverse() : runs) {
+          if (run.missing) x = drawBoxes(page, run.text, x, y, at)
+          else if (run.shaped) x = drawShaped(page, { ...run, rtl: piece.rtl }, x, y, at, piece.rtl)
+          else if (!piece.rtl) x = drawPlain(page, run, x, y, at)
+          else {
+            for (const g of graphemes(run.text).reverse()) {
+              const mirror = [...g].length === 1 && bidi.getMirroredCharacter(g)
+              if (mirror && chain.byCode.get(mirror.codePointAt(0)) === run.f) x = drawPlain(page, { ...run, text: mirror }, x, y, at, g)
+              else x = drawPlain(page, { ...run, text: g }, x, y, at)
+            }
+          }
+        }
+        if (piece.rtl) page.pushOperators(PDFOperator.of(Ops.EndMarkedContent))
       }
     }
   }
@@ -513,5 +763,5 @@ export async function codePdf(files, fonts, { size = 11, numbers = true, paper =
     const footer = pageOf(i + 1, pages.length)
     drawText(page, footer, (width - chain.width(footer) * FOOTER) / 2, MARGIN, FOOTER)
   })
-  return { bytes: await pdf.save(), missing }
+  return { bytes: await pdf.save(), missing, offline: !!chain.unfetched }
 }

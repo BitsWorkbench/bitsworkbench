@@ -55,6 +55,7 @@ export default {
     other: '{file} line {line} has characters the PDF has no letters for ({chars}): they print as empty boxes. {count} lines have such characters.',
   },
   'pdf.missingNameDetail': 'The name {path} has characters the PDF has no letters for ({chars}): its heading shows them as empty boxes.',
+  'pdf.missingOffline': 'Some of them need letters that are downloaded the first time they are used: connect to the internet, then save the PDF again.',
   'pdf.errorTitle': 'Your program has an error',
   'pdf.errorDetail': 'The PDF shows {file} as it is, with the error on line {line}. Fix it, then save the PDF again.',
   'pdf.failedTitle': "Couldn't make the PDF",

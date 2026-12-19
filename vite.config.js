@@ -254,10 +254,13 @@ export default defineConfig({
         // JSPI (src/sim/support.js): fetched the first time one starts the
         // simulator, and kept from then on, so a browser with JSPI never
         // downloads or stores it.
+        // The Chinese, Japanese and Korean fonts for a code PDF come in a
+        // hundred parts each: a part is fetched when a PDF first needs it,
+        // and kept from then on (src/files/pdf-fonts.js).
         // The link preview picture is for other sites to fetch, never the app.
         // The updater's list is fetched afresh, never kept: it names what this
         // deploy serves, and its images are fetched only to update a board.
-        globIgnores: ['**/sim-assets/env/!(gym)/**', '**/learn/packs/!(index).json', '**/*asyncify*', 'social-card.png', 'firmware/**'],
+        globIgnores: ['**/sim-assets/env/!(gym)/**', '**/learn/packs/!(index).json', '**/*asyncify*', 'social-card.png', 'firmware/**', '**/noto-sans-{sc,jp,kr}-*.woff'],
         runtimeCaching: [{
           urlPattern: /\/sim-assets\/env\//,
           handler: 'CacheFirst',
@@ -266,6 +269,10 @@ export default defineConfig({
           urlPattern: /\/assets\/micropython-asyncify-[^/]*\.(js|wasm)$/,
           handler: 'CacheFirst',
           options: { cacheName: 'sim-asyncify', expiration: { maxEntries: 4 } },
+        }, {
+          urlPattern: /\/assets\/noto-sans-(sc|jp|kr)-[^/]*\.woff$/,
+          handler: 'CacheFirst',
+          options: { cacheName: 'pdf-cjk-fonts', expiration: { maxEntries: 400 } },
         }],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         // boards.html?boards=codex,codeair (or ?lang=es) is still boards.html,
