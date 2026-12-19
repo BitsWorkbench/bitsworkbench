@@ -35,7 +35,7 @@ once a pack is in use.
 
 | Field | Required | What it is |
 |---|---|---|
-| `format` | yes | `1`, `2` for a pack that uses `palette` (below), `3` for one with a `toolbox` or an SVG picture, `4` for one with a chapter's `camera`, `5` for one with a mission's `sim.sd`, `6` for one with a `--Demo--`, or `7` for one that puts files on the SD card (`sim.sd.files`). A pack with a higher number than the app reads is refused with "needs a newer BitsWorkbench", so a pack written for this version says so plainly in an older one instead of failing on a field it does not know. |
+| `format` | yes | `1`, `2` for a pack that uses `palette` (below), `3` for one with a `toolbox` or an SVG picture, `4` for one with a chapter's `camera`, `5` for one with a mission's `sim.sd`, `6` for one with a `--Demo--`, `7` for one that puts files on the SD card (`sim.sd.files`), or `8` for one with `standards`. A pack with a higher number than the app reads is refused with "needs a newer BitsWorkbench", so a pack written for this version says so plainly in an older one instead of failing on a field it does not know. |
 | `id`, `title`, `brief` | yes | Text. |
 | `overview`, `complete` | no | Markdown. |
 | `board` | yes | `codebot`, `codex` or `codeair`: the board an objective runs on unless it names its own. The student runs it in the simulator or on a board over USB. |
@@ -44,6 +44,7 @@ once a pack is in use.
 | `avatar` | no | The name of an image in `assets`. |
 | `assets` | no | Images the Markdown and avatars use, by name: base64 `data:` URLs of PNG, JPEG, GIF, WebP or SVG. A pack is one file, so its pictures travel inside it. An SVG suits a diagram (below, "Images"), and needs `"format": 3`. A file a mission puts on the SD card that is not a picture, such as a trained model, is a `data:application/octet-stream;base64,` URL, and needs `"format": 7`. |
 | `toolbox` | no | The tools its words name (below, "The toolbox"). Needs `format` 3. |
+| `standards` | no | What the pack teaches as a whole, by a framework's codes (below, "Standards"). Needs `format` 8. |
 | `missions` | yes | The missions, in order. |
 
 Any other field is an error, so a misspelt field name is caught rather than ignored.
@@ -63,7 +64,8 @@ Any other field is an error, so a misspelt field name is caught rather than igno
 ```
 
 `flow` is the mission's objectives, quizzes and journeys, in order. Each item has `type`, `objective`,
-`quiz` or `journey`, and the fields below.
+`quiz` or `journey`, and the fields below. A mission, and each objective, journey, quiz and
+question, may also have `standards` (below, "Standards").
 
 ## Objectives
 
@@ -371,6 +373,39 @@ the app's MIT licence, and is not listed among Learn's packs.
 
 Every question has at least two answers and at least one correct one. BitsWorkbench shuffles the
 answers; with several correct, the student finds them all.
+
+## Standards
+
+What a piece of work teaches, by the codes of a framework such as AP Computer Science
+Principles, so a teacher can see what a pack covers. A pack, a mission, an objective, a
+journey, a quiz and a question may each have `standards`, a list of tags (format 8). Students
+never see them.
+
+```json
+"standards": [
+  { "framework": "AP-CSP-2027", "lo": "4.7.A", "ek": ["4.7.A.3", "4.7.A.6"], "skills": ["1.B", "5.E"], "fit": "direct" },
+  { "framework": "AP-CSP-2027", "lo": "4.4.C", "fit": "lab" }
+]
+```
+
+| Field | Required | What it is |
+|---|---|---|
+| `framework` | yes | The framework the codes are from. `AP-CSP-2027` is AP Computer Science Principles as redesigned for fall 2027. |
+| `lo` | yes | A learning objective, unit.topic.letter (`4.7.A`). The unit and topic come from it, so they are never written. |
+| `ek` | no | Essential knowledge statements of that learning objective (`4.7.A.3`). |
+| `skills` | no | The framework's skills the work practices (`1.B`). |
+| `fit` | yes | `direct`: teaches it as the framework frames it. `partial`: touches it, and needs the framework's framing added. `lab`: a device activity a lesson on it could be built around. |
+
+One piece of work that serves three learning objectives has three tags, each with its own fit.
+Tag objectives, journeys and questions; a mission covers what they are tagged with, each
+learning objective once with the strongest fit any of them has (`missionStandards` in
+`src/learn/standards.js`). Tag a mission or a quiz itself only for what none of its parts carries.
+
+Each code must be one the framework has, and each essential knowledge code one of its own
+learning objective's: the pack checker names any that is not, so a framework that changes its
+codes gives a list to fix rather than a hunt. It also names a learning objective tagged twice in
+one list (one tag per learning objective) and a code listed twice in one tag. The frameworks' codes ship with BitsWorkbench in
+`src/learn/standards.js`, codes and short names only, never the framework's own statements.
 
 ## Markdown
 
