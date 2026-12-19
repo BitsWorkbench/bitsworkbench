@@ -57,13 +57,26 @@ const MISSING = { missing: true }
 const BOX = 0.6
 
 /**
- * Characters pdf-lib cannot draw as they are (it breaks a line at them or
- * drops them): other control characters, and line and paragraph separators.
+ * Characters drawn as a box and named by code: control characters and line
+ * and paragraph separators (pdf-lib breaks a line at them or drops them), and
+ * those with no look of their own.
  */
-const UNDRAWABLE = (code) => (code < 0x20 && code !== 0x09) || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029
+const UNDRAWABLE = (code) =>
+  (code < 0x20 && code !== 0x09) ||
+  (code >= 0x7f && code <= 0x9f) ||
+  code === 0x2028 ||
+  code === 0x2029 ||
+  // Characters that are there but not seen (a soft hyphen, a zero-width
+  // space, the marks that set which way text runs): a box shows they are.
+  code === 0xad ||
+  code === 0x200b ||
+  code === 0x200e ||
+  code === 0x200f ||
+  (code >= 0x202a && code <= 0x202e) ||
+  (code >= 0x2060 && code <= 0x2069)
 
-/** Characters drawn as nothing on their own: variation selectors, joiners, zero-width spaces. */
-const INVISIBLE = (code) => (code >= 0xfe00 && code <= 0xfe0f) || (code >= 0x200b && code <= 0x200f) || (code >= 0x2060 && code <= 0x2064) || code === 0xfeff
+/** Characters that only change the one before them: variation selectors, joiners, and a byte order mark. */
+const INVISIBLE = (code) => (code >= 0xfe00 && code <= 0xfe0f) || code === 0x200c || code === 0x200d || code === 0xfeff
 
 /** A font's bytes as TrueType (or OpenType): a WOFF font unpacked, any other as it is. */
 export async function sfnt(bytes) {
@@ -160,6 +173,7 @@ class Fonts {
     if (f.font) return
     f.font = await this.pdf.embedFont(f.bytes, { subset: false })
     f.drawn = new Map()
+    f.seen = new Set()
     const embedder = f.font.embedder
     if (!embedder?.glyphCache || !embedder.font?.layout) throw new Error('pdf-lib has changed: its font embedder is not as code-pdf.js expects')
     embedder.glyphCache = { access: () => [...f.drawn.values()].sort((a, b) => a.id - b.id) }
@@ -190,10 +204,43 @@ class Fonts {
     return [...new Set([...text].filter((ch) => this.byCode.get(ch.codePointAt(0)) === MISSING))]
   }
 
-  /** Notes the glyphs a run is drawn with, for its font's text map. */
+  /**
+   * Notes the glyphs a run is drawn with, and the characters each stands
+   * for, for its font's text map. A text map gives a glyph one string
+   * wherever it is drawn, and fontkit's glyph keeps the characters of the
+   * first text it was laid out in, so each character (with the variation
+   * selectors and joiners after it) is laid out on its own here, and a whole
+   * grapheme where it is drawn as one glyph (an emoji family, a flag). A glyph
+   * drawn for several strings keeps the shortest: `1` both alone and in `1️⃣`
+   * copies as `1`, without the selector that changes only how it looks.
+   */
   drawn(run) {
     const embedder = run.font.embedder
-    for (const glyph of embedder.font.layout(run.text, embedder.fontFeatures).glyphs) if (glyph.id) run.f.drawn.set(glyph.id, glyph)
+    const layout = (text) => embedder.font.layout(text, embedder.fontFeatures).glyphs.filter((g) => g.id)
+    const note = (glyph, text) => {
+      let codePoints = [...text].map((ch) => ch.codePointAt(0))
+      if (!codePoints.length) codePoints = glyph.codePoints?.length ? glyph.codePoints : [0xfffd]
+      const had = run.f.drawn.get(glyph.id)
+      const rank = text ? codePoints.length : Infinity
+      if (!had || rank < had.rank) run.f.drawn.set(glyph.id, { id: glyph.id, advanceWidth: glyph.advanceWidth, codePoints, rank })
+    }
+    // Every glyph drawn is in the map (its width comes from there too), however the run shapes.
+    for (const glyph of layout(run.text)) if (!run.f.drawn.has(glyph.id)) note(glyph, '')
+    for (const g of graphemes(run.text)) {
+      if (run.f.seen.has(g)) continue
+      run.f.seen.add(g)
+      const whole = layout(g)
+      if (whole.length === 1) {
+        note(whole[0], g)
+        continue
+      }
+      // Several glyphs: each character, with the invisible ones after it, on its own.
+      for (const piece of g.match(/[^\u200c\u200d\ufe00-\ufe0f][\u200c\u200d\ufe00-\ufe0f]*/gu) || []) {
+        const glyphs = layout(piece)
+        if (glyphs.length === 1) note(glyphs[0], piece)
+        else for (const glyph of glyphs) note(glyph, String.fromCodePoint(...(embedder.font._cmapProcessor?.codePointsForGlyph(glyph.id) || []).slice(0, 1)))
+      }
+    }
   }
 
   /** The width of `text` at 1 point. */
@@ -238,10 +285,13 @@ function wrap(line, room, size, fonts) {
   return pieces
 }
 
+/** Characters for a person to read: as they are, or by code when they have no look of their own (a form feed is U+000C). */
+const named = (chars) => chars.map((ch) => (UNDRAWABLE(ch.codePointAt(0)) || /\p{M}/u.test(ch) ? `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}` : ch)).join(' ')
+
 /**
  * The PDF of `files` ([{ path, text }], in the order to print them):
  * { bytes, missing }. `missing` lists the lines with a character no font has
- * ([{ path, line, chars }]): each prints as an empty box, so the student can
+ * ([{ path, line, chars }], `line` null for the file's name): each prints as an empty box, so the student can
  * be told. `fonts` is the font chain ([{ ranges, load }], the monospaced font
  * first). Options: `size` (10, 11 or 12), `numbers` (line numbers in the
  * gutter), `paper` ('letter' or 'a4'), `title` (the PDF's title), and the
@@ -286,9 +336,11 @@ export async function codePdf(files, fonts, { size = 11, numbers = true, paper =
   newPage()
   sources.forEach((s, i) => {
     if (i > 0) y -= lead
-    // A long path wraps like a long line of code.
+    // A long path wraps like a long line of code. A file's name can hold characters no font has too.
     const titled = wrap(s.path, width - 2 * MARGIN, heading, chain)
-    // A heading needs room for itself and two lines under it, or it starts the next page.
+    const lostName = chain.missing(s.path)
+    if (lostName.length) missing.push({ path: s.path, line: null, chars: named(lostName) })
+    // A heading needs room for itself and a line of code under it, or it starts the next page.
     if (i > 0 && y - heading * 1.3 * (titled.length - 1) - lead * 2.5 < bottom) newPage()
     titled.forEach((piece, k) => {
       if (k) y -= heading * 1.3
@@ -304,8 +356,7 @@ export async function codePdf(files, fonts, { size = 11, numbers = true, paper =
     }
     s.lines.forEach((line, n) => {
       const lost = chain.missing(line)
-      // Named as they are, or by code when they have no look of their own (a form feed is U+000C).
-      if (lost.length) missing.push({ path: s.path, line: n + 1, chars: lost.map((ch) => (UNDRAWABLE(ch.codePointAt(0)) ? `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}` : ch)).join(' ') })
+      if (lost.length) missing.push({ path: s.path, line: n + 1, chars: named(lost) })
       wrap(line, room, size, chain).forEach((piece, k) => {
         if (y < bottom) newPage()
         steps.push({ kind: 'code', text: piece, y, number: k === 0 ? n + 1 : null, more: k > 0 })

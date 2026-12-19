@@ -2986,7 +2986,7 @@ export class App {
     toast({ kind: 'info', title: t('pdf.savedTitle'), detail: [t('saved.detail', { file: name }), made.lines > 2000 ? t('pdf.long', { lines: made.lines }) : ''].join(' ').trim() })
     if (made.missing.length) {
       const first = made.missing[0]
-      toast({ kind: 'warn', title: t('pdf.missingTitle'), detail: t('pdf.missingDetail', { file: baseName(first.path), line: first.line, chars: first.chars, count: made.missing.length }) })
+      toast({ kind: 'warn', title: t('pdf.missingTitle'), detail: t(first.line == null ? 'pdf.missingNameDetail' : 'pdf.missingDetail', { file: baseName(first.path), path: first.path, line: first.line, chars: first.chars, count: made.missing.length }) })
     }
     if (made.broken) toast({ kind: 'warn', title: t('pdf.errorTitle'), detail: t('pdf.errorDetail', { file: baseName(made.broken.file.path), line: made.broken.error.line }) })
   }

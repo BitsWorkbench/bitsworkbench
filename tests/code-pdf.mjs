@@ -179,6 +179,21 @@ for (const size of [10, 11, 12]) {
   check(sameCode(drawn, strip(OTHER)) === true, `the text read back holds the rest exactly and nothing in their place (no other character copied for them): ${JSON.stringify(drawn)}`)
 }
 {
+  // A glyph drawn both in a sequence and alone (`1` in 1️⃣, and 1) copies as the character alone, everywhere.
+  const KEYCAPS = 'menu = "1️⃣ start  #️⃣ settings"\n# choose an option\nchoice = 1\n'
+  const pdf = await read((await codePdf([{ path: 'main.py', text: KEYCAPS }], FONTS, { size: 11 })).bytes)
+  const { code, footers } = contents(pdf)
+  check(sameCode(code['main.py'], KEYCAPS.replace(/\ufe0f/g, '')) === true, `a 1 or # drawn alone copies as itself, after the same glyph in a keycap: ${JSON.stringify(code['main.py'])}`)
+  check(footers[0] === 'page 1 of 1', `the footer too: ${JSON.stringify(footers[0])}`)
+}
+{
+  // A file's name is checked too, and characters with no look of their own are boxes, named by code.
+  const { bytes, missing } = await codePdf([{ path: 'main.py', text: 'import 程序\na = "x\u200by\u202e"  # soft\u00adhyphen\n' }, { path: '程序.py', text: 'x = 1\n' }], FONTS, { size: 11 })
+  check(JSON.stringify(missing) === JSON.stringify([{ path: 'main.py', line: 1, chars: '程 序' }, { path: 'main.py', line: 2, chars: 'U+200B U+202E U+00AD' }, { path: '程序.py', line: null, chars: '程 序' }]), `a name with them is reported, and invisible characters by code: ${JSON.stringify(missing)}`)
+  const { code } = contents(await read(bytes))
+  check(code['main.py'][1] === 'a = "xy"  # softhyphen', `nothing is copied in their place: ${JSON.stringify(code['main.py'][1])}`)
+}
+{
   // A long path wraps rather than running off the page.
   const path = `${'a_long_folder_name/'.repeat(5)}main_program.py`
   const doc = await getDocument({ data: (await codePdf([{ path, text: 'x = 1\n' }], FONTS, { size: 12 })).bytes, verbosity: 0 }).promise
