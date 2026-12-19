@@ -7,6 +7,9 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- The terminal's own lines, such as "CodeBot connected", no longer break into
+  the middle of a line the board is writing (its start-up banner), and wrap
+  at spaces rather than in the middle of a word.
 - Mission packs can say what they teach by the codes of a curriculum
   framework, starting with AP Computer Science Principles as redesigned for
   fall 2027: a pack and each mission, objective, journey, quiz and question

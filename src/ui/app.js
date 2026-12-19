@@ -621,7 +621,7 @@ export class App {
       }
       this.copiedFiles.copied(board, [file])
     }
-    if (changed.length) this.terminal.say(t('run.copied', { files: changed.map((x) => x.name).join(', ') }))
+    if (changed.length) this.terminal.say(t('run.copied', { files: changed.map((x) => x.name).join(', ') }), { now: true })
     return true
   }
 

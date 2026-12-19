@@ -130,7 +130,7 @@ class Board {
       this.el.querySelector('.bd-buttons').hidden = this.kind === 'codex'   // CodeX has its own keys
       this.el.querySelector('.bd-cx-buttons').hidden = this.kind !== 'codex'
     }
-    this.terminal.say(t('boards.running'))
+    this.terminal.say(t('boards.running'), { now: true })
     await this.sim.run(this.code.value)
   }
 
