@@ -276,6 +276,7 @@ for (const size of [10, 11, 12]) {
     '# שָׁלוֹם עולם',
     '# שלום (עולם) 😀 ok',
     '# שלום 😀 עולם',
+    '# שלום 🇺🇸 עולם 🆗',
     'x = 1  # مرحبا بالعالم 123',
     'n = 5  # العدد ١٢٣ هنا',
     'print("سلام")  # فارسی\u200cزبان',
@@ -284,27 +285,32 @@ for (const size of [10, 11, 12]) {
   ].join('\n')
   const { bytes, missing, offline } = await codePdf([{ path: 'main.py', text: SCRIPTS }], FONTS, { size: 11 })
   check(!missing.length && !offline, `every character has a font: ${JSON.stringify(missing)}`)
-  // A right-to-left piece is marked as drawn from its end, so it reads back as written; a reader
-  // then puts the pieces of a line in order itself (a number reads before the Arabic it follows).
-  const COPIED = SCRIPTS.replace('# مرحبا بالعالم 123', '# 123مرحبا بالعالم ').replace('# العدد ١٢٣ هنا', '#  هنا١٢٣العدد ')
+  // A right-to-left piece is marked as drawn from its end (ReversedChars), so a reader honouring the
+  // mark reads each piece in written order; it then orders a line's pieces by its own rules (the
+  // test's reader leaves them as drawn: a number before the Arabic it follows).
+  const PIECES = SCRIPTS.replace('# مرحبا بالعالم 123', '# 123مرحبا بالعالم ').replace('# العدد ١٢٣ هنا', '#  هنا١٢٣العدد ')
   const { code } = contents(await read(bytes))
-  check(sameCode(code['main.py'], COPIED) === true, `each right-to-left piece copies as written: ${JSON.stringify(code['main.py'])}`)
+  check(sameCode(code['main.py'], PIECES) === true, `each right-to-left piece reads back in written order: ${JSON.stringify(code['main.py'])}`)
+  // pdf.js (Firefox) ignores the marks and orders the glyphs it reads itself: Hebrew is found by search.
+  const doc = await getDocument({ data: new Uint8Array(bytes), verbosity: 0 }).promise
+  const found = (await (await doc.getPage(1)).getTextContent()).items.map((i) => i.str).join(' ')
+  check(['שלום', 'עולם', 'שָׁלוֹם'].every((word) => found.includes(word)), `pdf.js reads Hebrew words in written order: ${JSON.stringify(found.slice(0, 160))}`)
   // Drawn, right-to-left text reads from the right: its glyphs are shown last letter first, a bracket
   // mirrored and an emoji in its place among the words; a number in it reads left to right.
   const shown = (await read(bytes, { plain: true })).pages.flat().map((i) => i.str).join('')
   check(shown.includes('םלוע') && !shown.includes('עולם'), `Hebrew is drawn right to left: ${JSON.stringify(shown.slice(0, 120))}`)
-  check(shown.includes('(םלוע) םולש') && shown.includes('םלוע 😀 םולש'), `with its brackets mirrored and an emoji among its words: ${JSON.stringify(shown.slice(0, 160))}`)
+  check(shown.includes('(םלוע) םולש') && shown.includes('םלוע 😀 םולש') && shown.includes('םולש 🇺🇸 םלוע 🆗'), `with its brackets mirrored, an emoji among its words, and a flag (left to right) keeping each word its own side: ${JSON.stringify(shown.slice(0, 200))}`)
   check(shown.includes('١٢٣') && !shown.includes('٣٢١'), `and a number in Arabic text left to right, as numbers are: ${JSON.stringify(shown.slice(0, 200))}`)
-  // Copied by glyph alone (as pdf.js does), Arabic has no unknown characters: a letter's dots, drawn apart, copy as nothing.
-  check(!/[\ufffd\u0100-\u024f]/u.test(shown.replace(/\u034f/g, '')) && shown.replace(/\u034f/g, '').includes('ابحرم'), `Arabic copies by glyph with nothing visible in its letters' dots: ${JSON.stringify(shown.slice(0, 220))}`)
+  // Read by glyph alone (as pdf.js does), Arabic has nothing stray in it: a letter's dots, drawn apart, are a shape, not text.
+  check(!/[\ufffd\u034f\u0100-\u024f]/u.test(shown) && shown.includes('ابحرم'), `Arabic letters' dots add no characters: ${JSON.stringify(shown.slice(0, 220))}`)
 }
 {
   // Only the fonts a character is drawn in are fetched: a Chinese font's part that lists a few
   // Devanagari or Arabic letters is not, so offline, text that prints in full is not reported.
   const loaded = new Set()
   const counted = FONTS.map((f, i) => ({ ...f, load: async () => (loaded.add(i), i > 30 ? Promise.reject(new Error('offline')) : f.load()) }))
-  const { missing, offline } = await codePdf([{ path: 'main.py', text: '# नमस्ते बिल्ली\n# بِسْمِ اللَّهِ\n' }], counted, { size: 11 })
-  check(!missing.length && !offline && [...loaded].every((i) => i <= 9), `Hindi and Arabic fetch only their own fonts: ${JSON.stringify({ loaded: [...loaded], missing, offline })}`)
+  const { missing, offline } = await codePdf([{ path: 'main.py', text: '# नमस्ते बिल्ली हिंदी दिन नदी\n# بِسْمِ اللَّهِ\n# 🇺🇸\n' }], counted, { size: 11 })
+  check(!missing.length && !offline && [...loaded].every((i) => i <= 20), `Hindi, Arabic and a flag fetch only their own fonts: ${JSON.stringify({ loaded: [...loaded], missing, offline })}`)
 }
 {
   // A font that cannot be fetched (offline, never used before) leaves its characters as boxes, and says so.

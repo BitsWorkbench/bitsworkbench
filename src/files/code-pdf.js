@@ -91,17 +91,11 @@ const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\u{10800}-\u{10fff}\u{1e800
 
 let bidi = null
 
-/** A character below U+10000 that the bidirectional algorithm treats as it does `ch`, one beyond it. */
-function standIn(ch) {
-  const code = ch.codePointAt(0)
-  if (code >= 0x1ee00 && code <= 0x1eeff) return '\u0627' // Arabic mathematical letters
-  if (RTL.test(ch)) return '\u05d0'
-  if (code >= 0x1d7ce && code <= 0x1d7ff) return '0' // mathematical digits
-  if (code >= 0xe0000 && code <= 0xe007f) return '\u200b' // tags
-  if (/\p{M}/u.test(ch)) return '\u0300'
-  if (/[\p{L}\p{N}]/u.test(ch)) return 'a'
-  return '\ufffc' // an emoji, a symbol: neutral
-}
+/** For each bidirectional class, a character below U+10000 of that class. */
+const OF_CLASS = { L: 'a', R: '\u05d0', AL: '\u0627', EN: '0', ES: '+', ET: '#', AN: '\u0660', CS: ',', NSM: '\u0300', BN: '\u200b', B: '\u2029', S: '\t', WS: ' ', ON: '!', LRE: '\u202a', LRO: '\u202d', RLE: '\u202b', RLO: '\u202e', PDF: '\u202c', LRI: '\u2066', RLI: '\u2067', FSI: '\u2068', PDI: '\u2069' }
+
+/** A character below U+10000 that the bidirectional algorithm treats as it does `ch`, one beyond it (a flag's letters are left to right, a face is neutral). */
+const standIn = (ch) => OF_CLASS[bidi.getBidiCharTypeName(ch)] ?? '!'
 
 /** A font's bytes as TrueType (or OpenType): a WOFF font unpacked, any other as it is. */
 export async function sfnt(bytes) {
@@ -184,6 +178,13 @@ class Fonts {
     for (const g of new Set(graphemes(text))) {
       const chars = [...g].filter((ch) => !IGNORABLE.test(ch))
       if (this.byGrapheme.has(g) || [...g].length < 2 || !chars.length) continue
+      // Its characters all in one font already: that font joins what it can of them (a Devanagari
+      // syllable, a flag), and no other is fetched for it.
+      const own = new Set(chars.map((ch) => this.byCode.get(ch.codePointAt(0))))
+      if (own.size === 1 && !own.has(MISSING)) {
+        this.byGrapheme.set(g, null)
+        continue
+      }
       let best = null
       for (const f of this.chain) {
         // Only a font that holds every character of it (not one that lists a few of them: a
@@ -237,10 +238,9 @@ class Fonts {
     f.seen = new Set()
     const embedder = f.font.embedder
     if (!embedder?.glyphCache || !embedder.font?.layout) throw new Error('pdf-lib has changed: its font embedder is not as code-pdf.js expects')
-    // A glyph that stands for no character (an Arabic letter's dots, drawn apart) maps to the
-    // combining grapheme joiner, which has no look and leaves joining alone: a reader copying by
-    // glyph reads a glyph with no entry, or an empty one, as some other character.
-    embedder.glyphCache = { access: () => [...f.drawn.values()].map((g) => (g.codePoints.length ? g : { ...g, codePoints: [0x34f] })).sort((a, b) => a.id - b.id) }
+    // A glyph that stands for no character (an Arabic letter's dots, drawn apart) is drawn as a
+    // shape, not text (drawShaped), so it has no entry.
+    embedder.glyphCache = { access: () => [...f.drawn.values()].filter((g) => g.codePoints.length).sort((a, b) => a.id - b.id) }
   }
 
   async first() {
@@ -429,7 +429,7 @@ class Fonts {
     const k = 1 / face.unitsPerEm
     let pen = 0
     const placed = glyphs.map((glyph, i) => {
-      const at = { id: glyph.id, x: (pen + positions[i].xOffset) * k, y: positions[i].yOffset * k, text: String.fromCodePoint(...(glyph.codePoints || [])), mark: !positions[i].xAdvance }
+      const at = { id: glyph.id, x: (pen + positions[i].xOffset) * k, y: positions[i].yOffset * k, text: String.fromCodePoint(...(glyph.codePoints || [])) }
       pen += positions[i].xAdvance
       return at
     })
@@ -672,23 +672,22 @@ export async function codePdf(files, fonts, { size = 11, numbers = true, paper =
   }
   // A shaped run, glyph by glyph where its font places each (pdf-lib draws text by advance alone).
   // Left to right it is in one span saying its text (Devanagari's glyphs are not in the order of
-  // its letters); right to left (`each`), every glyph is in a span of its own characters, as one
-  // of Arabic's dotless forms stands for several letters.
+  // its letters). Right to left (`each`), a glyph is in a span of its own characters only where its
+  // text map entry says otherwise (one of Arabic's dotless forms stands for several letters): a
+  // reader such as pdf.js starts a new piece of text at every span, and orders each piece alone.
+  // A glyph that stands for no character (an Arabic letter's dots) is drawn as a shape.
   const drawShaped = (page, run, x, y, at, each = false) => {
     chain.drawn(run)
     const { glyphs, advance } = chain.shape(run)
-    // Drawn right to left, a letter's marks (points, vowel signs, a non-joiner) come just before
-    // it: the letter's span says the letter and its marks as written, and theirs say nothing, so a
-    // reader turning the run round copies each mark after its letter.
-    const texts = glyphs.map((g) => g.text)
-    let marks = []
-    glyphs.forEach((g, i) => {
-      if (g.mark && i < glyphs.length - 1) return marks.push(i)
-      texts[i] = g.text + marks.map((m) => glyphs[m].text).reverse().join('')
-      for (const m of marks) texts[m] = ''
-      marks = []
-    })
-    show(page, run.font, at, glyphs.map((g, i) => ({ x: x + g.x * at, y: y + g.y * at, ids: [g.id], text: each ? texts[i] : undefined })), each ? undefined : run.text)
+    const face = run.font.embedder.font
+    const k = at / face.unitsPerEm
+    const entry = (id) => String.fromCodePoint(...(run.f.drawn.get(id)?.codePoints || []))
+    const shows = []
+    for (const g of glyphs) {
+      if (!g.text) drawShape(page, face.getGlyph(g.id).path.scale(k, -k).toSVG(), x + g.x * at, y + g.y * at, BLACK)
+      else shows.push({ x: x + g.x * at, y: y + g.y * at, ids: [g.id], text: each && g.text !== entry(g.id) ? g.text : undefined })
+    }
+    show(page, run.font, at, shows, each ? undefined : run.text)
     return x + advance * at
   }
   const drawText = (page, text, x, y, at) => {
@@ -748,6 +747,13 @@ export async function codePdf(files, fonts, { size = 11, numbers = true, paper =
     drawShape(page, svg, x, y, GREY)
   }
 
+  // Every glyph's text map entry is settled before anything is drawn (the shortest text a glyph is
+  // drawn for), so drawShaped knows where a glyph's text is not its entry.
+  const nowhere = { pushOperators() {}, drawSvgPath() {}, node: { newFontDictionary: () => PDFName.of('F') } }
+  pages.forEach((steps, i) => {
+    for (const step of steps) if (step.text) drawText(nowhere, step.text, 0, 0, size)
+    drawText(nowhere, pageOf(i + 1, pages.length), 0, 0, FOOTER)
+  })
   pages.forEach((steps, i) => {
     const page = pdf.addPage([width, height])
     for (const step of steps) {
