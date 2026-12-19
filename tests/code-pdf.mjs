@@ -243,11 +243,14 @@ for (const size of [10, 11, 12]) {
 }
 {
   // A stray joiner after a joined emoji or a tag-sequence flag is a box: never a space, and the emoji keeps its own.
-  const STRAY = 'a = "👨‍👩‍👦\u200d"\nb = "🏳️‍🌈\u200c"\nc = "🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}\u200d"\n'
+  const STRAY = 'a = "👨‍👩‍👦\u200d"\nb = "🏳️‍🌈\u200c"\nc = "🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}\u200d"\nd = "🧑‍💻\u200d"\ne = "1️⃣\u200c"\n'
   const { bytes, missing } = await codePdf([{ path: 'main.py', text: STRAY }], FONTS, { size: 11 })
   const { code } = contents(await read(bytes))
   check(sameCode(code['main.py'], STRAY.replace(/[\u200c\u200d](?=")/g, '')) === true, `the emoji copy as written, the stray joiner as nothing: ${JSON.stringify(code['main.py'])}`)
-  check(missing.map((m) => `${m.line}:${m.chars}`).join() === '1:U+200D,2:U+200C,3:U+200D', `only the stray joiner is named: ${missing.map((m) => `${m.line}:${m.chars}`)}`)
+  // Read by the glyphs alone (no span), each is one drawing: drawn apart, 🧑 and 💻 would read as two.
+  const glyphs = (await read(bytes, { plain: true })).pages.flat().map((i) => i.str).join('')
+  check(glyphs.includes('🧑‍💻') && glyphs.includes('1️⃣') && !glyphs.includes('🧑💻'), `each is drawn as one glyph: ${JSON.stringify(glyphs)}`)
+  check(missing.map((m) => `${m.line}:${m.chars}`).join() === '1:U+200D,2:U+200C,3:U+200D,4:U+200D,5:U+200C', `only the stray joiner is named: ${missing.map((m) => `${m.line}:${m.chars}`)}`)
 }
 {
   // Other scripts print, shaped and in their order, and copy as written: Chinese, Japanese and Korean,
