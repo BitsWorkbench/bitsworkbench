@@ -106,7 +106,7 @@ export class Journey extends EventTarget {
    * said what it is). False when the student, asked about a file of that
    * name, chose neither: nothing changed.
    */
-  async start(pack, item, mode, { chapter = null, now = false } = {}) {
+  async start(pack, item, mode, { chapter = null, now = false, fromStart = false } = {}) {
     if (chapter !== null && !(await this.useFile({ ...fileOf(item, chapter), code: codeOf(item.chapters[chapter], mode), ours: startsOf(item.chapters[chapter]), carry: true }))) return false
     this.stop()
     this.pack = pack
@@ -131,7 +131,11 @@ export class Journey extends EventTarget {
     const next = this.steps.findIndex((s) => !this.done.has(s.id))
     // Carrying on: in the file of the chapter the student is in (made from the program on show, for work from before journeys had files).
     if (next !== 0) await this.useFile({ ...fileOf(item, next === -1 ? item.chapters.length - 1 : this.steps[next].chapter), carry: true })
-    if (next === -1) await this._finish()
+    // A finished journey picked again (Jill's review: only its end showed): its first step, done, with Next.
+    if (next === -1 && fromStart) {
+      if (!(await this.useFile({ ...fileOf(item, 0), carry: true }))) return false
+      this._go(0)
+    } else if (next === -1) await this._finish()
     else if (next === 0 && now) await this._begin()
     else if (next === 0) this._opening()
     else this._go(next)
