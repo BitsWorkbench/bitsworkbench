@@ -12,6 +12,8 @@ import { boardFlash, loopbackFlasher, BOARD_LAYOUTS, SETTINGS_MARK } from '../sr
 import { readPartitions } from '../src/updater/image.js'
 import { makeImage } from './fixtures/esp-image.mjs'
 import { inUpdateMode, onlyUpdateMode, targetIdForPort } from '../src/device/targets.js'
+import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 
 let failures = 0
 const check = (name, ok, detail = '') => {
@@ -50,6 +52,25 @@ for (const board of ['codebot', 'codex', 'codeair']) {
   check('the settings are untouched', settings(flash) === SETTINGS_MARK)
   check('the drive is untouched, byte for byte', same(flash.subarray(fsAt, fsAt + fsSize), driveBefore))
   check('the bootloader and table are written last', f.log.writes.at(-1)?.[0] === 0, JSON.stringify(f.log.writes))
+}
+
+// The images the list names, as they are: each updates its board, and leaves its settings and drive alone.
+const list = JSON.parse(readFileSync('public/firmware/firmware.json', 'utf8')).boards
+for (const [board, e] of Object.entries(list)) {
+  console.log(`The listed ${board} image, ${e.file}`)
+  const image = new Uint8Array(readFileSync(`public/firmware/${e.file}`))
+  check('is the size and SHA-256 listed', image.length === e.size && createHash('sha256').update(image).digest('hex') === e.sha256)
+  const flash = boardFlash(board)
+  const [, , , fsAt, fsSize] = driveAt(board)
+  const driveBefore = flash.slice(fsAt, fsAt + fsSize)
+  const { result } = await attempt(board, flash, image)
+  check('it finishes', result === 'done', result)
+  const app = readPartitions(image).find((p) => p.name === 'ota_0')
+  const end = Math.min(image.length, app.offset + app.size)
+  check('the app is the image\'s, byte for byte', same(flash.subarray(app.offset, end), image.subarray(app.offset, end)))
+  check('so are the bootloader and the table', same(flash.subarray(0, 0x9000), image.subarray(0, 0x9000)))
+  check('the settings are untouched', settings(flash) === SETTINGS_MARK)
+  check('the drive is untouched, byte for byte', same(flash.subarray(fsAt, fsAt + fsSize), driveBefore))
 }
 
 console.log('An image that carries a factory drive and settings')

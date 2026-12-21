@@ -1,3 +1,16 @@
 {
-  "boards": {}
+  "boards": {
+    "codebot": {
+      "file": "codebot-2021-10-20.bin",
+      "date": "2021-10-20",
+      "size": 1426512,
+      "sha256": "1fc66f82ca2efeb3523363ba07acaa867eb6cd34eb0a56569cd13381947fc2fc"
+    },
+    "codex": {
+      "file": "codex-2024-05-21.bin",
+      "date": "2024-05-21",
+      "size": 2162688,
+      "sha256": "bf764c9c3d9637d4e103fe8f141bd6c1c434496542bae0118c066ea2167b5bea"
+    }
+  }
 }

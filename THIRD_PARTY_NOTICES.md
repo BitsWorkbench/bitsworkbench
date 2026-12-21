@@ -324,6 +324,47 @@ serves it in `firmware/` in every build, and with it the GPL texts at `licenses/
 - **Source:** <https://github.com/firialabs/codeair-flight-firmware>, tagged per release
   (`CodeAIR-1.1.1`, `CodeAIR-1.1`), with how to build each and compare it with an image.
 
+## In a CodeBot or CodeX firmware image, when the updater lists one
+
+A CodeBot or CodeX image the updater lists in `public/firmware/firmware.json` is a whole-flash
+image Firia Labs built for that board, the same one Firia Labs' CodeSpace serves: CodeBot's
+Oct 20, 2021 build and CodeX's May 21, 2024 build. Neither carries GPL code. The MIT licence in
+LICENSE covers Firia Labs' own modules in them; every other part is under its own terms, below.
+
+### CircuitPython, as CodeBot and CodeX run it
+
+- **Copyright:** Damien P. George and the MicroPython contributors, Adafruit Industries and the
+  CircuitPython contributors, with Firia Labs' changes for each board.
+- **Licence:** MIT. Its upstream source is <https://github.com/adafruit/circuitpython>.
+
+### Firia Labs' own modules, frozen into CircuitPython
+
+- **Files:** CodeBot's `botcore`, `botservices`, `cb3pins`, `kxtj3`, `pca9557` and `selftest`;
+  CodeX's `codex`, `songplayer`, `soundlib`, `trackplayer`, `sprite`, `tile_grid`, `widgets` and
+  the rest of its own modules.
+- **Copyright:** Firia Labs.
+- **Licence:** MIT, the same terms as BitsWorkbench's own code ([LICENSE](LICENSE)).
+
+### micropython-lib's `functools`, in CodeBot's image
+
+- **Copyright:** the micropython-lib contributors.
+- **Licence:** MIT. Its source is <https://github.com/micropython/micropython-lib>.
+
+### Adafruit's NeoPixel driver, in CodeX's image
+
+- **Files:** `neopixel`.
+- **Copyright:** 2016 Damien P. George, 2017 Scott Shawcroft for Adafruit Industries, 2019 Carter
+  Nelson, 2019 Rose Hooper.
+- **Licence:** MIT. Its source is <https://github.com/adafruit/Adafruit_CircuitPython_NeoPixel>.
+
+### Espressif's ESP-IDF and the libraries it builds in
+
+- **Copyright:** Espressif Systems and the authors of each component, among them Mbed TLS.
+- **Licence:** Apache-2.0, with each component's own notices in its source. The Wi-Fi and
+  coexistence libraries come from Espressif as binaries, under Apache-2.0.
+- **Source:** <https://github.com/espressif/esp-idf> (v4.2 in both images),
+  <https://github.com/espressif/esp32-wifi-lib>.
+
 ## Bundled into the built site from npm
 
 | Package | Licence |

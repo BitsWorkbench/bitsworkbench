@@ -80,7 +80,12 @@ text at `licenses/GPL-2.0.txt` for the flight library frozen into CircuitPython 
 says what else the image carries, and under which terms. The offline app keeps neither the list
 nor the images: the list is fetched afresh, so it always names what the site serves.
 
-The list names no image yet, so the updater offers nothing.
+The list names CodeBot's Oct 20, 2021 image and CodeX's May 21, 2024 image, the
+latest builds CodeSpace serves for each, byte for byte as CodeSpace serves them.
+CodeBot's leaves the boot choice blank, so the updater refuses a CodeBot whose
+factory slot holds an app. CodeX's sets it. Neither carries GPL code:
+THIRD_PARTY_NOTICES.md says what each carries, and under which terms. No CodeAIR
+image is listed yet.
 
 ## Writing, and the loopback board
 
