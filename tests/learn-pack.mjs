@@ -549,6 +549,10 @@ console.log('A palette: libraries, drawers, only')
   // Jill's review: `from codex import *` in a mono font alone was hard to tell as code. It is a chip of its own.
   const inline = renderMarkdown('come with `from codex import *` and `<b>`', { mode: 'blocks' })
   check('`code` in a pack\'s words is drawn as code, escaped', inline.includes('<code class="md-code">from codex import *</code>') && inline.includes('<code class="md-code">&lt;b&gt;</code>'), inline)
+  // Jill's review: 📄+ in the words read as text. A button named in bold, starting with its symbol, looks like one.
+  const ui = (text) => renderMarkdown(text, { mode: 'blocks' })
+  check('**📄+** and **▶ Run** are drawn as buttons', ui('Click **📄+**, then **▶ Run**.').match(/<strong class="md-ui">/g)?.length === 2, ui('Click **📄+**, then **▶ Run**.'))
+  check('bold words, numbers and quotes stay bold', !/md-ui/.test(ui('**Tool acquired!** **-0.2** **"sweep"** **100** **¡Hola!** **¿Listo?**')), ui('**Tool acquired!** **-0.2** **"sweep"** **100** **¡Hola!** **¿Listo?**'))
   const inBrief = { ...good(), format: FORMAT }
   inBrief.missions[0].brief = '--Demo name={threshold}/--'
   check('nor in a mission\'s brief, which shows as Markdown', has(problemsOf(inBrief), 'a --Demo-- goes in an objective\'s instructions'))

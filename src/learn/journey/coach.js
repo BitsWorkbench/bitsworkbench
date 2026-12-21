@@ -206,6 +206,7 @@ export class Coach extends EventTarget {
       ${tip ? `<p class="journey-tip">${tip}</p>` : ''}
       ${hintShown ? `<div class="journey-hint">💡 ${hintShown}</div>` : ''}
       <div class="journey-row">
+        ${this._back()}
         ${showMe ? `<button type="button" class="btn-plain journey-link" data-journey="show-me">${esc(t('journey.showMe'))}</button>` : ''}
         ${hints && !hintShown ? `<button type="button" class="btn-plain journey-link" data-journey="hint">${esc(t('journey.hint'))}</button>` : ''}
         ${skippable && !doneBefore ? `<button type="button" class="btn-plain journey-link" data-journey="skip">${esc(t('journey.skip'))}</button>` : ''}
@@ -228,7 +229,7 @@ export class Coach extends EventTarget {
     b.classList.add('good')
     this._body(b, this._bodyAt, `<p class="journey-n">✓ ${esc(t('journey.done'))}</p>
       <div class="journey-say">${html || ''}</div>
-      <div class="journey-row"><button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>`)
+      <div class="journey-row">${this._back()}<button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>`)
     this.$('.journey-ring').hidden = true
     this.$('.journey-ring').classList.remove('dim')
     this.follow()
@@ -260,11 +261,24 @@ export class Coach extends EventTarget {
       <div class="journey-answers">${order.map((i) => [answers[i], i]).map(([a, i]) => `<button type="button" data-journey="answer" data-value="${i}" ${picked.has(i) ? mark(a) : ''} ${solved ? 'disabled' : ''}>${a.html}</button>`).join('')}</div>
       ${!solved && last?.correct === false ? `<p class="journey-again" role="status">${esc(t('journey.wrong'))}</p>` : ''}
       ${!solved && last?.correct === true ? `<p class="journey-more" role="status">${esc(t('journey.more'))}</p>` : ''}
-      ${solved ? `<div class="journey-say">${cheer || ''}</div><div class="journey-row"><button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>` : ''}`)
+      ${solved ? `<div class="journey-say">${cheer || ''}</div><div class="journey-row">${this._back()}<button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>` : this.back ? `<div class="journey-row">${this._back()}</div>` : ''}`)
     this.$('.journey-ring').hidden = true
     this.$('.journey-centre').hidden = true
     this.follow()
     if (solved && !typing()) b.querySelector('.journey-next').focus({ preventScroll: true })
+  }
+
+  /** Next takes the focus, if the bubble has one (not from typing). */
+  focusNext() {
+    if (!typing()) this.$('.journey-bubble:not([hidden]) .journey-next')?.focus({ preventScroll: true })
+  }
+
+  /**
+   * ‹ Back, to the step before, while there is one in the same chapter (the
+   * journey sets `back` for each step it shows): to read it again, done, with Next.
+   */
+  _back() {
+    return this.back ? `<button type="button" class="btn-plain journey-link journey-back" data-journey="back">${esc(t('journey.back'))}</button>` : ''
   }
 
   /**

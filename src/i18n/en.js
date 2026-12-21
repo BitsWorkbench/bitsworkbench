@@ -820,6 +820,7 @@ export default {
   'journey.done': "Done",
   'journey.readMore': "Read more",
   'journey.next': "Next ›",
+  'journey.back': "‹ Back",
   'journey.wrong': "Not quite. Try again.",
   'journey.more': "Right! There's more than one right answer. Find the others.",
   'journey.hide': "Hide the guide",

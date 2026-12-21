@@ -65,7 +65,7 @@ export class Learn {
    * `onOpen(open)` when a pack opens or closes (the Learn button follows).
    * `simStage()`: the simulator's stage, for the goals HUD (hud.js).
    */
-  constructor({ pane, rail, workarea, onResize, device, program, connectedProgram = program, onTrek, onPalette = () => {}, blocksFromPython, toPython, blocks, simView, pythonView = () => null, useFile, switchMode, prepare = async () => true, stage = () => {}, startSim = () => {}, simCamera = () => {}, onOpen = () => {}, simStage = () => null, onDemoDone = () => {} }) {
+  constructor({ pane, rail, workarea, onResize, device, program, connectedProgram = program, onTrek, onPalette = () => {}, blocksFromPython, toPython, blocks, simView, pythonView = () => null, useFile, switchMode, prepare = async () => true, stage = () => {}, startSim = () => {}, simCamera = () => {}, onOpen = () => {}, simStage = () => null, onDemoDone = () => {}, openStore = () => null }) {
     this.prepare = prepare
     this.onDemoDone = onDemoDone
     this.startSim = startSim
@@ -139,7 +139,7 @@ export class Learn {
       const r = document.querySelector(sel)?.getBoundingClientRect()
       return r && r.width > 0 && r.height > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null
     }
-    const places = new Places({ blocks, sim: simView, python: pythonView })
+    const places = new Places({ blocks, sim: simView, python: pythonView, openStore })
     this.journey = new Journey({
       places,
       effects: new Effects({ places }),

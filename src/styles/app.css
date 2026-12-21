@@ -29,6 +29,17 @@ kbd {
   border-radius: 5px;
   padding: 0 4px;
 }
+/* A button named in a pack's words (**▶ Run**, **📄+**): drawn as a button, so it is looked for as one. */
+.md-ui {
+  display: inline-block;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  padding: 0 6px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
 
 #app {
   display: grid;
