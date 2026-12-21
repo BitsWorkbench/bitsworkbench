@@ -1,5 +1,11 @@
 {
   "boards": {
+    "codeair": {
+      "file": "codeair-2026-12-09.bin",
+      "date": "2026-12-09",
+      "size": 2274048,
+      "sha256": "cc4198e1a931a4549994b860fa1cf08fc3b587f13e1fe7f6abc2fa6d5a7ac36a"
+    },
     "codebot": {
       "file": "codebot-2021-10-20.bin",
       "date": "2021-10-20",

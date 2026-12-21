@@ -106,6 +106,7 @@ if (!existsSync('dist/index.html')) {
     check(/GNU GENERAL PUBLIC LICENSE\s+Version 2, June 1991/.test(gpl2), 'and the version 2 text, for the flight library frozen into it, at licenses/GPL-2.0.txt')
     const page = readFileSync('dist/licenses/index.html', 'utf8')
     check(page.includes('href="GPL-3.0.txt"') && page.includes('href="GPL-2.0.txt"'), 'and the licenses page links both')
+    check(page.includes('href="https://github.com/firialabs/codeair-circuitpython"'), 'and the image\'s complete source')
     check(/In a CodeAIR firmware image/.test(readFileSync('dist/licenses/THIRD_PARTY_NOTICES.md', 'utf8')), 'and the notices say what the image carries')
   }
 }

@@ -292,7 +292,12 @@ serves it in `firmware/` in every build, and with it the GPL texts at `licenses/
 
 - **Copyright:** Damien P. George and the MicroPython contributors, Adafruit Industries and the
   CircuitPython contributors, with Firia Labs' changes and modules for CodeAIR.
-- **Licence:** MIT. Its upstream source is <https://github.com/adafruit/circuitpython>.
+- **Licence:** MIT. Its upstream source is <https://github.com/adafruit/circuitpython>. Firia
+  Labs' module that talks to the flight controller (`mod_crtp.c`) includes code from Bitcraze's
+  crazyflie-firmware (its Syslink framing), under the GNU General Public License, version 3.
+- **Source:** the complete source of the image, CircuitPython for CodeAIR with every part below
+  that is built into it, is at <https://github.com/firialabs/codeair-circuitpython>. Its
+  `CODEAIR.md` names the image it builds and how to build it.
 
 ### CodeAIR's flight library, frozen into CircuitPython
 
