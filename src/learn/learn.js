@@ -222,6 +222,7 @@ export class Learn {
     this.journey.addEventListener('switch-mode', (e) => switchMode(e.detail))
     this.journey.addEventListener('finished', () => {
       this._save({ journey: false })
+      if (this.guided && this.journey.revisit) return this._afterRevisit()
       if (this.guided) return this._nextMission()
       this.tutorial.go({ ...this.tutorial.place, step: this.tutorial.place.step + 1 })
       this.expand()
@@ -366,6 +367,19 @@ export class Learn {
       i = k
     }
     await this.journey.goChapter(i)
+  }
+
+  /**
+   * A mission done before, walked through again, at its finish: back to the
+   * first mission not done (the one the student was on); all done, out of the
+   * tutorial. Not the next mission (perhaps finished too, at its finish), nor
+   * the pack's last words with their offer to start it all again in Python.
+   */
+  async _afterRevisit() {
+    const states = await this._missionStates(this.tutorial.pack)
+    const i = states.findIndex((s) => s !== 'done')
+    if (i === -1) return this.close()
+    return this._beginMission(i)
   }
 
   /** A guided mission finished: the next one begins; after the last, the pack's own words, then out of the tutorial. */

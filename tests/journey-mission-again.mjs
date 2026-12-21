@@ -5,7 +5,8 @@
  *
  *   - mission 1 finished, mission 2 on show; mission 1 picked: its first
  *     step, done before, with Next, and its progress kept;
- *   - Next walks on through it; the program is the one the student left.
+ *   - Next walks on through it, and at its finish back to the mission not
+ *     done (not the next one, nor the pack's last words).
  *
  * Run it after `npm run build`.
  */
@@ -14,7 +15,7 @@ import { readFileSync } from 'node:fs'
 import { chromium, devices } from 'playwright'
 
 // Its own port, so it never meets another test's (or someone's) server.
-const PORT = '4238'
+const PORT = '4239'
 const URL = process.env.OCB_URL || `http://localhost:${PORT}/`
 
 async function reachable(url) {
@@ -104,6 +105,11 @@ const kept = await page.evaluate(async ([id, item]) => window.openCodeBot.learn.
 check(kept.includes('$done') && kept.includes('A0_two'), `its progress kept (${kept.join(',')})`)
 await page.click('.journey-bubble [data-journey="next"]')
 check(await on('A0_two'), 'Next: its second step')
+await page.click('.journey-bubble [data-journey="next"]')
+await page.waitForSelector('.journey-centre:not([hidden]) [data-journey="finish"]', { timeout: 8000 })
+await page.click('.journey-centre [data-journey="finish"]')
+check(await page.waitForFunction(() => { const j = window.openCodeBot.learn.journey; return j.item?.id?.startsWith('LCX_WelcomeToCodeX') }, null, { timeout: 8000 }).then(() => true, () => false), `at its finish, Next goes back to the mission not done, mission 2 (${await at()})`)
+check((await page.locator('#modal[open]').count()) === 0, "and not to the pack's last words")
 
 await browser.close()
 if (problems.length) {

@@ -113,6 +113,7 @@ export class Journey extends EventTarget {
     this.item = item
     this.mode = mode
     this.paused = false
+    this.revisit = false // a finished journey walked through again (fromStart)
     this._shownChapter = null
     this.coach = new Coach({ md: (text) => this.md(text, this.mode), menuOpen: () => !!this.places?.menuOpen?.() })
     this.coach.addEventListener('action', (e) => this._action(e.detail))
@@ -130,10 +131,11 @@ export class Journey extends EventTarget {
     }
     const next = this.steps.findIndex((s) => !this.done.has(s.id))
     // Carrying on: in the file of the chapter the student is in (made from the program on show, for work from before journeys had files).
-    if (next !== 0) await this.useFile({ ...fileOf(item, next === -1 ? item.chapters.length - 1 : this.steps[next].chapter), carry: true })
+    const again = next === -1 && fromStart
+    if (next !== 0 && !again) await this.useFile({ ...fileOf(item, next === -1 ? item.chapters.length - 1 : this.steps[next].chapter), carry: true })
     // A finished journey picked again (Jill's review: only its end showed): its first step, done, with Next.
-    if (next === -1 && fromStart) {
-      if (!(await this.useFile({ ...fileOf(item, 0), carry: true }))) return false
+    if (again && (await this.useFile({ ...fileOf(item, 0), carry: true }))) {
+      this.revisit = true
       this._go(0)
     } else if (next === -1) await this._finish()
     else if (next === 0 && now) await this._begin()
