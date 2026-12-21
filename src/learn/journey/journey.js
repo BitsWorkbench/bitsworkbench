@@ -299,6 +299,11 @@ export class Journey extends EventTarget {
     this.coach.card(null)
     const s = this.steps[i]
     if (!s) return this._finish()
+    // Done before it is shown (Back, or a chapter played again): Next is its one action, so no ghost
+    // to follow and no meeting it again to rush on.
+    this.shownDone = this.done.has(s.id)
+    // A question answered before (Back, or a chapter played again): its right answers picked, with Next.
+    if (s.ask && s.correct !== 'server' && this.done.has(s.id)) s.answers.forEach((a, j) => a.correct && this.picked.add(j))
     this.dispatchEvent(new CustomEvent('place'))
     // Into another chapter (or the journey's first): a program held paused from before is not this chapter's.
     if (s.chapter !== this._shownChapter) {
@@ -312,6 +317,8 @@ export class Journey extends EventTarget {
     // And where its block goes, so the student can reach it (on a phone the categories can cover it).
     if (!s.ask && s.to) this.places.reveal?.(s.to)
     this._strip()
+    // ‹ Back while the step before is in this chapter (each chapter can start a program of its own).
+    this.coach.back = i > 0 && this.steps[i - 1].chapter === s.chapter
     // Its card shows with the bubble (a picture is often the help the step needs), all but
     // a compare on a step to do, which shows the program the student made once it is met.
     if (s.show && (!s.do || s.show.card !== 'compare')) this.coach.card(this._card(s.show), this.side().terminal)
@@ -330,7 +337,7 @@ export class Journey extends EventTarget {
       if (s.to) this.places.reveal?.(s.to)
     }
     if (!s.do) return
-    this.effects?.waiting?.(s)
+    if (!this.shownDone) this.effects?.waiting?.(s)
     this.places.sim?.()?.resetTurn?.()
     this.watcher.start([{ md: '', check: s.do }], [], { remote: (body) => this.judge(this.pack, { ...body, item: s.id }) })
     // A variable made before the step opened (made, then a reload): there already, as if just made.
@@ -517,7 +524,7 @@ export class Journey extends EventTarget {
     this.done.add(s.id)
     await this._save()
     // A step that only opens the way to the next: on to it, no Next to press.
-    if (s.onward && this.index + 1 < this.steps.length) return this._action({ action: 'next' })
+    if (s.onward && !this.shownDone && this.index + 1 < this.steps.length) return this._action({ action: 'next' })
     this._strip()
     // A step that offers several tools, met by opening one, keeps its words above the cheer: the others
     // stay a click away until Next (Jill's review: one click, and the rest were gone).
@@ -604,6 +611,14 @@ export class Journey extends EventTarget {
         const s = this.steps[this.index + 1]
         if (s && s.chapter !== this.steps[this.index]?.chapter && !(await this._enterChapter(s.chapter))) return
         return this._go(this.index + 1)
+      }
+      case 'back': {
+        // The step before, in this chapter, as it was left: done, with Next. Neither the program nor progress changes.
+        if (!(this.index > 0 && this.steps[this.index - 1].chapter === s?.chapter)) return
+        this.watcher.stop()
+        this._go(this.index - 1)
+        // The Back pressed is gone with the bubble drawn again: Next has the focus, as on a step met.
+        return this.coach.focusNext()
       }
       case 'skip':
         this.done.add(s.id)

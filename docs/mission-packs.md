@@ -207,7 +207,9 @@ and of where a step's block goes (its `to`; for a palette block with no `to`, th
 whatever side has room, and the coach slides the blocks area so that place is in sight, clear
 of the palette's categories. Its − folds it to a small chip that a tap brings back (Escape does
 the same), and while anything is dragged it fades and lets the pointer through. The first step
-about the student's blocks also says, once, how to slide the blocks area.
+about the student's blocks also says, once, how to slide the blocks area. Its ‹ Back shows the
+step before in the same chapter as it was left, done, with Next; the program and progress do not
+change, and a chapter's first step has none.
 
 ```json
 {
