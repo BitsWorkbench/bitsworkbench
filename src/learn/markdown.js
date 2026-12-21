@@ -40,7 +40,7 @@ md.renderer.rules.image = (tokens, i, options, env) => {
 // like one (Jill's review: 📄+ read as text, not as something to press).
 md.renderer.rules.strong_open = (tokens, i, options, env, self) => {
   const next = tokens[i + 1]
-  if (next?.type === 'text' && /^[^\p{L}\p{N}\s"'“‘\-+.,:;!?(@{[*_`]/u.test(next.content)) return '<strong class="md-ui">'
+  if (next?.type === 'text' && /^[^\p{L}\p{N}\s"'“”‘’«»¡¿\-+.,:;!?(@{[*_`]/u.test(next.content)) return '<strong class="md-ui">'
   return self.renderToken(tokens, i, options)
 }
 

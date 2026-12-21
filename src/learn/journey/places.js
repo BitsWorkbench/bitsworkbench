@@ -139,7 +139,9 @@ export class Places {
    * the Python view is on show, { editor, palette } (the LazyPythonEditor and
    * the SnippetPalette), else null.
    */
-  constructor({ blocks, sim, python = () => null }) {
+  /** `openStore()`: the files the open file is kept with ('browser', 'folder', 'class'), where a mission's file goes. */
+  constructor({ blocks, sim, python = () => null, openStore = () => null }) {
+    this.openStore = openStore
     this.blocks = blocks
     this.sim = sim
     this.python = python
@@ -164,7 +166,12 @@ export class Places {
       // Run is hidden while a program runs, Stop in its place: pressed first, so it is pointed at.
       if (kind === 'run' && el?.hidden) el = document.querySelector(CONTROLS.stop)
       // Making a file is three presses: the file's name, then 📄+, then the name box and Create (Jill's review: 📄+ in the words was not found).
-      if (kind === 'files') el = ['#files-panel .files-form', '#files-panel [data-act="new-file"]'].map((q) => [...document.querySelectorAll(q)].find(boxOf)).find(Boolean) || el
+      // (The 📄+ of the section beside the open file, where the mission's file is kept, before any other.)
+      if (kind === 'files') {
+        const store = this.openStore?.()
+        const beside = store ? `#files-panel .files-section[data-store="${CSS.escape(store)}"] [data-act="new-file"]` : null
+        el = ['#files-panel .files-form', beside, '#files-panel [data-act="new-file"]'].filter(Boolean).map((q) => [...document.querySelectorAll(q)].find(boxOf)).find(Boolean) || el
+      }
       const box = boxOf(el)
       return box && { box, el }
     }

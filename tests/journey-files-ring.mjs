@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs'
 import { chromium, devices } from 'playwright'
 
 // Its own port, so it never meets another test's (or someone's) server.
-const PORT = '4236'
+const PORT = '4237'
 const URL = process.env.OCB_URL || `http://localhost:${PORT}/`
 
 async function reachable(url) {
