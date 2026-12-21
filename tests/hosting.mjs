@@ -93,6 +93,9 @@ if (!existsSync('dist/index.html')) {
     check(patch === readFileSync('licenses/helix-mp3-firia.patch', 'utf8') && /^diff --git a\/src\/assembly\.h/.test(patch), 'and Firia Labs\' change to the decoder, at licenses/helix-mp3-firia.patch')
     const page = readFileSync('dist/licenses/index.html', 'utf8')
     check(page.includes('href="RPSL-1.0.txt"') && page.includes('href="helix-mp3-firia.patch"'), 'and the licenses page links both')
+    // RPSL 2.1(e): Exhibit A's Object Code Notice, where the other copyright notices are.
+    const helix = /Helix DNA Client technology included\. Copyright \(c\) RealNetworks, Inc\., 1995-2002\. All rights\s+reserved\./
+    check(helix.test(page) && helix.test(readFileSync('dist/licenses/THIRD_PARTY_NOTICES.md', 'utf8')), 'and RPSL\'s Object Code Notice, on the page and in the notices')
     check(/lwIP/.test(readFileSync('dist/licenses/THIRD_PARTY_NOTICES.md', 'utf8')) && /Swedish Institute of Computer Science/.test(readFileSync('dist/licenses/THIRD_PARTY_NOTICES.md', 'utf8')), 'and lwIP\'s notice, in full')
   }
   if (listed.some(([board]) => board === 'codeair')) {

@@ -396,6 +396,9 @@ text and Firia Labs' change to the MP3 decoder at `licenses/`.
 
 ### The Helix MP3 decoder, in CircuitPython's `audiomp3`
 
+Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights
+reserved.
+
 - **Copyright:** Portions Copyright (c) 1995-2002 RealNetworks, Inc. All Rights Reserved.
   Adapted for CircuitPython by Adafruit Industries (Adafruit_MP3).
 - **Licence:** RealNetworks Public Source License, version 1.0 (RPSL), or the RealNetworks
