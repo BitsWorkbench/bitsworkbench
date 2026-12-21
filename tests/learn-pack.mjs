@@ -314,7 +314,7 @@ console.log('A pack\'s Markdown, as HTML')
 {
   const assets = { 'leds.png': PNG }
   const html = (text, mode = 'blocks') => renderMarkdown(text, { mode, assets, label: (name, title) => (title ? `${name}:${title}` : name) })
-  check('Markdown renders', html('**bold** and `code`') === '<p><strong>bold</strong> and <code>code</code></p>\n')
+  check('Markdown renders', html('**bold** and `code`') === '<p><strong>bold</strong> and <code class="md-code">code</code></p>\n')
   const both = 'Now --Blocks--drag the block--/Blocks----Python--type the line--/Python-- please.'
   check('blocks mode keeps the Blocks text, inline', html(both) === '<p>Now drag the block please.</p>\n', html(both))
   check('Python mode keeps the Python text', html(both, 'python') === '<p>Now type the line please.</p>\n', html(both, 'python'))
@@ -546,6 +546,9 @@ console.log('A palette: libraries, drawers, only')
   check('it renders as the app\'s demo, with no code from the pack', html.includes('<div class="pack-demo" data-demo="threshold"></div>') && !html.includes('Demo name'), html)
   const unknown = renderMarkdown('--Demo name={x"><script>/--', { mode: 'python' })
   check('a name the app does not have renders as nothing', !/pack-demo|lsec-demo|<script>/.test(unknown), unknown)
+  // Jill's review: `from codex import *` in a mono font alone was hard to tell as code. It is a chip of its own.
+  const inline = renderMarkdown('come with `from codex import *` and `<b>`', { mode: 'blocks' })
+  check('`code` in a pack\'s words is drawn as code, escaped', inline.includes('<code class="md-code">from codex import *</code>') && inline.includes('<code class="md-code">&lt;b&gt;</code>'), inline)
   // Jill's review: 📄+ in the words read as text. A button named in bold, starting with its symbol, looks like one.
   const ui = (text) => renderMarkdown(text, { mode: 'blocks' })
   check('**📄+** and **▶ Run** are drawn as buttons', ui('Click **📄+**, then **▶ Run**.').match(/<strong class="md-ui">/g)?.length === 2, ui('Click **📄+**, then **▶ Run**.'))

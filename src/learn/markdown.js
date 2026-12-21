@@ -36,6 +36,9 @@ md.renderer.rules.image = (tokens, i, options, env) => {
   return `<img src="${esc(src)}" alt="${esc(token.content)}">`
 }
 
+// `code` in a pack's words: a chip of its own, so it reads as code (Jill's review: a mono font alone did not).
+md.renderer.rules.code_inline = (tokens, i) => `<code class="md-code">${esc(tokens[i].content)}</code>`
+
 // **▶ Run**, **📄+**, **✨ Lights**: bold words that start with a symbol name a button on screen, and look
 // like one (Jill's review: 📄+ read as text, not as something to press).
 md.renderer.rules.strong_open = (tokens, i, options, env, self) => {
