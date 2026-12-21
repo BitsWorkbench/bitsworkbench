@@ -163,6 +163,7 @@ export class App {
         if (camera) this._simCamera(camera)
       },
       simCamera: (camera) => this._simCamera(camera),
+      onDemoDone: () => this._pointToLearn({ demoDone: true }),
       onOpen: (open) => {
         this._showLearnOpen(open)
         // the pack closed: the student's own props back in the room, and an SD card in the slot
@@ -3457,14 +3458,15 @@ export class App {
    * beginner is never left with a program and nothing saying what to do.
    * Learn opened any way puts it away.
    */
-  _pointToLearn() {
+  _pointToLearn({ demoDone = false } = {}) {
+    this._learnHint?.close()
     this._learnHint = notice({
       kind: 'info',
-      title: t('welcome.nextTitle'),
-      detail: t('welcome.nextDetail'),
+      title: t(demoDone ? 'demo.nextTitle' : 'welcome.nextTitle'),
+      detail: t(demoDone ? 'demo.nextDetail' : 'welcome.nextDetail'),
       actions: [
         { label: t('welcome.nextLearn'), primary: true, run: () => this._openLearn() },
-        { label: t('welcome.demo'), run: () => this.learn.openDemo() },
+        ...(demoDone ? [] : [{ label: t('welcome.demo'), run: () => this.learn.openDemo() }]),
         { label: t('welcome.nextLater') },
       ],
     })

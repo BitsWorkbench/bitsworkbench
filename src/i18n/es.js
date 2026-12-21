@@ -388,6 +388,8 @@ export default {
   'demo.againBody': 'Ya has estado aquí. ¿Empiezas la demostración desde el principio, con bloques, o sigues donde lo dejaste?',
   'demo.startOver': 'Empezar de nuevo',
   'demo.carryOn': 'Seguir',
+  'demo.nextTitle': '¿Y ahora? Elige tu placa en Aprender',
+  'demo.nextDetail': '🧭 Abre Aprender, arriba en la página. En Tu placa, elige el dispositivo que tienes y luego abre un programa de inicio rápido o un paquete de misiones.',
   'demoPack.title': 'Demo de {app}',
   'demoPack.brief': 'Conduce a CodeBot en el simulador, en unos minutos.',
   'demoPack.licence': 'Parte de {app}, con licencia MIT.',

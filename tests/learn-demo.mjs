@@ -294,6 +294,7 @@ for (const lang of LANGS) for (const [size, width, height, touch] of SIZES) {
   const offered = await page.waitForSelector('#modal[open] button[value="choice:again"]', { timeout: 5000 }).then(() => true, () => false)
   check(offered, 'the end offers to try it in Python')
   await page.click('#modal[open] button[value="choice:again"]')
+  check((await page.locator('.toast-notice', { hasText: TABLES[lang]['demo.nextTitle'] }).count()) === 0, 'on to Python: no notice yet, the demo goes on')
   await page.waitForSelector('.journey-centre [data-journey="begin"]', { timeout: 15000 })
   check(await page.evaluate(() => window.openCodeBot.workspace.mode === 'text' && window.openCodeBot.learn.journey.mode === 'python'), 'in the Python view, the demo starts again in Python')
   await page.click('.journey-centre [data-journey="begin"]')
@@ -392,6 +393,13 @@ for (const lang of LANGS) for (const [size, width, height, touch] of SIZES) {
   await page.click('#modal[open] button[value="choice:exit"]')
   await page.waitForTimeout(500)
   check(await page.evaluate(() => !window.openCodeBot.learn.isOpen), 'out of the tutorial')
+  // The demo done: a notice says where to go next (Jill's review: a student who went straight to the
+  // demo never saw the one after Let's go!). Not now puts it away.
+  const after = page.locator('.toast-notice', { hasText: TABLES[lang]['demo.nextTitle'] })
+  check(await after.waitFor({ timeout: 5000 }).then(() => true, () => false), 'the demo done, a notice points the way to Learn')
+  check((await after.locator('button').allInnerTexts()).join('|') === [TABLES[lang]['welcome.nextLearn'], TABLES[lang]['welcome.nextLater']].join('|'), 'with Open Learn and Not now')
+  await after.locator('button', { hasText: TABLES[lang]['welcome.nextLater'] }).click()
+  check((await after.count()) === 0, 'Not now: the notice goes')
   // Changed by the student after the guide: the demo again asks before it replaces their work.
   const mine = await page.evaluate(() => window.openCodeBot._currentPython())
   await type(`${mine.trimEnd()}\nprint("mine")\n`)
