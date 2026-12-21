@@ -819,9 +819,9 @@ export default {
   'journey.next': "Next ›",
   'journey.wrong': "Not quite. Try again.",
   'journey.more': "Right! There's more than one right answer. Find the others.",
-  'journey.hide': "Fold the guide away",
+  'journey.hide': "Hide the guide",
   'journey.unhide': "Show",
-  'journey.panTip': "✋ Tip: drag an empty spot in the blocks area to slide all your blocks (one finger on a touch screen). Press − to fold this guide away.",
+  'journey.panTip': "✋ Tip: drag an empty spot in the blocks area to slide all your blocks (one finger on a touch screen). To hide this guide, press the − button at its top right; press Show to bring it back.",
   'journey.begin': "Let's go",
   'journey.finished': "Mission complete!",
   // One line, picked at random, under Mission complete! A line each; keep them short and loud.
