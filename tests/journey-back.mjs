@@ -105,6 +105,13 @@ check((await at()) === 'B_read1' && (await back().count()) === 0, `the first ste
 await next()
 check(await on('B_tool'), 'Next: the second step')
 check(await back().isVisible(), 'it has ‹ Back')
+const ahead = await done()
+await back().click()
+check(await on('B_read1'), 'Back before the step is met: the step before')
+check((await done()) === ahead, 'the steps done are as they were')
+check(await page.evaluate(() => document.activeElement?.dataset.journey === 'next'), 'Next has the focus')
+await next()
+check(await on('B_tool') && (await page.locator('.journey-bubble.good').count()) === 0, 'Next: the step left, still to do')
 await page.click('.journey-bubble .tool-chip')
 check(await page.waitForSelector('.journey-bubble.good', { timeout: 5000 }).then(() => true, () => false), 'met: the bubble turns green')
 check(await back().isVisible(), 'and still has Back')
@@ -123,6 +130,19 @@ check(await back().isVisible(), 'a question has Back')
 await page.click('.journey-answers [data-value="0"]')  // the right answer: answers keep their own index, shuffled or not
 check(await page.waitForSelector('.journey-bubble.good', { timeout: 5000 }).then(() => true, () => false), 'answered')
 check(await back().isVisible(), 'and still has Back')
+// Count the waiting effects (a ghost to follow) the coach plays from here.
+await page.evaluate(() => {
+  const fx = window.openCodeBot.learn.journey.effects
+  const waiting = fx.waiting.bind(fx)
+  window.__waits = 0
+  fx.waiting = (...args) => { window.__waits++; return waiting(...args) }
+})
+await back().click()
+check(await on('B_tool'), 'Back from the question: the step to do, again')
+check(await page.isVisible('.journey-bubble .journey-before') && await page.isVisible('.journey-bubble [data-journey="next"]'), 'done before, with Next')
+check((await page.evaluate(() => window.__waits)) === 0, 'and no ghost to follow')
+await next()
+check(await on('B_ask'), 'Next: the question again')
 await next()
 check(await on('B_read2'), 'Next: the last step of the chapter')
 await back().click()

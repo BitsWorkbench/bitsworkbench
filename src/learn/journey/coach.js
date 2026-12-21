@@ -268,6 +268,11 @@ export class Coach extends EventTarget {
     if (solved && !typing()) b.querySelector('.journey-next').focus({ preventScroll: true })
   }
 
+  /** Next takes the focus, if the bubble has one (not from typing). */
+  focusNext() {
+    if (!typing()) this.$('.journey-bubble:not([hidden]) .journey-next')?.focus({ preventScroll: true })
+  }
+
   /**
    * ‹ Back, to the step before, while there is one in the same chapter (the
    * journey sets `back` for each step it shows): to read it again, done, with Next.

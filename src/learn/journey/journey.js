@@ -299,6 +299,9 @@ export class Journey extends EventTarget {
     this.coach.card(null)
     const s = this.steps[i]
     if (!s) return this._finish()
+    // Done before it is shown (Back, or a chapter played again): Next is its one action, so no ghost
+    // to follow and no meeting it again to rush on.
+    this.shownDone = this.done.has(s.id)
     // A question answered before (Back, or a chapter played again): its right answers picked, with Next.
     if (s.ask && s.correct !== 'server' && this.done.has(s.id)) s.answers.forEach((a, j) => a.correct && this.picked.add(j))
     this.dispatchEvent(new CustomEvent('place'))
@@ -334,7 +337,7 @@ export class Journey extends EventTarget {
       if (s.to) this.places.reveal?.(s.to)
     }
     if (!s.do) return
-    this.effects?.waiting?.(s)
+    if (!this.shownDone) this.effects?.waiting?.(s)
     this.places.sim?.()?.resetTurn?.()
     this.watcher.start([{ md: '', check: s.do }], [], { remote: (body) => this.judge(this.pack, { ...body, item: s.id }) })
     // A variable made before the step opened (made, then a reload): there already, as if just made.
@@ -521,7 +524,7 @@ export class Journey extends EventTarget {
     this.done.add(s.id)
     await this._save()
     // A step that only opens the way to the next: on to it, no Next to press.
-    if (s.onward && this.index + 1 < this.steps.length) return this._action({ action: 'next' })
+    if (s.onward && !this.shownDone && this.index + 1 < this.steps.length) return this._action({ action: 'next' })
     this._strip()
     this.coach.met({ html: (s.cheer ? this.md(s.cheer, this.mode) : '') + this._more(s) })
     this.coach.announce(`${t('journey.done')}. ${this._plain(s.cheer || '')}`)
@@ -608,7 +611,9 @@ export class Journey extends EventTarget {
         // The step before, in this chapter, as it was left: done, with Next. Neither the program nor progress changes.
         if (!(this.index > 0 && this.steps[this.index - 1].chapter === s?.chapter)) return
         this.watcher.stop()
-        return this._go(this.index - 1)
+        this._go(this.index - 1)
+        // The Back pressed is gone with the bubble drawn again: Next has the focus, as on a step met.
+        return this.coach.focusNext()
       }
       case 'skip':
         this.done.add(s.id)
