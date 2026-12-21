@@ -519,7 +519,10 @@ export class Journey extends EventTarget {
     // A step that only opens the way to the next: on to it, no Next to press.
     if (s.onward && this.index + 1 < this.steps.length) return this._action({ action: 'next' })
     this._strip()
-    this.coach.met({ html: (s.cheer ? this.md(s.cheer, this.mode) : '') + this._more(s) })
+    // A step that offers several tools, met by opening one, keeps its words above the cheer: the others
+    // stay a click away until Next (Jill's review: one click, and the rest were gone).
+    const offers = s.do?.event === 'tool' && !s.do.name && (s.say?.match(/==[^=]+==/g) || []).length > 1
+    this.coach.met({ html: (offers ? this.md(s.say, this.mode) : '') + (s.cheer ? this.md(s.cheer, this.mode) : '') + this._more(s) })
     this.coach.announce(`${t('journey.done')}. ${this._plain(s.cheer || '')}`)
     this.effects?.met?.(s)
     if (s.show) this.coach.card(this._card(s.show), this.side().terminal)
