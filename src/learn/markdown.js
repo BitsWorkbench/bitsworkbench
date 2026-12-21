@@ -36,6 +36,9 @@ md.renderer.rules.image = (tokens, i, options, env) => {
   return `<img src="${esc(src)}" alt="${esc(token.content)}">`
 }
 
+// `code` in a pack's words: a chip of its own, so it reads as code (Jill's review: a mono font alone did not).
+md.renderer.rules.code_inline = (tokens, i) => `<code class="md-code">${esc(tokens[i].content)}</code>`
+
 // ==a term== names a tool of the pack's toolbox (toolbox.js): a chip that opens it, or
 // marked words when the pack has no such tool.
 md.inline.ruler.before('emphasis', 'tool', (state, silent) => {
