@@ -84,6 +84,17 @@ if (!existsSync('dist/index.html')) {
     const bytes = existsSync(at) ? readFileSync(at) : null
     check(bytes && bytes.length === e.size && createHash('sha256').update(bytes).digest('hex') === e.sha256, `${board}'s image ${e.file} is on the site, its size and SHA-256 as listed`)
   }
+  if (listed.some(([board]) => board === 'codebot' || board === 'codex')) {
+    check(/In a CodeBot or CodeX firmware image/.test(readFileSync('dist/licenses/THIRD_PARTY_NOTICES.md', 'utf8')), 'with a CodeBot or CodeX image listed, the notices say what it carries')
+    // Their MP3 decoder is RealNetworks' Helix code, under RPSL 1.0: its text, and Firia Labs' change to it.
+    const rpsl = existsSync('dist/licenses/RPSL-1.0.txt') ? readFileSync('dist/licenses/RPSL-1.0.txt', 'utf8') : ''
+    check(/^RealNetworks Public Source License Version 1\.0/.test(rpsl), 'and the RPSL\'s text, for its MP3 decoder, at licenses/RPSL-1.0.txt')
+    const patch = existsSync('dist/licenses/helix-mp3-firia.patch') ? readFileSync('dist/licenses/helix-mp3-firia.patch', 'utf8') : ''
+    check(patch === readFileSync('licenses/helix-mp3-firia.patch', 'utf8') && /^diff --git a\/src\/assembly\.h/.test(patch), 'and Firia Labs\' change to the decoder, at licenses/helix-mp3-firia.patch')
+    const page = readFileSync('dist/licenses/index.html', 'utf8')
+    check(page.includes('href="RPSL-1.0.txt"') && page.includes('href="helix-mp3-firia.patch"'), 'and the licenses page links both')
+    check(/lwIP/.test(readFileSync('dist/licenses/THIRD_PARTY_NOTICES.md', 'utf8')) && /Swedish Institute of Computer Science/.test(readFileSync('dist/licenses/THIRD_PARTY_NOTICES.md', 'utf8')), 'and lwIP\'s notice, in full')
+  }
   if (listed.some(([board]) => board === 'codeair')) {
     const gpl = existsSync('dist/licenses/GPL-3.0.txt') ? readFileSync('dist/licenses/GPL-3.0.txt', 'utf8') : ''
     check(/GNU GENERAL PUBLIC LICENSE\s+Version 3, 29 June 2007/.test(gpl), 'with a CodeAIR image listed, the GPL\'s version 3 text is at licenses/GPL-3.0.txt')

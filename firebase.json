@@ -40,6 +40,10 @@
         "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600" }]
       },
       {
+        "source": "/licenses/*.patch",
+        "headers": [{ "key": "Content-Type", "value": "text/plain; charset=utf-8" }]
+      },
+      {
         "source": "/social-card.png",
         "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600" }]
       },
