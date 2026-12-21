@@ -398,6 +398,9 @@ export default {
   'demo.againBody': 'You have been here before. Start the demo over from the beginning, in blocks, or carry on where you left off?',
   'demo.startOver': 'Start over',
   'demo.carryOn': 'Carry on',
+  // The demo done (its last dialog closed): where to go next.
+  'demo.nextTitle': 'What next? Choose your board in Learn',
+  'demo.nextDetail': '🧭 Open Learn, at the top of the page. Under Your board, pick the device you have, then open a quick start program or a mission pack.',
   // The demo's own words (public/learn/demo/DEMO.json names them by key, learn/words.js).
   // --Blocks--…--/Blocks-- and --Python--…--/Python-- are the words for each view.
   'demoPack.title': '{app} demo',

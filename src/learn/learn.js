@@ -65,8 +65,9 @@ export class Learn {
    * `onOpen(open)` when a pack opens or closes (the Learn button follows).
    * `simStage()`: the simulator's stage, for the goals HUD (hud.js).
    */
-  constructor({ pane, rail, workarea, onResize, device, program, connectedProgram = program, onTrek, onPalette = () => {}, blocksFromPython, toPython, blocks, simView, pythonView = () => null, useFile, switchMode, prepare = async () => true, stage = () => {}, startSim = () => {}, simCamera = () => {}, onOpen = () => {}, simStage = () => null }) {
+  constructor({ pane, rail, workarea, onResize, device, program, connectedProgram = program, onTrek, onPalette = () => {}, blocksFromPython, toPython, blocks, simView, pythonView = () => null, useFile, switchMode, prepare = async () => true, stage = () => {}, startSim = () => {}, simCamera = () => {}, onOpen = () => {}, simStage = () => null, onDemoDone = () => {} }) {
     this.prepare = prepare
+    this.onDemoDone = onDemoDone
     this.startSim = startSim
     this.simCamera = simCamera
     this.onOpen = onOpen
@@ -389,6 +390,8 @@ export class Learn {
     }
     this.close()
     if (how === 'python') this.toPython()
+    // The demo done: where to go next (Jill's review: a student who went straight to the demo never heard of Learn).
+    if (pack.id === DEMO_PACK) this.onDemoDone()
   }
 
   /**
