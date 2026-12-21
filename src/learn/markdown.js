@@ -36,6 +36,14 @@ md.renderer.rules.image = (tokens, i, options, env) => {
   return `<img src="${esc(src)}" alt="${esc(token.content)}">`
 }
 
+// **▶ Run**, **📄+**, **✨ Lights**: bold words that start with a symbol name a button on screen, and look
+// like one (Jill's review: 📄+ read as text, not as something to press).
+md.renderer.rules.strong_open = (tokens, i, options, env, self) => {
+  const next = tokens[i + 1]
+  if (next?.type === 'text' && /^[^\p{L}\p{N}\s"'“”‘’«»¡¿\-+.,:;!?(@{[*_`]/u.test(next.content)) return '<strong class="md-ui">'
+  return self.renderToken(tokens, i, options)
+}
+
 // ==a term== names a tool of the pack's toolbox (toolbox.js): a chip that opens it, or
 // marked words when the pack has no such tool.
 md.inline.ruler.before('emphasis', 'tool', (state, silent) => {

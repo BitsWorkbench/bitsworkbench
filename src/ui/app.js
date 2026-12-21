@@ -164,6 +164,7 @@ export class App {
       },
       simCamera: (camera) => this._simCamera(camera),
       onDemoDone: () => this._pointToLearn({ demoDone: true }),
+      openStore: () => this._kindBeside(this.openFile),
       onOpen: (open) => {
         this._showLearnOpen(open)
         // the pack closed: the student's own props back in the room, and an SD card in the slot

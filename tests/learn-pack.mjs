@@ -546,6 +546,10 @@ console.log('A palette: libraries, drawers, only')
   check('it renders as the app\'s demo, with no code from the pack', html.includes('<div class="pack-demo" data-demo="threshold"></div>') && !html.includes('Demo name'), html)
   const unknown = renderMarkdown('--Demo name={x"><script>/--', { mode: 'python' })
   check('a name the app does not have renders as nothing', !/pack-demo|lsec-demo|<script>/.test(unknown), unknown)
+  // Jill's review: 📄+ in the words read as text. A button named in bold, starting with its symbol, looks like one.
+  const ui = (text) => renderMarkdown(text, { mode: 'blocks' })
+  check('**📄+** and **▶ Run** are drawn as buttons', ui('Click **📄+**, then **▶ Run**.').match(/<strong class="md-ui">/g)?.length === 2, ui('Click **📄+**, then **▶ Run**.'))
+  check('bold words, numbers and quotes stay bold', !/md-ui/.test(ui('**Tool acquired!** **-0.2** **"sweep"** **100** **¡Hola!** **¿Listo?**')), ui('**Tool acquired!** **-0.2** **"sweep"** **100** **¡Hola!** **¿Listo?**'))
   const inBrief = { ...good(), format: FORMAT }
   inBrief.missions[0].brief = '--Demo name={threshold}/--'
   check('nor in a mission\'s brief, which shows as Markdown', has(problemsOf(inBrief), 'a --Demo-- goes in an objective\'s instructions'))
