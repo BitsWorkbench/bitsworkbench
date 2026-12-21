@@ -45,7 +45,8 @@ function check(ok, label) {
 
 const pack = JSON.parse(readFileSync(new globalThis.URL('../public/learn/packs/LCX.json', import.meta.url), 'utf8'))
 const parts = pack.missions.flatMap((m) => m.flow).flatMap((f) => f.chapters || []).flatMap((c) => c.steps).find((s) => s.id === 'LCX_WelcomeToCodeX_parts')
-const one = pack.missions.flatMap((m) => m.flow).flatMap((f) => f.chapters || []).flatMap((c) => c.steps).find((s) => s.id === 'LCX_Welcome_tool')
+// One tool on offer, no tool named (as CodeBot's parts step).
+const one = { id: 'T_one', goal: 'Open a tool', say: 'Click ==display== to learn more.', do: { event: 'tool' }, cheer: 'One tool, opened.' }
 pack.id = 'TOOL_OFFERS'
 pack.title = 'Tools on offer'
 pack.missions = pack.missions.slice(0, 1)
