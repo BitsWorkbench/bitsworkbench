@@ -80,7 +80,17 @@ text at `licenses/GPL-2.0.txt` for the flight library frozen into CircuitPython 
 says what else the image carries, and under which terms. The offline app keeps neither the list
 nor the images: the list is fetched afresh, so it always names what the site serves.
 
-The list names no image yet, so the updater offers nothing.
+The list names CodeBot's Oct 20, 2021 image and CodeX's May 21, 2024 image, the
+latest builds CodeSpace serves for each. CodeBot's is byte for byte CodeSpace's.
+CodeX's is the start of CodeSpace's, up to the end of its app slot (0x180000):
+CodeSpace's copy goes on to carry a factory drive, which the updater never
+writes, so it is left out. CodeBot's leaves the boot choice blank, so the updater refuses a CodeBot whose
+factory slot holds an app. CodeX's sets it. Neither carries GPL code, but both
+carry CircuitPython's MP3 decoder, under RPSL 1.0: while either is listed, every
+build serves the RPSL's text at `licenses/RPSL-1.0.txt` and Firia Labs' change to
+the decoder at `licenses/helix-mp3-firia.patch`, and the licenses page links
+both. THIRD_PARTY_NOTICES.md says what each image carries, and under which terms. No CodeAIR
+image is listed yet.
 
 ## Writing, and the loopback board
 

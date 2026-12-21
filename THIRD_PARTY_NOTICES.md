@@ -312,6 +312,40 @@ serves it in `firmware/` in every build, and with it the GPL texts at `licenses/
 - **Source:** <https://github.com/espressif/esp-idf>, <https://github.com/espressif/esp32-wifi-lib>,
   <https://github.com/espressif/esp-tflite-micro>.
 
+### lwIP, the network stack ESP-IDF builds in
+
+- **Copyright:** Swedish Institute of Computer Science, with Espressif's changes (`esp-lwip`).
+- **Licence:** BSD-3-Clause, as follows. CodeBot's and CodeX's images carry it under the same
+  notice.
+- **Source:** <https://github.com/lwip-tcpip/lwip>, <https://github.com/espressif/esp-lwip>.
+
+```
+Copyright (c) 2001, 2002 Swedish Institute of Computer Science.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+3. The name of the author may not be used to endorse or promote products
+   derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR IMPLIED
+WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT
+SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT
+OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
+IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
+OF SUCH DAMAGE.
+```
+
 ### CodeAIR's flight firmware
 
 - **Files:** the flight controller's firmware, which the drone writes to its STM32 chip as it
@@ -323,6 +357,101 @@ serves it in `firmware/` in every build, and with it the GPL texts at `licenses/
   FreeRTOS, CMSIS and ST's drivers, each named in the source repository.
 - **Source:** <https://github.com/firialabs/codeair-flight-firmware>, tagged per release
   (`CodeAIR-1.1.1`, `CodeAIR-1.1`), with how to build each and compare it with an image.
+
+## In a CodeBot or CodeX firmware image, when the updater lists one
+
+A CodeBot or CodeX image the updater lists in `public/firmware/firmware.json` is a whole-flash
+image Firia Labs built for that board, as Firia Labs' CodeSpace serves it: CodeBot's Oct 20,
+2021 build and CodeX's May 21, 2024 build. CodeX's ends where its app slot ends (0x180000),
+leaving out the factory drive CodeSpace's copy goes on to carry, which the updater never writes.
+Neither carries GPL code. The MIT licence in LICENSE covers Firia Labs' own modules in them;
+every other part is under its own terms, below. While one is listed, the site serves the RPSL's
+text and Firia Labs' change to the MP3 decoder at `licenses/`.
+
+### CircuitPython, as CodeBot and CodeX run it
+
+- **Copyright:** Damien P. George and the MicroPython contributors, Adafruit Industries and the
+  CircuitPython contributors, with Firia Labs' changes for each board.
+- **Licence:** MIT. Its upstream source is <https://github.com/adafruit/circuitpython>.
+
+### Firia Labs' own modules, frozen into CircuitPython
+
+- **Files:** CodeBot's `botcore`, `botservices`, `cb3pins`, `kxtj3`, `pca9557` and `selftest`;
+  CodeX's `codex`, `songplayer`, `soundlib`, `trackplayer`, `sprite`, `tile_grid`, `widgets` and
+  the rest of its own modules.
+- **Copyright:** Firia Labs.
+- **Licence:** MIT, the same terms as BitsWorkbench's own code ([LICENSE](LICENSE)).
+
+### micropython-lib's `functools`, in CodeBot's image
+
+- **Copyright:** the micropython-lib contributors.
+- **Licence:** MIT. Its source is <https://github.com/micropython/micropython-lib>.
+
+### Adafruit's NeoPixel driver, in CodeX's image
+
+- **Files:** `neopixel`.
+- **Copyright:** 2016 Damien P. George, 2017 Scott Shawcroft for Adafruit Industries, 2019 Carter
+  Nelson, 2019 Rose Hooper.
+- **Licence:** MIT. Its source is <https://github.com/adafruit/Adafruit_CircuitPython_NeoPixel>.
+
+### The Helix MP3 decoder, in CircuitPython's `audiomp3`
+
+Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights
+reserved.
+
+- **Copyright:** Portions Copyright (c) 1995-2002 RealNetworks, Inc. All Rights Reserved.
+  Adapted for CircuitPython by Adafruit Industries (Adafruit_MP3).
+- **Licence:** RealNetworks Public Source License, version 1.0 (RPSL), or the RealNetworks
+  Community Source License, version 1.0, as the source's licence block offers; the site serves
+  the RPSL's text at `licenses/RPSL-1.0.txt`. The MIT licence does not cover it.
+- **Source:** <https://github.com/adafruit/Adafruit_MP3>, at commit `bc58a654`, with Firia Labs'
+  change, which turns off one compile-time warning and one compile-time error so it builds for
+  ESP32 and changes nothing the decoder does. The change, exactly, is
+  [`licenses/helix-mp3-firia.patch`](licenses/helix-mp3-firia.patch), served at
+  `licenses/helix-mp3-firia.patch`:
+
+```diff
+diff --git a/src/assembly.h b/src/assembly.h
+index f12b24a..8ec1e1b 100644
+--- a/src/assembly.h
++++ b/src/assembly.h
+@@ -511,7 +511,8 @@ __attribute__((__always_inline__)) static __inline Word64 SAR64(Word64 x, int n)
+ 
+ #include <stdint.h>
+ 
+-#warning "Using generic implementation of intrinsics"
++// Firia: ESP32 works fine with generic intrinsics. Trust the compiler!
++//#warning "Using generic implementation of intrinsics"
+ 
+ typedef int64_t Word64;
+ 
+diff --git a/src/mp3dec.h b/src/mp3dec.h
+index 99104d5..906f6de 100644
+--- a/src/mp3dec.h
++++ b/src/mp3dec.h
+@@ -75,7 +75,8 @@
+ #elif defined(__MK66FX1M0__) || defined(__MK64FX512__) || defined(__MK20DX256__)	/* teensy 3.6, 3.5, or 3.1/2 */
+ #
+ #else
+-#error No platform defined. See valid options in mp3dec.h
++// Firia: ESP32 works fine without platform-specific defines 
++//#error No platform defined. See valid options in mp3dec.h
+ #endif
+ 
+ #ifdef __cplusplus
+```
+
+### Espressif's ESP-IDF and the libraries it builds in
+
+- **Copyright:** Espressif Systems and the authors of each component, among them Mbed TLS.
+- **Licence:** Apache-2.0, with each component's own notices in its source. The Wi-Fi and
+  coexistence libraries come from Espressif as binaries, under Apache-2.0.
+- **Source:** <https://github.com/espressif/esp-idf> (CodeBot's image: v4.2-48-gebe778425,
+  a commit after v4.2; CodeX's: v4.2.4), <https://github.com/espressif/esp32-wifi-lib>.
+
+### lwIP, the network stack ESP-IDF builds in
+
+- **Licence:** BSD-3-Clause, under the notice given in full for CodeAIR's image above.
 
 ## Bundled into the built site from npm
 

@@ -531,6 +531,8 @@ export default {
   'licenses.notices': 'Code by others that the site carries, and their licenses',
   'licenses.gpl': 'GNU General Public License, version 2 (part of CodeAIR\'s flight code)',
   'licenses.gpl3': 'GNU General Public License, version 3 (the flight controller\'s firmware in the CodeAIR update)',
+  'licenses.rpsl': 'RealNetworks Public Source License, version 1.0 (the MP3 decoder in the CodeBot and CodeX updates: Helix DNA Client technology included. Copyright (c) RealNetworks, Inc., 1995-2002. All rights reserved.)',
+  'licenses.rpslChange': 'Firia Labs\' change to that MP3 decoder',
   'licenses.packs': 'Mission packs: CC BY-NC 4.0, copyright Firia Labs',
   'licenses.art': 'The simulator\'s artwork, 3D models and rooms: Creative Commons Attribution-NonCommercial 4.0',
   'licenses.marks': 'Firia Labs, CodeBot, CodeX, CodeAIR and {app} are trademarks of Firia Labs, covered by neither license.',
