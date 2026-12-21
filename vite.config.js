@@ -77,9 +77,10 @@ const simAssetRevs = () => ({
 // controller's firmware the image carries.
 const LISTED = JSON.parse(fs.readFileSync('public/firmware/firmware.json', 'utf8')).boards ?? {}
 const CODEAIR_IMAGE = !!LISTED.codeair
-// The CodeAIR image's complete source (CircuitPython for CodeAIR, with its GPL parts), which the
-// licenses page links whenever the updater lists the image.
-const CODEAIR_SOURCE = 'https://github.com/firialabs/codeair-circuitpython'
+// The listed CodeAIR image's complete source (CircuitPython for CodeAIR, with its GPL parts), at
+// the tag it was built from, which the licenses page links whenever the updater lists the image.
+// A new CodeAIR image in firmware.json comes with its own tag here.
+const CODEAIR_SOURCE = 'https://github.com/firialabs/codeair-circuitpython/tree/CodeAIR-12092026'
 // A CodeBot or CodeX image carries CircuitPython's MP3 decoder, RealNetworks' Helix code under
 // RPSL 1.0: its text, and Firia Labs' change to the decoder, go with the image.
 const DEVICE_IMAGE = !!(LISTED.codebot || LISTED.codex)

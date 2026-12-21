@@ -296,8 +296,103 @@ serves it in `firmware/` in every build, and with it the GPL texts at `licenses/
   Labs' module that talks to the flight controller (`mod_crtp.c`) includes code from Bitcraze's
   crazyflie-firmware (its Syslink framing), under the GNU General Public License, version 3.
 - **Source:** the complete source of the image, CircuitPython for CodeAIR with every part below
-  that is built into it, is at <https://github.com/firialabs/codeair-circuitpython>. Its
-  `CODEAIR.md` names the image it builds and how to build it.
+  that is built into it, is at
+  <https://github.com/firialabs/codeair-circuitpython/tree/CodeAIR-12092026>, tag
+  `CodeAIR-12092026` for the Dec 9, 2026 image. Its `CODEAIR.md` names the image the tag builds
+  and how to build it.
+
+### Firia Labs' own modules for CodeAIR
+
+- **Files:** CodeAIR's frozen `codeair`, `flight`, `flightdb`, `xfly`, `selftest` and the rest
+  of its own modules, and its C modules (`codeair_drivers`, `radio`, `crtp`, `img_utils`,
+  `haar_detect`, `tflite_detect` and `stm_fw`).
+- **Copyright:** Firia Labs.
+- **Licence:** MIT, the same terms as BitsWorkbench's own code ([LICENSE](LICENSE)), except the C
+  module `mod_crtp.c`, which is GPL-3.0 as above.
+
+### TinyUSB, CircuitPython's USB stack
+
+- **Copyright:** 2018 hathach (tinyusb.org), with Firia Labs' changes to its vendor class.
+- **Licence:** MIT. Its source is <https://github.com/hathach/tinyusb>; the version with Firia
+  Labs' changes is in the CodeAIR source above, at `lib/tinyusb`.
+
+### ulab, CircuitPython's `ulab` (`numpy`-like arrays)
+
+- **Copyright:** 2019 Zoltán Vörös.
+- **Licence:** MIT. Its source is <https://github.com/v923z/micropython-ulab>.
+
+### TLSF, CircuitPython's memory allocator
+
+- **Copyright:** 2006-2016 Matthew Conte.
+- **Licence:** BSD-3-Clause, as follows.
+- **Source:** <https://github.com/mattconte/tlsf>, as CircuitPython carries it at
+  <https://github.com/adafruit/tlsf>.
+
+```
+Copyright (c) 2006-2016, Matt Conte
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in the
+      documentation and/or other materials provided with the distribution.
+    * Neither the name of the copyright holder nor the
+      names of its contributors may be used to endorse or promote products
+      derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL MATT CONTE BE LIABLE FOR ANY
+DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+### quirc, CircuitPython's QR code reader
+
+- **Copyright:** 2010-2012 Daniel Beer.
+- **Licence:** ISC, as follows.
+- **Source:** <https://github.com/dlbeer/quirc>, as CircuitPython carries it at
+  <https://github.com/adafruit/quirc>.
+
+```
+quirc -- QR-code recognition library
+Copyright (C) 2010-2012 Daniel Beer <dlbeer@gmail.com>
+
+Permission to use, copy, modify, and/or distribute this software for
+any purpose with or without fee is hereby granted, provided that the
+above copyright notice and this permission notice appear in all
+copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL
+WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
+DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR
+PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+```
+
+### AnimatedGIF, behind CircuitPython's `gifio`
+
+- **Copyright:** 2020 BitBank Software, Inc. (Larry Bank).
+- **Licence:** Apache-2.0 (<https://www.apache.org/licenses/LICENSE-2.0>). Its source is
+  <https://github.com/bitbank2/AnimatedGIF>, as CircuitPython carries it in `lib/AnimatedGIF`.
+
+### Adafruit's NeoPixel driver, in CodeAIR's image
+
+- **Files:** `neopixel`.
+- **Copyright:** 2016 Damien P. George, 2017 Scott Shawcroft for Adafruit Industries, 2019 Carter
+  Nelson, 2019 Rose Hooper.
+- **Licence:** MIT. Its source is <https://github.com/adafruit/Adafruit_CircuitPython_NeoPixel>.
 
 ### CodeAIR's flight library, frozen into CircuitPython
 
