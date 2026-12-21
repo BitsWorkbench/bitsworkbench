@@ -790,6 +790,7 @@ export default {
   'journey.done': "Hecho",
   'journey.readMore': "Leer más",
   'journey.next': "Siguiente ›",
+  'journey.back': "‹ Atrás",
   'journey.wrong': "Casi. Inténtalo otra vez.",
   'journey.more': "¡Bien! Hay más de una respuesta correcta. Encuentra las otras.",
   'journey.hide': "Ocultar la guía",

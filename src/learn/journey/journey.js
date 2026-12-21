@@ -299,6 +299,8 @@ export class Journey extends EventTarget {
     this.coach.card(null)
     const s = this.steps[i]
     if (!s) return this._finish()
+    // A question answered before (Back, or a chapter played again): its right answers picked, with Next.
+    if (s.ask && s.correct !== 'server' && this.done.has(s.id)) s.answers.forEach((a, j) => a.correct && this.picked.add(j))
     this.dispatchEvent(new CustomEvent('place'))
     // Into another chapter (or the journey's first): a program held paused from before is not this chapter's.
     if (s.chapter !== this._shownChapter) {
@@ -312,6 +314,8 @@ export class Journey extends EventTarget {
     // And where its block goes, so the student can reach it (on a phone the categories can cover it).
     if (!s.ask && s.to) this.places.reveal?.(s.to)
     this._strip()
+    // ‹ Back while the step before is in this chapter (each chapter can start a program of its own).
+    this.coach.back = i > 0 && this.steps[i - 1].chapter === s.chapter
     // Its card shows with the bubble (a picture is often the help the step needs), all but
     // a compare on a step to do, which shows the program the student made once it is met.
     if (s.show && (!s.do || s.show.card !== 'compare')) this.coach.card(this._card(s.show), this.side().terminal)
@@ -599,6 +603,12 @@ export class Journey extends EventTarget {
         const s = this.steps[this.index + 1]
         if (s && s.chapter !== this.steps[this.index]?.chapter && !(await this._enterChapter(s.chapter))) return
         return this._go(this.index + 1)
+      }
+      case 'back': {
+        // The step before, in this chapter, as it was left: done, with Next. Neither the program nor progress changes.
+        if (!(this.index > 0 && this.steps[this.index - 1].chapter === s?.chapter)) return
+        this.watcher.stop()
+        return this._go(this.index - 1)
       }
       case 'skip':
         this.done.add(s.id)
