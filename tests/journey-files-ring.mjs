@@ -4,7 +4,8 @@
  *
  *   - the step's words draw 📄+ as a button;
  *   - its ring is on the file's name, then, with Files open, on 📄+ (New
- *     file), then, with the name box open, on that box.
+ *     file), then, with the name box open, on that box and Create, clear of
+ *     the bubble.
  *
  * Run it after `npm run build`.
  */
@@ -89,7 +90,9 @@ await page.waitForSelector('#files-panel:not([hidden]) [data-act="new-file"]', {
 check((await ringed()) === 'new-file', `Files open: the ring is on 📄+ (${await ringed()})`)
 await page.click('#files-panel [data-act="new-file"]')
 await page.waitForSelector('#files-panel #files-name', { timeout: 5000 })
-check((await ringed()) === 'files-name', `the name box open: the ring is on it (${await ringed()})`)
+await page.waitForTimeout(600) // the coach follows its place four times a second
+check((await ringed()) === 'files-form', `the name box open: the ring is on it and Create (${await ringed()})`)
+check(await page.evaluate(() => { const b = document.querySelector('.journey-bubble').getBoundingClientRect(); const c = document.querySelector('#files-panel .files-form [type=submit]').getBoundingClientRect(); return b.right <= c.left || b.left >= c.right || b.bottom <= c.top || b.top >= c.bottom }), 'and the bubble keeps clear of Create')
 await page.locator('#files-panel #files-name').pressSequentially('heart', { delay: 20 })
 await page.keyboard.press('Enter')
 check(await page.waitForSelector('.journey-bubble.good', { timeout: 5000 }).then(() => true, () => false), 'heart.py made: the step is met')

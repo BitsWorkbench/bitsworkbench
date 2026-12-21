@@ -18,7 +18,7 @@
  *   part:^Neo_0$                             a part of the simulated board, by its CAD name
  *   connect, files                           the connection button, the open file's button
  *                                            (with Files open, its 📄+ New file; with the name
- *                                            box open, that box: the ring moves on with each press)
+ *                                            box open, that box and Create: the ring moves on)
  *   toolbox, rail, goals                     the rail's toolbox, its objectives, the goals HUD
  *   sim-tool:rotate                          one of the simulator's own tools (rotate, light,
  *                                            buttons, screen)
@@ -163,8 +163,8 @@ export class Places {
       let el = document.querySelector(CONTROLS[kind])
       // Run is hidden while a program runs, Stop in its place: pressed first, so it is pointed at.
       if (kind === 'run' && el?.hidden) el = document.querySelector(CONTROLS.stop)
-      // Making a file is three presses: the file's name, then 📄+, then the name box (Jill's review: 📄+ in the words was not found).
-      if (kind === 'files') el = ['#files-panel #files-name', '#files-panel [data-act="new-file"]'].map((q) => [...document.querySelectorAll(q)].find(boxOf)).find(Boolean) || el
+      // Making a file is three presses: the file's name, then 📄+, then the name box and Create (Jill's review: 📄+ in the words was not found).
+      if (kind === 'files') el = ['#files-panel .files-form', '#files-panel [data-act="new-file"]'].map((q) => [...document.querySelectorAll(q)].find(boxOf)).find(Boolean) || el
       const box = boxOf(el)
       return box && { box, el }
     }
