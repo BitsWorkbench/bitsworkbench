@@ -13,9 +13,9 @@ adds a line under **Unreleased**.
   does not start a flight. The short pulse of each motor after Run is CodeAIR's
   own self-test.
 - A CodeAIR or CodeBot starter program saved in this browser from before
-  starters waited like this, and never changed, is replaced by the new one when it opens, and a message says
-  so. A program with any change in it is left alone, and so is one in a folder
-  on the computer or in a class.
+  starters waited like this, and never changed, is replaced by the new one when
+  it opens, and a message says so. A program with any change in it is left
+  alone, and so is one in a folder on the computer or in a class.
 - A quick tap on a simulated board's button holds it down for a moment, so a
   program that checks the button now and then does not miss it.
 - **Save code as PDF**, in the ⋯ menu: the program and every file it imports,
