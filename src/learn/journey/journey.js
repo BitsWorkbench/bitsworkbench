@@ -12,6 +12,7 @@ import { t } from '../../i18n/index.js'
 import { getTarget } from '../../device/targets.js'
 import { esc } from '../esc.js'
 import { Coach } from './coach.js'
+import { simOnly } from '../checks.js'
 
 export const FINISHED = '$done' // in a journey's progress: the finish was reached
 const PAN_TIP = 'opencodebot.journey.panTip.v1' // set once the tip on sliding the blocks area has shown
@@ -82,9 +83,14 @@ export class Journey extends EventTarget {
    * or a question that says `"correct": "server"`), send the class what the
    * student did or picked (classroom.js `judge`); its answer comes back
    * through `judged`.
+   * `boardInstead()`: the name of the board on USB that programs run on
+   * instead of the simulator, or null; `useSim()`: to the simulator from it,
+   * for a step only the simulator can meet.
    */
-  constructor({ places, md, watcher, library, side, useFile, effects = null, stage = null, judge = () => false }) {
+  constructor({ places, md, watcher, library, side, useFile, effects = null, stage = null, judge = () => false, boardInstead = () => null, useSim = () => {} }) {
     super()
+    this.boardInstead = boardInstead
+    this.useSim = useSim
     this.judge = judge
     this.stage = stage
     this.places = places
@@ -377,8 +383,26 @@ export class Journey extends EventTarget {
     this._ask()
   }
 
+  /**
+   * The board on USB in the way of step `s`, by name: one only the simulator
+   * can meet, not met yet. Null when there is none. (A paid step's `do` is the class's: not known here.)
+   */
+  _inTheWay(s) {
+    return s?.do && !this.done.has(s.id) && simOnly(s.do) ? this.boardInstead() : null
+  }
+
+  /** The simulator came on show, or gave way to a board on USB: the strip goes with it, and the step on show offers the way to it, or no longer does. */
+  boardChanged() {
+    const s = this.running && !this.paused ? this.steps?.[this.index] : null
+    if (!s) return
+    this._strip() // it lies over the simulator: there with it, gone with it
+    if (s.ask || this.coach.good || this._inTheWay(s) === this._offered) return
+    this.coach.step({ ...this._view(s), hintShown: this.hint ? this.md(s.hints[0], this.mode) : null, fresh: false })
+  }
+
   /** The coach's view of the step on show. */
   _view(s) {
+    this._offered = this._inTheWay(s)
     return {
       ...this._where(s),
       doneBefore: this.done.has(s.id),
@@ -391,6 +415,7 @@ export class Journey extends EventTarget {
       over: () => this.side().sim,
       hints: s.hints?.length ?? 0,
       skippable: !!s.skippable,
+      toSim: this._offered && t('journey.toSim', { device: this._offered }),
       showMe: !!this.effects?.hasHelp?.(s),
       // A step with nothing to do is one to read: Next, at once.
       read: !s.do,
@@ -633,6 +658,8 @@ export class Journey extends EventTarget {
       case 'hint':
         this.hint = true
         return this.coach.step({ ...this._view(s), hintShown: this.md(s.hints[0], this.mode), fresh: false })
+      case 'to-sim':
+        return this.useSim()
       case 'show-me':
         // The ghost flies from the block in its category: open it first (a drop elsewhere closed it).
         if (s.palette && !this.places.resolve(s.point)) {

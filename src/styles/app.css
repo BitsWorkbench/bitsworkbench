@@ -668,6 +668,12 @@ kbd {
 .side-pane[data-sim='true'][data-term='open'] { grid-template-rows: minmax(0, 1fr) 6px var(--term-h, 220px); }
 .side-pane[data-sim='true'][data-term='closed'] { grid-template-rows: minmax(0, 1fr) auto; }
 
+/* A mission's goals over the terminal, while no simulator is on show (a board on USB): a row of its own. */
+.goals-dock { display: none; }
+.side-pane[data-sim='false']:has(> .goals-dock > .goals-hud:not([hidden])) { grid-template-rows: auto minmax(0, 1fr); }
+.side-pane[data-sim='false'] > .goals-dock:has(> .goals-hud:not([hidden])) { display: block; padding: 8px; }
+.goals-dock > .goals-hud { position: static; max-width: none; background: #33383f; box-shadow: none; }
+
 .term-splitter { background: var(--line); cursor: row-resize; position: relative; touch-action: none; }
 .term-splitter[hidden] { display: none; }
 .term-splitter::after {
@@ -1599,6 +1605,8 @@ kbd {
 .journey-row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 8px; }
 .journey-before { color: var(--green-deep); font-weight: 700; font-size: 14px; margin-left: auto; }
 .journey-link { text-decoration: underline; font-weight: 700; padding: 6px 2px; min-height: 32px; }
+.journey-to-sim { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); font-size: 14px; }
+.journey-to-sim p { margin: 0 0 6px; }
 .journey-hint { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); font-size: 14px; }
 .journey-answers { display: grid; gap: 6px; margin-top: 6px; }
 .journey-answers button { text-align: left; font: inherit; font-size: 14px; border: 1.5px solid var(--line); border-radius: 10px; padding: 6px 10px; background: #fff; cursor: pointer; min-height: 40px; }

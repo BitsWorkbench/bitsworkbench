@@ -63,9 +63,12 @@ export class Learn {
    * `simCamera(camera)`, a chapter's camera ({ mode, turn, height,
    * distance }), the view alone;
    * `onOpen(open)` when a pack opens or closes (the Learn button follows).
-   * `simStage()`: the simulator's stage, for the goals HUD (hud.js).
+   * `simStage()`: the simulator's stage while it is on show, for the goals
+   * HUD, and `goalsDock()`, where the HUD goes while it is not (hud.js);
+   * `boardInstead()`: the name of the board on USB that programs run on
+   * instead of the simulator, or null; `useSim()`: to the simulator from it.
    */
-  constructor({ pane, rail, workarea, onResize, device, program, connectedProgram = program, onTrek, onPalette = () => {}, blocksFromPython, toPython, blocks, simView, pythonView = () => null, useFile, switchMode, prepare = async () => true, stage = () => {}, startSim = () => {}, simCamera = () => {}, onOpen = () => {}, simStage = () => null, onDemoDone = () => {}, openStore = () => null }) {
+  constructor({ pane, rail, workarea, onResize, device, program, connectedProgram = program, onTrek, onPalette = () => {}, blocksFromPython, toPython, blocks, simView, pythonView = () => null, useFile, switchMode, prepare = async () => true, stage = () => {}, startSim = () => {}, simCamera = () => {}, onOpen = () => {}, simStage = () => null, goalsDock = () => null, boardInstead = () => null, useSim = () => {}, onDemoDone = () => {}, openStore = () => null }) {
     this.prepare = prepare
     this.onDemoDone = onDemoDone
     this.startSim = startSim
@@ -152,10 +155,12 @@ export class Learn {
       // In a guided pack the controller has the screen: what each step points at comes back into view.
       stage: (step) => this.guided && stage(step, { board: this._board(), runOn: this.runOn }),
       judge: (pack, body) => this._judge(pack, body),
+      boardInstead,
+      useSim,
     })
     this.tutorial.addEventListener('journey', (e) => this._startJourney(e.detail.chapter))
     // Folding the goals and opening them again is the `goals` event.
-    this.hud = new GoalsHud(simStage, { toggled: () => this.event('goals') })
+    this.hud = new GoalsHud(simStage, { dock: goalsDock, toggled: () => this.event('goals') })
 
     // The toolbox (toolbox.js): the pack's tools, opened from the rail or from a tool's chip in any of its words.
     this.tutorial.tools = new Tools()
@@ -874,6 +879,12 @@ export class Learn {
       title: w.objective.title,
       goals: w.objective.goals.map((g, i) => ({ text: plain(g.md), html: this.tutorial.mdFor(g.md, mode), done: !!w.done?.[i] })),
     })
+  }
+
+  /** The simulator came on show, or gave way to a board on USB: the goals, and a step only the simulator can meet, follow. */
+  sideChanged() {
+    this.hud.refresh()
+    this.journey.boardChanged()
   }
 
   /** 'blocks' or 'python': the tutorial shows that mode's text. A change is the `switched` event. */

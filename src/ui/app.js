@@ -173,7 +173,14 @@ export class App {
           this.device.sim?.insertSd?.(true)
         }
       },
-      simStage: () => document.querySelector('#sim-host .sim-stage'),
+      simStage: () => ($('panel-sim').hidden ? null : document.querySelector('#sim-host .sim-stage')),
+      goalsDock: () => $('goals-dock'),
+      boardInstead: () => {
+        const { isConnected, simulating, targetId } = this.device
+        return isConnected && !simulating && SimDevice.canSimulate(targetId) ? getTarget(targetId).name : null
+      },
+      // The step says the board disconnects, and the student pressed its button: asked again only when that stops a program.
+      useSim: () => this._useSim({ agreed: this.device.state !== State.RUNNING }),
     })
     // A class, where this build has a class service to join (classroom/config.js): loaded only then.
     this.classroom = null
@@ -416,21 +423,22 @@ export class App {
    * it brings a hidden side back, since it is what the student came to see;
    * `show: false` leaves the side as it is and `quiet` says nothing of a board
    * that cannot be simulated, for the simulator coming back by itself (after
-   * a reload, a board switch, or a board on USB unplugged).
+   * a reload, a board switch, or a board on USB unplugged). `agreed`: the
+   * student has said already that a board on USB may give way.
    */
-  _useSim({ show = true, quiet = false } = {}) {
+  _useSim({ show = true, quiet = false, agreed = false } = {}) {
     if (this.device.simulating) {
       if (show && this.sideOpen === false) this._setSideOpen(true)
       return Promise.resolve()
     }
-    this._simStarting ??= this._startSim({ show, quiet }).finally(() => {
+    this._simStarting ??= this._startSim({ show, quiet, agreed }).finally(() => {
       this._simStarting = null
       this._refreshConnButton()
     })
     return this._simStarting
   }
 
-  async _startSim({ show, quiet }) {
+  async _startSim({ show, quiet, agreed }) {
     if (show && this.sideOpen === false) this._setSideOpen(true)
     const target = this.pickedTarget || this.workspace.targetId || 'codebot'
     if (!SimDevice.canSimulate(target)) {
@@ -440,7 +448,7 @@ export class App {
       return
     }
     // A board on USB gives way to the simulator, once the student agrees.
-    if (this.device.isConnected && !quiet && !(await this._confirmLeave(t('leave.toSim')))) return
+    if (this.device.isConnected && !quiet && !agreed && !(await this._confirmLeave(t('leave.toSim')))) return
     this._roomForSim()
     await this.device.simulate(target)
   }
@@ -956,6 +964,7 @@ export class App {
     const title = $('btn-term-title')
     title.setAttribute('aria-expanded', String(!sim || this.termOpen))
     title.title = sim ? label : ''
+    this.learn?.sideChanged()
     // After the simulator's own panel has caught up (its bar shows once it is ready).
     requestAnimationFrame(() => this._fitTerm())
   }
