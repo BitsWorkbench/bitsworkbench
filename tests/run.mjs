@@ -73,6 +73,9 @@ const SUITE = [
   ['sim-ui', 492],
   ['sim-browser', 4],
   ['data-panel', 33],
+  ['updater-image', 1],
+  ['updater-run', 5],
+  ['updater', 60],
 ]
 const NEW_TEST_SECONDS = 60
 

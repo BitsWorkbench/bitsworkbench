@@ -50,6 +50,8 @@ jobs:
     # and the tests fly it.
     env:
       SIM_FLIGHT: 1
+      # The firmware updater: off when the repository variable UPDATER is 0 (docs/firmware-updater.md).
+      VITE_UPDATER: ${{ vars.UPDATER }}
     steps:
       # main's tip now, whichever push started this run.
       - uses: actions/checkout@v4
@@ -138,6 +140,7 @@ jobs:
       published: ${{ steps.publish.outcome == 'success' }}
     env:
       SIM_FLIGHT: 1
+      VITE_UPDATER: ${{ vars.UPDATER }}
     steps:
       # main's tip now, whichever push started this run.
       - uses: actions/checkout@v4
@@ -210,6 +213,7 @@ jobs:
       cancel-in-progress: true
     env:
       SIM_FLIGHT: 1
+      VITE_UPDATER: ${{ vars.UPDATER }}
     steps:
       - uses: actions/checkout@v4
         with:
