@@ -161,6 +161,13 @@ const reopenWith = async (device, { change = 'none', text = false, lang = 'en' }
     const ws = app.workspace.workspace
     if (change === 'loose') ws.newBlock('ocb_print').initSvg()
     if (change === 'number') ws.getAllBlocks(false).find((b) => b.type === 'math_number').setFieldValue(1, 'NUM')
+    // Out of the program, so its Python does not show them.
+    if (change === 'disabled') {
+      const b = ws.newBlock('ocb_print')
+      b.initSvg()
+      b.setDisabledReason(true, 'MANUALLY_DISABLED')
+    }
+    if (change === 'unused') ws.getVariableMap().createVariable('mine')
     if (text) app.workspace.setMode('text', app._blocksPython() + (change === 'typed' ? '# mine\n' : ''))
     await app._save(true)
     app.workspace.save()
@@ -171,18 +178,57 @@ const reopenWith = async (device, { change = 'none', text = false, lang = 'en' }
   const told = await page.waitForFunction(() => /newer starter|inicial más nuevo/.test(document.getElementById('toast-stack').textContent), null, { timeout: change === 'none' ? 8000 : 1500 }).then(() => true, () => false)
   await page.waitForFunction(() => document.getElementById('file-dirty').hidden, null, { timeout: 4000 }).catch(() => {})
   const now = await python()
-  return { before, now, told, file: await stored(await fileName()), mode: await page.evaluate(() => window.openCodeBot.workspace.mode) }
+  const kept = await page.evaluate((change) => {
+    const ws = window.openCodeBot.workspace.workspace
+    return change === 'disabled' ? ws.getAllBlocks(false).some((b) => !b.isEnabled()) : change === 'unused' ? ws.getVariableMap().getAllVariables().some((v) => v.getName() === 'mine') : true
+  }, change)
+  return { before, now, told, kept, file: await stored(await fileName()), mode: await page.evaluate(() => window.openCodeBot.workspace.mode) }
 }
 for (const [device, waits] of [['codeair', 'buttons.is_pressed(BTN_0)'], ['codebot', 'buttons.was_pressed(0)']]) {
-  for (const [how, options] of [['in blocks', {}], ['in Spanish', { lang: 'es' }], ['as Python in the other language', { text: true }]]) {
+  for (const [how, options] of [['in blocks', {}], ['in Spanish', { lang: 'es' }], ['as Python, reopened in Spanish', { text: true, lang: 'es' }], ['as Python, reopened in English', { text: true }]]) {
     const r = await reopenWith(device, options)
     check(!r.before.includes(waits) && r.now.includes(waits) && r.told, `${device}: the old starter saved ${how} opens as the one that waits for button 0, and says so`)
     check(r.file === r.now && r.mode === (options.text ? 'text' : 'blocks'), `${device}: its file holds it too, in the view it was left in (${how})`)
   }
-  for (const [what, options] of [['a number changed', { change: 'number' }], ['a loose block beside it', { change: 'loose' }], ['a line typed', { change: 'typed', text: true }]]) {
+  for (const [what, options] of [['a number changed', { change: 'number' }], ['a loose block beside it', { change: 'loose' }], ['a line typed', { change: 'typed', text: true }],
+    ['a disabled block beside it', { change: 'disabled' }], ['a disabled block behind its Python', { change: 'disabled', text: true }], ['an unused variable behind its Python', { change: 'unused', text: true }]]) {
     const r = await reopenWith(device, options)
-    check(r.now === r.before && !r.told, `${device}: the old starter with ${what} is the student's, and stays`)
+    check(r.now === r.before && !r.told && r.kept, `${device}: the old starter with ${what} is the student's, and stays`)
   }
+  // Opened from Files, in blocks: the file's own text counts, for what is typed there may make no block.
+  await pick(device)
+  await page.evaluate(() => document.querySelectorAll('.toast button').forEach((b) => b.click()))
+  const old = await page.evaluate(({ device, first }) => {
+    const app = window.openCodeBot
+    app.workspace.setMode('blocks')
+    app.workspace.loadProject({ device, blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: first } } }] } } })
+    return app._blocksPython()
+  }, { device, first: OLD_STARTERS[device] })
+  const as010 = old.replace('0b11111111', '0xFF').replace(' as rec:', ':') // as 0.1.0 wrote it
+  for (const [what, text, renewed] of [
+    ['as it was saved', old, true],
+    ['as 0.1.0 saved it', as010, true],
+    ['with pass typed at its end', `${old}pass\n`, false],
+    ['with a device line of their own', old.replace(/# Device: .*/, '# Device: the blue one'), false],
+    ['with a blank line typed', old.replace(/\n(.+\n)$/, '\n\n$1'), false],
+  ]) {
+    const r = await page.evaluate(async ({ text, path, laidOut }) => {
+      const app = window.openCodeBot
+      // The blocks it was saved with, kept beside it as the app does.
+      if (laidOut) app._keepLayouts({ ...app._layouts(), [app._layoutKey({ store: 'browser', path })]: { python: text, blocks: laidOut } })
+      await app.stores.browser.write(path, text)
+      await app._openRef({ store: 'browser', path })
+      await app._save(false)
+      const told = !!document.querySelector('.toast-notice')
+      document.querySelectorAll('.toast button').forEach((b) => b.click())
+      return { told, open: app.openFile.path === path, mode: app.workspace.mode, file: await app.stores.browser.read(path), python: app._currentPython() }
+    }, { text, path: `${device}-old-${what.replace(/\W+/g, '-')}.py`, laidOut: text === as010 ? { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: OLD_STARTERS[device] } } }] } } : null })
+    check(r.open && r.mode === 'blocks' && r.told === renewed && (renewed ? r.file === r.python && r.file.includes(waits) : r.file === text), `${device}: an old starter's file ${what} ${renewed ? 'opens as the new one' : 'is left exactly as it is'}`)
+  }
+  // An old project file: a new file beside the open one, with the new starter in it.
+  await page.setInputFiles('#file-input', { name: `${device}-project.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format: 'opencodebot', version: 1, name: `${device} project`, device, blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: OLD_STARTERS[device] } } }] } } })) })
+  await page.waitForFunction(() => /project/.test(window.openCodeBot.openFile?.path) && window.openCodeBot.openFile.saved, null, { timeout: 8000 }).catch(() => {})
+  check((await python()).includes(waits) && (await stored(await page.evaluate(() => window.openCodeBot.openFile.path))) === (await python()), `${device}: an old project file holding it opens as the new one`)
 }
 await page.evaluate(() => window.openCodeBot.workspace.setMode('blocks'))
 await page.evaluate(() => window.openCodeBot.workspace.workspace.clear())
