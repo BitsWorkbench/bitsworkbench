@@ -81,7 +81,8 @@ export class TerminalPanel {
       this.inSight = entries.at(-1).isIntersecting
       this.resize()
     })
-    this._seen.observe(host)
+    // The part of it xterm's own observer watches: a side hidden to no width still counts the host as in sight.
+    this._seen.observe(host.querySelector('.xterm-screen'))
   }
 
   resize() {
