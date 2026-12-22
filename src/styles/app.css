@@ -673,9 +673,9 @@ kbd {
 .goals-dock { display: none; }
 .side-pane[data-sim='false']:has(> .goals-dock > .goals-hud:not([hidden])) { grid-template-rows: auto minmax(0, 1fr); }
 .side-pane[data-sim='false'] > .goals-dock:has(> .goals-hud:not([hidden])) { display: block; padding: 8px; }
-.side-pane[data-sim='false']:has(> .goals-dock[data-strip='true']) { grid-template-rows: auto minmax(0, 1fr); }
-.side-pane[data-sim='false'] > .goals-dock[data-strip='true'] { display: block; padding: var(--strip-h, 26px) 8px 0; }
-.side-pane[data-sim='false'] > .goals-dock[data-strip='true']:has(> .goals-hud:not([hidden])) { padding: calc(var(--strip-h, 26px) + 8px) 8px 8px; }
+[data-journey-strip] .side-pane[data-sim='false'] { grid-template-rows: auto minmax(0, 1fr); }
+[data-journey-strip] .side-pane[data-sim='false'] > .goals-dock { display: block; padding: var(--strip-h, 26px) 8px 0; }
+[data-journey-strip] .side-pane[data-sim='false'] > .goals-dock:has(> .goals-hud:not([hidden])) { padding: calc(var(--strip-h, 26px) + 8px) 8px 8px; }
 .goals-dock > .goals-hud { position: static; max-width: none; background: #33383f; box-shadow: none; pointer-events: auto; }
 
 .term-splitter { background: var(--line); cursor: row-resize; position: relative; touch-action: none; }

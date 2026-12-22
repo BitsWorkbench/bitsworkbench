@@ -68,6 +68,8 @@ export class Coach extends EventTarget {
       <section class="journey-centre" role="dialog" aria-modal="false" hidden></section>
       <div class="journey-live sr-only" aria-live="polite"></div>`
     document.body.append(this.layer)
+    // While there is a strip, the goals' row makes room for it (app.css, .goals-dock).
+    document.documentElement.dataset.journeyStrip = ''
     this.$ = (s) => this.layer.querySelector(s)
     this.layer.addEventListener('click', (e) => {
       const b = e.target.closest('[data-journey]')
@@ -160,7 +162,7 @@ export class Coach extends EventTarget {
     setTimeout(() => (live.textContent = text), 60)
   }
 
-  /** The strip over the simulator: the journey's title, a dot per step, and the objective the step serves. */
+  /** The strip over the simulator, or heading the goals' row while there is none: the journey's title, a dot per step, and the objective the step serves. */
   strip({ title, index, count, done, over, where = '' }) {
     const s = this.$('.journey-strip')
     s.hidden = !over
@@ -504,5 +506,6 @@ export class Coach extends EventTarget {
     for (const [type, fn] of Object.entries(this._menuEvents)) document.removeEventListener(type, fn, true)
     clearTimeout(this._menuLater)
     this.layer.remove()
+    delete document.documentElement.dataset.journeyStrip
   }
 }

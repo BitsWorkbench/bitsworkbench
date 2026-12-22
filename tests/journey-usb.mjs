@@ -157,6 +157,22 @@ for (const [name, width, height, touch] of [['Chromebook 1366x768', 1366, 768, f
   check(await offer.waitFor({ timeout: 4000 }).then(() => true, () => false), 'the board plugged in during a Step step offers the simulator')
   h = await hud()
   check(h && !h.inSim && h.strip && !h.underStrip && h.done === 2, `and the goals are over the terminal (${JSON.stringify(h)})`)
+  // The bar follows the side as it changes size, and goes with it.
+  const barOver = () => page.evaluate(() => {
+    const at = (sel) => document.querySelector(sel).getBoundingClientRect()
+    const [bar, row] = [at('.journey-strip'), at('#goals-dock')]
+    return bar.height > 0 && Math.abs(bar.left - row.left) < 2 && Math.abs(bar.top - row.top) < 2 && Math.abs(bar.width - row.width) < 2
+  })
+  await page.setViewportSize({ width: width - 40, height: height - 120 })
+  await page.waitForTimeout(400)
+  check(await barOver(), 'the bar follows when the window changes size')
+  await page.evaluate(() => window.openCodeBot._setSideOpen(false))
+  await page.waitForTimeout(500)
+  check(await page.evaluate(() => document.querySelector('.journey-strip').hidden), 'and goes with the side when it is hidden')
+  await page.evaluate(() => window.openCodeBot._setSideOpen(true))
+  await page.setViewportSize({ width, height })
+  await page.waitForTimeout(500)
+  check(await barOver(), 'and is back with it')
   check((await page.evaluate(() => getComputedStyle(document.querySelector('.goals-hud')).pointerEvents)) === 'auto', 'a long list of them scrolls')
   await offer.focus()
   await page.keyboard.press('Enter')
