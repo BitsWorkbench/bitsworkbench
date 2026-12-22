@@ -86,8 +86,10 @@ if (!existsSync('dist/index.html')) {
     const bytes = existsSync(at) ? readFileSync(at) : null
     check(bytes && bytes.length === e.size && createHash('sha256').update(bytes).digest('hex') === e.sha256, `${board}'s image ${e.file} is on the site, its size and SHA-256 as listed`)
   }
-  if (listed.some(([board]) => board === 'codebot' || board === 'codex')) {
-    check(/In a CodeBot or CodeX firmware image/.test(readFileSync('dist/licenses/THIRD_PARTY_NOTICES.md', 'utf8')), 'with a CodeBot or CodeX image listed, the notices say what it carries')
+  // An image on the site carries its licenses, whether this build's list names it or not.
+  const images = existsSync('dist/firmware') ? readdirSync('dist/firmware').filter((f) => f.endsWith('.bin')) : []
+  if (images.some((f) => /^(codebot|codex)-/.test(f))) {
+    check(/In a CodeBot or CodeX firmware image/.test(readFileSync('dist/licenses/THIRD_PARTY_NOTICES.md', 'utf8')), 'with a CodeBot or CodeX image on the site, the notices say what it carries')
     // Their MP3 decoder is RealNetworks' Helix code, under RPSL 1.0: its text, and Firia Labs' change to it.
     const rpsl = existsSync('dist/licenses/RPSL-1.0.txt') ? readFileSync('dist/licenses/RPSL-1.0.txt', 'utf8') : ''
     check(/^RealNetworks Public Source License Version 1\.0/.test(rpsl), 'and the RPSL\'s text, for its MP3 decoder, at licenses/RPSL-1.0.txt')
@@ -100,9 +102,9 @@ if (!existsSync('dist/index.html')) {
     check(helix.test(page) && helix.test(readFileSync('dist/licenses/THIRD_PARTY_NOTICES.md', 'utf8')), 'and RPSL\'s Object Code Notice, on the page and in the notices')
     check(/lwIP/.test(readFileSync('dist/licenses/THIRD_PARTY_NOTICES.md', 'utf8')) && /Swedish Institute of Computer Science/.test(readFileSync('dist/licenses/THIRD_PARTY_NOTICES.md', 'utf8')), 'and lwIP\'s notice, in full')
   }
-  if (listed.some(([board]) => board === 'codeair')) {
+  if (images.some((f) => /^codeair-/.test(f))) {
     const gpl = existsSync('dist/licenses/GPL-3.0.txt') ? readFileSync('dist/licenses/GPL-3.0.txt', 'utf8') : ''
-    check(/GNU GENERAL PUBLIC LICENSE\s+Version 3, 29 June 2007/.test(gpl), 'with a CodeAIR image listed, the GPL\'s version 3 text is at licenses/GPL-3.0.txt')
+    check(/GNU GENERAL PUBLIC LICENSE\s+Version 3, 29 June 2007/.test(gpl), 'with a CodeAIR image on the site, the GPL\'s version 3 text is at licenses/GPL-3.0.txt')
     // Its frozen flight library is GPL-2.0-or-later: that text too, in every build, flight or not.
     const gpl2 = existsSync('dist/licenses/GPL-2.0.txt') ? readFileSync('dist/licenses/GPL-2.0.txt', 'utf8') : ''
     check(/GNU GENERAL PUBLIC LICENSE\s+Version 2, June 1991/.test(gpl2), 'and the version 2 text, for the flight library frozen into it, at licenses/GPL-2.0.txt')

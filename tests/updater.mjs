@@ -45,7 +45,10 @@ const visit = async (query) => {
   const board = new URLSearchParams(query).get('board')
   await page.goto(BASE, { waitUntil: 'domcontentloaded' })
   await page.evaluate((b) => localStorage.setItem('opencodebot.device.v1', b), board)
+  // The updater's list, asked for as the page opens (but not with the updater off, nor by the loopback's boards).
+  const answered = process.env.VITE_UPDATER === '0' || /flasher=/.test(query) ? null : page.waitForRequest((r) => r.url().endsWith('firmware/firmware.json')).then((r) => r.response()).catch(() => null)
   await page.goto(`${BASE}?${query}`)
+  await answered
   // Settled, or near enough: a request answered by a route as the page before went can hold this for good.
   await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {})
   await page.waitForFunction(() => window.openCodeBot?.workspace?.targetId, null, { timeout: 30000 })
