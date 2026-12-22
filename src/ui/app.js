@@ -2200,10 +2200,11 @@ export class App {
    * way to today's, and the student is told (workspace renewStarter). Only in
    * this browser's own files: one in a folder on the computer or in a class is
    * left as it is. `fileText`: what the open file holds, a new one having none.
+   * True if it was replaced.
    */
   _renewStarter(fileText = null) {
-    if (this._blocked() || (this.openFile && this.openFile.store !== 'browser')) return
-    if (!this.workspace.renewStarter(fileText)) return
+    if (this._blocked() || (this.openFile && this.openFile.store !== 'browser')) return false
+    if (!this.workspace.renewStarter(fileText)) return false
     if (this.workspace.mode === 'text') this.pythonEditor.value = this.workspace.pythonText
     this._typedBack = null
     // It stays until read: a page still loading its simulator would outlast a toast.
@@ -2214,6 +2215,7 @@ export class App {
       detail: t('starter.renewedDetail', { device: getTarget(this.workspace.targetId)?.name }),
       actions: [{ label: t('modal.ok') }],
     })
+    return true
   }
 
   /**
@@ -2786,7 +2788,6 @@ export class App {
     ws.loadProject({ ...project, name: undefined, mode: undefined, python: undefined })
     ws.workspace.cleanUp()
     if (this.view === 'python') ws.setMode('text', this._blocksPython())
-    this._renewStarter()
     await this._save(true)
     if (!$('files-panel').hidden) await this._renderFiles()
     return true
@@ -2820,6 +2821,8 @@ export class App {
           this.workspace.setMode('text', project.python)
           this._fileChanged()
         }
+        // With the project's own Python in place, if it had any: that is what is judged.
+        if (this._renewStarter()) await this._save(true)
         this._renderDevicePicker()
         this._refreshDeviceChip()
       }

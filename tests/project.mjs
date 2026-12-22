@@ -210,6 +210,7 @@ for (const [device, waits] of [['codeair', 'buttons.is_pressed(BTN_0)'], ['codeb
     ['as 0.1.0 saved it', as010, true],
     ['with pass typed at its end', `${old}pass\n`, false],
     ['with a device line of their own', old.replace(/# Device: .*/, '# Device: the blue one'), false],
+    ['with a space typed at its end', `${old} `, false],
     ['with a blank line typed', old.replace(/\n(.+\n)$/, '\n\n$1'), false],
   ]) {
     const r = await page.evaluate(async ({ text, path, laidOut }) => {
@@ -225,10 +226,21 @@ for (const [device, waits] of [['codeair', 'buttons.is_pressed(BTN_0)'], ['codeb
     }, { text, path: `${device}-old-${what.replace(/\W+/g, '-')}.py`, laidOut: text === as010 ? { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: OLD_STARTERS[device] } } }] } } : null })
     check(r.open && r.mode === 'blocks' && r.told === renewed && (renewed ? r.file === r.python && r.file.includes(waits) : r.file === text), `${device}: an old starter's file ${what} ${renewed ? 'opens as the new one' : 'is left exactly as it is'}`)
   }
-  // An old project file: a new file beside the open one, with the new starter in it.
-  await page.setInputFiles('#file-input', { name: `${device}-project.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format: 'opencodebot', version: 1, name: `${device} project`, device, blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: OLD_STARTERS[device] } } }] } } })) })
-  await page.waitForFunction(() => /project/.test(window.openCodeBot.openFile?.path) && window.openCodeBot.openFile.saved, null, { timeout: 8000 }).catch(() => {})
-  check((await python()).includes(waits) && (await stored(await page.evaluate(() => window.openCodeBot.openFile.path))) === (await python()), `${device}: an old project file holding it opens as the new one`)
+  // An old project file: a new file beside the open one, judged by the program it shows.
+  for (const [what, typed, renewed] of [['in blocks', null, true], ['as Python', old, true], ['as Python with a line typed', `${old}# mine\n`, false]]) {
+    const name = `${device}-project-${what.replace(/\W+/g, '-')}`
+    await page.setInputFiles('#file-input', { name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format: 'opencodebot', version: 1, name, device, blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: OLD_STARTERS[device] } } }] } }, ...(typed ? { mode: 'text', python: typed } : {}) })) })
+    // The field is emptied once the file is in.
+    await page.waitForFunction((name) => window.openCodeBot.openFile?.path === `${name}.py` && !document.getElementById('file-input').value, name, { timeout: 8000 }).catch(() => {})
+    const r = await page.evaluate(async () => {
+      const app = window.openCodeBot
+      await app._save(false)
+      const told = !!document.querySelector('.toast-notice')
+      document.querySelectorAll('.toast button').forEach((b) => b.click())
+      return { told, file: await app.stores.browser.read(app.openFile.path), python: app._currentPython() }
+    })
+    check(r.told === renewed && r.file === r.python && (renewed ? r.python.includes(waits) : r.python === typed), `${device}: an old project file holding it ${what} ${renewed ? 'opens as the new one' : 'keeps what was typed'}`)
+  }
 }
 await page.evaluate(() => window.openCodeBot.workspace.setMode('blocks'))
 await page.evaluate(() => window.openCodeBot.workspace.workspace.clear())

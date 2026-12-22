@@ -25,7 +25,7 @@ const MAX_COPIES = 8
  * board by one of `names`. Null if it does not start with exactly that.
  */
 function unheaded(python, names) {
-  const [banner, device, ...program] = python.trimEnd().split('\n')
+  const [banner, device, ...program] = python.split('\n')
   const ours = banner.startsWith('# Made with ') && HEADER_COMMENT(banner.slice(2)) && names.some((name) => device === `# Device: ${name}`)
   return ours ? program.join('\n') : null
 }
@@ -185,7 +185,7 @@ export class BlockWorkspace extends EventTarget {
         Blockly.serialization.workspaces.load(blocks, scratch)
         const python = generatePython(scratch, this.targetId)
         if (drawn && (parts(ws) !== parts(scratch) || generatePython(ws, this.targetId) !== python)) return false
-        const program = unheaded(python, names)
+        const program = python.split('\n').slice(2).join('\n') // its header is today's, whatever the language calls the board
         const written = [program, program.replace(...spelled)]
         return texts.every((t) => written.includes(unheaded(t, names)))
       } finally {
