@@ -22,6 +22,7 @@ import { describe, change, compass } from '../src/sim/describe.js'
 import { loadEnvironment } from '../src/sim/headless.js'
 import { Engine } from '../src/sim/runtime/engine.js'
 import { World } from '../src/sim/world/world.js'
+import { HandPress } from '../src/sim/world/hand-press.js'
 import { Environment } from '../src/sim/world/environment.js'
 import { createDevice } from '../src/sim/devices.js'
 import { layProps } from '../src/sim/world/props.js'
@@ -40,6 +41,40 @@ async function test(name, fn) {
 const flightTest = haveFlight() ? test : async (name) => console.log('  skip ', name, '(no CodeAIR flight library: SIM_FLIGHT=1 npm run sim:flight)')
 
 console.log(`simulator (MicroPython build: ${VM_DIR}; OCB_SIM_VM=asyncify runs the fallback)`)
+
+// A hand's presses (world/hand-press.js), on a clock of the test's own:
+// `events` are [ms, down], and the answer is what the board's button did, as
+// [ms, down] too.
+function handPresses(events, untilMs = 2000) {
+  const did = []
+  let tick
+  const world = { timeUs: 0, onTick: (f) => { tick = f } }
+  const hand = new HandPress(world, { press: (n, down) => did.push([world.timeUs / 1000, down]) })
+  for (let ms = 0; ms <= untilMs; ms++) {
+    world.timeUs = ms * 1000
+    tick()
+    for (const [at, down] of events) if (at === ms) hand.press(0, down)
+  }
+  return did
+}
+await test("a hand's tap holds the button 150 ms, a longer press just as long", () => {
+  assert.deepEqual(handPresses([[10, true], [10, false]]), [[10, true], [160, false]])
+  assert.deepEqual(handPresses([[10, true], [400, false]]), [[10, true], [400, false]])
+  assert.deepEqual(handPresses([[10, true], [10, false], [10, true], [10, false]]), [[10, true], [160, false]], 'two taps at one instant (paused)')
+})
+await test('quick taps by hand are each seen by a program that polls: down and up 50 ms at least', () => {
+  for (const every of [100, 120, 137, 150, 160, 190, 250]) {
+    const events = []
+    for (let i = 0; i < 8; i++) events.push([10 + i * every, true], [10 + i * every + 60, false])
+    const did = handPresses(events, 3000)
+    assert.equal(did.filter(([, down]) => down).length, 8, `8 taps ${every} ms apart: ${JSON.stringify(did)}`)
+    did.forEach(([at, down], i) => {
+      assert.equal(down, i % 2 === 0)
+      if (i) assert.ok(at - did[i - 1][0] >= 50, `${every} ms apart: ${down ? 'up' : 'down'} only ${at - did[i - 1][0]} ms`)
+    })
+    assert.equal(did.at(-1)[1], false, 'left down')
+  }
+})
 
 // The JSPI and Asyncify builds (sim/runtime/build.sh) come from one source:
 // the same MicroPython commit, patches, variant and Emscripten.

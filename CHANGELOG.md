@@ -20,7 +20,10 @@ adds a line under **Unreleased**.
   so. A program with any change in it is left alone, and so is one in a folder
   on the computer or in a class.
 - A quick tap on a simulated board's button holds it down for a moment, so a
-  program that checks the button now and then does not miss it.
+  program that checks the button now and then does not miss it. That goes for
+  the buttons under the view, the ones drawn on the 3D board and CodeX's keys on
+  the keyboard. A tap while the program is paused is still down for the next
+  Step.
 - In the simulator, a CodeAIR's downdraft is now as strong as a real one's,
   from its weight and rotors, and blows along the floor in a thin layer. It
   blows a new tent card prop across the floor and rolls a paper cup that is
