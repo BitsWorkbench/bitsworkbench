@@ -287,6 +287,10 @@ adds a line under **Unreleased**.
   board running the Blink example until Stop.
 - **CodeBot** and **CodeAIR** have been tested in the simulator only, not yet
   on a real board.
+- **Update my CodeAIR**, in the connection menu: puts CodeAIR's December 2026
+  firmware on the drone from Chrome or Edge on a computer, step by step, and
+  keeps the student's files. The drone then updates its flight controller as it
+  starts.
 
 ## 0.1.0-beta.1 (2026-11-25)
 

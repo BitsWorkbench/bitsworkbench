@@ -37,6 +37,7 @@ import { installValuePrompt } from './value-prompt.js'
 import { esc } from '../learn/esc.js'
 import { BANNER, HEADER_COMMENT } from '../blocks/generate.js'
 import { CLASSROOM_URL } from '../classroom/config.js'
+import { updaterOffered, canUpdate, firmwareList, newerFor, openUpdater } from '../updater/dialog.js'
 
 const SEEN_WELCOME = 'opencodebot.welcomed.v1' // been here before: Welcome back
 const GUIDE_LEFT = 'opencodebot.guideLeft.v1' // { 'store:path': the program the demo last left in that file }
@@ -409,6 +410,34 @@ export class App {
     b.title = !sim && !connected ? t('conn.usbOff') : t('conn.title')
     $('btn-sim').setAttribute('aria-checked', String(sim))
     $('btn-connect').setAttribute('aria-checked', String(!sim && connected))
+    this._refreshUpdateItem()
+  }
+
+  /**
+   * The connection menu's "Update my CodeX": on a build that offers the updater, in a browser
+   * that can update, for a board it has firmware for. Its second line says when the connected
+   * board's firmware is older than that.
+   */
+  async _refreshUpdateItem() {
+    const item = $('btn-update')
+    const id = this.workspace.targetId || this.pickedTarget
+    if (!updaterOffered() || !canUpdate()) return (item.hidden = true)
+    const entry = (await firmwareList())[id]
+    if (id !== (this.workspace.targetId || this.pickedTarget)) return // the board changed meanwhile; its own refresh follows
+    item.hidden = !entry
+    if (!entry) return
+    const board = getTarget(id)?.name ?? id
+    $('update-title').textContent = t('conn.update', { board })
+    const real = this.device.isConnected && !this.device.simulating && this.device.targetId === id
+    $('update-sub').textContent = real && (await newerFor(id, this.device.firmware)) ? t('conn.updateNewer') : t('conn.updateSub')
+  }
+
+  /** Open the firmware updater for the chosen board; once one is updated, connect to it again as usual. */
+  async _updateFirmware() {
+    const id = this.workspace.targetId || this.pickedTarget
+    const real = this.device.isConnected && !this.device.simulating && this.device.targetId === id
+    const updated = await openUpdater({ boardId: id, firmware: real ? this.device.firmware : null, link: this.device.board?.link ?? null })
+    if (updated) this.device.autoConnect?.().catch(() => {})
   }
 
   /** Programs to a device on USB: the browser asks which; none chosen, the simulator stays. */
@@ -585,6 +614,10 @@ export class App {
     $('btn-sim').addEventListener('click', () => {
       this._togglePopover(conn, connMenu, false)
       this._useSim()
+    })
+    $('btn-update').addEventListener('click', () => {
+      this._togglePopover(conn, connMenu, false)
+      this._updateFirmware()
     })
     $('btn-run').addEventListener('click', () => this._run())
     $('btn-stop').addEventListener('click', () => this._stop())
@@ -1156,6 +1189,7 @@ export class App {
   }
 
   _refreshDeviceChip() {
+    this._refreshUpdateItem()
     const chip = $('device-chip')
     const connected = this.device.isConnected
     const target = getTarget(this.device.targetId || this.workspace.targetId)

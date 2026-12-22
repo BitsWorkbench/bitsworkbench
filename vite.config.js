@@ -72,7 +72,18 @@ const simAssetRevs = () => ({
 // The site carries code under other licenses (THIRD_PARTY_NOTICES.md), so it
 // serves the notices at licenses/, and with CodeAIR flight the GPL's text for
 // its library. Without it, the notices' flight section (between the
-// <!-- flight --> markers) is left out, as the library is.
+// <!-- flight --> markers) is left out, as the library is. When the updater
+// lists a CodeAIR image, the GPL's version 3 text goes with it, for the flight
+// controller's firmware the image carries.
+const LISTED = JSON.parse(fs.readFileSync('public/firmware/firmware.json', 'utf8')).boards ?? {}
+const CODEAIR_IMAGE = !!LISTED.codeair
+// The listed CodeAIR image's complete source (CircuitPython for CodeAIR, with its GPL parts), at
+// the tag it was built from, which the licenses page links whenever the updater lists the image.
+// A new CodeAIR image in firmware.json comes with its own tag here.
+const CODEAIR_SOURCE = 'https://github.com/firialabs/codeair-circuitpython/tree/CodeAIR-12092026'
+// A CodeBot or CodeX image carries CircuitPython's MP3 decoder, RealNetworks' Helix code under
+// RPSL 1.0: its text, and Firia Labs' change to the decoder, go with the image.
+const DEVICE_IMAGE = !!(LISTED.codebot || LISTED.codex)
 const licenses = {
   name: 'licenses',
   generateBundle() {
@@ -80,7 +91,13 @@ const licenses = {
     if (FLIGHT) notices = notices.replace('{flight-source}', `, for this build <${flightLib.source.url.replace(/\.git$/, '')}/tree/${flightLib.source.commit}>`)
     else notices = notices.replace(/<!-- flight -->[\s\S]*?<!-- \/flight -->\n*/g, '')
     this.emitFile({ type: 'asset', fileName: 'licenses/THIRD_PARTY_NOTICES.md', source: notices })
-    if (FLIGHT) this.emitFile({ type: 'asset', fileName: 'licenses/GPL-2.0.txt', source: flightLib.license })
+    // CodeAIR's image carries the flight library too, so its GPL text comes with the image, flight or not.
+    if (FLIGHT || CODEAIR_IMAGE) this.emitFile({ type: 'asset', fileName: 'licenses/GPL-2.0.txt', source: FLIGHT ? flightLib.license : fs.readFileSync('licenses/GPL-2.0.txt') })
+    if (CODEAIR_IMAGE) this.emitFile({ type: 'asset', fileName: 'licenses/GPL-3.0.txt', source: fs.readFileSync('licenses/GPL-3.0.txt') })
+    if (DEVICE_IMAGE) {
+      this.emitFile({ type: 'asset', fileName: 'licenses/RPSL-1.0.txt', source: fs.readFileSync('licenses/RPSL-1.0.txt') })
+      this.emitFile({ type: 'asset', fileName: 'licenses/helix-mp3-firia.patch', source: fs.readFileSync('licenses/helix-mp3-firia.patch') })
+    }
     this.emitFile({ type: 'asset', fileName: 'licenses/LICENSE.txt', source: fs.readFileSync('LICENSE') })
     // An index, so licenses/ (linked from About) is a page and not a missing one. It is also
     // what the offline app's service worker serves there, in place of the app itself.
@@ -115,7 +132,11 @@ function licensesPage() {
 ${[
     item('LICENSE.txt', 'licenses.code'),
     item('THIRD_PARTY_NOTICES.md', 'licenses.notices'),
-    FLIGHT ? item('GPL-2.0.txt', 'licenses.gpl') : '',
+    FLIGHT || CODEAIR_IMAGE ? item('GPL-2.0.txt', 'licenses.gpl') : '',
+    CODEAIR_IMAGE ? item('GPL-3.0.txt', 'licenses.gpl3') : '',
+    CODEAIR_IMAGE ? item(CODEAIR_SOURCE, 'licenses.codeairSource') : '',
+    DEVICE_IMAGE ? item('RPSL-1.0.txt', 'licenses.rpsl') : '',
+    DEVICE_IMAGE ? item('helix-mp3-firia.patch', 'licenses.rpslChange') : '',
     item('../learn/packs/LICENSE', 'licenses.packs'),
     item('https://creativecommons.org/licenses/by-nc/4.0/', 'licenses.art'),
     item(BRAND.source, 'licenses.source'),
@@ -249,7 +270,9 @@ export default defineConfig({
         // simulator, and kept from then on, so a browser with JSPI never
         // downloads or stores it.
         // The link preview picture is for other sites to fetch, never the app.
-        globIgnores: ['**/sim-assets/env/!(gym)/**', '**/learn/packs/!(index).json', '**/*asyncify*', 'social-card.png'],
+        // The updater's list is fetched afresh, never kept: it names what this
+        // deploy serves, and its images are fetched only to update a board.
+        globIgnores: ['**/sim-assets/env/!(gym)/**', '**/learn/packs/!(index).json', '**/*asyncify*', 'social-card.png', 'firmware/**'],
         runtimeCaching: [{
           urlPattern: /\/sim-assets\/env\//,
           handler: 'CacheFirst',
