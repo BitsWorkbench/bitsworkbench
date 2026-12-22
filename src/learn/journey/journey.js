@@ -395,9 +395,11 @@ export class Journey extends EventTarget {
   boardChanged() {
     const s = this.running && !this.paused ? this.steps?.[this.index] : null
     if (!s) return
+    const focused = this.coach.focused // its button pressed from the keyboard goes with the words drawn again
     this._strip() // it lies over the simulator: there with it, gone with it
     if (s.ask || this.coach.good || this._inTheWay(s) === this._offered) return
     this.coach.step({ ...this._view(s), hintShown: this.hint ? this.md(s.hints[0], this.mode) : null, fresh: false })
+    if (focused) this.coach.focus()
   }
 
   /** The coach's view of the step on show. */

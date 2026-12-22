@@ -270,6 +270,16 @@ export class Coach extends EventTarget {
     if (solved && !typing()) b.querySelector('.journey-next').focus({ preventScroll: true })
   }
 
+  /** Is the focus in the bubble? */
+  get focused() {
+    return this.$('.journey-bubble').contains(document.activeElement)
+  }
+
+  /** The bubble itself takes the focus. */
+  focus() {
+    this.$('.journey-bubble').focus({ preventScroll: true })
+  }
+
   /** Next takes the focus, if the bubble has one (not from typing). */
   focusNext() {
     if (!typing()) this.$('.journey-bubble:not([hidden]) .journey-next')?.focus({ preventScroll: true })

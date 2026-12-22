@@ -58,6 +58,7 @@ const PACK = {
       title: 'On a board',
       promise: 'A mission.',
       complete: 'Done.',
+      sim: { room: 'gym' },
       chapters: [{
         id: 'ONUSB_C1',
         title: 'Try it',
@@ -129,6 +130,7 @@ for (const [name, width, height, touch] of [['Chromebook 1366x768', 1366, 768, f
   await page.click('#modal[open] button[value="ok"]')
   check(await simReady(), 'and the simulator comes on')
   check((await offer.count()) === 0, 'the step no longer offers it')
+  check(await page.waitForFunction(() => window.openCodeBot.device.sim.room === 'gym', null, { timeout: 5000 }).then(() => true, () => false), "with the mission's room")
   await page.waitForFunction(() => !document.querySelector('.journey-ring').hidden, null, { timeout: 30000 })
   h = await hud()
   check(touch ? !h || h.inSim : h?.inSim && h.done === 1, `the goals are over the simulator again (${JSON.stringify(h)})`)
@@ -140,14 +142,22 @@ for (const [name, width, height, touch] of [['Chromebook 1366x768', 1366, 768, f
   await page.mouse.click(at.x, at.y)
   await page.waitForSelector(next, { timeout: 15000 })
 
-  // The board back on USB before the next step, at rest: one press, nothing asked.
+  // A board on USB again before the next step, at rest, and another one than the mission's: one press, nothing asked.
   await page.click(next)
-  await page.evaluate(() => window.openCodeBot.device.connect())
+  await page.evaluate(() => {
+    const { device } = window.openCodeBot
+    device.board.board = 'codebot'
+    return device.connect()
+  })
   check(await offer.waitFor({ timeout: 4000 }).then(() => true, () => false), 'the board plugged in during a Step step offers the simulator')
   h = await hud()
   check(h && !h.inSim && !h.underStrip && h.done === 2, `and the goals are over the terminal (${JSON.stringify(h)})`)
-  await offer.click()
-  check(await simReady(), 'one press, and the simulator comes on')
+  check((await page.evaluate(() => getComputedStyle(document.querySelector('.goals-hud')).pointerEvents)) === 'auto', 'a long list of them scrolls')
+  await offer.focus()
+  await page.keyboard.press('Enter')
+  const own = await page.waitForFunction(() => window.openCodeBot.device.simulating && window.openCodeBot.device.state === 'ready' && window.openCodeBot.device.targetId === 'codex', null, { timeout: 40000 }).then(() => true, () => false)
+  check(own, "one press, and the mission's board comes on in the simulator")
+  check(await page.evaluate(() => !!document.activeElement.closest('.journey-bubble')), 'the focus stays in the bubble')
   check(!(await page.evaluate(() => document.getElementById('modal').open)), 'nothing is asked: no program was running')
   await page.click('#btn-step', { timeout: 15000 })
   check(await page.waitForSelector(next, { timeout: 15000 }).then(() => true, () => false), 'Step is there, and meets the step')

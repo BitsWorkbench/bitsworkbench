@@ -175,12 +175,17 @@ export class App {
       },
       simStage: () => ($('panel-sim').hidden ? null : document.querySelector('#sim-host .sim-stage')),
       goalsDock: () => $('goals-dock'),
-      boardInstead: () => {
+      boardInstead: (board) => {
         const { isConnected, simulating, targetId } = this.device
-        return isConnected && !simulating && SimDevice.canSimulate(targetId) ? getTarget(targetId).name : null
+        return isConnected && !simulating && SimDevice.canSimulate(board) ? getTarget(targetId)?.name || t('device.generic') : null
       },
-      // The step says the board disconnects, and the student pressed its button: asked again only when that stops a program.
-      useSim: () => this._useSim({ agreed: this.device.state !== State.RUNNING }),
+      // The step says the board disconnects, and the student pressed its button: asked again only while a program runs or is being sent.
+      useSim: async (board) => {
+        await this._useSim({ agreed: this.device.state === State.READY })
+        // The mission's board, where another one was on USB.
+        if (this.device.simulating && this.device.targetId !== board) await this._pickTarget(board)
+        return this.device.simulating && this.device.targetId === board
+      },
     })
     // A class, where this build has a class service to join (classroom/config.js): loaded only then.
     this.classroom = null
