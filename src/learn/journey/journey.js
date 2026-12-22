@@ -575,9 +575,10 @@ export class Journey extends EventTarget {
     if (s.show) this.coach.card(this._card(s.show), this.side().terminal)
   }
 
-  /** A step's `more`: Markdown to read, folded until the student opens it. */
+  /** A step's `more`: Markdown to read, folded until the student opens it; nothing when it has no words for this mode. */
   _more(s) {
-    return s.more ? `<details class="journey-more-read"><summary>${esc(t('journey.readMore'))}</summary>${this.md(s.more, this.mode)}</details>` : ''
+    const words = s.more ? this.md(s.more, this.mode).trim() : ''
+    return words ? `<details class="journey-more-read"><summary>${esc(t('journey.readMore'))}</summary>${words}</details>` : ''
   }
 
   _card(show) {
