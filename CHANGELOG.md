@@ -7,6 +7,10 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- CodeAIR's flying examples and its starter program beep three times, a second
+  apart, after button 0 is pressed and before the propellers turn. They read
+  the button itself, so a flicker on its wire cannot start a flight. The short
+  pulse of each motor after Run is CodeAIR's own self-test.
 - **Save code as PDF**, in the ⋯ menu: the program and every file it imports,
   in the order it imports them, as one PDF ready to hand in (such as the
   program code an AP Computer Science Principles Create task asks for). The
