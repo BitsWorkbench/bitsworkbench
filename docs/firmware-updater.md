@@ -6,9 +6,11 @@ Web Serial, from the connection menu ("Update my CodeX"). It is offered for a bo
 
 To turn it off on the site, set the repository variable `UPDATER` to `0` and run
 the Deploy workflow again: the build is made with `VITE_UPDATER=0` and offers the
-updater only with the loopback board below. Deleting the variable and running it
-once more turns the updater back on. A page already open keeps what it loaded
-until it is reloaded.
+updater only with the loopback board below, and the site's `firmware.json` is
+empty. The empty list is what reaches a returning visitor first: their browser
+may open the page it kept for offline use once more, and that page asks the site
+for the list. Deleting the variable and running it once more turns the updater
+back on. A page already open keeps what it loaded until it is reloaded.
 
 ## What it writes, and what it never does
 

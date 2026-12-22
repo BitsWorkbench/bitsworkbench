@@ -49,11 +49,18 @@ const monthYear = (date) => {
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(document.documentElement.lang || undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })
 }
 
-/** The firmware list, loaded once; the loopback's own when it stands in. */
+/**
+ * The firmware list, the loopback's own when it stands in. Loaded once: one that didn't come, or
+ * was empty, is asked for again the next time, and nothing is asked for while the browser is offline.
+ */
 let listing = null
 export function firmwareList() {
   if (loopbackFromUrl()) return Promise.resolve(Object.fromEntries(Object.keys(UPDATE_BOARDS).map((b) => [b, { file: 'loopback', date: DEMO_DATE, sha256: '0'.repeat(64) }])))
-  listing ??= loadFirmwareList()
+  if (!listing && !navigator.onLine) return Promise.resolve({})
+  listing ??= loadFirmwareList().then((list) => {
+    if (!Object.keys(list).length) listing = null
+    return list
+  })
   return listing
 }
 
@@ -80,6 +87,12 @@ async function getFlasher(boardId) {
   return openFlasher(port)
 }
 
+/** The USB ids the listed boards have in update mode, for a school's IT: "303A:0002, 303A:1001". */
+const usbIds = (list) => {
+  const hex = (n) => n.toString(16).toUpperCase().padStart(4, '0')
+  return [...new Set(Object.keys(list).map((b) => UPDATE_BOARDS[b].usbFilter).map((f) => `${hex(f.usbVendorId)}:${hex(f.usbProductId)}`))].join(', ')
+}
+
 const imageFor = (boardId, entry) => (loopbackFromUrl() ? Promise.resolve(demoImage(boardId)) : fetchImage(entry))
 
 let updatedThisSession = 0
@@ -91,7 +104,8 @@ let updatedThisSession = 0
  */
 export async function openUpdater({ boardId, firmware = null, link = null }) {
   const board = UPDATE_BOARDS[boardId]
-  const entry = (await firmwareList())[boardId]
+  const list = await firmwareList()
+  const entry = list[boardId]
   if (!board || !entry) return false
   let dialog = document.getElementById('updater')
   if (!dialog) {
@@ -167,7 +181,7 @@ export async function openUpdater({ boardId, firmware = null, link = null }) {
 
   const nothing = () => {
     screen = 'nothing'
-    const items = [t('firmware.none.mode', words), t('firmware.none.cable'), t('firmware.none.tabs'), t('firmware.none.school', { ids: '303A:0002, 303A:1001' })]
+    const items = [t('firmware.none.mode', words), t('firmware.none.cable'), t('firmware.none.tabs'), t('firmware.none.school', { ids: usbIds(list) })]
     render(t('firmware.none.title'), `<ul>${items.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`, [
       { label: t('firmware.back'), id: 'back', on: ready },
       { label: t('firmware.connect'), primary: true, id: 'connect', on: connect },
@@ -184,7 +198,7 @@ export async function openUpdater({ boardId, firmware = null, link = null }) {
     const key = {
       'no-sync': 'firmware.stop.noSync',
       busy: 'firmware.stop.busy',
-      'wrong-board': other === 'codebot-or-codex' ? 'firmware.stop.wrongChip' : 'firmware.stop.wrongBoard',
+      'wrong-board': other === 'codebot-or-codex' ? (list.codebot || list.codex ? 'firmware.stop.wrongChip' : 'firmware.stop.wrongChipElsewhere') : 'firmware.stop.wrongBoard',
       'old-layout': 'firmware.stop.oldLayout',
       'factory-app': 'firmware.stop.factory',
       'unknown-board': 'firmware.stop.unknown',

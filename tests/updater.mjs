@@ -87,13 +87,21 @@ const listed = JSON.parse(readFileSync('public/firmware/firmware.json', 'utf8'))
 for (const [board, name] of [['codeair', 'CodeAIR'], ['codebot', 'CodeBot'], ['codex', 'CodeX']]) {
   await visit(`board=${board}`)
   const { shown, text } = await item()
-  if (listed[board]) check(text.includes(`Update my ${name}`), `${name}'s image is listed: "Update my ${name}"`)
-  else check(!shown, `${name} has no image listed: nothing`)
+  if (listed[board] && process.env.VITE_UPDATER !== '0') check(text.includes(`Update my ${name}`), `${name}'s image is listed: "Update my ${name}"`)
+  else check(!shown, `${name} has no image listed, or the updater is off: nothing`)
 }
 await page.route('**/firmware/firmware.json', (route) => route.fulfill({ contentType: 'application/json', body: '{ "boards": {} }' }))
 await visit('board=codeair')
 check(!(await item()).shown, 'with no firmware listed: nothing')
 await page.unroute('**/firmware/firmware.json')
+if (listed.codeair && process.env.VITE_UPDATER !== '0') {
+  await page.route('**/firmware/firmware.json', (route) => route.abort())
+  await visit('board=codeair')
+  const without = await item()
+  await page.unroute('**/firmware/firmware.json')
+  await page.click('#btn-conn') // closed, to be opened again
+  check(!without.shown && (await item()).shown, 'a list that did not come is asked for again when the menu opens')
+}
 await visit('flasher=loopback&board=generic')
 check(!(await item()).shown, 'nor for a board the updater does not know')
 

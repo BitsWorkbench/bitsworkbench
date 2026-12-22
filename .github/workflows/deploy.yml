@@ -213,6 +213,7 @@ jobs:
       cancel-in-progress: true
     env:
       SIM_FLIGHT: 1
+      VITE_UPDATER: ${{ vars.UPDATER }}
     steps:
       - uses: actions/checkout@v4
         with:
