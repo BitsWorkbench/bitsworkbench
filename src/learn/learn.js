@@ -63,12 +63,17 @@ export class Learn {
    * `simCamera(camera)`, a chapter's camera ({ mode, turn, height,
    * distance }), the view alone;
    * `onOpen(open)` when a pack opens or closes (the Learn button follows).
-   * `simStage()`: the simulator's stage, for the goals HUD (hud.js).
+   * `simStage()`: the simulator's stage while it is on show, for the goals
+   * HUD, and `goalsDock()`, where the HUD goes while it is not (hud.js);
+   * `boardInstead(board)`: the name of the board on USB that programs run on
+   * instead of the simulator of `board`, or null; `useSim(board)`: from it to
+   * that simulator, true once it is on.
    */
-  constructor({ pane, rail, workarea, onResize, device, program, connectedProgram = program, onTrek, onPalette = () => {}, blocksFromPython, toPython, blocks, simView, pythonView = () => null, useFile, switchMode, prepare = async () => true, stage = () => {}, startSim = () => {}, simCamera = () => {}, onOpen = () => {}, simStage = () => null, onDemoDone = () => {}, openStore = () => null }) {
+  constructor({ pane, rail, workarea, onResize, device, program, connectedProgram = program, onTrek, onPalette = () => {}, blocksFromPython, toPython, blocks, simView, pythonView = () => null, useFile, switchMode, prepare = async () => true, stage = () => {}, startSim = () => {}, simCamera = () => {}, onOpen = () => {}, simStage = () => null, goalsDock = () => null, boardInstead = () => null, useSim = async () => false, onDemoDone = () => {}, openStore = () => null }) {
     this.prepare = prepare
     this.onDemoDone = onDemoDone
     this.startSim = startSim
+    this.useSim = useSim
     this.simCamera = simCamera
     this.onOpen = onOpen
     this.toPython = toPython
@@ -152,10 +157,12 @@ export class Learn {
       // In a guided pack the controller has the screen: what each step points at comes back into view.
       stage: (step) => this.guided && stage(step, { board: this._board(), runOn: this.runOn }),
       judge: (pack, body) => this._judge(pack, body),
+      boardInstead: () => boardInstead(this._board()),
+      useSim: () => this._toSim(),
     })
     this.tutorial.addEventListener('journey', (e) => this._startJourney(e.detail.chapter))
     // Folding the goals and opening them again is the `goals` event.
-    this.hud = new GoalsHud(simStage, { toggled: () => this.event('goals') })
+    this.hud = new GoalsHud(simStage, { dock: goalsDock, toggled: () => this.event('goals') })
 
     // The toolbox (toolbox.js): the pack's tools, opened from the rail or from a tool's chip in any of its words.
     this.tutorial.tools = new Tools()
@@ -204,15 +211,7 @@ export class Learn {
     // at or before it that names one, else the journey's `sim` camera, however the student got there
     // (straight on, a resume, back on the rail). Only the view changes: the room, its course and the
     // board stay as they are. A view already that camera is left as the student turned it.
-    this.journey.addEventListener('chapter', (e) => {
-      if (!this.guided || this.runOn !== 'sim') return
-      const item = this.journey.item
-      const before = (item?.chapters ?? []).slice(0, e.detail + 1).reverse().find((c) => c.camera)
-      const camera = before?.camera ?? item?.sim?.camera
-      if (!camera || camera === this._chapterCamera) return
-      this._chapterCamera = camera
-      this.simCamera(camera)
-    })
+    this.journey.addEventListener('chapter', (e) => this._chapterView(e.detail))
     this.journey.addEventListener('exit', () => {
       this._save({ journey: false })
       // Leaving the guide of a guided pack leaves the tutorial: there is no drawer to go back to.
@@ -276,16 +275,46 @@ export class Learn {
     if (!(await this._prepare(device))) return
     // another mission, or the pack closed, while the board got ready: this one does not start
     if (this.tutorial.pack !== pack || this.tutorial.place?.mission !== mi || !this.isOpen) return
-    if (this.runOn === 'sim') {
-      const sim = this.tutorial.objective?.sim ?? null
-      const files = cardFiles(sim, pack.assets)
-      this.startSim(files ? { ...sim, sdFiles: files } : sim)
-    }
+    if (this.runOn === 'sim') this._simSetup()
     // the view the mission began with, in the simulator: a first chapter with no camera of its own keeps it
     this._chapterCamera = this.runOn === 'sim' ? this.tutorial.objective?.sim?.camera : null
     if (!(await this.journey.start(pack, this.tutorial.objective, this.tutorial.mode, { now, fromStart }))) return
     this._save({ journey: true })
     this._drawRail()
+  }
+
+  /** The mission's room, course, camera and SD card, in the simulator. */
+  _simSetup() {
+    const sim = this.tutorial.objective?.sim ?? null
+    const files = cardFiles(sim, this.tutorial.pack.assets)
+    this.startSim(files ? { ...sim, sdFiles: files } : sim)
+  }
+
+  /**
+   * From the board on USB to the simulator, for a step only it can meet: the
+   * mission's board there, set up as if the mission had begun in it. The pack
+   * runs there from now on; the choice remembered for it stays the student's.
+   */
+  async _toSim() {
+    const { pack, objective } = this.tutorial
+    if (!(await this.useSim(this._board()))) return
+    if (this.tutorial.pack !== pack || this.tutorial.objective !== objective || !this.isOpen) return
+    this._simSetup()
+    if (!this.guided) return
+    this.runOn = 'sim'
+    this._chapterCamera = objective?.sim?.camera
+    this._chapterView(this.journey.chapter)
+  }
+
+  /** The simulator's view for chapter `i`: the camera of the nearest chapter at or before it that names one, else the journey's. */
+  _chapterView(i) {
+    if (!this.guided || this.runOn !== 'sim') return
+    const item = this.journey.item
+    const before = (item?.chapters ?? []).slice(0, i + 1).reverse().find((c) => c.camera)
+    const camera = before?.camera ?? item?.sim?.camera
+    if (!camera || camera === this._chapterCamera) return
+    this._chapterCamera = camera
+    this.simCamera(camera)
   }
 
   /** The board up as the student chose; a board that would not connect offers the simulator. False if they gave up. */
@@ -874,6 +903,12 @@ export class Learn {
       title: w.objective.title,
       goals: w.objective.goals.map((g, i) => ({ text: plain(g.md), html: this.tutorial.mdFor(g.md, mode), done: !!w.done?.[i] })),
     })
+  }
+
+  /** The simulator came on show, or gave way to a board on USB: the goals, and a step only the simulator can meet, follow. */
+  sideChanged() {
+    this.hud.refresh()
+    this.journey.boardChanged()
   }
 
   /** 'blocks' or 'python': the tutorial shows that mode's text. A change is the `switched` event. */

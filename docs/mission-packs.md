@@ -332,8 +332,15 @@ mission controller leads. Nothing in the pack says so; it is the shape of its mi
   its steps as goals, each ticked as it is met; folded, a box per goal with its words in the
   tooltip. It is open where the view has room, folded where it is short, and gone where the
   view is shorter still; the student's choice is kept. An ordinary objective shows its goals
-  there too. A done one can be visited again, its steps
+  there too. With a board on USB there is no simulator to lie over: the goals have a row of
+  their own over the terminal. A done one can be visited again, its steps
   marked done, with Next.
+- **A board on USB** is used as it is, whatever was chosen for the pack. A step only the
+  simulator can meet (its `do` is a `pick`, or a `stepped`, `orbit` or `sim-tool` event) then
+  says so, with a **Use the simulator** button: the mission's board
+  comes up there with its `sim` setup, and the connection menu goes back to USB. (A paid
+  step's `do` is judged by the class and not known here, so it makes no such offer: name the
+  simulator in its words.)
 - **In order, softly.** Missions and chapters open in order. Picking a locked one warns that
   things may not work as expected, and offers to unlock the next one only.
 - **The controller has the screen.** Before each step it puts what the step points at in view:

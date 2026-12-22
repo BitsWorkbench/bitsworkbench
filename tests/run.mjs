@@ -112,6 +112,7 @@ const TIMED = [
   ['journey-met-focus', 16],
   ['journey-read', 14],
   ['journey-started', 23],
+  ['journey-usb', 60],
   // The mission playthroughs, each three missions on two screens in blocks and Python.
   ['coding-with-robots', 870],
   // Estimates, until CI has timed them: every step done by touch and keyboard (Dec 16), the

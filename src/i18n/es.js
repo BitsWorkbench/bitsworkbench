@@ -787,6 +787,7 @@ export default {
   'journey.showMe': "Muéstrame",
   'journey.hint': "Pista",
   'journey.skip': "Saltar",
+  'journey.toSim': "Este paso se hace en el simulador. Tu {device} se desconecta mientras lo usas.",
   'journey.done': "Hecho",
   'journey.readMore': "Leer más",
   'journey.next': "Siguiente ›",

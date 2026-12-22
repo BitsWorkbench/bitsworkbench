@@ -189,9 +189,10 @@ export class Coach extends EventTarget {
    * the simulator's box, where the bubble goes when no room beside the place
    * is clear; `tip`, a line of help under the words. `where` heads the
    * bubble with the objective the step serves ("Objective 4: Name that
-   * number"), and `chip` says it short on the folded bubble.
+   * number"), and `chip` says it short on the folded bubble. `toSim`, for a
+   * step a board on USB cannot meet: why, over a button to the simulator.
    */
-  step({ index, where, chip, html, locate, also = null, avoid = null, over = null, tip = '', hints = 0, hintShown = null, skippable = false, showMe = false, read = false, fresh = true, doneBefore = false }) {
+  step({ index, where, chip, html, locate, also = null, avoid = null, over = null, tip = '', toSim = null, hints = 0, hintShown = null, skippable = false, showMe = false, read = false, fresh = true, doneBefore = false }) {
     this.locate = locate
     this.also = also
     this.avoid = avoid
@@ -203,6 +204,7 @@ export class Coach extends EventTarget {
     b.classList.toggle('pop', fresh && !this.reduced)
     this._body(b, index, `<p class="journey-n">${esc(where)}</p>
       <div class="journey-say">${html}</div>
+      ${toSim ? `<div class="journey-to-sim"><p>${esc(toSim)}</p><button type="button" class="btn btn-small" data-journey="to-sim">${esc(t('leave.toSim'))}</button></div>` : ''}
       ${tip ? `<p class="journey-tip">${tip}</p>` : ''}
       ${hintShown ? `<div class="journey-hint">💡 ${hintShown}</div>` : ''}
       <div class="journey-row">
@@ -266,6 +268,16 @@ export class Coach extends EventTarget {
     this.$('.journey-centre').hidden = true
     this.follow()
     if (solved && !typing()) b.querySelector('.journey-next').focus({ preventScroll: true })
+  }
+
+  /** Is the focus in the bubble? */
+  get focused() {
+    return this.$('.journey-bubble').contains(document.activeElement)
+  }
+
+  /** The bubble itself takes the focus. */
+  focus() {
+    this.$('.journey-bubble').focus({ preventScroll: true })
   }
 
   /** Next takes the focus, if the bubble has one (not from typing). */
