@@ -68,6 +68,11 @@ const PACK = {
           { id: 'U_pick', say: 'Click the screen.', point: 'part:^LCD_Shield$', do: { pick: '^LCD_Shield$' }, goal: 'Click the screen', cheer: 'That is it.' },
           { id: 'U_step', say: 'Press **Step**.', point: 'step', do: { event: 'stepped' }, goal: 'Step', cheer: 'One line.' },
         ],
+      }, {
+        // A long mission: its dots take the strip to more than one line.
+        id: 'ONUSB_C2',
+        title: 'Then read',
+        steps: Array.from({ length: 40 }, (_, i) => ({ id: `U_read${i}`, say: `Page ${i}.` })),
       }],
     }],
   }],
@@ -103,14 +108,14 @@ for (const [name, width, height, touch] of [['Chromebook 1366x768', 1366, 768, f
     if (!r?.height) return null
     const term = document.getElementById('panel-terminal').getBoundingClientRect()
     const strip = document.querySelector('.journey-strip:not([hidden])')?.getBoundingClientRect()
-    return { underStrip: !!strip && strip.bottom > r.top && strip.top < r.bottom, inSim: !!el.closest('#panel-sim'), overTerminal: r.bottom <= term.top + 1, termHeight: Math.round(term.height), done: el.querySelectorAll('.goals-hud-box[data-done="true"]').length, boxes: el.querySelectorAll('.goals-hud-box').length }
+    return { strip: !!strip?.height && !!document.querySelector('.journey-dots i'), underStrip: !!strip && strip.bottom > r.top && strip.top < r.bottom, inSim: !!el.closest('#panel-sim'), overTerminal: r.bottom <= term.top + 1, termHeight: Math.round(term.height), done: el.querySelectorAll('.goals-hud-box[data-done="true"]').length, boxes: el.querySelectorAll('.goals-hud-box').length }
   })
   const offer = page.locator('.journey-bubble [data-journey="to-sim"]')
   const next = '.journey-bubble.good [data-journey="next"]'
   const simReady = () => page.waitForFunction(() => window.openCodeBot.device.simulating && window.openCodeBot.device.state === 'ready', null, { timeout: 30000 }).then(() => true, () => false)
 
   let h = await hud()
-  check(h && !h.inSim && !h.underStrip && h.overTerminal && h.boxes === 3 && h.termHeight >= 80, `the goals show, clear of the terminal (${JSON.stringify(h)})`)
+  check(h && !h.inSim && h.strip && !h.underStrip && h.overTerminal && h.boxes === 3 && h.termHeight >= 80, `the mission's strip and the goals show, clear of the terminal (${JSON.stringify(h)})`)
   check((await offer.count()) === 0, 'a step the board can meet offers no simulator')
   await page.click('#btn-run')
   await page.waitForSelector(next)
@@ -151,7 +156,23 @@ for (const [name, width, height, touch] of [['Chromebook 1366x768', 1366, 768, f
   })
   check(await offer.waitFor({ timeout: 4000 }).then(() => true, () => false), 'the board plugged in during a Step step offers the simulator')
   h = await hud()
-  check(h && !h.inSim && !h.underStrip && h.done === 2, `and the goals are over the terminal (${JSON.stringify(h)})`)
+  check(h && !h.inSim && h.strip && !h.underStrip && h.done === 2, `and the goals are over the terminal (${JSON.stringify(h)})`)
+  // The bar follows the side as it changes size, and goes with it.
+  const barOver = () => page.evaluate(() => {
+    const at = (sel) => document.querySelector(sel).getBoundingClientRect()
+    const [bar, row] = [at('.journey-strip'), at('#goals-dock')]
+    return bar.height > 0 && Math.abs(bar.left - row.left) < 2 && Math.abs(bar.top - row.top) < 2 && Math.abs(bar.width - row.width) < 2
+  })
+  await page.setViewportSize({ width: width - 40, height: height - 120 })
+  await page.waitForTimeout(400)
+  check(await barOver(), 'the bar follows when the window changes size')
+  await page.evaluate(() => window.openCodeBot._setSideOpen(false))
+  await page.waitForTimeout(500)
+  check(await page.evaluate(() => document.querySelector('.journey-strip').hidden), 'and goes with the side when it is hidden')
+  await page.evaluate(() => window.openCodeBot._setSideOpen(true))
+  await page.setViewportSize({ width, height })
+  await page.waitForTimeout(500)
+  check(await barOver(), 'and is back with it')
   check((await page.evaluate(() => getComputedStyle(document.querySelector('.goals-hud')).pointerEvents)) === 'auto', 'a long list of them scrolls')
   await offer.focus()
   await page.keyboard.press('Enter')

@@ -152,7 +152,7 @@ export class Learn {
       // A step is met by blocks snapped in, not by one still being dragged or dropped loose.
       watcher: new GoalWatcher({ device, program: connectedProgram, tester }),
       library: this.library,
-      side: () => ({ sim: box('#panel-sim'), terminal: box('#panel-terminal') }),
+      side: () => ({ sim: box('#panel-sim'), terminal: box('#panel-terminal'), strip: workarea.dataset.side === 'closed' ? null : box('#panel-sim') ?? box('#goals-dock') }),
       useFile,
       // In a guided pack the controller has the screen: what each step points at comes back into view.
       stage: (step) => this.guided && stage(step, { board: this._board(), runOn: this.runOn }),
@@ -160,6 +160,9 @@ export class Learn {
       boardInstead: () => boardInstead(this._board()),
       useSim: () => this._toSim(),
     })
+    // The strip lies over the simulator or the goals' row: placed again as the side changes size or hides.
+    const sized = new ResizeObserver(() => this.journey.sideResized())
+    for (const sel of ['#side-pane', '#panel-sim', '#goals-dock']) sized.observe(document.querySelector(sel))
     this.tutorial.addEventListener('journey', (e) => this._startJourney(e.detail.chapter))
     // Folding the goals and opening them again is the `goals` event.
     this.hud = new GoalsHud(simStage, { dock: goalsDock, toggled: () => this.event('goals') })

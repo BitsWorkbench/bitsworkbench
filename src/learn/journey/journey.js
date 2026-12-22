@@ -66,7 +66,7 @@ export class Journey extends EventTarget {
   /**
    * `places`: a Places; `md(text, mode)`: Markdown to HTML; `watcher`: a
    * GoalWatcher of its own; `library`: where progress is kept; `side()`:
-   * { sim, terminal } boxes on the page (either may be null);
+   * { sim, terminal, strip } boxes on the page (any may be null), `strip` what the strip lies over: the simulator, or the goals' row while there is none;
    * `useFile({ folder, file, code, ours, carry })`: work in a journey's file
    * (fileOf), opened; made from `code` when it is new, or, with no code, from
    * the program on show when `carry`. Given `code` and a file of that name
@@ -391,12 +391,17 @@ export class Journey extends EventTarget {
     return s?.do && !this.done.has(s.id) && simOnly(s.do) ? this.boardInstead() : null
   }
 
-  /** The simulator came on show, or gave way to a board on USB: the strip goes with it, and the step on show offers the way to it, or no longer does. */
+  /** The side changed size: the strip over it follows. */
+  sideResized() {
+    if (this.running && this.steps && this.index !== undefined) this._strip()
+  }
+
+  /** The simulator came on show, or gave way to a board on USB: the strip follows, and the step on show offers the way to it, or no longer does. */
   boardChanged() {
     const s = this.running && !this.paused ? this.steps?.[this.index] : null
     if (!s) return
     const focused = this.coach.focused // its button pressed from the keyboard goes with the words drawn again
-    this._strip() // it lies over the simulator: there with it, gone with it
+    this._strip() // over the simulator, or the goals' row while there is none
     if (s.ask || this.coach.good || this._inTheWay(s) === this._offered) return
     this.coach.step({ ...this._view(s), hintShown: this.hint ? this.md(s.hints[0], this.mode) : null, fresh: false })
     if (focused) this.coach.focus()
@@ -604,7 +609,7 @@ export class Journey extends EventTarget {
   _strip() {
     const done = new Set(this.steps.map((s, i) => (this.done.has(s.id) ? i : -1)).filter((i) => i >= 0))
     const s = this.steps[this.index]
-    this.coach.strip({ title: this.item.title, index: this.index, count: this.steps.length, done, over: this.side().sim, where: s ? this._where(s).where : '' })
+    this.coach.strip({ title: this.item.title, index: this.index, count: this.steps.length, done, over: this.side().strip, where: s ? this._where(s).where : '' })
   }
 
   /**

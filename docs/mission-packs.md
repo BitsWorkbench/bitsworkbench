@@ -333,7 +333,8 @@ mission controller leads. Nothing in the pack says so; it is the shape of its mi
   tooltip. It is open where the view has room, folded where it is short, and gone where the
   view is shorter still; the student's choice is kept. An ordinary objective shows its goals
   there too. With a board on USB there is no simulator to lie over: the goals have a row of
-  their own over the terminal. A done one can be visited again, its steps
+  their own over the terminal, under the strip with the mission, its steps' dots and the
+  objective. A done one can be visited again, its steps
   marked done, with Next.
 - **A board on USB** is used as it is, whatever was chosen for the pack. A step only the
   simulator can meet (its `do` is a `pick`, or a `stepped`, `orbit` or `sim-tool` event) then
