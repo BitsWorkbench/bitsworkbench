@@ -2,7 +2,7 @@
 
 BitsWorkbench can put new firmware on a CodeBot CB3, CodeX or CodeAIR over
 Web Serial, from the connection menu ("Update my CodeX"). It is offered for a board listed in
-`public/firmware/firmware.json`, in a browser that has Web Serial.
+`public/firmware/firmware.json` and not marked `trial` there, in a browser that has Web Serial.
 
 To turn it off on the site, set the repository variable `UPDATER` to `0` and run
 the Deploy workflow again: the build is made with `VITE_UPDATER=0` and offers the
@@ -91,9 +91,10 @@ text at `licenses/GPL-2.0.txt` for the flight library frozen into CircuitPython 
 says what else the image carries, and under which terms. The offline app keeps neither the list
 nor the images: the list is fetched afresh, so it always names what the site serves.
 
-CodeBot and CodeX are listed on the `holiday-sampler` branch so its previews can be used to try
-them on real boards. The site lists CodeAIR only, until this updater has put each of the others on
-a real board of that kind: when this branch goes to `main`, keep `main`'s `firmware.json`.
+CodeBot and CodeX are marked `trial` in the list: they are offered only on pull request previews
+(`VITE_UPDATER=1`, set in `.github/workflows/ci.yml`), so testers can try the updater on real ones.
+The mark comes off a board once this updater has put its image on a real one, and the board started
+as itself with its files kept.
 
 The list names CodeAIR's Dec 9, 2026 image, CodeBot's Oct 20, 2021 image and CodeX's May 21,
 2024 image, the latest builds CodeSpace serves for each. CodeAIR's is byte for byte CodeSpace's;

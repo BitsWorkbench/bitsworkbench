@@ -87,8 +87,9 @@ const listed = JSON.parse(readFileSync('public/firmware/firmware.json', 'utf8'))
 for (const [board, name] of [['codeair', 'CodeAIR'], ['codebot', 'CodeBot'], ['codex', 'CodeX']]) {
   await visit(`board=${board}`)
   const { shown, text } = await item()
-  if (listed[board] && process.env.VITE_UPDATER !== '0') check(text.includes(`Update my ${name}`), `${name}'s image is listed: "Update my ${name}"`)
-  else check(!shown, `${name} has no image listed, or the updater is off: nothing`)
+  const offers = listed[board]?.trial ? process.env.VITE_UPDATER === '1' : listed[board] && process.env.VITE_UPDATER !== '0'
+  if (offers) check(text.includes(`Update my ${name}`), `${name}'s image is listed: "Update my ${name}"`)
+  else check(!shown, `${name} has no image listed, or one on trial, or the updater is off: nothing`)
 }
 await page.route('**/firmware/firmware.json', (route) => route.fulfill({ contentType: 'application/json', body: '{ "boards": {} }' }))
 await visit('board=codeair')
