@@ -7,6 +7,19 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- CodeAIR's starter program and its flying examples no longer take off as soon
+  as they run. They wait for button 0, lit blue, then beep three times, a second
+  apart, before the propellers turn. They look at the button as it is, so a
+  flicker on its wire that is over before they look does not start a flight. A
+  starter program saved before this still takes off at once: pick another board,
+  then CodeAIR again, to get the new one. The short pulse of each motor after
+  Run is CodeAIR's own self-test.
+- CodeBot's starter program and its driving examples wait for button 0 too, with
+  the front lights on meanwhile, so a CodeBot switched on or plugged in on a
+  desk stays put. A starter saved before this still drives at once, until another
+  board is picked and then CodeBot again.
+- A quick tap on a simulated board's button holds it down for a moment, so a
+  program that checks the button now and then does not miss it.
 - In the simulator, a CodeAIR's downdraft is now as strong as a real one's,
   from its weight and rotors, and blows along the floor in a thin layer. It
   blows a new tent card prop across the floor and rolls a paper cup that is

@@ -412,7 +412,8 @@ for (const [type, code] of codes) {
 }
 console.log(`sim-ui: ran ${ran} CodeBot blocks on the simulator`)
 
-// The starter project, with the Run button.
+// The starter project, with the Run button: it waits for button 0 (it would drive off a desk
+// whenever the robot is switched on), pressed on the simulated robot once it runs.
 await page.evaluate(() => window.openCodeBot.device.sim.setSpeed(1))
 await page.evaluate(() => {
   window.__sim.out = ''
@@ -424,7 +425,15 @@ await page.evaluate(() => {
   })
 })
 await page.click('#btn-run')
+// Pressed once it says so: after its imports, where a press before them is cleared.
+await page.waitForFunction(() => /Press button 0 to go/.test(window.__sim.out), null, { timeout: 20000 })
+await page.waitForTimeout(300)
+const waited = await page.evaluate(() => !window.__run.ended)
+await page.evaluate(() => window.openCodeBot.device.sim.press(0, true))
+await page.waitForTimeout(150)
+await page.evaluate(() => window.openCodeBot.device.sim.press(0, false))
 await page.waitForFunction(() => window.__run.ended && /Program finished|stopped with an error/.test(document.getElementById('status-msg').textContent), null, { timeout: 20000 })
+if (!waited) problems.push('starter project: it ended before button 0 was pressed')
 const status = await page.locator('#status-msg').textContent()
 if (!/Program finished/.test(status)) problems.push(`starter project: ${status}`)
 else console.log('sim-ui: the starter project ran to the end')
@@ -818,6 +827,19 @@ if (!problems.some((p) => p.startsWith('rooms'))) console.log('sim-ui: the room 
   await page.keyboard.up(' ')
   await page.waitForFunction(() => /held/.test(window.__sim.out), null, { timeout: 15000 }).catch(() => problems.push('a11y: Space on BTN 0 did not press button 0'))
   await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 15000 }).catch(() => {})
+  // A tap that goes down and up at once, as a trackpad's can, is seen by a program that looks at the button now and then.
+  await page.evaluate(() => { window.__sim.out = ''; window.openCodeBot.device.run('from botcore import *\nimport time\nfor i in range(3):\n    print("tap", i)\n    while not buttons.is_pressed(0):\n        time.sleep(0.05)\n    while buttons.is_pressed(0):\n        time.sleep(0.01)\nprint("tapped")') })
+  for (let i = 0; i < 3; i++) {
+    await page.waitForFunction((n) => window.__sim.out.includes(`tap ${n}`), i, { timeout: 15000 }).catch(() => {})
+    await page.evaluate(() => {
+      const b = document.querySelector('.sim-board-btn[data-n="0"]')
+      for (const type of ['pointerdown', 'pointerup']) b.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true }))
+    })
+  }
+  await page.waitForFunction(() => /tapped/.test(window.__sim.out), null, { timeout: 5000 }).catch(() => problems.push('a tap on BTN 0, down and up at once, was missed by a program that polls is_pressed'))
+  if (await page.locator('.sim-board-btn[data-n="0"].is-down').count()) problems.push('a tap on BTN 0 left it held down')
+  await page.evaluate(() => window.openCodeBot.device.sim.stop())
+  await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 15000 }).catch(() => {})
   await page.evaluate(() => window.openCodeBot.device.sim.setCamera('chase'))
   if (problems.length === before) console.log('sim-ui: the view is described, arrows turn the camera, and Space holds a board button')
 }
@@ -910,10 +932,11 @@ if (!problems.some((p) => p.startsWith('rooms'))) console.log('sim-ui: the room 
 // too, and Pause and Step stay until the program stops.
 const shown = () =>
   page.evaluate(() => ['btn-run', 'btn-stop', 'btn-pause', 'btn-step'].filter((id) => !document.getElementById(id).hidden).join(' '))
-const runPaused = async () => {
+const runPaused = async (started = async () => {}) => {
   await page.click('#btn-run')
   await page.waitForFunction(() => window.openCodeBot.device.state === 'running', null, { timeout: 10000 })
   const running = await shown()
+  await started()
   await page.click('#btn-pause')
   await page.waitForFunction(() => window.openCodeBot.device.sim.paused, null, { timeout: 10000 }).catch(() => {})
   return running
@@ -927,7 +950,15 @@ await page.evaluate(() => {
   sim.addEventListener('line', (e) => { window.__line = e.detail.line })
 })
 const atRest = await shown()
-const whileRunning = await runPaused()
+// The starter waits for button 0, which stepping would only go round and round: press it, and pause as it drives.
+await page.evaluate(() => { window.__sim.out = '' })
+const whileRunning = await runPaused(async () => {
+  await page.waitForFunction(() => /Press button 0 to go/.test(window.__sim.out), null, { timeout: 20000 })
+  await page.waitForTimeout(300)
+  await page.evaluate(() => window.openCodeBot.device.sim.press(0, true))
+  await page.waitForTimeout(150)
+  await page.evaluate(() => window.openCodeBot.device.sim.press(0, false))
+})
 const whilePaused = await shown()
 // The paused line, as the simulator reports it, and the block it is marked on.
 const marked = async () => page.evaluate(() => {

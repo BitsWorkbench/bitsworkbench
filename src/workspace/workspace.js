@@ -128,17 +128,24 @@ export class BlockWorkspace extends EventTarget {
     return this.hasNoBlocks && !(this.mode === 'text' && this.pythonText.trim())
   }
 
-  /** The canvas holds its board's starter program as it came: nothing of the student's yet. */
+  /**
+   * The canvas holds its board's starter program as it came: nothing of the
+   * student's yet. A starter this version retired, kept from an earlier visit,
+   * counts too, so it is replaced as today's would be.
+   */
   get isStarter() {
-    const starter = STARTER_PROJECTS[this.targetId]
-    if (this.mode === 'text' || !starter) return false
-    const scratch = new Blockly.Workspace()
-    try {
-      Blockly.serialization.workspaces.load(starter.blocks, scratch)
-      return generatePython(scratch, this.targetId) === generatePython(this.workspace, this.targetId)
-    } finally {
-      scratch.dispose()
-    }
+    const starters = [STARTER_PROJECTS[this.targetId], ...(RETIRED_STARTERS[this.targetId] ?? [])].filter(Boolean)
+    if (this.mode === 'text' || !starters.length) return false
+    const mine = generatePython(this.workspace, this.targetId)
+    return starters.some((starter) => {
+      const scratch = new Blockly.Workspace()
+      try {
+        Blockly.serialization.workspaces.load(starter.blocks, scratch)
+        return generatePython(scratch, this.targetId) === mine
+      } finally {
+        scratch.dispose()
+      }
+    })
   }
 
   /** Swap the toolbox when the teacher (or a plugged-in board) picks a device. */
@@ -475,6 +482,76 @@ export class BlockWorkspace extends EventTarget {
   }
 }
 
+// A starter that moves the board waits for a button first: `was` is the
+// board's "button was pressed" block, `fields` names the button.
+const pressToGo = (was, fields) => ({
+  type: 'controls_whileUntil',
+  fields: { MODE: 'UNTIL' },
+  inputs: {
+    BOOL: { block: { type: was, fields } },
+    DO: { block: { type: 'ocb_wait', inputs: { SECS: { shadow: { type: 'math_number', fields: { NUM: 0.05 } } } } } },
+  },
+})
+// ...saying so first: "Press button 0 to go", then `block`.
+const prompt = (block) => ({
+  type: 'ocb_print',
+  inputs: { TEXT: { shadow: { type: 'text', fields: { TEXT: t('example.text.pressToGo') } } } },
+  next: { block },
+})
+
+const number = (n) => ({ shadow: { type: 'math_number', fields: { NUM: n } } })
+const airFlight = {
+  type: 'codeair_safe_flight',
+  inputs: { DO: { block: {
+    type: 'codeair_take_off', inputs: { HEIGHT: number(0.4) },
+    next: { block: { type: 'codeair_hover', inputs: { SECS: number(2) }, next: { block: { type: 'codeair_land' } } } },
+  } } },
+}
+// CodeAIR's starter: lit blue, it waits for button 0 as CodeBot's does (`was`, the block that
+// reads it), then does `then`.
+const airStarter = (was, then) => ({
+  languageVersion: 0,
+  blocks: [{
+    type: 'ocb_on_start', x: 60, y: 60,
+    inputs: { DO: { block: {
+      type: 'codeair_pixels_fill', fields: { BRIGHT: 40 },
+      inputs: { COLOR: { shadow: { type: 'ocb_color', fields: { COLOR: 'BLUE' } } } },
+      next: { block: prompt({ ...pressToGo(was, { NUM: 'BTN_0' }), next: { block: then } }) },
+    } } },
+  }],
+})
+// Three beeps, a second apart, before the propellers turn.
+const airCountdown = (next) => ({
+  type: 'controls_for', fields: { VAR: { id: 'starter-count' } },
+  inputs: {
+    FROM: number(3), TO: number(1), BY: number(1),
+    DO: { block: {
+      type: 'codeair_beep', inputs: { FREQ: number(660), MS: number(100) },
+      next: { block: { type: 'ocb_wait', inputs: { SECS: number(1) } } },
+    } },
+  },
+  next: { block: next },
+})
+
+// Earlier starters (Dec 2026): before they waited for a button, and CodeAIR's before it
+// counted down. One kept from an earlier visit, as it came, is still the starter (isStarter).
+const RETIRED_STARTERS = {
+  codebot: [{
+    blocks: { blocks: { languageVersion: 0, blocks: [{
+      type: 'ocb_on_start', x: 60, y: 60,
+      inputs: { DO: { block: {
+        type: 'codebot_drive_for', fields: { DIR: 'forward' },
+        inputs: { POWER: { shadow: { type: 'math_number', fields: { NUM: 50 } } }, SECS: { shadow: { type: 'math_number', fields: { NUM: 1 } } } },
+        next: { block: { type: 'codebot_leds_all', fields: { ON: '0xFF' } } },
+      } } },
+    }] } },
+  }],
+  codeair: [
+    { blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: airFlight } } }] } } },
+    { blocks: { blocks: airStarter('codeair_button_was', airFlight) } },
+  ],
+}
+
 export const STARTER_PROJECTS = {
   codex: {
     device: 'codex',
@@ -518,14 +595,33 @@ export const STARTER_PROJECTS = {
             y: 60,
             inputs: {
               DO: {
+                // Waits for button 0, a light on meanwhile: the program on CodeBot runs again
+                // whenever it is switched on or plugged in, on a desk too.
                 block: {
-                  type: 'codebot_drive_for',
-                  fields: { DIR: 'forward' },
-                  inputs: {
-                    POWER: { shadow: { type: 'math_number', fields: { NUM: 50 } } },
-                    SECS: { shadow: { type: 'math_number', fields: { NUM: 1 } } },
+                  type: 'codebot_ls_leds_all',
+                  fields: { ON: '0b11111' },
+                  next: {
+                    block: prompt({
+                      ...pressToGo('codebot_button_was', { NUM: '0' }),
+                      next: {
+                        block: {
+                          type: 'codebot_ls_leds_all',
+                          fields: { ON: '0b00000' },
+                          next: {
+                            block: {
+                          type: 'codebot_drive_for',
+                          fields: { DIR: 'forward' },
+                          inputs: {
+                            POWER: { shadow: { type: 'math_number', fields: { NUM: 50 } } },
+                            SECS: { shadow: { type: 'math_number', fields: { NUM: 1 } } },
+                          },
+                          next: { block: { type: 'codebot_leds_all', fields: { ON: '0xFF' } } },
+                            },
+                          },
+                        },
+                      },
+                    }),
                   },
-                  next: { block: { type: 'codebot_leds_all', fields: { ON: '0xFF' } } },
                 },
               },
             },
@@ -537,38 +633,9 @@ export const STARTER_PROJECTS = {
   codeair: {
     device: 'codeair',
     blocks: {
-      blocks: {
-        languageVersion: 0,
-        blocks: [
-          {
-            type: 'ocb_on_start',
-            x: 60,
-            y: 60,
-            inputs: {
-              DO: {
-                block: {
-                  type: 'codeair_safe_flight',
-                  inputs: {
-                    DO: {
-                      block: {
-                        type: 'codeair_take_off',
-                        inputs: { HEIGHT: { shadow: { type: 'math_number', fields: { NUM: 0.4 } } } },
-                        next: {
-                          block: {
-                            type: 'codeair_hover',
-                            inputs: { SECS: { shadow: { type: 'math_number', fields: { NUM: 2 } } } },
-                            next: { block: { type: 'codeair_land' } },
-                          },
-                        },
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        ],
-      },
+      // The button as it is now, not a press the board remembers (examples/index.js says why).
+      blocks: airStarter('codeair_button', airCountdown(airFlight)),
+      variables: [{ name: t('example.var.count'), id: 'starter-count' }],
     },
   },
 }
