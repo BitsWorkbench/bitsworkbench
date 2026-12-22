@@ -19,7 +19,10 @@ adds a line under **Unreleased**.
   desk stays put. A starter saved before this still drives at once, until another
   board is picked and then CodeBot again.
 - A quick tap on a simulated board's button holds it down for a moment, so a
-  program that checks the button now and then does not miss it.
+  program that checks the button now and then does not miss it. That goes for
+  the buttons under the view, the ones drawn on the 3D board and CodeX's keys on
+  the keyboard. A tap while the program is paused is still down for the next
+  Step.
 - In the simulator, a CodeAIR's downdraft is now as strong as a real one's,
   from its weight and rotors, and blows along the floor in a thin layer. It
   blows a new tent card prop across the floor and rolls a paper cup that is
