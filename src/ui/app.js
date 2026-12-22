@@ -2498,6 +2498,8 @@ export class App {
   async _settleCopies() {
     const ws = this.workspace
     if (this._blocked()) return
+    await this._renewOpenStarter()
+    if (this._blocked()) return
     if (ws.restoredCopy) {
       ws.save()
       if (ws.isSaved()) ws.dropCopy(ws.restoredCopy)
@@ -2715,10 +2717,47 @@ export class App {
         toast({ kind: 'error', title: t('text.notParsedTitle'), detail: t('text.notParsedDetail', { line: result.line }) })
       }
     }
+    this._renewStarter(text)
     ws.save()
     this._refreshFile()
     // The simulator loads the file's board, now that its program is in.
     if (followed) await this._simFollowsBoard()
+    return true
+  }
+
+  /** The same, for the program this visit began with: judged with its file's own text, and left alone if that cannot be read. */
+  async _renewOpenStarter() {
+    const f = this.openFile
+    if (!f) return this._renewStarter()
+    if (f.store !== 'browser') return
+    try {
+      const text = await this._inTurn(() => this.stores.browser.read(f.path))
+      if (typeof text === 'string' && this.openFile?.path === f.path && this.openFile.store === f.store) this._renewStarter(text)
+    } catch {
+      // not read: the program stays as it is
+    }
+  }
+
+  /**
+   * A starter program from before starters waited for button 0, untouched, gives
+   * way to today's, and the student is told (workspace renewStarter). Only in
+   * this browser's own files: one in a folder on the computer or in a class is
+   * left as it is. `fileText`: what the open file holds, a new one having none.
+   * True if it was replaced.
+   */
+  _renewStarter(fileText = null) {
+    if (this._blocked() || (this.openFile && this.openFile.store !== 'browser')) return false
+    if (!this.workspace.renewStarter(fileText)) return false
+    if (this.workspace.mode === 'text') this.pythonEditor.value = this.workspace.pythonText
+    this._typedBack = null
+    // It stays until read: a page still loading its simulator would outlast a toast.
+    this.starterNotice?.close()
+    this.starterNotice = notice({
+      kind: 'info',
+      title: t('starter.renewedTitle'),
+      detail: t('starter.renewedDetail', { device: getTarget(this.workspace.targetId)?.name }),
+      actions: [{ label: t('modal.ok') }],
+    })
     return true
   }
 
@@ -3397,6 +3436,8 @@ export class App {
           this.workspace.setMode('text', project.python)
           this._fileChanged()
         }
+        // With the project's own Python in place, if it had any: that is what is judged.
+        if (this._renewStarter()) await this._save(true)
         this._renderDevicePicker()
         this._refreshDeviceChip()
       }

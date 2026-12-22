@@ -10,14 +10,15 @@ adds a line under **Unreleased**.
 - CodeAIR's starter program and its flying examples no longer take off as soon
   as they run. They wait for button 0, lit blue, then beep three times, a second
   apart, before the propellers turn. They look at the button as it is, so a
-  flicker on its wire that is over before they look does not start a flight. A
-  starter program saved before this still takes off at once: pick another board,
-  then CodeAIR again, to get the new one. The short pulse of each motor after
-  Run is CodeAIR's own self-test.
+  flicker on its wire that is over before they look does not start a flight. The
+  short pulse of each motor after Run is CodeAIR's own self-test.
 - CodeBot's starter program and its driving examples wait for button 0 too, with
   the front lights on meanwhile, so a CodeBot switched on or plugged in on a
-  desk stays put. A starter saved before this still drives at once, until another
-  board is picked and then CodeBot again.
+  desk stays put.
+- A CodeAIR or CodeBot starter program saved in this browser before that, and
+  never changed, is replaced by the new one when it opens, and a message says
+  so. A program with any change in it is left alone, and so is one in a folder
+  on the computer or in a class.
 - A quick tap on a simulated board's button holds it down for a moment, so a
   program that checks the button now and then does not miss it. That goes for
   the buttons under the view, the ones drawn on the 3D board and CodeX's keys on
