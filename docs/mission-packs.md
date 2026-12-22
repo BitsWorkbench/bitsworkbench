@@ -266,7 +266,7 @@ Each step is either something to do or a question:
 | `goal` | Markdown, a few words: the step as a goal in the goals HUD over the simulator ("Run your program"). Left out, the first sentence of `say`. |
 | `cheer` | Markdown: a few words when it is met (a step to read: with it). |
 | `hints` | Up to three, Markdown, one at a time on request. |
-| `more` | Markdown: more to read, folded. |
+| `more` | Markdown: more to read, folded. Left out where it has no words for the student's mode (a `--Python--` section alone, in blocks). |
 | `skippable` | `true`: the student may skip it (any step that needs sight, such as turning the camera). |
 | `onward` | `true`: once met, straight on to the next step, with no Next to press (a step that only opens the way to the next, such as opening a category of the palette). Its `cheer` is not shown. A step to read is not met: `onward` means nothing there. |
 | `show` | A card beside the simulator, shown with the step's bubble or question (a `compare` on a step to do: once met, with the program the student made): `{ "card": "picture", "asset": "...", "caption": "..." }`, `compare` (the program as Python) or `callout`. |

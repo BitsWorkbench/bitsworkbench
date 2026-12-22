@@ -73,9 +73,19 @@ export class TerminalPanel {
     this._observer = new ResizeObserver(() => this.resize())
     this._observer.observe(host)
     queueMicrotask(() => this.resize())
+    // Out of sight, xterm puts off its drawing's new size until its own observer (made in open(), so called
+    // before this one) finds it in sight. Fitted sooner, it takes lines written past its foot for a scroll
+    // back to the top and stays there, new output going on out of sight (a program's error opening the
+    // terminal for the first time). So it is fitted once in sight.
+    this._seen = new IntersectionObserver((entries) => {
+      this.inSight = entries.at(-1).isIntersecting
+      this.resize()
+    })
+    this._seen.observe(host)
   }
 
   resize() {
+    if (this.inSight === false) return
     try {
       this.fit.fit()
     } catch {

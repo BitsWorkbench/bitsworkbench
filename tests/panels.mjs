@@ -144,6 +144,28 @@ check((await widths()).state === 'closed', 'and when it comes back by itself aft
   await fresh.close()
 }
 
+// ------------------------------------- an error opens the terminal at its newest line
+{
+  const fresh = await browser.newContext({ viewport: { width: 1366, height: 768 } })
+  const p = await fresh.newPage()
+  p.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
+  await p.goto(`${BASE}?board=codebot`, { waitUntil: 'networkidle' })
+  if (await p.evaluate(() => document.getElementById('modal')?.open)) await p.click('#modal button[value="choice:go"]')
+  await p.waitForFunction(() => window.openCodeBot?.device.simulating && window.openCodeBot.device.state === 'ready', null, { timeout: 30000 })
+  for (const run of ['first', 'second']) {
+    await p.evaluate((run) => window.openCodeBot.device.run(`print("${run} run")\nnum = 1 + "a"\n`), run)
+    const shown = await p.waitForFunction((run) => {
+      const { term } = window.openCodeBot.terminal
+      const { baseY, viewportY } = term.buffer.active
+      const rows = Array.from({ length: term.rows }, (_, i) => term.buffer.active.getLine(viewportY + i)?.translateToString(true) ?? '')
+      const all = window.openCodeBot.terminal.text()
+      return all.includes(`${run} run`) && all.split(`${run} run`)[1].includes('TypeError') && viewportY === baseY && rows.some((r) => r.includes('TypeError'))
+    }, run, { timeout: 8000 }).then(() => true, () => false)
+    check(shown, `the ${run} program's error is in sight in the terminal`)
+  }
+  await fresh.close()
+}
+
 await browser.close()
 server?.kill()
 if (problems.length) {
