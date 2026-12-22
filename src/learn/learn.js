@@ -69,11 +69,12 @@ export class Learn {
    * instead of the simulator of `board`, or null; `useSim(board)`: from it to
    * that simulator, true once it is on.
    */
-  constructor({ pane, rail, workarea, onResize, device, program, connectedProgram = program, onTrek, onPalette = () => {}, blocksFromPython, toPython, blocks, simView, pythonView = () => null, useFile, switchMode, prepare = async () => true, stage = () => {}, startSim = () => {}, simCamera = () => {}, onOpen = () => {}, simStage = () => null, goalsDock = () => null, boardInstead = () => null, useSim = async () => false, onDemoDone = () => {}, openStore = () => null }) {
+  constructor({ pane, rail, workarea, onResize, device, program, connectedProgram = program, onTrek, onPalette = () => {}, blocksFromPython, toPython, blocks, simView, pythonView = () => null, useFile, switchMode, prepare = async () => true, stage = () => {}, startSim = () => {}, simCamera = () => {}, onOpen = () => {}, simStage = () => null, goalsDock, boardInstead = () => null, useSim = async () => false, onDemoDone = () => {}, openStore = () => null }) {
     this.prepare = prepare
     this.onDemoDone = onDemoDone
     this.startSim = startSim
     this.useSim = useSim
+    this.goalsDock = goalsDock
     this.simCamera = simCamera
     this.onOpen = onOpen
     this.toPython = toPython
@@ -152,7 +153,7 @@ export class Learn {
       // A step is met by blocks snapped in, not by one still being dragged or dropped loose.
       watcher: new GoalWatcher({ device, program: connectedProgram, tester }),
       library: this.library,
-      side: () => ({ sim: box('#panel-sim'), terminal: box('#panel-terminal') }),
+      side: () => ({ sim: box('#panel-sim'), goals: box('#goals-dock'), terminal: box('#panel-terminal') }),
       useFile,
       // In a guided pack the controller has the screen: what each step points at comes back into view.
       stage: (step) => this.guided && stage(step, { board: this._board(), runOn: this.runOn }),
@@ -882,6 +883,8 @@ export class Learn {
       div.innerHTML = this.tutorial.mdFor(md, mode)
       return div.textContent.trim()
     }
+    // With no simulator on show, the journey's strip lies over the top of the goals' own row.
+    this.goalsDock().dataset.strip = String(!!j.running)
     if (j.running && !j.paused && j.steps?.length) {
       const c = j.chapter
       const here = j.steps[j.index]

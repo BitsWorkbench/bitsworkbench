@@ -168,6 +168,8 @@ export class Coach extends EventTarget {
     Object.assign(s.style, { left: `${over.x}px`, top: `${over.y}px`, width: `${over.w}px` })
     const dots = Array.from({ length: count }, (_, i) => `<i class="${done.has(i) ? 'done' : i === index ? 'here' : ''}"></i>`).join('')
     s.innerHTML = `<span class="journey-strip-title">${esc(title)}</span><span class="journey-dots" aria-hidden="true">${dots}</span><span class="journey-strip-where">${index >= 0 && index < count ? esc(where) : ''}</span>`
+    // As tall as its dots need (a long mission's wrap): the goals' row leaves it this much (app.css, .goals-dock).
+    document.documentElement.style.setProperty('--strip-h', `${s.offsetHeight}px`)
   }
 
   /** The bubble shown, unfolded, its chip naming the objective the step serves (`chip`). */
