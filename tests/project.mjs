@@ -119,6 +119,25 @@ await page.evaluate(() => window.openCodeBot.workspace.loadProject({ device: 'co
 check(await page.evaluate(() => window.openCodeBot.workspace.isStarter), 'the CodeBot starter from before the button wait counts as the starter')
 await pick('codex')
 check((await python()).includes('codex') && !(await python()).includes('botcore'), 'and picking CodeX replaces it with the CodeX starter')
+// So is CodeAIR's from before it counted down.
+await pick('codeair')
+check((await python()).includes('buttons.is_pressed(BTN_0)') && /beep/.test(await python()), 'the CodeAIR starter waits for button 0, then counts down')
+await page.evaluate(() => {
+  const num = (n) => ({ shadow: { type: 'math_number', fields: { NUM: n } } })
+  const chain = (...blocks) => blocks.reduceRight((next, b) => ({ ...b, ...(next && { next: { block: next } }) }), null)
+  const flight = chain({ type: 'codeair_take_off', inputs: { HEIGHT: num(0.4) } }, { type: 'codeair_hover', inputs: { SECS: num(2) } }, { type: 'codeair_land' })
+  window.openCodeBot.workspace.loadProject({ device: 'codeair', blocks: { blocks: { languageVersion: 0, blocks: [{
+    type: 'ocb_on_start', x: 60, y: 60,
+    inputs: { DO: { block: chain(
+      { type: 'codeair_pixels_fill', fields: { BRIGHT: 40 }, inputs: { COLOR: { shadow: { type: 'ocb_color', fields: { COLOR: 'BLUE' } } } } },
+      { type: 'ocb_print', inputs: { TEXT: { shadow: { type: 'text', fields: { TEXT: 'Press button 0 to go' } } } } },
+      { type: 'controls_whileUntil', fields: { MODE: 'UNTIL' }, inputs: { BOOL: { block: { type: 'codeair_button_was', fields: { NUM: 'BTN_0' } } }, DO: { block: { type: 'ocb_wait', inputs: { SECS: num(0.05) } } } } },
+      { type: 'codeair_safe_flight', inputs: { DO: { block: flight } } },
+    ) } },
+  }] } } })
+})
+check(await page.evaluate(() => window.openCodeBot.workspace.isStarter), 'the CodeAIR starter from before the countdown counts as the starter')
+await pick('codex')
 await page.evaluate(() => {
   const ws = window.openCodeBot.workspace.workspace
   ws.newBlock('codex_pixels_off').initSvg()

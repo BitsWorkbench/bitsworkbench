@@ -7,6 +7,10 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- CodeAIR's flying examples and its starter program beep three times, a second
+  apart, after button 0 is pressed and before the propellers turn. They read
+  the button itself, so a flicker on its wire cannot start a flight. The short
+  pulse of each motor after Run is CodeAIR's own self-test.
 - In the simulator, a CodeAIR's downdraft is now as strong as a real one's,
   from its weight and rotors, and blows along the floor in a thin layer. It
   blows a new tent card prop across the floor and rolls a paper cup that is
