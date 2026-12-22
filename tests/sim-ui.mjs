@@ -838,6 +838,41 @@ if (!problems.some((p) => p.startsWith('rooms'))) console.log('sim-ui: the room 
   }
   await page.waitForFunction(() => /tapped/.test(window.__sim.out), null, { timeout: 5000 }).catch(() => problems.push('a tap on BTN 0, down and up at once, was missed by a program that polls is_pressed'))
   if (await page.locator('.sim-board-btn[data-n="0"].is-down').count()) problems.push('a tap on BTN 0 left it held down')
+  // So is one on the button drawn on the 3D board, by the shared hold in the worker (world/hand-press.js).
+  await page.evaluate(() => window.openCodeBot.device.sim.stop())
+  await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 15000 }).catch(() => {})
+  const tap3d = () => page.evaluate(() => {
+    const canvas = document.querySelector('.sim-canvas')
+    const { view } = window.openCodeBot.device.sim
+    const c = [...view.figures.values()][0].keys.keyCentre(0).project(view.camera)
+    const r = canvas.getBoundingClientRect()
+    canvas.setPointerCapture = () => {}   // a pointer made here has none to capture
+    const at = { bubbles: true, cancelable: true, pointerId: 77, button: 0, clientX: r.left + ((c.x + 1) / 2) * r.width, clientY: r.top + ((1 - c.y) / 2) * r.height }
+    const pressed = !canvas.dispatchEvent(new PointerEvent('pointerdown', { ...at, buttons: 1 }))   // the board's button takes it
+    canvas.dispatchEvent(new PointerEvent('pointerup', { ...at, buttons: 0 }))
+    delete canvas.setPointerCapture
+    return pressed
+  })
+  await page.evaluate(() => { window.__sim.out = ''; window.openCodeBot.device.sim.setCamera('chase'); window.openCodeBot.device.run('from botcore import *\nimport time\nfor i in range(5):\n    print("tap", i)\n    while not buttons.is_pressed(0):\n        time.sleep(0.05)\n    while buttons.is_pressed(0):\n        time.sleep(0.01)\nprint("tapped")') })
+  await page.waitForTimeout(1200)   // the camera there
+  for (let i = 0; i < 5; i++) {
+    await page.waitForFunction((n) => window.__sim.out.includes(`tap ${n}`), i, { timeout: 5000 }).catch(() => {})
+    if (!(await tap3d())) problems.push('a tap where BTN 0 is drawn on the board did not land on it')
+  }
+  await page.waitForFunction(() => /tapped/.test(window.__sim.out), null, { timeout: 5000 }).catch(() => problems.push('a tap on the 3D board\'s BTN 0, down and up at once, was missed by a program that polls is_pressed'))
+  await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 15000 }).catch(() => {})
+  // Paused in a wait, a tap is still down for the steps after it.
+  await page.evaluate(() => { window.__sim.out = ''; window.openCodeBot.device.run('from botcore import *\nimport time\nprint("waiting")\nwhile not buttons.is_pressed(0):\n    time.sleep(0.05)\nprint("went on")\ntime.sleep(5)') })
+  await page.waitForFunction(() => /waiting/.test(window.__sim.out), null, { timeout: 15000 }).catch(() => {})
+  await page.evaluate(() => window.openCodeBot.device.sim.pause())
+  await page.waitForFunction(() => window.openCodeBot.device.sim.paused, null, { timeout: 5000 }).catch(() => problems.push('the program did not pause in its wait'))
+  await tap3d()
+  await page.waitForTimeout(500)    // longer than the hold, in real time
+  for (let i = 0; i < 4; i++) {
+    await page.evaluate(() => window.openCodeBot.device.sim.stepLine())
+    await page.waitForTimeout(250)
+  }
+  if (!(await page.evaluate(() => /went on/.test(window.__sim.out)))) problems.push('a tap made while paused was gone by the next Step')
   await page.evaluate(() => window.openCodeBot.device.sim.stop())
   await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 15000 }).catch(() => {})
   await page.evaluate(() => window.openCodeBot.device.sim.setCamera('chase'))

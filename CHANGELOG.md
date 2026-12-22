@@ -19,7 +19,10 @@ adds a line under **Unreleased**.
   desk stays put. A starter saved before this still drives at once, until another
   board is picked and then CodeBot again.
 - A quick tap on a simulated board's button holds it down for a moment, so a
-  program that checks the button now and then does not miss it.
+  program that checks the button now and then does not miss it. That goes for
+  the buttons under the view, the ones drawn on the 3D board and CodeX's keys on
+  the keyboard. A tap while the program is paused is still down for the next
+  Step.
 - **Save code as PDF**, in the ⋯ menu: the program and every file it imports,
   in the order it imports them, as one PDF ready to hand in (such as the
   program code an AP Computer Science Principles Create task asks for). The
