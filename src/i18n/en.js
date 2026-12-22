@@ -679,6 +679,8 @@ export default {
 
   // Starter programs
   'starter.hello': 'Hi there!',
+  'starter.renewedTitle': 'You have a newer starter program',
+  'starter.renewedDetail': 'It waits for button 0 before {device} moves. The old one could move as soon as it ran. You had not changed it, so nothing of yours is lost.',
 
   // Learn: quick starts, then a board's other examples (src/examples)
   'btn.learn': 'Learn',

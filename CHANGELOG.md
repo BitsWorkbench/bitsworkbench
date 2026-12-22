@@ -10,9 +10,12 @@ adds a line under **Unreleased**.
 - CodeAIR's flying examples and its starter program beep three times, a second
   apart, after button 0 is pressed and before the propellers turn. They look at
   the button as it is, so a flicker on its wire that is over before they look
-  does not start a flight. A starter program saved before this keeps its old
-  way of waiting until another board is picked, then CodeAIR again. The short
-  pulse of each motor after Run is CodeAIR's own self-test.
+  does not start a flight. The short pulse of each motor after Run is CodeAIR's
+  own self-test.
+- A CodeAIR or CodeBot starter program saved in this browser from before
+  starters waited like this, and never changed, is replaced by the new one when it opens, and a message says
+  so. A program with any change in it is left alone, and so is one in a folder
+  on the computer or in a class.
 - A quick tap on a simulated board's button holds it down for a moment, so a
   program that checks the button now and then does not miss it.
 - **Save code as PDF**, in the ⋯ menu: the program and every file it imports,

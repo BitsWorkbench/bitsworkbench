@@ -4,6 +4,7 @@
  */
 import * as Blockly from 'blockly/core'
 import { toolboxFor, cuteTheme, generatePython } from '../blocks/index.js'
+import { HEADER_COMMENT } from '../blocks/generate.js'
 import { t } from '../i18n/index.js'
 import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
 import { docstringUnwritten } from '../blocks/comments.js'
@@ -228,6 +229,41 @@ export class BlockWorkspace extends EventTarget {
         scratch.dispose()
       }
     })
+  }
+
+  /**
+   * Put today's starter in place of one this version retired, kept from an
+   * earlier visit: the old ones moved the board as soon as they ran. Only one
+   * exactly as it came, in blocks or as Python (but for the header the blocks
+   * write, which names the board in the language of the day): a block or a note
+   * added, even outside the program, or one character typed, makes it the
+   * student's, and it stays. Its name and the view it is in are kept. True if it was put there.
+   */
+  renewStarter() {
+    const starter = STARTER_PROJECTS[this.targetId]
+    const retired = RETIRED_STARTERS[this.targetId] ?? []
+    if (!starter || !retired.length || this.workspace.getTopComments(false).length) return false
+    const text = this.mode === 'text'
+    const parts = (ws) => `${ws.getAllBlocks(false).length} ${ws.getVariableMap().getAllVariables().length}`
+    const program = (python) => {
+      const lines = python.trim().split('\n')
+      while (/^# /.test(lines[0]) && HEADER_COMMENT(lines[0].slice(2))) lines.shift()
+      return lines.join('\n').trim()
+    }
+    const mine = program(text ? this.pythonText : generatePython(this.workspace, this.targetId))
+    const old = retired.some(({ blocks }) => {
+      const scratch = new Blockly.Workspace()
+      try {
+        Blockly.serialization.workspaces.load(blocks, scratch)
+        return program(generatePython(scratch, this.targetId)) === mine && (text || parts(scratch) === parts(this.workspace))
+      } finally {
+        scratch.dispose()
+      }
+    })
+    if (!old) return false
+    this.loadProject(starter)
+    if (text) this.setMode('text', generatePython(this.workspace, this.targetId))
+    return true
   }
 
   /** Swap the toolbox when the teacher (or a plugged-in board) picks a device. */
