@@ -93,6 +93,7 @@ nor the images: the list is fetched afresh, so it always names what the site ser
 
 CodeBot and CodeX are marked `trial` in the list: they are offered only on pull request previews
 (`VITE_UPDATER=1`, set in `.github/workflows/ci.yml`), so testers can try the updater on real ones.
+The site's own copy of the list leaves them out.
 The mark comes off a board once this updater has put its image on a real one, and the board started
 as itself with its files kept.
 

@@ -84,12 +84,15 @@ const CODEAIR_SOURCE = 'https://github.com/firialabs/codeair-circuitpython/tree/
 // A CodeBot or CodeX image carries CircuitPython's MP3 decoder, RealNetworks' Helix code under
 // RPSL 1.0: its text, and Firia Labs' change to the decoder, go with the image.
 const DEVICE_IMAGE = !!(LISTED.codebot || LISTED.codex)
-// With the updater turned off (VITE_UPDATER=0, docs/firmware-updater.md) the site's list is empty,
-// so a page from before, kept by a browser for offline use, stops offering it too.
-const updaterOff = {
-  name: 'updater-off',
+// The updater's list as this build serves it (docs/firmware-updater.md): a preview's whole; the
+// site's without the boards on trial; empty with the updater turned off. In the list itself, not
+// only in the page, so an older page a browser kept for offline use offers no more than it should.
+const updaterList = {
+  name: 'updater-list',
   generateBundle() {
-    if (process.env.VITE_UPDATER === '0') this.emitFile({ type: 'asset', fileName: 'firmware/firmware.json', source: '{ "boards": {} }\n' })
+    if (process.env.VITE_UPDATER === '1') return
+    const boards = process.env.VITE_UPDATER === '0' ? {} : Object.fromEntries(Object.entries(LISTED).filter(([, e]) => !e.trial))
+    this.emitFile({ type: 'asset', fileName: 'firmware/firmware.json', source: `${JSON.stringify({ boards }, null, 2)}\n` })
   },
 }
 const licenses = {
@@ -260,7 +263,7 @@ export default defineConfig({
     codexSoundsModule(),
     simAssetRevs(),
     licenses,
-    updaterOff,
+    updaterList,
     brandName,
     pages,
     VitePWA({

@@ -77,6 +77,8 @@ if (!existsSync('dist/index.html')) {
   const hasList = existsSync('dist/firmware/firmware.json')
   check(hasList, 'the updater\'s list is on the site, at firmware/firmware.json')
   const listed = hasList ? Object.entries(JSON.parse(readFileSync('dist/firmware/firmware.json', 'utf8')).boards ?? {}) : []
+  if (process.env.VITE_UPDATER !== '1') check(!listed.some(([, e]) => e.trial), 'no board still on trial is in the list, but on a preview')
+  if (process.env.VITE_UPDATER === '0') check(!listed.length, 'with the updater off, the list is empty')
   // The list names what this deploy serves: fetched afresh, never from the offline app's store.
   check(!/firmware\/firmware\.json/.test(readFileSync('dist/sw.js', 'utf8')), 'the offline app does not keep the updater\'s list')
   for (const [board, e] of listed) {

@@ -45,7 +45,9 @@ const visit = async (query) => {
   const board = new URLSearchParams(query).get('board')
   await page.goto(BASE, { waitUntil: 'domcontentloaded' })
   await page.evaluate((b) => localStorage.setItem('opencodebot.device.v1', b), board)
-  await page.goto(`${BASE}?${query}`, { waitUntil: 'networkidle' })
+  await page.goto(`${BASE}?${query}`)
+  // Settled, or near enough: a request answered by a route as the page before went can hold this for good.
+  await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {})
   await page.waitForFunction(() => window.openCodeBot?.workspace?.targetId, null, { timeout: 30000 })
   // The any-board choice isn't kept that way: it's chosen as the picker would.
   await page.evaluate((b) => {
