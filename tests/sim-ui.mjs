@@ -827,6 +827,19 @@ if (!problems.some((p) => p.startsWith('rooms'))) console.log('sim-ui: the room 
   await page.keyboard.up(' ')
   await page.waitForFunction(() => /held/.test(window.__sim.out), null, { timeout: 15000 }).catch(() => problems.push('a11y: Space on BTN 0 did not press button 0'))
   await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 15000 }).catch(() => {})
+  // A tap that goes down and up at once, as a trackpad's can, is seen by a program that looks at the button now and then.
+  await page.evaluate(() => { window.__sim.out = ''; window.openCodeBot.device.run('from botcore import *\nimport time\nfor i in range(3):\n    print("tap", i)\n    while not buttons.is_pressed(0):\n        time.sleep(0.05)\n    while buttons.is_pressed(0):\n        time.sleep(0.01)\nprint("tapped")') })
+  for (let i = 0; i < 3; i++) {
+    await page.waitForFunction((n) => window.__sim.out.includes(`tap ${n}`), i, { timeout: 15000 }).catch(() => {})
+    await page.evaluate(() => {
+      const b = document.querySelector('.sim-board-btn[data-n="0"]')
+      for (const type of ['pointerdown', 'pointerup']) b.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true }))
+    })
+  }
+  await page.waitForFunction(() => /tapped/.test(window.__sim.out), null, { timeout: 5000 }).catch(() => problems.push('a tap on BTN 0, down and up at once, was missed by a program that polls is_pressed'))
+  if (await page.locator('.sim-board-btn[data-n="0"].is-down').count()) problems.push('a tap on BTN 0 left it held down')
+  await page.evaluate(() => window.openCodeBot.device.sim.stop())
+  await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 15000 }).catch(() => {})
   await page.evaluate(() => window.openCodeBot.device.sim.setCamera('chase'))
   if (problems.length === before) console.log('sim-ui: the view is described, arrows turn the camera, and Space holds a board button')
 }

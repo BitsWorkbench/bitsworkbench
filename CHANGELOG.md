@@ -7,6 +7,14 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- CodeAIR's flying examples and its starter program beep three times, a second
+  apart, after button 0 is pressed and before the propellers turn. They look at
+  the button as it is, so a flicker on its wire that is over before they look
+  does not start a flight. A starter program saved before this keeps its old
+  way of waiting until another board is picked, then CodeAIR again. The short
+  pulse of each motor after Run is CodeAIR's own self-test.
+- A quick tap on a simulated board's button holds it down for a moment, so a
+  program that checks the button now and then does not miss it.
 - **Save code as PDF**, in the ⋯ menu: the program and every file it imports,
   in the order it imports them, as one PDF ready to hand in (such as the
   program code an AP Computer Science Principles Create task asks for). The

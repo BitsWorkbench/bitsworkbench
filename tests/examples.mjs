@@ -205,7 +205,10 @@ for (const p of programs) {
     return { x: s.x, y: s.y, z: s.z ?? 0 }
   }
   const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
-  const after = Array.from({ length: 27 }, (_, i) => ({ t: 1.5 + i * 0.25, fn: (w, d) => (at.farthest = Math.max(at.farthest, apart(at.press, where(d)))) }))
+  const after = Array.from({ length: 27 }, (_, i) => ({ t: 1.5 + i * 0.25, fn: (w, d) => {
+    at.farthest = Math.max(at.farthest, apart(at.press, where(d)))
+    if (d.snapshot().motors === true) at.motorsAt ??= 1.5 + i * 0.25
+  } }))
   const r = await runHeadless({
     kind: p.device,
     source: p.python,
@@ -221,6 +224,23 @@ for (const p of programs) {
   const moves = p.types.some((t) => /^codebot_(drive|drive_for|motor)$|^codeair_(safe_flight|take_off)$/.test(t))
   if (moves && !r.error) {
     check(apart(at.start, at.press) < 0.005, `${p.label}: still until button 0 is pressed (moved ${(apart(at.start, at.press) * 100).toFixed(1)} cm)`)
+    // A flight counts down first: 3 s from the press with its motors still off.
+    if (p.device === 'codeair') {
+      check(at.motorsAt === undefined || at.motorsAt - 1 > 2.5, `${p.label}: motors off for the countdown (on ${at.motorsAt === undefined ? 'never' : (at.motorsAt - 1).toFixed(2) + ' s'} after the press)`)
+      // One edge on the button's wire, up again at once: the board remembers it as a press
+      // (was_pressed). It must not start the motors.
+      let flicker = false
+      const f = await runHeadless({
+        kind: p.device,
+        source: p.python,
+        seconds: 8,
+        inputs: [
+          { t: 1.013, fn: (w, d) => { d.press(0, true); d.press(0, false) } },
+          ...Array.from({ length: 28 }, (_, i) => ({ t: 1.1 + i * 0.25, fn: (w, d) => (flicker ||= d.snapshot().motors === true) })),
+        ],
+      })
+      check(!f.error && !flicker, `${p.label}: a flicker on button 0's wire does not start the motors`)
+    }
     check(at.farthest > 0.05, `${p.label}: moves once button 0 is pressed (as far as ${(at.farthest * 100).toFixed(1)} cm)`)
     // And with no press, still the whole run, its motors off (a countdown or a take-off is slower than the second above).
     const still = { start: null, far: 0, motors: false }
