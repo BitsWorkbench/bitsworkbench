@@ -759,7 +759,10 @@ export class App {
     })
     const conn = $('btn-conn')
     const connMenu = $('conn-menu')
-    conn.addEventListener('click', () => this._togglePopover(conn, connMenu))
+    conn.addEventListener('click', () => {
+      this._togglePopover(conn, connMenu)
+      this._refreshUpdateItem() // the firmware list may not have come yet: the page opened offline
+    })
     $('btn-connect').addEventListener('click', () => {
       this._togglePopover(conn, connMenu, false)
       this._useUsb()

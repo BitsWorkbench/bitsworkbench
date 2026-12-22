@@ -214,12 +214,10 @@ jobs:
       pull-requests: write
     # The same build as the suite's and the deploy workflow's, except that every
     # mission pack opens, so a pack still Coming soon on the site can be played
-    # here before it opens there (src/learn/open-packs.js), and the firmware
-    # updater is offered (docs/firmware-updater.md), for testers only.
+    # here before it opens there (src/learn/open-packs.js).
     env:
       SIM_FLIGHT: 1
       VITE_ALL_PACKS: 1
-      VITE_UPDATER: 1
     steps:
       - uses: actions/checkout@v4
 
