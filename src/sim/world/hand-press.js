@@ -3,36 +3,49 @@
 // keys on the keyboard. A tap can go down and up at once, faster than any
 // finger on a real button: it stays down HOLD_US at least, so a program that
 // looks at the button now and then (`while not buttons.is_pressed(0):
-// sleep(0.05)`) sees it. That is in simulated time, so at any speed, and a tap
-// made while the program is paused is still down for the steps after it.
+// sleep(0.05)`) sees it. Between two presses the button is up GAP_US at least,
+// so quick taps, up to ten a second, are seen as separate ones too: a press
+// that comes sooner cuts the last tap's hold short and goes down after the gap.
+// Both are in simulated time, so at any speed, and a tap made while the
+// program is paused is still down for the steps after it.
 export const HOLD_US = 150000
+export const GAP_US = 50000
 
 export class HandPress {
   constructor(world, device) {
     this.world = world
     this.device = device
-    this.since = new Map()    // the buttons down: n -> when each went down
-    this.letGo = new Set()    // of those, the ones let go too soon, still to come up
-    world.onTick(() => { for (const n of this.letGo) this._up(n) })
+    this.buttons = new Map()   // n -> { held, down, at, next }
+    world.onTick(() => { for (const n of this.buttons.keys()) this._settle(n) })
   }
 
   press(n, down) {
+    // held: by the hand. down: on the board, since `at`. next: a press waiting for the gap.
+    let b = this.buttons.get(n)
+    if (!b) this.buttons.set(n, b = { held: false, down: false, at: -Infinity, next: false })
+    if (down === b.held) return
+    b.held = down
     if (down) {
-      if (this.letGo.has(n)) this._up(n, true)   // pressed again before the last tap came up: a press of its own
-      if (this.since.has(n)) return
-      this.since.set(n, this.world.timeUs)
-      this.device.press(n, true)
-    } else if (this.since.has(n)) {
-      this.letGo.add(n)
-      this._up(n)
+      // Again while the last tap is still held for it: up now, unless it has
+      // only just gone down (two taps while paused, say, are one).
+      if (b.down && this.world.timeUs - b.at >= GAP_US) this._set(n, b, false)
+      b.next = !b.down
     }
+    this._settle(n)
   }
 
-  // Up, once it has been down long enough (or `now`).
-  _up(n, now = false) {
-    if (!now && this.world.timeUs - this.since.get(n) < HOLD_US) return
-    this.since.delete(n)
-    this.letGo.delete(n)
-    this.device.press(n, false)
+  _settle(n) {
+    const b = this.buttons.get(n)
+    const past = this.world.timeUs - b.at
+    if (b.next && past >= GAP_US) {
+      b.next = false
+      this._set(n, b, true)
+    } else if (b.down && !b.held && past >= HOLD_US) this._set(n, b, false)
+  }
+
+  _set(n, b, down) {
+    b.down = down
+    b.at = this.world.timeUs
+    this.device.press(n, down)
   }
 }
