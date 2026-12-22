@@ -137,6 +137,55 @@ await page.evaluate(() => {
   }] } } })
 })
 check(await page.evaluate(() => window.openCodeBot.workspace.isStarter), 'the CodeAIR starter from before the countdown counts as the starter')
+
+// A starter that moved the board as soon as it ran, saved by an earlier visit and never changed, is
+// replaced when it opens, in blocks and in Python, its file with it. Any change in it, and it stays.
+const OLD_STARTERS = {
+  codeair: { type: 'codeair_safe_flight', inputs: { DO: { block: {
+    type: 'codeair_take_off', inputs: { HEIGHT: { shadow: { type: 'math_number', fields: { NUM: 0.4 } } } },
+    next: { block: { type: 'codeair_hover', inputs: { SECS: { shadow: { type: 'math_number', fields: { NUM: 2 } } } }, next: { block: { type: 'codeair_land' } } } },
+  } } } },
+  codebot: {
+    type: 'codebot_drive_for', fields: { DIR: 'forward' },
+    inputs: { POWER: { shadow: { type: 'math_number', fields: { NUM: 50 } } }, SECS: { shadow: { type: 'math_number', fields: { NUM: 1 } } } },
+    next: { block: { type: 'codebot_leds_all', fields: { ON: '0xFF' } } },
+  },
+}
+// Saved as the earlier visit left it, then the page opened again.
+const reopenWith = async (device, { change = 'none', text = false, lang = 'en' } = {}) => {
+  await pick(device)
+  await page.evaluate(async ({ device, first, change, text }) => {
+    const app = window.openCodeBot
+    app.workspace.setMode('blocks')
+    app.workspace.loadProject({ device, blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: first } } }] } } })
+    const ws = app.workspace.workspace
+    if (change === 'loose') ws.newBlock('ocb_print').initSvg()
+    if (change === 'number') ws.getAllBlocks(false).find((b) => b.type === 'math_number').setFieldValue(1, 'NUM')
+    if (text) app.workspace.setMode('text', app._blocksPython() + (change === 'typed' ? '# mine\n' : ''))
+    await app._save(true)
+    app.workspace.save()
+  }, { device, first: OLD_STARTERS[device], change, text })
+  const before = await python()
+  await page.goto(`${BASE}?lang=${lang}`, { waitUntil: 'networkidle' })
+  await page.waitForFunction(() => !!window.openCodeBot)
+  const told = await page.waitForFunction(() => /newer starter|inicial más nuevo/.test(document.getElementById('toast-stack').textContent), null, { timeout: change === 'none' ? 8000 : 1500 }).then(() => true, () => false)
+  await page.waitForFunction(() => document.getElementById('file-dirty').hidden, null, { timeout: 4000 }).catch(() => {})
+  const now = await python()
+  return { before, now, told, file: await stored(await fileName()), mode: await page.evaluate(() => window.openCodeBot.workspace.mode) }
+}
+for (const [device, waits] of [['codeair', 'buttons.is_pressed(BTN_0)'], ['codebot', 'buttons.was_pressed(0)']]) {
+  for (const [how, options] of [['in blocks', {}], ['in Spanish', { lang: 'es' }], ['as Python in the other language', { text: true }]]) {
+    const r = await reopenWith(device, options)
+    check(!r.before.includes(waits) && r.now.includes(waits) && r.told, `${device}: the old starter saved ${how} opens as the one that waits for button 0, and says so`)
+    check(r.file === r.now && r.mode === (options.text ? 'text' : 'blocks'), `${device}: its file holds it too, in the view it was left in (${how})`)
+  }
+  for (const [what, options] of [['a number changed', { change: 'number' }], ['a loose block beside it', { change: 'loose' }], ['a line typed', { change: 'typed', text: true }]]) {
+    const r = await reopenWith(device, options)
+    check(r.now === r.before && !r.told, `${device}: the old starter with ${what} is the student's, and stays`)
+  }
+}
+await page.evaluate(() => window.openCodeBot.workspace.setMode('blocks'))
+await page.evaluate(() => window.openCodeBot.workspace.workspace.clear())
 await pick('codex')
 await page.evaluate(() => {
   const ws = window.openCodeBot.workspace.workspace

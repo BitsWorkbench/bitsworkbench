@@ -10,7 +10,7 @@ import { BlockWorkspace, STARTER_PROJECTS, fileNameFor } from '../workspace/work
 import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '../blocks/index.js'
 import { TerminalPanel } from './terminal.js'
 import { DataPanel } from './data-panel.js'
-import { toast, showModal, choose } from './notify.js'
+import { toast, notice, showModal, choose } from './notify.js'
 import { examplesFor, exampleProject, EXAMPLE_DEVICES } from '../examples/index.js'
 import { t, listOf, LANGUAGES, SOON_LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
 import { DeviceSwitch } from '../sim/device-switch.js'
@@ -2006,6 +2006,7 @@ export class App {
   async _settleCopies() {
     const ws = this.workspace
     if (this._blocked()) return
+    this._renewStarter()
     if (ws.restoredCopy) {
       ws.save()
       if (ws.isSaved()) ws.dropCopy(ws.restoredCopy)
@@ -2172,11 +2173,33 @@ export class App {
         toast({ kind: 'error', title: t('text.notParsedTitle'), detail: t('text.notParsedDetail', { line: result.line }) })
       }
     }
+    this._renewStarter()
     ws.save()
     this._refreshFile()
     // The simulator loads the file's board, now that its program is in.
     if (followed) await this._simFollowsBoard()
     return true
+  }
+
+  /**
+   * A starter program from before starters waited for button 0, untouched, gives
+   * way to today's, and the student is told (workspace renewStarter). Only in
+   * this browser's own files: one in a folder on the computer or in a class is
+   * left as it is.
+   */
+  _renewStarter() {
+    if (this._blocked() || (this.openFile && this.openFile.store !== 'browser')) return
+    if (!this.workspace.renewStarter()) return
+    if (this.workspace.mode === 'text') this.pythonEditor.value = this.workspace.pythonText
+    this._typedBack = null
+    // It stays until read: a page still loading its simulator would outlast a toast.
+    this.starterNotice?.close()
+    this.starterNotice = notice({
+      kind: 'info',
+      title: t('starter.renewedTitle'),
+      detail: t('starter.renewedDetail', { device: getTarget(this.workspace.targetId)?.name }),
+      actions: [{ label: t('modal.ok') }],
+    })
   }
 
   /**

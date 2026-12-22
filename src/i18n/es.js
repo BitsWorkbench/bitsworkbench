@@ -542,6 +542,8 @@ export default {
 
   // Programas de inicio
   'starter.hello': '¡Hola!',
+  'starter.renewedTitle': 'Tienes un programa inicial más nuevo',
+  'starter.renewedDetail': 'Espera a que presiones el botón 0 antes de que {device} se mueva. El anterior podía moverse en cuanto se ejecutaba. No lo habías cambiado, así que no se pierde nada tuyo.',
 
   // Aprender: inicios rápidos, luego los demás ejemplos de una placa (src/examples)
   'btn.learn': 'Aprender',
