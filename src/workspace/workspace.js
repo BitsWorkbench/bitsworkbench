@@ -4,6 +4,7 @@
  */
 import * as Blockly from 'blockly/core'
 import { toolboxFor, cuteTheme, generatePython } from '../blocks/index.js'
+import { HEADER_COMMENT } from '../blocks/generate.js'
 import { t } from '../i18n/index.js'
 import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
 import { docstringUnwritten } from '../blocks/comments.js'
@@ -21,6 +22,16 @@ const STORAGE_KEY = 'opencodebot.project.v1'
 const COPY_PREFIX = 'opencodebot.project.unopened.'
 /** At most this many copies: past them a new one is not kept (the saved project is still not written over). */
 const MAX_COPIES = 8
+
+/**
+ * A program without the header the blocks wrote on it: the banner, then the
+ * board by one of `names`. Null if it does not start with exactly that.
+ */
+function unheaded(python, names) {
+  const [banner, device, ...program] = python.split('\n')
+  const ours = banner.startsWith('# Made with ') && HEADER_COMMENT(banner.slice(2)) && names.some((name) => device === `# Device: ${name}`)
+  return ours ? program.join('\n') : null
+}
 
 function readStorage(key) {
   try {
@@ -228,6 +239,45 @@ export class BlockWorkspace extends EventTarget {
         scratch.dispose()
       }
     })
+  }
+
+  /**
+   * Put today's starter in place of one this version retired, kept from an
+   * earlier visit: the old ones moved the board as soon as they ran. Only one
+   * exactly as it came. The blocks (those behind Python too) must be the old
+   * starter's and nothing more, not a loose or disabled block, an unused
+   * variable or a note; the Python on show, and `fileText`, the open file's
+   * own, must be what the blocks wrote for it, header included. Anything else
+   * is the student's, and stays. Its name and view are kept. True if it was
+   * put there.
+   */
+  renewStarter(fileText = null) {
+    const ws = this.workspace
+    const starter = STARTER_PROJECTS[this.targetId]
+    const retired = RETIRED_STARTERS[this.targetId] ?? []
+    if (!starter || !retired.length || ws.getTopComments(false).length) return false
+    const text = this.mode === 'text'
+    const texts = [text ? this.pythonText : null, fileText].filter((python) => python !== null)
+    const parts = (w) => `${w.getAllBlocks(false).length} ${w.getVariableMap().getAllVariables().length}`
+    // Python opened with no blocks behind it yet (a file with no layout kept) is judged by its text.
+    const drawn = !text || parts(ws) !== '0 0'
+    const old = retired.some(({ blocks, names, spelled }) => {
+      const scratch = new Blockly.Workspace()
+      try {
+        Blockly.serialization.workspaces.load(blocks, scratch)
+        const python = generatePython(scratch, this.targetId)
+        if (drawn && (parts(ws) !== parts(scratch) || generatePython(ws, this.targetId) !== python)) return false
+        const program = python.split('\n').slice(2).join('\n') // its header is today's, whatever the language calls the board
+        const written = [program, program.replace(...spelled)]
+        return texts.every((t) => written.includes(unheaded(t, names)))
+      } finally {
+        scratch.dispose()
+      }
+    })
+    if (!old) return false
+    this.loadProject(starter)
+    if (text) this.setMode('text', generatePython(ws, this.targetId))
+    return true
   }
 
   /** Swap the toolbox when the teacher (or a plugged-in board) picks a device. */
@@ -616,9 +666,14 @@ const airCountdown = (next) => ({
 })
 
 // Earlier starters (Dec 2026): before they waited for a button, and CodeAIR's before it
-// counted down. One kept from an earlier visit, as it came, is still the starter (isStarter).
+// counted down. One kept from an earlier visit, as it came, is still the starter (isStarter), and
+// is replaced when it opens (renewStarter), known by the Python saved for it: the board's name in
+// each language there was, and `spelled`, what the blocks write now and what 0.1.0 wrote.
+const WAS_CODEAIR = { names: ['CodeAIR drone', 'Dron CodeAIR'], spelled: ['with recorder as rec:', 'with recorder:'] }
 const RETIRED_STARTERS = {
   codebot: [{
+    names: ['CodeBot CB3'],
+    spelled: ['leds.user(0b11111111)', 'leds.user(0xFF)'],
     blocks: { blocks: { languageVersion: 0, blocks: [{
       type: 'ocb_on_start', x: 60, y: 60,
       inputs: { DO: { block: {
@@ -629,8 +684,8 @@ const RETIRED_STARTERS = {
     }] } },
   }],
   codeair: [
-    { blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: airFlight } } }] } } },
-    { blocks: { blocks: airStarter('codeair_button_was', airFlight) } },
+    { ...WAS_CODEAIR, blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: airFlight } } }] } } },
+    { ...WAS_CODEAIR, blocks: { blocks: airStarter('codeair_button_was', airFlight) } },
   ],
 }
 
