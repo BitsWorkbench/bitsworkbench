@@ -885,6 +885,9 @@ if (!problems.some((p) => p.startsWith('rooms'))) console.log('sim-ui: the room 
 // the frames themselves, the drawing left out so the page keeps its frame
 // rate without a graphics chip. (Drawn by arrival, the robot's step from one
 // frame to the next varied by half, and four frames in ten were a third off.)
+// A frame's time is the browser's for it (_lastLoop), not when the page came to
+// draw it: one draw a few milliseconds late (the graphics level changing, say)
+// is on screen no less steadily, and read as a slow frame and a double one.
 {
   await page.evaluate(() => {
     const view = window.openCodeBot.device.sim.view
@@ -894,7 +897,7 @@ if (!problems.some((p) => p.startsWith('rooms'))) console.log('sim-ui: the room 
     window.__draw = view.renderer.render
     view.renderer.render = (scene, cam) => {
       const p = [...view.figures.values()][0].root.position
-      window.__steady.push({ now: performance.now(), bx: p.x, bz: p.z, cx: cam.position.x, cz: cam.position.z })
+      window.__steady.push({ now: view._lastLoop, bx: p.x, bz: p.z, cx: cam.position.x, cz: cam.position.z })
     }
     window.openCodeBot.device.run('from botcore import *\nimport time\nmotors.enable(True)\nmotors.run(LEFT, 50)\nmotors.run(RIGHT, 50)\ntime.sleep(4)\nmotors.run(LEFT, 0)\nmotors.run(RIGHT, 0)\n')
   })
@@ -907,6 +910,7 @@ if (!problems.some((p) => p.startsWith('rooms'))) console.log('sim-ui: the room 
     const v = []
     for (let i = 1; i < r.length; i++) {
       const a = r[i - 1], b = r[i], dt = (b.now - a.now) / 1000
+      if (!dt) continue      // drawn twice in one frame
       v.push({ at: b.now, bot: Math.hypot(b.bx - a.bx, b.bz - a.bz) / dt, cam: Math.hypot(b.cx - a.cx, b.cz - a.cz) / dt })
     }
     const moving = v.filter((x) => x.bot > 0.05)
