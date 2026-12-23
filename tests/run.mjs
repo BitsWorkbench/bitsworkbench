@@ -48,6 +48,7 @@ const TIMED = [
   ['codebot-connect', 9],
   ['brand', 1],
   ['learn-pack', 1],
+  ['learn-words', 1],
   ['learn-checks', 1],
   ['i18n', 1],
   ['smoke', 65],

@@ -9,6 +9,7 @@
  * Chromebook's size the mouse gets a smaller reach. Run after `npm run build`.
  */
 import { spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { chromium, devices } from 'playwright'
 
 const BASE = process.env.OCB_URL || 'http://localhost:4235/'
@@ -144,7 +145,7 @@ for (const [name, device, touch, near, far] of SIZES) {
   await context.close()
 }
 // CodeBot on a phone: its buttons' housings (the plunger shows where the
-// housing is), the PWR wheel encoder (a smaller part sits at its centre) and
+// housing is), a wheel encoder and
 // an LED (a tap anywhere on its box names it) are picked by a tap beside them.
 {
   const name = 'Pixel 7, CodeBot'
@@ -181,12 +182,6 @@ for (const [name, device, touch, near, far] of SIZES) {
     const names = await tapAt({ x: b.x - 3, y: b.y + b.h / 2 })
     check(names.some((n) => BUTTON.test(n)), `${name}: a tap 3 pixels left of the button at ${part} (${b.w.toFixed(1)} by ${b.h.toFixed(1)} pixels) names the button (${names.join(', ')})`)
   }
-  // Power and wheels asks for the wheel encoder, though a smaller part sits where it is tapped.
-  const enc = await box('^Cylinder\\.015$')
-  if (enc) {
-    const names = await tapAt({ x: enc.x + enc.w / 2, y: enc.y + enc.h / 2 })
-    check(names.includes('Cylinder.015') && names.every((n) => /^Cylinder\.01[05]$/.test(n)), `${name}: a tap on the wheel encoder (${enc.w.toFixed(1)} by ${enc.h.toFixed(1)} pixels) names it, with the chassis it shows (${names.join(', ')})`)
-  } else check(false, `${name}: the wheel encoder is on the page`)
   // An LED is the figure's own light, named within 3 mm of it: anywhere on its box on the page.
   // Also seen from the side and corner on, where its box on the page reaches past those 3 mm.
   const look = (az, el) => page.evaluate(([az, el]) => {
@@ -238,6 +233,18 @@ for (const [name, device, touch, near, far] of SIZES) {
   }
   const bad = await scan(page)
   check(!bad.length, `${name}: turned round, no tap names two LEDs or buttons (${bad.slice(0, 4).join('; ')})`)
+  // Introducing CodeBot asks for a wheel encoder, then a button, from behind and low (its chapter's own
+  // camera): a tap in the middle of the encoder's slotted disc, which turns with the wheel, names it.
+  const pack = JSON.parse(readFileSync(new URL('../public/learn/packs/PWR.json', import.meta.url), 'utf8'))
+  const chapter = pack.missions.flatMap((m) => m.flow).flatMap((f) => f.chapters ?? []).find((c) => c.steps.some((s) => s.id === 'PWR_Intro_encoder'))
+  await page.evaluate((camera) => window.openCodeBot.device.sim.view.rig.setMode(camera.mode, camera), chapter.camera)
+  await page.waitForTimeout(800)
+  for (const id of ['PWR_Intro_encoder', 'PWR_Intro_button']) {
+    const step = chapter.steps.find((s) => s.id === id)
+    const b = await box(step.point.slice('part:'.length))
+    const names = b ? await tapAt({ x: b.x + b.w / 2, y: b.y + b.h / 2 }) : []
+    check(names.some((n) => new RegExp(step.do.pick).test(n)), `${name}: from its chapter's camera, a tap in the middle of the part ${id} rings meets it (${names.join(', ')})`)
+  }
   await context.close()
 }
 

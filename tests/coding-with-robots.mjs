@@ -62,29 +62,58 @@ const AFTER = {
   "PWR_Intro_done": "from botcore import *\n\nleds.user_num(0, True)\n",
   "PWR_Intro_type": "from botcore import leds\n\nleds.user_num(0, True)\n",
   "PWR_Intro_all": "from botcore import *\n\nleds.user_num(0, True)\nleds.user(0b11111111)\n",
-  "PWR_TimeMotion_add3": "from botcore import *\n\nleds.user_num(0, True)\nleds.user_num(1, True)\nleds.user_num(2, True)\nleds.user_num(3, True)\n",
+  "PWR_TimeMotion_add3": "from botcore import *\n\nleds.user_num(0, True)\nleds.user_num(1, True)\nleds.user_num(2, True)\nleds.user_num(0, True)\n",
+  "PWR_TimeMotion_num3": "from botcore import *\n\nleds.user_num(0, True)\nleds.user_num(1, True)\nleds.user_num(2, True)\nleds.user_num(3, True)\n",
+  "PWR_TimeMotion_type3": "from botcore import *\n\nleds.user_num(0, True)\nleds.user_num(1, True)\nleds.user_num(2, True)\nleds.user_num(3, True)\n",
   "PWR_TimeMotion_sleep": "from botcore import *\nimport time\n\nleds.user_num(0, True)\ntime.sleep(1.5)\nleds.user_num(1, True)\nleds.user_num(2, True)\nleds.user_num(3, True)\n",
   "PWR_TimeMotion_one": "from botcore import *\nimport time\n\nleds.user_num(0, True)\ntime.sleep(1)\nleds.user_num(1, True)\nleds.user_num(2, True)\nleds.user_num(3, True)\n",
-  "PWR_TimeMotion_more": "from botcore import *\nimport time\n\nleds.user_num(0, True)\ntime.sleep(1)\nleds.user_num(1, True)\ntime.sleep(1)\nleds.user_num(2, True)\ntime.sleep(1)\nleds.user_num(3, True)\n",
-  "PWR_TimeMotion_setvar": "from botcore import *\nimport time\n\ndelay = 1\nleds.user_num(0, True)\ntime.sleep(1)\nleds.user_num(1, True)\ntime.sleep(1)\nleds.user_num(2, True)\ntime.sleep(1)\nleds.user_num(3, True)\n",
+  "PWR_TimeMotion_more": "from botcore import *\nimport time\n\nleds.user_num(0, True)\ntime.sleep(1)\nleds.user_num(1, True)\ntime.sleep(1)\nleds.user_num(2, True)\nleds.user_num(3, True)\n",
+  "PWR_TimeMotion_more2": "from botcore import *\nimport time\n\nleds.user_num(0, True)\ntime.sleep(1)\nleds.user_num(1, True)\ntime.sleep(1)\nleds.user_num(2, True)\ntime.sleep(1)\nleds.user_num(3, True)\n",
+  "PWR_TimeMotion_setvar": "from botcore import *\nimport time\n\ndelay = 0\nleds.user_num(0, True)\ntime.sleep(1)\nleds.user_num(1, True)\ntime.sleep(1)\nleds.user_num(2, True)\ntime.sleep(1)\nleds.user_num(3, True)\n",
+  "PWR_TimeMotion_setone": "from botcore import *\nimport time\n\ndelay = 1\nleds.user_num(0, True)\ntime.sleep(1)\nleds.user_num(1, True)\ntime.sleep(1)\nleds.user_num(2, True)\ntime.sleep(1)\nleds.user_num(3, True)\n",
   "PWR_TimeMotion_typevar": "from botcore import *\nimport time\n\ndelay = 1\nleds.user_num(0, True)\ntime.sleep(1)\nleds.user_num(1, True)\ntime.sleep(1)\nleds.user_num(2, True)\ntime.sleep(1)\nleds.user_num(3, True)\n",
   "PWR_TimeMotion_usevar": "from botcore import *\nimport time\n\ndelay = 1\nleds.user_num(0, True)\ntime.sleep(delay)\nleds.user_num(1, True)\ntime.sleep(delay)\nleds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(3, True)\n",
   "PWR_TimeMotion_quick": "from botcore import *\nimport time\n\ndelay = 0.2\nleds.user_num(0, True)\ntime.sleep(delay)\nleds.user_num(1, True)\ntime.sleep(delay)\nleds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(3, True)\n",
-  "PWR_TimeMotion_off": "from botcore import *\nimport time\n\ndelay = 0.2\nleds.user_num(0, True)\ntime.sleep(delay)\nleds.user_num(0, False)\nleds.user_num(1, True)\ntime.sleep(delay)\nleds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(3, True)\n",
-  "PWR_TimeMotion_offall": "from botcore import *\nimport time\n\ndelay = 0.2\nleds.user_num(0, True)\ntime.sleep(delay)\nleds.user_num(0, False)\nleds.user_num(1, True)\ntime.sleep(delay)\nleds.user_num(1, False)\nleds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(2, False)\nleds.user_num(3, True)\ntime.sleep(delay)\nleds.user_num(3, False)\n",
-  "PWR_TimeMotion_pattern": "from botcore import *\nimport time\n\nleds.ls(0b00100)\ntime.sleep(0.5)\nleds.ls(0b01110)\ntime.sleep(1)\nleds.ls(0b11111)\npass  # TODO: Light all five line sensor LEDs\n",
+  "PWR_TimeMotion_off": "from botcore import *\nimport time\n\ndelay = 0.2\nleds.user_num(0, True)\ntime.sleep(delay)\nleds.user_num(0, True)\nleds.user_num(1, True)\ntime.sleep(delay)\nleds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(3, True)\n",
+  "PWR_TimeMotion_pickoff": "from botcore import *\nimport time\n\ndelay = 0.2\nleds.user_num(0, True)\ntime.sleep(delay)\nleds.user_num(0, False)\nleds.user_num(1, True)\ntime.sleep(delay)\nleds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(3, True)\n",
+  "PWR_TimeMotion_typeoff0": "from botcore import *\nimport time\n\ndelay = 0.2\nleds.user_num(0, True)\ntime.sleep(delay)\nleds.user_num(0, False)\nleds.user_num(1, True)\ntime.sleep(delay)\nleds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(3, True)\n",
+  "PWR_TimeMotion_offall": "from botcore import *\nimport time\n\ndelay = 0.2\nleds.user_num(0, True)\ntime.sleep(delay)\nleds.user_num(0, False)\nleds.user_num(1, True)\ntime.sleep(delay)\nleds.user_num(0, False)\nleds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(3, True)\n",
+  "PWR_TimeMotion_pick1": "from botcore import *\nimport time\n\ndelay = 0.2\nleds.user_num(0, True)\ntime.sleep(delay)\nleds.user_num(0, False)\nleds.user_num(1, True)\ntime.sleep(delay)\nleds.user_num(1, False)\nleds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(3, True)\n",
+  "PWR_TimeMotion_off2": "from botcore import *\nimport time\n\ndelay = 0.2\nleds.user_num(0, True)\ntime.sleep(delay)\nleds.user_num(0, False)\nleds.user_num(1, True)\ntime.sleep(delay)\nleds.user_num(1, False)\nleds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(0, False)\nleds.user_num(3, True)\n",
+  "PWR_TimeMotion_pick2": "from botcore import *\nimport time\n\ndelay = 0.2\nleds.user_num(0, True)\ntime.sleep(delay)\nleds.user_num(0, False)\nleds.user_num(1, True)\ntime.sleep(delay)\nleds.user_num(1, False)\nleds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(2, False)\nleds.user_num(3, True)\n",
+  "PWR_TimeMotion_wait3": "from botcore import *\nimport time\n\ndelay = 0.2\nleds.user_num(0, True)\ntime.sleep(delay)\nleds.user_num(0, False)\nleds.user_num(1, True)\ntime.sleep(delay)\nleds.user_num(1, False)\nleds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(2, False)\nleds.user_num(3, True)\ntime.sleep(delay)\n",
+  "PWR_TimeMotion_off3": "from botcore import *\nimport time\n\ndelay = 0.2\nleds.user_num(0, True)\ntime.sleep(delay)\nleds.user_num(0, False)\nleds.user_num(1, True)\ntime.sleep(delay)\nleds.user_num(1, False)\nleds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(2, False)\nleds.user_num(3, True)\ntime.sleep(delay)\nleds.user_num(0, False)\n",
+  "PWR_TimeMotion_pick3": "from botcore import *\nimport time\n\ndelay = 0.2\nleds.user_num(0, True)\ntime.sleep(delay)\nleds.user_num(0, False)\nleds.user_num(1, True)\ntime.sleep(delay)\nleds.user_num(1, False)\nleds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(2, False)\nleds.user_num(3, True)\ntime.sleep(delay)\nleds.user_num(3, False)\n",
+  "PWR_TimeMotion_typeoff1": "from botcore import *\nimport time\n\ndelay = 0.2\nleds.user_num(0, True)\ntime.sleep(delay)\nleds.user_num(0, False)\nleds.user_num(1, True)\ntime.sleep(delay)\nleds.user_num(1, False)\nleds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(3, True)\n",
+  "PWR_TimeMotion_typeoff2": "from botcore import *\nimport time\n\ndelay = 0.2\nleds.user_num(0, True)\ntime.sleep(delay)\nleds.user_num(0, False)\nleds.user_num(1, True)\ntime.sleep(delay)\nleds.user_num(1, False)\nleds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(2, False)\nleds.user_num(3, True)\n",
+  "PWR_TimeMotion_typewait3": "from botcore import *\nimport time\n\ndelay = 0.2\nleds.user_num(0, True)\ntime.sleep(delay)\nleds.user_num(0, False)\nleds.user_num(1, True)\ntime.sleep(delay)\nleds.user_num(1, False)\nleds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(2, False)\nleds.user_num(3, True)\ntime.sleep(delay)\n",
+  "PWR_TimeMotion_typeoff3": "from botcore import *\nimport time\n\ndelay = 0.2\nleds.user_num(0, True)\ntime.sleep(delay)\nleds.user_num(0, False)\nleds.user_num(1, True)\ntime.sleep(delay)\nleds.user_num(1, False)\nleds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(2, False)\nleds.user_num(3, True)\ntime.sleep(delay)\nleds.user_num(3, False)\n",
+  "PWR_TimeMotion_pattern": "from botcore import *\nimport time\n\nleds.ls(0b00100)\ntime.sleep(0.5)\nleds.ls(0b01110)\ntime.sleep(1)\nleds.ls(0b10101)\npass  # TODO: Light all five line sensor LEDs\n",
+  "PWR_TimeMotion_ones": "from botcore import *\nimport time\n\nleds.ls(0b00100)\ntime.sleep(0.5)\nleds.ls(0b01110)\ntime.sleep(1)\nleds.ls(0b11111)\npass  # TODO: Light all five line sensor LEDs\n",
   "PWR_TimeMotion_trash": "from botcore import *\nimport time\n\nleds.ls(0b00100)\ntime.sleep(0.5)\nleds.ls(0b01110)\ntime.sleep(1)\nleds.ls(0b11111)\n",
   "PWR_TimeMotion_typels": "from botcore import *\nimport time\n\nleds.ls(0b00100)\ntime.sleep(0.5)\nleds.ls(0b01110)\ntime.sleep(1)\nleds.ls(0b11111)\n",
   "PWR_TimeMotion_enableoff": "from botcore import *\nimport time\n\nmotors.enable(True)\nmotors.run(LEFT, 50)\ntime.sleep(1)\nmotors.enable(False)\npass  # TODO: Turn the motors off\n",
   "PWR_TimeMotion_trash2": "from botcore import *\nimport time\n\nmotors.enable(True)\nmotors.run(LEFT, 50)\ntime.sleep(1)\nmotors.enable(False)\n",
   "PWR_TimeMotion_typeoff": "from botcore import *\nimport time\n\nmotors.enable(True)\nmotors.run(LEFT, 50)\ntime.sleep(1)\nmotors.enable(False)\n",
   "PWR_TimeMotion_longer": "from botcore import *\nimport time\n\nmotors.enable(True)\nmotors.run(LEFT, 50)\ntime.sleep(3)\nmotors.enable(False)\n",
-  "PWR_TimeMotion_right": "from botcore import *\nimport time\n\nmotors.enable(True)\nmotors.run(LEFT, 50)\nmotors.run(RIGHT, -50)\ntime.sleep(3)\nmotors.enable(False)\n",
+  "PWR_TimeMotion_right": "from botcore import *\nimport time\n\nmotors.enable(True)\nmotors.run(LEFT, 50)\nmotors.run(LEFT, 60)\ntime.sleep(3)\nmotors.enable(False)\n",
+  "PWR_TimeMotion_pickright": "from botcore import *\nimport time\n\nmotors.enable(True)\nmotors.run(LEFT, 50)\nmotors.run(RIGHT, 60)\ntime.sleep(3)\nmotors.enable(False)\n",
+  "PWR_TimeMotion_back50": "from botcore import *\nimport time\n\nmotors.enable(True)\nmotors.run(LEFT, 50)\nmotors.run(RIGHT, -50)\ntime.sleep(3)\nmotors.enable(False)\n",
+  "PWR_TimeMotion_typeright": "from botcore import *\nimport time\n\nmotors.enable(True)\nmotors.run(LEFT, 50)\nmotors.run(RIGHT, -50)\ntime.sleep(3)\nmotors.enable(False)\n",
   "PWR_TimeMotion_tune": "from botcore import *\nimport time\n\nmotors.enable(True)\nmotors.run(LEFT, 50)\nmotors.run(RIGHT, 50)\ntime.sleep(1)\nmotors.run(LEFT, 50)\nmotors.run(RIGHT, -50)\ntime.sleep(0.6)\nmotors.enable(False)\n",
   "PWR_TimeMotion_square": "from botcore import *\nimport time\n\nmotors.enable(True)\nmotors.run(LEFT, 50)\nmotors.run(RIGHT, 50)\ntime.sleep(1)\nmotors.run(LEFT, 50)\nmotors.run(RIGHT, -50)\ntime.sleep(0.6)\nmotors.run(LEFT, 50)\nmotors.run(RIGHT, 50)\ntime.sleep(1)\nmotors.run(LEFT, 50)\nmotors.run(RIGHT, -50)\ntime.sleep(0.6)\nmotors.run(LEFT, 50)\nmotors.run(RIGHT, 50)\ntime.sleep(1)\nmotors.run(LEFT, 50)\nmotors.run(RIGHT, -50)\ntime.sleep(0.6)\nmotors.run(LEFT, 50)\nmotors.run(RIGHT, 50)\ntime.sleep(1)\nmotors.run(LEFT, 50)\nmotors.run(RIGHT, -50)\ntime.sleep(0.6)\nmotors.enable(False)\n",
-  "PWR_TimeMotion_spinblocks": "from botcore import *\nimport time\n\nleds.user_num(4, True)\ntime.sleep(1)\nleds.user_num(3, True)\ntime.sleep(1)\nif buttons.was_pressed(0):\n    motors.enable(True)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.enable(False)\nelif buttons.was_pressed(1):\n    motors.enable(True)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(2)\n    motors.enable(False)\nelse:\n    pass  # TODO: Motors off\n",
+  "PWR_TimeMotion_spinblocks": "from botcore import *\nimport time\n\nleds.user_num(4, True)\ntime.sleep(1)\nleds.user_num(3, True)\ntime.sleep(1)\nif buttons.was_pressed(0):\n    motors.enable(True)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.enable(False)\nelif buttons.was_pressed(1):\n    motors.enable(False)\n    pass  # TODO: Spin in place\nelse:\n    pass  # TODO: Motors off\n",
+  "PWR_TimeMotion_spinon": "from botcore import *\nimport time\n\nleds.user_num(4, True)\ntime.sleep(1)\nleds.user_num(3, True)\ntime.sleep(1)\nif buttons.was_pressed(0):\n    motors.enable(True)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.enable(False)\nelif buttons.was_pressed(1):\n    motors.enable(True)\n    pass  # TODO: Spin in place\nelse:\n    pass  # TODO: Motors off\n",
+  "PWR_TimeMotion_spindrive": "from botcore import *\nimport time\n\nleds.user_num(4, True)\ntime.sleep(1)\nleds.user_num(3, True)\ntime.sleep(1)\nif buttons.was_pressed(0):\n    motors.enable(True)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.enable(False)\nelif buttons.was_pressed(1):\n    motors.enable(True)\n    motors.run(LEFT, 60)\n    motors.run(RIGHT, 60)\n    pass  # TODO: Spin in place\nelse:\n    pass  # TODO: Motors off\n",
+  "PWR_TimeMotion_spinturn": "from botcore import *\nimport time\n\nleds.user_num(4, True)\ntime.sleep(1)\nleds.user_num(3, True)\ntime.sleep(1)\nif buttons.was_pressed(0):\n    motors.enable(True)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.enable(False)\nelif buttons.was_pressed(1):\n    motors.enable(True)\n    motors.run(LEFT, 60)\n    motors.run(RIGHT, -60)\n    pass  # TODO: Spin in place\nelse:\n    pass  # TODO: Motors off\n",
+  "PWR_TimeMotion_spinwait": "from botcore import *\nimport time\n\nleds.user_num(4, True)\ntime.sleep(1)\nleds.user_num(3, True)\ntime.sleep(1)\nif buttons.was_pressed(0):\n    motors.enable(True)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.enable(False)\nelif buttons.was_pressed(1):\n    motors.enable(True)\n    motors.run(LEFT, 60)\n    motors.run(RIGHT, -60)\n    time.sleep(1.5)\n    pass  # TODO: Spin in place\nelse:\n    pass  # TODO: Motors off\n",
+  "PWR_TimeMotion_spintwo": "from botcore import *\nimport time\n\nleds.user_num(4, True)\ntime.sleep(1)\nleds.user_num(3, True)\ntime.sleep(1)\nif buttons.was_pressed(0):\n    motors.enable(True)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.enable(False)\nelif buttons.was_pressed(1):\n    motors.enable(True)\n    motors.run(LEFT, 60)\n    motors.run(RIGHT, -60)\n    time.sleep(2)\n    pass  # TODO: Spin in place\nelse:\n    pass  # TODO: Motors off\n",
+  "PWR_TimeMotion_spinoff": "from botcore import *\nimport time\n\nleds.user_num(4, True)\ntime.sleep(1)\nleds.user_num(3, True)\ntime.sleep(1)\nif buttons.was_pressed(0):\n    motors.enable(True)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.enable(False)\nelif buttons.was_pressed(1):\n    motors.enable(True)\n    motors.run(LEFT, 60)\n    motors.run(RIGHT, -60)\n    time.sleep(2)\n    motors.enable(False)\n    pass  # TODO: Spin in place\nelse:\n    pass  # TODO: Motors off\n",
+  "PWR_TimeMotion_spintrash": "from botcore import *\nimport time\n\nleds.user_num(4, True)\ntime.sleep(1)\nleds.user_num(3, True)\ntime.sleep(1)\nif buttons.was_pressed(0):\n    motors.enable(True)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.enable(False)\nelif buttons.was_pressed(1):\n    motors.enable(True)\n    motors.run(LEFT, 60)\n    motors.run(RIGHT, -60)\n    time.sleep(2)\n    motors.enable(False)\nelse:\n    pass  # TODO: Motors off\n",
   "PWR_TimeMotion_spinit": "from botcore import *\nimport time\n\nleds.user_num(4, True)\ntime.sleep(1)\nleds.user_num(3, True)\ntime.sleep(1)\nif buttons.was_pressed(0):\n    motors.enable(True)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.enable(False)\nelif buttons.was_pressed(1):\n    motors.enable(True)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(2)\n    motors.enable(False)\nelse:\n    pass  # TODO: Motors off\n",
-  "PWR_TimeMotion_stop": "from botcore import *\nimport time\n\nleds.user_num(4, True)\ntime.sleep(1)\nleds.user_num(3, True)\ntime.sleep(1)\nif buttons.was_pressed(0):\n    motors.enable(True)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.enable(False)\nelif buttons.was_pressed(1):\n    motors.enable(True)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(2)\n    motors.enable(False)\nelse:\n    motors.enable(False)\n"
+  "PWR_TimeMotion_stop": "from botcore import *\nimport time\n\nleds.user_num(4, True)\ntime.sleep(1)\nleds.user_num(3, True)\ntime.sleep(1)\nif buttons.was_pressed(0):\n    motors.enable(True)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.enable(False)\nelif buttons.was_pressed(1):\n    motors.enable(True)\n    motors.run(LEFT, 60)\n    motors.run(RIGHT, -60)\n    time.sleep(2)\n    motors.enable(False)\nelse:\n    motors.enable(False)\n    pass  # TODO: Motors off\n",
+  "PWR_TimeMotion_stoptrash": "from botcore import *\nimport time\n\nleds.user_num(4, True)\ntime.sleep(1)\nleds.user_num(3, True)\ntime.sleep(1)\nif buttons.was_pressed(0):\n    motors.enable(True)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.enable(False)\nelif buttons.was_pressed(1):\n    motors.enable(True)\n    motors.run(LEFT, 60)\n    motors.run(RIGHT, -60)\n    time.sleep(2)\n    motors.enable(False)\nelse:\n    motors.enable(False)\n",
+  "PWR_TimeMotion_typestop": "from botcore import *\nimport time\n\nleds.user_num(4, True)\ntime.sleep(1)\nleds.user_num(3, True)\ntime.sleep(1)\nif buttons.was_pressed(0):\n    motors.enable(True)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, 50)\n    time.sleep(1)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(0.6)\n    motors.enable(False)\nelif buttons.was_pressed(1):\n    motors.enable(True)\n    motors.run(LEFT, 50)\n    motors.run(RIGHT, -50)\n    time.sleep(2)\n    motors.enable(False)\nelse:\n    motors.enable(False)\n"
 }
 
 const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePath: process.env.OCB_CHROMIUM } : {})
@@ -184,7 +213,8 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     const own = screen(fb.workspace, mine)
     const [kind, arg] = (s.to || '').split(/:(.*)/s)
     let target = null
-    if (kind === 'after') target = places.programBlock(arg)?.nextConnection
+    const [, which, pattern] = /^(?:(\d+):)?(.*)$/s.exec(arg ?? '')
+    if (kind === 'after') target = places.programBlock(pattern, Number(which ?? 1))?.nextConnection
     else if (kind === 'field') target = places.resolve(s.to)?.field?.getSourceBlock()?.outputConnection?.targetConnection
     else if (kind === 'start') target = places.resolve('start')?.block?.getInput('DO').connection
     if (!target) return null
@@ -261,13 +291,20 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     const id = s.id
     const d = s.do || {}
     const kinds = JSON.stringify(d)
-    if (d.runs || d.event === 'stepped' || d.all?.some((c) => c.runs)) {
-      if (code(s)) {
-        await edit(w)
-        // A step that is an edit and a run: the bubble, moved beside the edit, folded out of the way (as its − does).
-        await pause(400)
-        if (await page.isVisible('.journey-bubble:not(.folded) [data-journey="fold"]')) await tap('.journey-bubble [data-journey="fold"]')
+    if (s.point === 'step') {
+      // Step, at rest (the program starts, paused at its first line) or paused (that line runs);
+      // for a step that wants the program run, on to its end.
+      const running = () => page.evaluate(() => window.openCodeBot.device.state === 'running')
+      await page.waitForSelector('#btn-step:not([hidden]):not([disabled])', { timeout: 20000 })
+      await tap('#btn-step')
+      for (let i = 0; d.runs && i < 40 && !(await running()); i++) await pause(150)
+      for (let i = 0; d.runs && i < 60 && (await running()); i++) {
+        await pause(1200)
+        if ((await running()) && (await page.isVisible('#btn-step'))) await tap('#btn-step')
       }
+      return true
+    }
+    if (d.runs) {
       // A program left paused or running from the step before: stopped first, as a student would.
       // (It may finish by itself in the meantime.)
       if (await page.isVisible('#btn-stop')) {
@@ -275,14 +312,6 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
         await pause(400)
       }
       await page.waitForSelector('#btn-run:not([hidden]):not([disabled])', { timeout: 20000 })
-      if (d.event === 'stepped') {
-        // Step at rest starts the program paused at its first line; Step again runs that line.
-        await tap('#btn-step')
-        await page.waitForSelector('#btn-step:not([hidden])', { timeout: 5000 })
-        await pause(300)
-        await tap('#btn-step')
-        return true
-      }
       await tap('#btn-run')
       const press = { PWR_TimeMotion_press: 0, PWR_TimeMotion_test: 0, PWR_TimeMotion_test1: 1 }[id]
       if (press !== undefined) {
@@ -297,6 +326,21 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
           await page.mouse.up()
         }
       }
+      return true
+    }
+    if (d.event === 'variable') {
+      // Variables opened, its Create variable button pressed, and the name typed.
+      const cat = await page.evaluate(() => window.openCodeBot.learn.journey.places.resolve('palette:variables')?.box ?? null)
+      if (!cat) return false
+      // Toward its right end: on a phone the toolbox's fold button can float over the row's left half.
+      await tapAt({ x: cat.x + cat.w * 0.75, y: cat.y + cat.h / 2 })
+      const button = page.locator('.blocklyFlyoutButton', { hasText: /Create variable/i }).first()
+      await button.waitFor({ timeout: 4000 })
+      const r = await button.boundingBox()
+      await tapAt({ x: r.x + r.width / 2, y: r.y + r.height / 2 })
+      await page.waitForSelector('dialog[open] input', { timeout: 4000 })
+      await page.keyboard.type(d.name, { delay: 25 })
+      await page.keyboard.press('Enter')
       return true
     }
     if (d.event === 'goals') {
@@ -345,16 +389,7 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       const re = d.pick
       for (let turn = 0; turn < 5; turn++) {
         const boxes = await page.evaluate((re) => {
-          const view = window.openCodeBot.device.sim.view
-          const found = view?.partBoxes?.(new RegExp(re)) ?? []
-          // CodeBot's LEDs are the figure's own lights, not the model's parts: each where it shows.
-          const r = view.renderer.domElement.getBoundingClientRect()
-          for (const f of view.figures.values()) for (const [group, leds] of Object.entries(f.leds ?? {})) leds.forEach((led, n) => {
-            if (!new RegExp(re).test(`LED_${group}_${n}`)) return
-            const p = led.mesh.getWorldPosition(led.mesh.position.clone()).project(view.camera)
-            found.push({ x: r.left + ((p.x + 1) / 2) * r.width - 1, y: r.top + ((1 - p.y) / 2) * r.height - 1, w: 2, h: 2 })
-          })
-          return found
+          return window.openCodeBot.device.sim.view?.partBoxes?.(new RegExp(re)) ?? []
         }, re)
         for (const box of boxes.slice(0, 8)) {
           await tapAt(middle(box))
