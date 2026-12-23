@@ -22,6 +22,7 @@ import { KINDS as BOARDS, driveFiles } from '../kinds.js'
 import { sounds as CODEX_SOUNDS } from 'virtual:codex-sounds'
 import { files as FLIGHT_FILES } from 'virtual:sim-flight'
 import { BroadcastAir } from './broadcast-air.js'
+import { HandPress } from '../world/hand-press.js'
 import { layProps } from '../world/props.js'
 import { PROP_KINDS } from '../props.js'
 import { drawCard, facePixels, cardPreset, cardRound, PICTURE_PRESETS } from '../cards.js'
@@ -54,7 +55,7 @@ function pythonFiles(kind) {
   return files
 }
 
-let world, device, engine, env, spawn, assetsBase, props = [], placed = { props: [], starts: {} }
+let world, device, presses, engine, env, spawn, assetsBase, props = [], placed = { props: [], starts: {} }
 let roomWanted = null   // a 'room' message that came while 'init' ran
 // What props need from sim-assets/props/: the models' impostors, the picture mats.
 // and each floor card's face as the line sensors see it, by what it shows
@@ -168,6 +169,7 @@ function putSdFiles() {
 function build(kind, seed) {
   world = new World(env, { seed })
   device = world.add(createDevice(kind, env, world.rng.fork(), spawn))
+  presses = new HandPress(world, device)
   for (const part of [device.radio, device.infrared]) if (part) air.add(part)
   // CodeAIR's camera: the page draws each frame asked for (world/camera.js)
   if (device.camera) device.camera.onRequest = ({ id, w, h, gray, snapshot }) => post({ t: 'camera', id, w, h, gray, snapshot })
@@ -382,7 +384,7 @@ self.onmessage = async (e) => {
       case 'stepLine': engine.stepLine(); break
       case 'speed': engine.speed = m.value; break
       case 'input':
-        if (m.what === 'button') device.press(m.n, m.down)
+        if (m.what === 'button') presses.press(m.n, m.down)
         if (m.what === 'orient') device.setOrient?.(m.q)
         if (m.what === 'light') device.lux = m.lux
         // CodeAIR in the student's hand, and the ranger card (view/handles.js)

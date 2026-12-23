@@ -20,7 +20,10 @@ adds a line under **Unreleased**.
   so. A program with any change in it is left alone, and so is one in a folder
   on the computer or in a class.
 - A quick tap on a simulated board's button holds it down for a moment, so a
-  program that checks the button now and then does not miss it.
+  program that checks the button now and then does not miss it. That goes for
+  the buttons under the view, the ones drawn on the 3D board and CodeX's keys on
+  the keyboard. A tap while the program is paused is still down for the next
+  Step.
 - **Save code as PDF**, in the ⋯ menu: the program and every file it imports,
   in the order it imports them, as one PDF ready to hand in (such as the
   program code an AP Computer Science Principles Create task asks for). The
