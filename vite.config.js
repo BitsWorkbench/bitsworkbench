@@ -1,4 +1,6 @@
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -233,6 +235,20 @@ ${body}</main>
   },
 }
 
+// The service worker's builder (workbox-build) writes sw.js to a new temporary
+// folder at each build and leaves it there. It asks the temp-dir package where,
+// which keeps its answer under this symbol: here, a folder that goes with the
+// build.
+const swScratch = {
+  name: 'sw-scratch',
+  apply: 'build',
+  configResolved() {
+    const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'bitsworkbench-build-'))
+    globalThis[Symbol.for('__RESOLVED_TEMP_DIRECTORY__')] = dir
+    process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }))
+  },
+}
+
 // Relative base so the built app can be dropped in any sub-path of an
 // HTTPS host (Web Serial requires a secure context; file:// will not work).
 export default defineConfig({
@@ -256,6 +272,7 @@ export default defineConfig({
   // The simulator's worker is a module (MicroPython's loader uses top-level await).
   worker: { format: 'es', plugins: () => [flight(), codexSoundsModule(), simAssetRevs()] },
   plugins: [
+    swScratch,
     flight(),
     codexSoundsModule(),
     simAssetRevs(),
