@@ -389,13 +389,17 @@ adds a line under **Unreleased**.
   that stopped with a blade over it no longer blocks the click.
 - A privacy policy (privacy/) and an accessibility statement (accessibility/),
   in English and Spanish, linked from About.
+- **Update my CodeAIR**, in the connection menu: puts CodeAIR's December 2026
+  firmware on the drone from Chrome or Edge on a computer, step by step, and
+  keeps the student's files. The drone then updates its flight controller as it
+  starts.
 
 ### Tested on real hardware
 
 - **CodeX**, over USB: connected as a CodeX, and as an Other Python
   board running the Blink example until Stop.
-- **CodeBot** and **CodeAIR** have been tested in the simulator only, not yet
-  on a real board.
+- **CodeAIR**, over USB: its firmware updated, and programs run.
+- **CodeBot** has been tested in the simulator only, not yet on a real board.
 
 ## 0.1.0-beta.1 (2026-11-25)
 

@@ -1,10 +1,16 @@
 # The firmware updater
 
 BitsWorkbench can put new firmware on a CodeBot CB3, CodeX or CodeAIR over
-Web Serial, from the connection menu ("Update my CodeX"). It is offered only on
-pull request previews (`VITE_UPDATER=1`, set in `.github/workflows/ci.yml`), in
-a browser with `opencodebot.updater.v1` set to `on`, or with the loopback board
-below, and only for a board listed in `public/firmware/firmware.json`.
+Web Serial, from the connection menu ("Update my CodeX"). It is offered for a board listed in
+`public/firmware/firmware.json` and not marked `trial` there, in a browser that has Web Serial.
+
+To turn it off on the site, set the repository variable `UPDATER` to `0` and run
+the Deploy workflow again: the build is made with `VITE_UPDATER=0` and offers the
+updater only with the loopback board below, and the site's `firmware.json` is
+empty. The empty list is what reaches a returning visitor first: their browser
+may open the page it kept for offline use once more, and that page asks the site
+for the list. Deleting the variable and running it once more turns the updater
+back on. A page already open keeps what it loaded until it is reloaded.
 
 ## What it writes, and what it never does
 
@@ -85,11 +91,17 @@ text at `licenses/GPL-2.0.txt` for the flight library frozen into CircuitPython 
 says what else the image carries, and under which terms. The offline app keeps neither the list
 nor the images: the list is fetched afresh, so it always names what the site serves.
 
+CodeBot and CodeX are marked `trial` in the list: they are offered only on pull request previews
+(`VITE_UPDATER=1`, set in `.github/workflows/ci.yml`), so testers can try the updater on real ones.
+The site's own copy of the list leaves them out.
+The mark comes off a board once this updater has put its image on a real one, and the board started
+as itself with its files kept.
+
 The list names CodeAIR's Dec 9, 2026 image, CodeBot's Oct 20, 2021 image and CodeX's May 21,
 2024 image, the latest builds CodeSpace serves for each. CodeAIR's is byte for byte CodeSpace's;
 it ends inside its app slot, so it carries no drive. It leaves the boot choice blank, so the
-updater refuses a CodeAIR whose factory slot (`uf2`, at 0x2d0000) holds an app; a real CodeAIR is
-checked for that before the updater leaves previews. CodeBot's is byte for byte CodeSpace's.
+updater refuses a CodeAIR whose factory slot (`uf2`, at 0x2d0000) holds an app. A real CodeAIR has
+been updated with it. CodeBot's is byte for byte CodeSpace's.
 CodeX's is the start of CodeSpace's, up to the end of its app slot (0x180000):
 CodeSpace's copy goes on to carry a factory drive, which the updater never
 writes, so it is left out. CodeBot's leaves the boot choice blank, so the updater refuses a CodeBot whose

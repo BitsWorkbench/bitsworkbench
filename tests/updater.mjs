@@ -9,6 +9,7 @@
  * written, byte for byte, is tests/updater-run.mjs's.
  */
 import { spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
 
 const BASE = process.env.OCB_URL || 'http://localhost:4173/'
@@ -44,7 +45,12 @@ const visit = async (query) => {
   const board = new URLSearchParams(query).get('board')
   await page.goto(BASE, { waitUntil: 'domcontentloaded' })
   await page.evaluate((b) => localStorage.setItem('opencodebot.device.v1', b), board)
-  await page.goto(`${BASE}?${query}`, { waitUntil: 'networkidle' })
+  // The updater's list, asked for as the page opens (but not with the updater off, nor by the loopback's boards).
+  const answered = process.env.VITE_UPDATER === '0' || /flasher=/.test(query) ? null : page.waitForRequest((r) => r.url().endsWith('firmware/firmware.json')).then((r) => r.response()).catch(() => null)
+  await page.goto(`${BASE}?${query}`)
+  await answered
+  // Settled, or near enough: a request answered by a route as the page before went can hold this for good.
+  await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {})
   await page.waitForFunction(() => window.openCodeBot?.workspace?.targetId, null, { timeout: 30000 })
   // The any-board choice isn't kept that way: it's chosen as the picker would.
   await page.evaluate((b) => {
@@ -81,19 +87,29 @@ const usb = (type) => page.evaluate((type) => {
 const waitTitle = (re, timeout = 15000) => page.waitForFunction((src) => new RegExp(src).test(document.querySelector('#updater h2')?.textContent ?? ''), re.source, { timeout }).then(() => true, () => false)
 
 console.log('Where it is offered')
-await visit('board=codex')
-check(!(await item()).shown, 'not on a build that does not offer it')
-await page.evaluate(() => localStorage.setItem('opencodebot.updater.v1', 'on'))
+// Each board the site's own list names, and no other (public/firmware/firmware.json).
+const listed = JSON.parse(readFileSync('public/firmware/firmware.json', 'utf8')).boards
+for (const [board, name] of [['codeair', 'CodeAIR'], ['codebot', 'CodeBot'], ['codex', 'CodeX']]) {
+  await visit(`board=${board}`)
+  const { shown, text } = await item()
+  const offers = listed[board]?.trial ? process.env.VITE_UPDATER === '1' : listed[board] && process.env.VITE_UPDATER !== '0'
+  if (offers) check(text.includes(`Update my ${name}`), `${name}'s image is listed: "Update my ${name}"`)
+  else check(!shown, `${name} has no image listed, or one on trial, or the updater is off: nothing`)
+}
 await page.route('**/firmware/firmware.json', (route) => route.fulfill({ contentType: 'application/json', body: '{ "boards": {} }' }))
-await visit('board=codex')
-check(!(await item()).shown, 'offered by this browser, but with no firmware listed: still nothing')
+await visit('board=codeair')
+check(!(await item()).shown, 'with no firmware listed: nothing')
 await page.unroute('**/firmware/firmware.json')
-// The site's own list names CodeX's image (public/firmware/firmware.json).
-await visit('board=codex')
-check((await item()).text.includes('Update my CodeX'), 'offered by this browser, with CodeX\'s image listed: "Update my CodeX"')
-await page.evaluate(() => localStorage.removeItem('opencodebot.updater.v1'))
+if (listed.codeair && process.env.VITE_UPDATER !== '0') {
+  await page.route('**/firmware/firmware.json', (route) => route.abort())
+  await visit('board=codeair')
+  const without = await item()
+  await page.unroute('**/firmware/firmware.json')
+  await page.click('#btn-conn') // closed, to be opened again
+  check(!without.shown && (await item()).shown, 'a list that did not come is asked for again when the menu opens')
+}
 await visit('flasher=loopback&board=generic')
-check(!(await item()).shown, 'nor for a board it has no firmware for')
+check(!(await item()).shown, 'nor for a board the updater does not know')
 
 console.log('A CodeX, from start to finish')
 await visit('flasher=loopback&board=codex')

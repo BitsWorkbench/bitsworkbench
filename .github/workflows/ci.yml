@@ -215,7 +215,7 @@ jobs:
     # The same build as the suite's and the deploy workflow's, except that every
     # mission pack opens, so a pack still Coming soon on the site can be played
     # here before it opens there (src/learn/open-packs.js), and the firmware
-    # updater is offered (docs/firmware-updater.md), for testers only.
+    # updater offers boards still on trial (docs/firmware-updater.md), for testers only.
     env:
       SIM_FLIGHT: 1
       VITE_ALL_PACKS: 1
