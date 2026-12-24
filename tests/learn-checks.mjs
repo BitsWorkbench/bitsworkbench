@@ -235,6 +235,13 @@ console.log('The time-box starts once its worker has loaded')
   const lit = turns('leds.set(1, 50)', 'sleep(0.1)', 'leds.set(1, 0)').trimEnd() + '\n    leds.set(2, 0)\n    leds.set(3, 50)\n    sleep(0.1)\n'
   check("LED 3's off line in the loop meets its step", step('FLY', 'FLY_PreFlight_typefix3', lit + '    leds.set(3, 0)\n'))
   check('not one under the loop, outside it', !step('FLY', 'FLY_PreFlight_typefix3', lit + 'leds.set(3, 0)\n'))
+  // A step to copy a block: the copy meets it, the block itself moved there does not, or a later step finds one too few.
+  const copy = (first, then) => `while True:\n    leds.set(0, 50)\n    sleep(0.1)\n${first}    leds.set(1, 50)\n    sleep(0.1)\n${then}    leds.set(2, 50)\n    sleep(0.1)\n    leds.set(3, 50)\n    sleep(0.1)\n`
+  check("LED 0's off block copied under LED 1's wait meets its step", step('FLY', 'FLY_PreFlight_fix', copy('    leds.set(0, 0)\n', '    leds.set(0, 0)\n')))
+  check('not the block itself moved there', !step('FLY', 'FLY_PreFlight_fix', copy('', '    leds.set(0, 0)\n')))
+  const show = (first, then) => `leds.user_num(0, True)\ntime.sleep(delay)\n${first}leds.user_num(1, True)\ntime.sleep(delay)\n${then}leds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(3, True)\n`
+  check("Coding with Robots: LED 0's off block copied meets its step", step('PWR', 'PWR_TimeMotion_offall', show('leds.user_num(0, False)\n', 'leds.user_num(0, False)\n')))
+  check('not the block itself moved', !step('PWR', 'PWR_TimeMotion_offall', show('', 'leds.user_num(0, False)\n')))
 }
 
 if (failures) {
