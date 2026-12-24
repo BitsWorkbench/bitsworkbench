@@ -4,6 +4,7 @@
  * not matter; `...` is anything), counts and scopes, order, the checks of
  * what happened, and the regular-expression shapes a pack may not use.
  */
+import { readFileSync } from 'node:fs'
 import { met, same } from '../src/learn/checks.js'
 import { tree } from '../src/convert/tree.js'
 import { riskyRegex, RegexTester } from '../src/learn/regex.js'
@@ -213,6 +214,23 @@ console.log('The time-box starts once its worker has loaded')
   check('without marking the regex slow', !neverStarts.slow.has('^ok') && made[0].terminated)
   await quietly(() => neverStarts.test('^ok', 'ok'))
   check('and the next test makes a new worker', made.length === 2)
+}
+
+// A block let go one row too high, or a line typed in the wrong place, does not meet the step: the steps after it
+// would then point at the wrong branch, and one of them could never be met.
+{
+  const steps = (id) => JSON.parse(readFileSync(new URL(`../public/learn/packs/${id}.json`, import.meta.url), 'utf8')).missions
+    .flatMap((m) => m.flow).flatMap((f) => f.chapters ?? []).flatMap((c) => c.steps)
+  const step = (pack, id, program) => met(steps(pack).find((s) => s.id === id).do, seen(program))
+  const branches = (one, two, three) => `if buttons.was_pressed(0):\n    motors.enable(True)\n${one}elif buttons.was_pressed(1):\n${two}else:\n${three}`
+  const off = '    motors.enable(False)\n', todo = '    pass  # TODO: Spin in place\n', last = '    pass  # TODO: Motors off\n'
+  check('Coding with Robots: a block put in the else if meets its step', step('PWR', 'PWR_TimeMotion_spinblocks', branches(off, off + todo, last)))
+  check('not one at the end of the branch above', !step('PWR', 'PWR_TimeMotion_spinblocks', branches(off + off, todo, last)))
+  check('a block put in the else meets its step', step('PWR', 'PWR_TimeMotion_stop', branches(off, off, off + last)))
+  check('not one at the end of the else if', !step('PWR', 'PWR_TimeMotion_stop', branches(off, off + off, last)))
+  const turns = (...first) => `while True:\n${first.map((l) => `    ${l}\n`).join('')}    leds.set(2, 50)\n    sleep(0.1)\n`
+  check("Fly with Code: LED 1's off line after its sleep meets its step", step('FLY', 'FLY_PreFlight_typefix1', turns('leds.set(1, 50)', 'sleep(0.1)', 'leds.set(1, 0)')))
+  check('not one before its sleep', !step('FLY', 'FLY_PreFlight_typefix1', turns('leds.set(1, 50)', 'leds.set(1, 0)', 'sleep(0.1)')))
 }
 
 if (failures) {

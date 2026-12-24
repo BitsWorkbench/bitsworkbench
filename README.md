@@ -181,7 +181,7 @@ npm run preview  # serve dist/ locally
 The suite's list is in `tests/run.mjs`, which runs it; a new test goes there.
 `npm test -- --shard 2/9` runs one of nine parts of about the same length,
 as CI runs them side by side, and the run ends with how long each test took.
-`npm test -- --plan 8` prints each part's planned minutes; a part may plan no
+`npm test -- --plan 9` prints each part's planned minutes; a part may plan no
 more than 22, so a test that takes more than a few minutes gives its time in
 `tests/run.mjs`.
 

@@ -9,7 +9,9 @@
  *     bubble is off the program, where the block will go;
  *   - a step pointing at a block of the program, its new block from the
  *     palette (a wait after it): the bubble is off the room under that block,
- *     and still points at it.
+ *     and still points at it;
+ *   - a step asking for a copy of a block: the copy Duplicate makes opens near
+ *     the block, and the bubble moves off it, so it can be taken hold of.
  *
  * Played in blocks, and the first in Python too, at a Chromebook's size and
  * on a phone (a Pixel 7), in a copy of the CodeBot mission in
@@ -60,6 +62,7 @@ journey.chapters = [{
     { id: 'K_drive', goal: 'Run the right motor backward', say: 'From **Drive**, drag **set motor** under **set LEFT motor**, pick **right**, and make its power **-50**.', point: 'palette:move', palette: 'move', to: 'after:motors.run(LEFT, 50)', do: { has: 'motors.run(RIGHT, -50)' } },
     { id: 'K_var', goal: 'Make delay', say: 'Open **Variables**, press **Create variable** and name it **delay**. Then drag **set delay to** to the very top of your program.', point: 'palette:variables', do: { has: 'delay = 1' } },
     { id: 'K_wait', goal: 'Wait after it', say: 'Now add a 1 second wait after this one, and after the next one too.', point: 'block:time.sleep(1)', palette: 'basics', do: { order: ['time.sleep(1)', 'time.sleep(1)'] } },
+    { id: 'K_copy', goal: 'Copy the wait', say: 'Turn it off after its turn, the way the first one does. Right-click (or press and hold) this **wait** block, pick **Duplicate**, and snap the copy in at the end.', point: 'block:time.sleep(1)', do: { has: 'time.sleep(1)', min: 9 }, hints: ['Right-click it.'], onward: true },
   ],
 }]
 const text = JSON.stringify(pack)
@@ -153,7 +156,33 @@ for (const [size, device] of SIZES) {
   const under = at.place && { x: at.place.x, y: at.place.y + at.place.h, w: at.place.w, h: 56 }
   check(at.bubble && !meet(at.bubble, under), `${size}: a wait after a block, the bubble (${show(at.bubble)}) is off the room under it (${show(under)})`)
   check(at.side && at.side !== 'none', `${size}: and points at the block (on its ${at.side})`)
-  // 4. In Python, Drive's cards open: the bubble off them.
+  // 4. A block copied with its menu: the bubble off the copy.
+  await page.evaluate(() => {
+    const j = window.openCodeBot.learn.journey
+    j.places.workspace.getToolbox()?.clearSelection?.()
+    j._go(3)
+  })
+  await settle()
+  const from = await page.evaluate(() => {
+    const j = window.openCodeBot.learn.journey
+    window.copied = new Set(j.places.workspace.getAllBlocks().map((b) => b.id))
+    const r = j.places.programBlock('time.sleep(1)').getSvgRoot().getBoundingClientRect()
+    return { x: r.left + 10, y: r.top + 10 }
+  })
+  await page.mouse.click(from.x, from.y, { button: 'right' })
+  await page.locator('.blocklyContextMenu .blocklyMenuItem', { hasText: 'Duplicate' }).first().click()
+  await page.waitForTimeout(1500)
+  const { copy, share, bubble } = await page.evaluate(() => {
+    const b = window.openCodeBot.learn.journey.places.workspace.getTopBlocks().find((b) => !window.copied.has(b.id))
+    const r = b?.getSvgRoot().getBoundingClientRect(), u = document.querySelector('.journey-bubble').getBoundingClientRect()
+    if (!b) return { copy: null }
+    const over = Math.max(0, Math.min(r.right, u.right) - Math.max(r.left, u.left)) * Math.max(0, Math.min(r.bottom, u.bottom) - Math.max(r.top, u.top))
+    const box = (r) => ({ x: r.left, y: r.top, w: r.width, h: r.height })
+    return { copy: box(r), share: over / (r.width * r.height), bubble: box(u) }
+  })
+  check(copy && share < 0.1, `${size}: the bubble (${show(bubble)}) is off the copy just made (${show(copy)}; ${Math.round(share * 100)}% covered)`)
+
+  // 5. In Python, Drive's cards open: the bubble off them.
   await page.evaluate(() => document.getElementById('btn-view').click())
   await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'text')
   await page.waitForTimeout(500)

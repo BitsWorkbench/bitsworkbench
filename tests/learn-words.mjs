@@ -1,7 +1,7 @@
 /**
  * The words of every guided mission in public/learn/packs, read as a student
- * of each mode sees them, with no browser. Each check is a kind of fault a
- * teacher's review found once, looked for in every pack, so a new mission
+ * of each mode sees them, with no browser. Each check is a kind of fault
+ * that review found once, looked for in every pack, so a new mission
  * is held to it too:
  *
  *   - in blocks, no "line" of code, no Python in a question, no name in
