@@ -1,5 +1,6 @@
 // Spanish (español). Keys missing here fall back to English (en.js).
 import { BRAND } from '../brand.js'
+import starterWords from './starter-words.js'
 
 export default {
   'app.name': BRAND.name,
@@ -649,7 +650,7 @@ export default {
   'library.none': 'Esta placa todavía no tiene bibliotecas.',
 
   // Programas de inicio
-  'starter.hello': '¡Hola!',
+  ...starterWords.es,
   'starter.renewedTitle': 'Tienes un programa inicial más nuevo',
   'starter.renewedDetail': 'Espera a que presiones el botón 0 antes de que {device} se mueva. El anterior podía moverse en cuanto se ejecutaba. No lo habías cambiado, así que no se pierde nada tuyo.',
 
@@ -913,10 +914,8 @@ Le acabas de decir a una máquina qué hacer, y te hizo caso. ¡Sigue así!`,
   'example.text.slow': 'Despacio',
   'example.text.stop': 'Alto',
   'example.text.ready': 'Prepárate…',
-  'example.text.pressToGo': 'Presiona el botón 0 para empezar',
   'example.text.ms': ' ms',
   'example.text.battery': 'Voltios de la batería: ',
-  'example.var.count': 'cuenta',
   'example.var.tilt': 'inclinacion',
   'example.var.start': 'inicio',
   'example.var.volts': 'voltios',

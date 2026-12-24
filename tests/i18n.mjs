@@ -10,6 +10,7 @@ import { t, listOf, pseudo, LANGUAGES } from '../src/i18n/index.js'
 import en from '../src/i18n/en.js'
 import es from '../src/i18n/es.js'
 import { KINDS } from '../src/sim/kinds.js'
+import starterWords from '../src/i18n/starter-words.js'
 import { PROP_TILES } from '../src/sim/props.js'
 import { CARD_PRESETS, CARD_FONTS } from '../src/sim/cards.js'
 
@@ -181,6 +182,11 @@ test('the sound file block names a sound the simulated CodeX has, and says it ha
     assert.ok(KINDS.codex.sounds.includes(named), `${named} is one of the simulated CodeX's sounds`)
     assert.doesNotMatch(tip, /no sound files|no tiene archivos/)
   }
+})
+
+test('the starters\' words are in every language', () => {
+  assert.deepEqual(Object.keys(starterWords).sort(), [...LANGUAGES].sort())
+  for (const lang of LANGUAGES) assert.deepEqual(Object.keys(starterWords[lang]), Object.keys(starterWords.en), lang)
 })
 
 test('the pseudo-language accents letters and keeps what the code fills in', () => {

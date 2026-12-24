@@ -19,6 +19,9 @@ adds a line under **Unreleased**.
   never changed, is replaced by the new one when it opens, and a message says
   so. A program with any change in it is left alone, and so is one in a folder
   on the computer or in a class.
+- A starter program you have not changed is still known as one after you switch
+  between English and Spanish, so picking another board opens that board's
+  starter.
 - A quick tap on a simulated board's button holds it down for a moment, so a
   program that checks the button now and then does not miss it. That goes for
   the buttons under the view, the ones drawn on the 3D board and CodeX's keys on
