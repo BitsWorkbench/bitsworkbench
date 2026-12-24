@@ -348,7 +348,9 @@ picked in `src/blocks/locale.js`.
 and leave the keys, then add it to `OFFERED` and `LOAD` in `src/i18n/index.js`, and Blockly's own
 messages for it (`blockly/msg/fr`) to `src/blocks/locale.js`. Each loads only when
 it is the language in use, so the first visit carries English alone. A key the new table
-leaves out falls back to English, so a partial translation works. The language comes
+leaves out falls back to English, so a partial translation works. The starter programs' few
+words go in `starter-words.js`, in every language, so a starter saved in one is still known
+in another. The language comes
 from `?lang=fr` in the address, then the one picked in the ⋯ menu (saved in the
 browser), then the browser's own languages. Changing it reloads the page.
 

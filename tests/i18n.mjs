@@ -8,6 +8,7 @@ import path from 'node:path'
 import assert from 'node:assert/strict'
 import { t, listOf, pseudo, LANGUAGES } from '../src/i18n/index.js'
 import en from '../src/i18n/en.js'
+import starterWords from '../src/i18n/starter-words.js'
 import { PROP_TILES } from '../src/sim/props.js'
 import { CARD_PRESETS, CARD_FONTS } from '../src/sim/cards.js'
 
@@ -163,6 +164,11 @@ for (const lang of LANGUAGES.filter((l) => l !== 'en')) {
     assert.deepEqual(Object.keys(table).filter((k) => JSON.stringify(table[k]).includes('\u2014')), [])
   })
 }
+
+test('the starters\' words are in every language', () => {
+  assert.deepEqual(Object.keys(starterWords).sort(), [...LANGUAGES].sort())
+  for (const lang of LANGUAGES) assert.deepEqual(Object.keys(starterWords[lang]), Object.keys(starterWords.en), lang)
+})
 
 test('the pseudo-language accents letters and keeps what the code fills in', () => {
   assert.equal(pseudo('Saved {file}.'), '⟦Šåṽéð {file}.⟧')

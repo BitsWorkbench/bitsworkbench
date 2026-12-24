@@ -30,6 +30,7 @@ const SUITE = [
   ['smoke', 45],
   ['device', 47],
   ['project', 29],
+  ['starter-language', 60],
   ['newer-save', 441],
   ['text-mode', 49],
   ['lazy-parts', 87],
