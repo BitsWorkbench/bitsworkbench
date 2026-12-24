@@ -572,7 +572,7 @@ export class SimView {
     const out = []
     for (const f of this.figures.values()) {
       if (!f.parts) continue
-      for (const p of f.parts.pickables()) {
+      for (const p of f.pickables?.() ?? f.parts.pickables()) {
         if (!re.test(p.name)) continue
         const b = this._onPage(p)
         if (b) out.push(b)

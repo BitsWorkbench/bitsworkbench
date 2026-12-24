@@ -48,6 +48,7 @@ const TIMED = [
   ['codebot-connect', 9],
   ['brand', 1],
   ['learn-pack', 1],
+  ['learn-words', 1],
   ['learn-checks', 1],
   ['i18n', 1],
   ['smoke', 65],
@@ -120,7 +121,7 @@ const TIMED = [
   ['coding-with-codex', 1200],
   ['coding-with-codex-later', 900],
   ['coding-with-codex-heartbeat', 600],
-  ['fly-with-code', 181],
+  ['fly-with-code', 870],
 ]
 const NEW_TEST_SECONDS = 60
 // The most a part may plan, in seconds: CI cancels a part at 30 minutes, the

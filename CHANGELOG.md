@@ -77,6 +77,14 @@ adds a line under **Unreleased**.
   blocks area (tapping it opened the trash). A step about **break out of
   loop** points at it, not at the whole loop around it. A step that puts a
   block inside an empty **if** shows the outline of the block there.
+- Coding with Robots and Fly with Code: every step is one thing to do, a step
+  in blocks speaks of blocks (and its Python stays with Python), a part to
+  click is ringed in the simulator, and the toolbox shows each board its own
+  examples. A part behind the board is shown from where it can be clicked.
+- In a guided mission, Python with a line indented under nothing no longer
+  counts as a finished step: Python stops at that line, and now so does the
+  check. The guide's bubble keeps off a block just made with **Duplicate**. A
+  name Python has not met is reported as "Python doesn't know this name".
 - Coding with CodeX: every step of missions 3 to 6 is one thing to do, which
   the guide sees and answers with the next. Steps that asked for two or three
   changes at once (add a block, then change its color, then its wait) are

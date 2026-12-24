@@ -12,7 +12,7 @@
  *     finger on the phone) and to the trash, a value typed in a block, a color
  *     picked from its menu; in Python, the lines typed in the editor;
  *   - every question answered, every Next pressed, and each mission's finish
- *     reached, mission 1's leading into mission 2;
+ *     reached, each leading into the next;
  *   - the toolbox: its tools collected as their chips are clicked, its list,
  *     and a tool's example shown as blocks in blocks and as Python in Python.
  *
@@ -21,6 +21,7 @@
 import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { chromium, devices } from 'playwright'
+import { ringLook, wrongRing } from './fixtures/ring-check.mjs'
 
 const BASE = process.env.OCB_URL || 'http://localhost:4173/'
 const SHOTS = process.env.OCB_SHOTS || null
@@ -53,7 +54,7 @@ const SIZES = [
 const MODES = ['blocks', 'python'].filter((m) => !process.env.OCB_MODES || process.env.OCB_MODES.includes(m))
 
 /** The missions played, by id, in order. */
-const MISSIONS = (process.env.OCB_MISSIONS || 'FLY_Welcome').split(',')
+const MISSIONS = (process.env.OCB_MISSIONS || 'FLY_Welcome,FLY_Intro,FLY_PreFlight').split(',')
 
 const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePath: process.env.OCB_CHROMIUM } : {})
 for (const [size, device, touch] of SIZES) for (const mode of MODES) {
@@ -161,8 +162,8 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
   }, { point, to })
 
   /** In Python: the editor's line holding `text`, selected whole, then `typed` in its place, as typed on a keyboard. */
-  const retype = async (text, typed) => {
-    const line = page.locator('.cm-line', { hasText: text }).first()
+  const retype = async (text, typed, nth = 0) => {
+    const line = page.locator('.cm-line', { hasText: text }).nth(nth)
     // Into the line where it shows: a long line runs on under the mission bar, or starts scrolled off to the left.
     const at = async () => {
       const b = await line.boundingBox()
@@ -357,19 +358,23 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       const o = ws.getOriginOffsetInPixels()
       const screen = (c) => ({ x: div.left + o.x + c.x * ws.scale, y: div.top + o.y + c.y * ws.scale })
       const r = block.getSvgRoot().getBoundingClientRect()
-      const grip = { x: r.left + 8, y: r.top + 10 }
+      // By its words: held by its left edge beside a phone's palette, the finger would drop it there, which deletes it.
+      const grip = { x: r.left + 32, y: r.top + 10 }
       const own = screen(block.previousConnection)
       const drop = screen(target)
       return { grip, hand: { x: drop.x + grip.x - own.x, y: drop.y + grip.y - own.y } }
     }, { blockId, after, into })
     if (!p) return false
+    // A copy that opened under the bubble (a phone): the bubble folded with its −, as its hint says.
+    const held = await page.evaluate(({ blockId, p }) => window.openCodeBot.workspace.workspace.getBlockById(blockId).getSvgRoot().contains(document.elementFromPoint(p.x, p.y)), { blockId, p: p.grip })
+    if (!held && (await page.isVisible('.journey-bubble [data-journey="fold"]'))) await tap('.journey-bubble [data-journey="fold"]')
     await drag(p.grip, p.hand, { sideways: false })
     await pause(400)
     return true
   }
 
   /** In blocks: a block of the program duplicated from its menu (right-click, or a long press on the phone); the copy's id. */
-  const duplicate = async (blockId) => added('codeair_led', async () => {
+  const duplicate = async (blockId, type = 'codeair_led') => added(type, async () => {
     await revealBlock(blockId)
     await pause(400)
     const p = await page.evaluate((id) => {
@@ -440,44 +445,43 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       const loop = (await blockIds('ocb_forever'))[0]
       return !!top && !!loop && moveBlock(top, { into: loop })
     }
-    if (id === 'FLY_PreFlight_fix') {
-      // LED 0's off block duplicated, the copy put under each LED's wait and made that LED's.
-      for (const n of [1, 2, 3]) {
-        const off = await programBlockId('leds.set(0, 0)')
-        const copy = off && (await duplicate(off))
-        if (!copy) return false
-        const wait = await page.evaluate((n) => window.openCodeBot.learn.journey.places.programBlock(`leds.set(${n}, 50)`)?.getNextBlock()?.id ?? null, n)
-        if (!wait || !(await moveBlock(copy, { after: wait }))) return false
-        if (!(await typeInto(copy, 'NUM', String(n)))) return false
-      }
-      return true
+    const fix = /^FLY_PreFlight_fix([23]?)$/.exec(id)
+    if (fix) {
+      // The off block of the LED before duplicated, the copy put under this LED's wait.
+      const n = Number(fix[1] || 1)
+      const off = await programBlockId(`leds.set(${n - 1}, 0)`)
+      const copy = off && (await duplicate(off))
+      if (!copy) return false
+      const wait = await page.evaluate((n) => window.openCodeBot.learn.journey.places.programBlock(`leds.set(${n}, 50)`)?.getNextBlock()?.id ?? null, n)
+      return !!wait && moveBlock(copy, { after: wait })
     }
+    const num = /^FLY_PreFlight_num([123])$/.exec(id)
+    if (num) return typeInto(await page.evaluate((n) => window.openCodeBot.learn.journey.places.programBlock(`leds.set(${n - 1}, 0)`, 2)?.id ?? null, Number(num[1])), 'NUM', num[1])
     if (id === 'FLY_PreFlight_remix') return typeInField('field:speaker.beep(...)', '300')
     if (id === 'FLY_PreFlight_experiment') {
       const pixel = (await blockIds('codeair_pixel_set'))[0]
       return !!pixel && pickInto(pixel, 'COLOR', 'green')
     }
-    if (id === 'FLY_PreFlight_green') {
-      for (const [label, after] of [['front right top \\(0\\)', 'pixels.set(3, RED)'], ['front right bottom \\(1\\)', 'pixels.set(3, RED)']]) {
-        const block = await added('codeair_pixel_set', () => dragIn('lights', 'palette-item:pixels.set(...)', `after:${after}`))
-        if (!block) return false
-        if (!(await pickInto(block, 'NUM', label))) return false
-        if (!(await pickInto(block, 'COLOR', 'green'))) return false
-        if (!(await typeInto(block, 'BRIGHT', '10'))) return false
-      }
-      return true
+    // The green lights: a copy of a light that is there, its place and color picked.
+    const copyPixel = async (pattern) => {
+      const from = await programBlockId(pattern)
+      const copy = from && (await duplicate(from, 'codeair_pixel_set'))
+      return !!copy && moveBlock(copy, { after: from })
     }
+    const pixelBlock = (pattern, which = 1) => page.evaluate(({ pattern, which }) => window.openCodeBot.learn.journey.places.programBlock(pattern, which)?.id ?? null, { pattern, which })
+    if (id === 'FLY_PreFlight_green') return copyPixel('pixels.set(2, RED)')
+    if (id === 'FLY_PreFlight_greentop') return pickInto(await pixelBlock('pixels.set(2, RED)', 2), 'NUM', 'front right top \\(0\\)')
+    if (id === 'FLY_PreFlight_greencolor') return pickInto(await pixelBlock('pixels.set(0, ...)'), 'COLOR', 'green')
+    if (id === 'FLY_PreFlight_greencopy') return copyPixel('pixels.set(0, GREEN)')
+    if (id === 'FLY_PreFlight_greenbottom') return pickInto(await pixelBlock('pixels.set(0, GREEN)', 2), 'NUM', 'front right bottom \\(1\\)')
     if (id === 'FLY_PreFlight_white') {
       // The list's green, picked as white.
       const green = await page.evaluate(() => window.openCodeBot.workspace.workspace.getAllBlocks(true).find((b) => b.type === 'ocb_color' && /green/i.test(b.getFieldValue('COLOR')))?.id ?? null)
       return !!green && pickInto(green, 'COLOR', 'white')
     }
-    if (id === 'FLY_PreFlight_strobe') {
-      const fill = await added('codeair_pixels_fill', () => dragIn('lights', 'palette-item:pixels.fill(...)', 'after:time.sleep(1)'))
-      if (!fill || !(await pickInto(fill, 'COLOR', 'white')) || !(await typeInto(fill, 'BRIGHT', '50'))) return false
-      const wait = await added('ocb_wait', () => dragIn('basics', 'palette-item:time.sleep(...)', 'after:pixels.fill(...)'))
-      return !!wait && typeInto(wait, 'SECS', '0.1')
-    }
+    if (id === 'FLY_PreFlight_strobewhite') return pickInto((await blockIds('codeair_pixels_fill'))[0], 'COLOR', 'white')
+    if (id === 'FLY_PreFlight_strobe50') return typeInto((await blockIds('codeair_pixels_fill'))[0], 'BRIGHT', '50')
+    if (id === 'FLY_PreFlight_strobetenth') return typeInto(await pixelBlock('time.sleep(...)', 2), 'SECS', '0.1')
     return null
   }
 
@@ -507,17 +511,17 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       await page.keyboard.press('Tab')
       return true
     }
-    if (id === 'FLY_PreFlight_fix') {
-      // Each LED off just before the next one lights (the hint's other way), LED 3 before LED 0 comes round again.
-      await retype('leds.set(2, 50)', 'leds.set(1, 0)\nleds.set(2, 50)')
-      await retype('leds.set(3, 50)', 'leds.set(2, 0)\nleds.set(3, 50)')
-      return retype('leds.set(0, 50)', 'leds.set(3, 0)\nleds.set(0, 50)')
-    }
+    // Each LED off just after its own wait.
+    if (id === 'FLY_PreFlight_typefix1') return retype('sleep(0.1)', 'sleep(0.1)\nleds.set(1, 0)', 1)
+    if (id === 'FLY_PreFlight_typefix2') return retype('sleep(0.1)', 'sleep(0.1)\nleds.set(2, 0)', 2)
+    if (id === 'FLY_PreFlight_typefix3') return retype('sleep(0.1)', 'sleep(0.1)\nleds.set(3, 0)', 3)
     if (id === 'FLY_PreFlight_remix') return retype('speaker.beep(E5, 100)', 'speaker.beep(E5, 300)')
     if (id === 'FLY_PreFlight_experiment') return retype('pixels.set', 'pixels.set(3, GREEN)')
     if (id === 'FLY_PreFlight_white') return retype('for color in', 'for color in [RED, WHITE, BLUE]:')
-    if (id === 'FLY_PreFlight_green') return retype('TODO', 'pixels.set(TOP_FRONT_RIGHT, GREEN)\npixels.set(BOTTOM_FRONT_RIGHT, GREEN)')
-    if (id === 'FLY_PreFlight_strobe') return retype('sleep(1)', 'sleep(1)\npixels.fill(WHITE, brightness=50)\nsleep(0.1)')
+    if (id === 'FLY_PreFlight_typegreen') return retype('TODO', 'pixels.set(TOP_FRONT_RIGHT, GREEN)')
+    if (id === 'FLY_PreFlight_typegreen2') return retype('TOP_FRONT_RIGHT', 'pixels.set(TOP_FRONT_RIGHT, GREEN)\npixels.set(BOTTOM_FRONT_RIGHT, GREEN)')
+    if (id === 'FLY_PreFlight_typestrobe') return retype('sleep(1)', 'sleep(1)\npixels.fill(WHITE, brightness=50)')
+    if (id === 'FLY_PreFlight_typestrobe2') return retype('brightness=50', 'pixels.fill(WHITE, brightness=50)\nsleep(0.1)')
     return null
   }
 
@@ -712,8 +716,11 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
         await tap(`.journey-answers [data-value="${right}"]`)
       } else if (s.do) {
         check(!s.point || !!w.place || s.skippable, `${label}: it points at something on screen`)
+        const ringed = await ringLook(page, s.point)
         const done = await act(w)
         let ok = done !== false && (await met(w.id, 12000))
+        const wrong = ok ? wrongRing(ringed, await ringLook(page, s.point)) : ''
+        if (ringed) check(!wrong, `${label}: the ring is on the block it changes${wrong && `: ${wrong}`}`)
         if (!ok && s.skippable && (await page.$('.journey-bubble [data-journey="skip"]'))) {
           // Only where the device has no way to do it (no goals on a phone's short view).
           console.log(`  skip  ${label}: skippable, skipped`)

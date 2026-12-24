@@ -418,7 +418,8 @@ export class Journey extends EventTarget {
       html: this.md(s.say, this.mode) + (!s.do && s.cheer ? `<div class="journey-read-cheer">${this.md(s.cheer, this.mode)}</div>` : '') + this._more(s),
       locate: () => this._locate(s),
       also: () => (s.also ?? []).map((p) => this.places.resolve(p)?.box).filter(Boolean),
-      avoid: () => this._keepClear(s),
+      // A copy the student has just made, too: they must be able to take hold of it.
+      avoid: () => [...this._keepClear(s), this.places.looseBox?.()].filter(Boolean),
       over: () => this.side().sim,
       hints: s.hints?.length ?? 0,
       skippable: !!s.skippable,

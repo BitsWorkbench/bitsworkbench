@@ -34,6 +34,7 @@ const partsOf = (board) => {
     const names = parts.map((p) => p.name)
     // CodeBot's LEDs are the figure's own, not the model's (src/sim/view/codebot-figure.js).
     if (board === 'codebot') for (const [group, n] of [['user', 8], ['ls', 5], ['prox', 2], ['pwr', 1]]) for (let i = 0; i < n; i++) names.push(`LED_${group}_${i}`)
+    if (board === 'codebot') names.push('ENCODER_L', 'ENCODER_R')
     return names
   } catch {
     return null

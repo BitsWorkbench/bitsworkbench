@@ -44,6 +44,11 @@ export function tree(source) {
     return node
   }
   const root = build(parser.parse(source).cursor())
+  // The parser lets a statement outside every block stand further in than the first column ("unexpected
+  // indent" in Python), as when a line above it lost its indent: the line that lost it is the one to fix, but
+  // this is where Python stops.
+  const indented = root.children.find((n) => /^[ \t]+$/.test(source.slice(source.lastIndexOf('\n', n.from - 1) + 1, n.from)))
+  if (indented && (!error || indented.from < error.from)) error = { from: indented.from, line: lineAt(source, indented.from) }
   if (error) {
     // The parser trips where the code stops making sense; for a bracket
     // never closed that is lines later. The bracket's own line is the one to fix.

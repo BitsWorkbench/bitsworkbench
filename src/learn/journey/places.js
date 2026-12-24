@@ -480,6 +480,16 @@ export class Places {
   }
 
   /**
+   * Where the statement block in hand lies, when it is loose beside the program: a copy just made with
+   * Duplicate, which Blockly selects and drops near the block it copies. Null for any other.
+   */
+  looseBox() {
+    if (this.python()) return null
+    const root = Blockly.getSelected()?.getRootBlock?.()
+    return root?.workspace === this.workspace && root.previousConnection ? boxOf(root.getSvgRoot()) : null
+  }
+
+  /**
    * The student's program as Python: in Python, the editor's text (the blocks
    * behind it may be none); in blocks, the Python the blocks make.
    */
