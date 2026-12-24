@@ -52,6 +52,8 @@ jobs:
       SIM_FLIGHT: 1
       # The firmware updater: off when the repository variable UPDATER is 0 (docs/firmware-updater.md).
       VITE_UPDATER: ${{ vars.UPDATER }}
+      # A class service's student API; unset, the open build with no Join (README.md).
+      VITE_CLASSROOM_URL: ${{ vars.CLASSROOM_URL }}
     steps:
       # main's tip now, whichever push started this run.
       - uses: actions/checkout@v4
@@ -141,6 +143,7 @@ jobs:
     env:
       SIM_FLIGHT: 1
       VITE_UPDATER: ${{ vars.UPDATER }}
+      VITE_CLASSROOM_URL: ${{ vars.CLASSROOM_URL }}
     steps:
       # main's tip now, whichever push started this run.
       - uses: actions/checkout@v4
@@ -214,6 +217,7 @@ jobs:
     env:
       SIM_FLIGHT: 1
       VITE_UPDATER: ${{ vars.UPDATER }}
+      VITE_CLASSROOM_URL: ${{ vars.CLASSROOM_URL }}
     steps:
       - uses: actions/checkout@v4
         with:

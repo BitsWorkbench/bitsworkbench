@@ -3,7 +3,8 @@
  * workers and its service worker, goes to the site it was loaded from. This
  * walks the app (palette, dialogs, a run, the simulator in every room, the
  * boards page) and fails on any request elsewhere. Then it goes offline and
- * reloads: the app still opens, as About says. The open build offers no class.
+ * reloads: the app still opens, as About says. The open build offers no class;
+ * one built with VITE_CLASSROOM_URL set, as the site may be, offers to join one.
  *
  * A build with a Classroom address (src/classroom/config.js) is checked too,
  * against the tests' class service: it makes no request there (or anywhere
@@ -98,13 +99,14 @@ for (const room of rooms) {
 }
 check(rooms.length > 1, `the simulator visited ${rooms.length} rooms`)
 
-// No class in the open build: Learn and the files panel offer none.
+// No class in the open build: Learn and the files panel offer none. Built with an address, both do.
+const classy = !!process.env.VITE_CLASSROOM_URL
 await page.click('#btn-learn')
 await page.waitForSelector('#learn-drawer-body .learn-packs')
-check(!(await page.$('#class-section, [data-class-join]')), 'the open build offers no class to join')
+check(!!(await page.$('#class-section, [data-class-join]')) === classy, classy ? 'the build with an address offers a class to join' : 'the open build offers no class to join')
 await page.keyboard.press('Escape')
 await page.evaluate(() => window.openCodeBot._toggleFiles(true))
-check(!(await page.$('#files-panel [data-act="join-class"], .files-section[data-store="class"]')), 'nor does its files panel')
+check(!!(await page.$('#files-panel [data-act="join-class"], .files-section[data-store="class"]')) === classy, classy ? 'and so does its files panel' : 'nor does its files panel')
 await page.evaluate(() => window.openCodeBot._toggleFiles(false))
 
 // The boards page.
