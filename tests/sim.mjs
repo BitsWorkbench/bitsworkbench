@@ -1711,6 +1711,36 @@ await test("show() draws text as the firmware does: white, top left, scale 2", a
   assert.equal(below, 0, 'one row of 16 pixels: nothing below y 16')
 })
 
+await test('show() leaves off what does not fit, as the firmware does: no wrap, nothing drawn over the start', async () => {
+  // 22 characters of 12 pixels: 20 fit across 240. The firmware (bitmap.c, since Nov 2023) leaves off "ng".
+  const shown = async (text) => {
+    const r = await runHeadless({ kind: 'codex', seconds: 5, source: `from codex import *\nimport time\ndisplay.show(${JSON.stringify(text)})\ntime.sleep(0.2)` })
+    r.device.gfx.present(true)
+    return r.device.screen.px
+  }
+  const long = await shown('Hello David Brad Ewing')
+  const fit = await shown('Hello David Brad Ewi')
+  assert.ok(long.every((c, i) => c === fit[i]), '"Hello David Brad Ewing" shows exactly as "Hello David Brad Ewi"')
+  let below = 0
+  for (let i = 240 * 16; i < long.length; i++) if (long[i]) below++
+  assert.equal(below, 0, 'nothing comes round onto the rows below')
+})
+
+await test('draw_text() leaves off what does not fit across, and draws nothing off the top, the left or the foot', async () => {
+  const r = await runHeadless({
+    kind: 'codex', seconds: 5,
+    source: 'from codex import *\nimport time\ndisplay.fill(BLACK)\ndisplay.draw_text("ABCDEFGHIJ", x=180, y=0, color=WHITE, scale=2)\ndisplay.draw_text("XY", x=-5, y=40, color=WHITE, scale=2)\ndisplay.draw_text("XY", x=0, y=224, color=WHITE, scale=2)\ntime.sleep(0.2)',
+  })
+  assert.equal(r.error ?? null, null)
+  r.device.gfx.present(true)
+  const px = r.device.screen.px, at = (x, y) => px[y * 240 + x]
+  let lit = 0, low = 0
+  for (let y = 0; y < 240; y++) for (let x = 0; x < 240; x++) if (at(x, y)) { if (y < 16) lit++; else low++ }
+  assert.ok(lit > 0, 'five characters fit from x 180')
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 180; x++) assert.equal(at(x, y), 0, 'nothing comes round on the left')
+  assert.equal(low, 0, 'nothing at a negative x, nor where the line would touch the last row')
+})
+
 await test('show() clears only for a new object, or after fill()', async () => {
   const r = await runHeadless({
     kind: 'codex', seconds: 5,

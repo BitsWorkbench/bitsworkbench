@@ -104,7 +104,8 @@
    them the view stays free to drag the camera round. Over the screen alone
    too (.sim-lcd), where the buttons are still wanted. */
 .sim-ovs {
-  position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 4;
+  /* over the goals HUD (learn/hud.js), which moves up clear of them */
+  position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 6;
   display: flex; flex-wrap: wrap-reverse; align-items: flex-end; gap: 6px;
   pointer-events: none;
 }

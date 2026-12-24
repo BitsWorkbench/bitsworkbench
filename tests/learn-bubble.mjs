@@ -47,7 +47,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 
 const PACKS = [
   ['the demo', read('../public/learn/demo/DEMO.json')],
-  ['Python with CodeX', read('../public/learn/packs/LCX.json')],
+  ['Coding with CodeX', read('../public/learn/packs/LCX.json')],
   ['CodeBot Square Dance', read('./fixtures/square-dance.json')],
 ].filter(([title]) => !process.env.OCB_PACKS || title.includes(process.env.OCB_PACKS))
 const SIZES = [

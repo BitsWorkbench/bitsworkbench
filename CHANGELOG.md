@@ -59,6 +59,31 @@ adds a line under **Unreleased**.
   and over, with a "Something has no name yet" message each time until the
   cable came out. Turning the motors off now imports what it needs and cannot
   fail, and a hiccup there is never shown as the student's error or retried.
+- A mission pack can have a **🧰 toolbox**: a short guide to each idea a
+  mission introduces, opened from a word in the mission and kept by the
+  student, with the mission bar's 🧰 listing every tool found. In blocks a
+  tool's examples show as blocks, with their Python folded under them; in
+  Python, as Python. A student who switches to Python at a mission's opening
+  card now plays it in Python instead of finding the guide paused. The coach
+  keeps clear of the files list it has just opened, and puts the toolbox away
+  when it moves on, so the simulator is in sight again. Coding with CodeX
+  (until now Python with CodeX) has its first two missions as guided steps,
+  in blocks and in Python; it stays Coming soon on the site.
+- The simulated CodeX shows text too long for its screen as a real one does:
+  `display.show` and `draw_text` leave off what does not fit across, where
+  the simulator used to bring the rest round over the start of the line.
+- A mission's guide shows where to look on the simulated board with a gold
+  pin in the 3D world, tied to the part, so it stays there however the view
+  turns and shows faintly through the board when the part is round the back.
+  It replaces the box drawn over the picture and the magnified copy of the
+  screen: the student comes close to read the screen itself.
+- In a guided mission pack the guide stays out of the way: a block's menu or
+  field editor (a picture, a number, words, a colour) opens over the guide's
+  bubble and over the simulator, where a phone used to cut the menu off; the
+  list of goals rises above the simulator's controls when they are open; and
+  the strip with the pack's title and step count is gone, as the mission bar
+  already shows where the student is. Opening the toolbox starts with it shut
+  and the 🧰 button pointed at.
 - CodeBot's sensor missions as blocks: a new **🔧 CodeBot extras** library
   reads both proximity sensors at once, at a power and sensitivity, and how
   close something is on each side; checks all five line sensors at once

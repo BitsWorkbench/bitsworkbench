@@ -42,6 +42,9 @@ export function codeOf(chapter, mode) {
   return (mode === 'python' && chapter?.pyCode) || chapter?.code || null
 }
 
+/** A journey's steps in a mode, each knowing its chapter. */
+const stepsIn = (item, mode) => item.chapters.flatMap((c, ci) => c.steps.filter((s) => !s.mode || s.mode === mode).map((s) => ({ ...s, chapter: ci })))
+
 /** A chapter's programs in both modes: a file holding one is the pack's, replaced without asking. */
 function startsOf(chapter) {
   return [chapter?.code, chapter?.pyCode].filter(Boolean)
@@ -100,7 +103,7 @@ export class Journey extends EventTarget {
     this.paused = false
     this.coach = new Coach({ md: (text) => this.md(text, this.mode) })
     this.coach.addEventListener('action', (e) => this._action(e.detail))
-    this.steps = item.chapters.flatMap((c, ci) => c.steps.filter((s) => !s.mode || s.mode === mode).map((s) => ({ ...s, chapter: ci })))
+    this.steps = stepsIn(item, mode)
     this.done = new Set(await this.library.goals(pack.id, item.id))
     this.running = true
     if (chapter !== null) {
@@ -140,6 +143,12 @@ export class Journey extends EventTarget {
   /** The student switched mode: pause the journey until they switch back. */
   setMode(mode) {
     if (!this.running) return
+    // At the opening, nothing begun: the journey is the student's in the mode they pick.
+    if (this.index === -1 && mode !== this.mode && !this.paused) {
+      this.mode = mode
+      this.steps = stepsIn(this.item, mode)
+      return
+    }
     if (mode !== this.mode && !this.paused) {
       this.paused = true
       this.watcher.stop()
@@ -211,6 +220,8 @@ export class Journey extends EventTarget {
     this._strip()
     if (s.ask) return this._ask()
     this.coach.step({ ...this._view(s), tip: this._panTip(s), fresh })
+    // A part it points at is marked where it is, in the 3D world.
+    for (const p of [s.point, ...(s.also ?? [])]) if (p) this.effects?.mark(p)
     if (fresh) this.coach.announce(`${t('journey.stepOf', { n: i + 1, m: this.steps.length })}. ${this._plain(s.say)}`)
     // A block in a category: open it, so the ring lands on the block itself.
     // (Not in Python: its palette's cards cover the code a step may ask to click first; the ring is on the category instead.)
@@ -276,6 +287,13 @@ export class Journey extends EventTarget {
     if (this._atSlot) return []
     // Where the block goes, and the room it takes under that spot as the hand lets it go.
     if (s.to) return this.places.boxes(s.to).map((b) => ({ ...b, h: b.h + DROP_ROOM }))
+    // A button that opens a panel (the files list): once open, the panel is where the student goes next.
+    const control = s.point && this.places.resolve(s.point)?.el
+    const panel = control?.getAttribute?.('aria-expanded') === 'true' && document.getElementById(control.getAttribute('aria-controls'))
+    if (panel && !panel.hidden) {
+      const r = panel.getBoundingClientRect()
+      if (r.width && r.height) return [{ x: r.left, y: r.top, w: r.width, h: r.height }]
+    }
     if (s.point?.startsWith('palette-item:')) {
       const program = this.places.boxes('program')
       if (program.length) return program
@@ -316,6 +334,8 @@ export class Journey extends EventTarget {
     if (slot && this.effects?.slotSize) slot.box = { ...slot.box, ...this.effects.slotSize }
     this._atSlot = !!slot
     const found = own || slot || (s.palette ? this.places.resolve(`palette:${s.palette}`) : null)
+    // A simulator opened (or made anew, for another board) since the step began has its marks too.
+    this.effects?.keepMarks?.()
     // Gone from the screen (the simulator closed, a block scrolled away): put it back, now and then.
     // Never while something is dragged: the blocks area must not slide under the student's hand.
     if (!found && s.point && !this.coach?.good && !this.coach?.passing && Date.now() - (this._staged ?? 0) > 1500) {
@@ -389,7 +409,13 @@ export class Journey extends EventTarget {
     this.dispatchEvent(new CustomEvent('progress'))
   }
 
+  /**
+   * The strip over the simulator: the journey's title, a dot per step, the
+   * count. Not in a guided pack (`guided`), whose mission bar shows where the
+   * student is; a journey in a pack with a drawer has no bar, so it keeps it.
+   */
   _strip() {
+    if (this.guided) return this.coach.strip({ over: null })
     const done = new Set(this.steps.map((s, i) => (this.done.has(s.id) ? i : -1)).filter((i) => i >= 0))
     this.coach.strip({ title: this.item.title, index: this.index, count: this.steps.length, done, over: this.side().sim })
   }

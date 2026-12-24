@@ -5,6 +5,10 @@
  * in its tooltip; open, the goals in full: open where the view has room for
  * it, folded where it is short, and not there at all where the view is
  * shorter still (a phone, with the coach up). The student's choice is kept.
+ *
+ * The simulator's own controls (CodeX's rotation, light and buttons, along
+ * the view's foot) come first: while any is open the HUD sits above them,
+ * and where that leaves it no room, it goes.
  */
 import { t } from '../i18n/index.js'
 import { esc } from './esc.js'
@@ -13,10 +17,18 @@ const OPEN = 'opencodebot.goalsHud.v1' // 'open' or 'closed', once the student c
 const ROOMY = 300 // px: a view this tall has room for the goals in full
 const SHORT = 160 // px: a view shorter than this has no room for the HUD
 
+/** How tall the simulator's open controls stand at the view's foot, in px (0 for none). */
+function controlsHeight(host) {
+  const controls = host.querySelector('.sim-ovs')
+  if (!controls || controls.hidden || !controls.querySelector('.sim-ov:not([hidden])')) return 0
+  return Math.ceil(controls.getBoundingClientRect().height)
+}
+
 export class GoalsHud {
-  /** `host()`: the simulator's stage, while it is on the page (null when not). */
-  constructor(host) {
+  /** `host()`: the simulator's stage, while it is on the page (null when not); `toggled(open)` when the student folds or opens it. */
+  constructor(host, { toggled = () => {} } = {}) {
     this.host = host
+    this.toggled = toggled
     this.el = document.createElement('section')
     this.el.className = 'goals-hud'
     this.el.setAttribute('aria-label', t('hud.label'))
@@ -30,6 +42,7 @@ export class GoalsHud {
         // kept for this visit only
       }
       this._draw()
+      this.toggled(this.choice)
     })
     try {
       const kept = localStorage.getItem(OPEN)
@@ -58,10 +71,15 @@ export class GoalsHud {
       this.resized?.disconnect()
       this.resized = new ResizeObserver(() => this.shown && this._draw())
       this.resized.observe(host)
+      // And up or down as the simulator's controls open and close.
+      const controls = host.querySelector('.sim-ovs')
+      if (controls) this.resized.observe(controls)
     }
     const o = this.shown
+    const lift = host ? controlsHeight(host) : 0
+    this.el.style.bottom = lift ? `${8 + lift + 6}px` : ''
     // A view too short to show the robot beside it (a phone's, with the coach up): no HUD.
-    this.el.hidden = !o || !host || host.clientHeight < SHORT
+    this.el.hidden = !o || !host || host.clientHeight - lift < SHORT
     if (this.el.hidden) return
     this.open = this.choice ?? host.clientHeight >= ROOMY
     const done = o.goals.filter((g) => g.done).length

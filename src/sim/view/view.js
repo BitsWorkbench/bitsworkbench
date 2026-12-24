@@ -5,6 +5,7 @@
 // Coordinates: the world's (x east, y north, z up) is Three's (x, z up -> y,
 // north -> -z); a heading h is a rotation of h about Three's +y.
 import * as THREE from 'three'
+import { Marker } from './marker.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -575,6 +576,16 @@ export class SimView {
     return out
   }
 
+  // A marker in the 3D world on the parts of a board's model whose names
+  // match `re` (marker.js), for a mission's guide to show where to look; one
+  // set of parts at a time, and null takes it away.
+  mark(re) {
+    if (String(re ?? null) === String(this.marker?.re ?? null)) return
+    this.marker ??= new Marker(this.scene, this.figures)
+    this.marker.set(re)
+    this._touch()
+  }
+
   // The board's screen as a picture, top row first, for a journey's magnifier:
   // an ImageData, or null when no board has a screen.
   screenImage() {
@@ -892,6 +903,7 @@ export class SimView {
       }
       if (devices[0].x !== undefined) this._placeCamera(devices[0], false, dt)
     }
+    if (this.marker?.active) { this.marker.update(now, this.camera, matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce'); this._touch() }
     if (this.rig.update(dt)) this._touch()
     const moved = this.rig.controls.enabled && this.controls.update()
     // Draw while things move, and a while after (the picture eases to rest:

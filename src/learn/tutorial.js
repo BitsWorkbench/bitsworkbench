@@ -112,7 +112,8 @@ export class Tutorial extends EventTarget {
 
   _md(text) {
     if (text && !renderMarkdown) return text.split(/\n\s*\n/).map((p) => `<p>${esc(p)}</p>`).join('')
-    return text ? renderMarkdown(text, { mode: this.mode, assets: this.pack.assets, label: (name, title) => t(`learn.section.${name}`, { name: title }) }) : ''
+    // ==a term== is a chip for the pack's tool (toolbox.js); `tools` and `collected` are Learn's.
+    return text ? renderMarkdown(text, { mode: this.mode, assets: this.pack.assets, label: (name, title) => t(`learn.section.${name}`, { name: title }), tools: this.tools, collected: this.collected }) : ''
   }
 
   _click(e) {
