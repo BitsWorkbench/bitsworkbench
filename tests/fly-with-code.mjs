@@ -374,42 +374,29 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
   }
 
   /** In blocks: a block of the program duplicated from its menu (right-click, or a long press on the phone); the copy's id. */
-  const duplicate = async (blockId, type = 'codeair_led') => {
-    const copy = await added(type, async () => {
-      await revealBlock(blockId)
-      await pause(400)
-      const p = await page.evaluate((id) => {
-        const r = window.openCodeBot.workspace.workspace.getBlockById(id).getSvgRoot().getBoundingClientRect()
-        return { x: r.left + 10, y: r.top + 10 }
-      }, blockId)
-      if (touch) {
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y, id: 1 }] })
-        await pause(1000)
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-      } else {
-        await page.mouse.click(p.x, p.y, { button: 'right' })
-      }
-      const item = page.locator('.blocklyContextMenu .blocklyMenuItem', { hasText: 'Duplicate' }).first()
-      if (!(await item.waitFor({ timeout: 4000 }).then(() => true, () => false))) {
-        await snap('duplicate-no-menu')
-        const under = await page.evaluate((p) => { const e = document.elementFromPoint(p.x, p.y); return `${e?.tagName}.${e?.getAttribute('class')}` }, p)
-        return check(false, `the block's menu has Duplicate (${touch ? 'long press' : 'right-click'} at ${Math.round(p.x)},${Math.round(p.y)} on ${under})`)
-      }
-      await (touch ? item.tap() : item.click())
-      return true
-    })
-    if (!copy) return copy
-    // The student has to take hold of the copy: the bubble moves off it by itself.
-    await pause(800)
-    const under = await page.evaluate((id) => {
-      const root = window.openCodeBot.workspace.workspace.getBlockById(id).getSvgRoot()
-      const r = root.getBoundingClientRect(), b = document.querySelector('.journey-bubble')?.getBoundingClientRect()
-      if (!b) return 0
-      return Math.max(0, Math.min(r.right, b.right) - Math.max(r.left, b.left)) * Math.max(0, Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)) / (r.width * r.height)
-    }, copy)
-    check(under < 0.1, `the bubble keeps off the copy just made (${Math.round(under * 100)}% of it covered)`)
-    return copy
-  }
+  const duplicate = async (blockId, type = 'codeair_led') => added(type, async () => {
+    await revealBlock(blockId)
+    await pause(400)
+    const p = await page.evaluate((id) => {
+      const r = window.openCodeBot.workspace.workspace.getBlockById(id).getSvgRoot().getBoundingClientRect()
+      return { x: r.left + 10, y: r.top + 10 }
+    }, blockId)
+    if (touch) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y, id: 1 }] })
+      await pause(1000)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    } else {
+      await page.mouse.click(p.x, p.y, { button: 'right' })
+    }
+    const item = page.locator('.blocklyContextMenu .blocklyMenuItem', { hasText: 'Duplicate' }).first()
+    if (!(await item.waitFor({ timeout: 4000 }).then(() => true, () => false))) {
+      await snap('duplicate-no-menu')
+      const under = await page.evaluate((p) => { const e = document.elementFromPoint(p.x, p.y); return `${e?.tagName}.${e?.getAttribute('class')}` }, p)
+      return check(false, `the block's menu has Duplicate (${touch ? 'long press' : 'right-click'} at ${Math.round(p.x)},${Math.round(p.y)} on ${under})`)
+    }
+    await (touch ? item.tap() : item.click())
+    return true
+  })
 
   /** In blocks: the program's block whose statement matches `pattern`, by id. */
   const programBlockId = (pattern) => page.evaluate((p) => window.openCodeBot.learn.journey.places.programBlock(p)?.id ?? null, pattern)

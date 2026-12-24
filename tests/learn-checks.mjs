@@ -231,6 +231,10 @@ console.log('The time-box starts once its worker has loaded')
   const turns = (...first) => `while True:\n${first.map((l) => `    ${l}\n`).join('')}    leds.set(2, 50)\n    sleep(0.1)\n`
   check("Fly with Code: LED 1's off line after its sleep meets its step", step('FLY', 'FLY_PreFlight_typefix1', turns('leds.set(1, 50)', 'sleep(0.1)', 'leds.set(1, 0)')))
   check('not one before its sleep', !step('FLY', 'FLY_PreFlight_typefix1', turns('leds.set(1, 50)', 'leds.set(1, 0)', 'sleep(0.1)')))
+  check('at any brightness', step('FLY', 'FLY_PreFlight_typefix1', turns('leds.set(1, 100)', 'sleep(0.1)', 'leds.set(1, 0)').replace('(2, 50)', '(2, 100)')))
+  const lit = turns('leds.set(1, 50)', 'sleep(0.1)', 'leds.set(1, 0)').trimEnd() + '\n    leds.set(2, 0)\n    leds.set(3, 50)\n    sleep(0.1)\n'
+  check("LED 3's off line in the loop meets its step", step('FLY', 'FLY_PreFlight_typefix3', lit + '    leds.set(3, 0)\n'))
+  check('not one under the loop, outside it', !step('FLY', 'FLY_PreFlight_typefix3', lit + 'leds.set(3, 0)\n'))
 }
 
 if (failures) {
