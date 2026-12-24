@@ -242,6 +242,9 @@ console.log('The time-box starts once its worker has loaded')
   const show = (first, then) => `leds.user_num(0, True)\ntime.sleep(delay)\n${first}leds.user_num(1, True)\ntime.sleep(delay)\n${then}leds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(3, True)\n`
   check("Coding with Robots: LED 0's off block copied meets its step", step('PWR', 'PWR_TimeMotion_offall', show('leds.user_num(0, False)\n', 'leds.user_num(0, False)\n')))
   check('not the block itself moved', !step('PWR', 'PWR_TimeMotion_offall', show('', 'leds.user_num(0, False)\n')))
+  // Then the copy gets its LED's number: the block it was copied from, given that number, does not meet the step.
+  check('the copy given its number meets its step', step('FLY', 'FLY_PreFlight_num1', copy('    leds.set(0, 0)\n', '    leds.set(1, 0)\n')) && step('PWR', 'PWR_TimeMotion_pick1', show('leds.user_num(0, False)\n', 'leds.user_num(1, False)\n')))
+  check('not the block it was copied from', !step('FLY', 'FLY_PreFlight_num1', copy('    leds.set(1, 0)\n', '    leds.set(0, 0)\n')) && !step('PWR', 'PWR_TimeMotion_pick1', show('leds.user_num(1, False)\n', 'leds.user_num(1, False)\n')))
 }
 
 if (failures) {
