@@ -4,8 +4,9 @@
  * what to do next, in words a student can follow. "Bootloader" and "port"
  * never appear; the mode is update mode.
  *
- * Offered for each board firmware.json lists; a build with VITE_UPDATER=0 offers
- * it only with the loopback board (`?flasher=loopback`).
+ * Offered for each board firmware.json lists, one on trial on previews only
+ * (VITE_UPDATER=1); a build with VITE_UPDATER=0 offers it only with the loopback
+ * board (`?flasher=loopback`).
  */
 import { t } from '../i18n/index.js'
 import { getTarget } from '../device/targets.js'

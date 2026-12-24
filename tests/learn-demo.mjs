@@ -294,6 +294,7 @@ for (const lang of LANGS) for (const [size, width, height, touch] of SIZES) {
   const offered = await page.waitForSelector('#modal[open] button[value="choice:again"]', { timeout: 5000 }).then(() => true, () => false)
   check(offered, 'the end offers to try it in Python')
   await page.click('#modal[open] button[value="choice:again"]')
+  check((await page.locator('.toast-notice', { hasText: TABLES[lang]['demo.nextTitle'] }).count()) === 0, 'on to Python: no notice yet, the demo goes on')
   await page.waitForSelector('.journey-centre [data-journey="begin"]', { timeout: 15000 })
   check(await page.evaluate(() => window.openCodeBot.workspace.mode === 'text' && window.openCodeBot.learn.journey.mode === 'python'), 'in the Python view, the demo starts again in Python')
   await page.click('.journey-centre [data-journey="begin"]')
@@ -392,6 +393,13 @@ for (const lang of LANGS) for (const [size, width, height, touch] of SIZES) {
   await page.click('#modal[open] button[value="choice:exit"]')
   await page.waitForTimeout(500)
   check(await page.evaluate(() => !window.openCodeBot.learn.isOpen), 'out of the tutorial')
+  // The demo done: a notice says where to go next (Jill's review: a student who went straight to the
+  // demo never saw the one after Let's go!). Not now puts it away.
+  const after = page.locator('.toast-notice', { hasText: TABLES[lang]['demo.nextTitle'] })
+  check(await after.waitFor({ timeout: 5000 }).then(() => true, () => false), 'the demo done, a notice points the way to Learn')
+  check((await after.locator('button').allInnerTexts()).join('|') === [TABLES[lang]['welcome.nextLearn'], TABLES[lang]['welcome.nextLater']].join('|'), 'with Open Learn and Not now')
+  await after.locator('button', { hasText: TABLES[lang]['welcome.nextLater'] }).click()
+  check((await after.count()) === 0, 'Not now: the notice goes')
   // Changed by the student after the guide: the demo again asks before it replaces their work.
   const mine = await page.evaluate(() => window.openCodeBot._currentPython())
   await type(`${mine.trimEnd()}\nprint("mine")\n`)
@@ -443,6 +451,28 @@ for (const lang of LANGS) for (const [size, width, height, touch] of SIZES) {
   await page.waitForFunction(() => window.openCodeBot.learn.journey.steps[window.openCodeBot.learn.journey.index]?.id === 'DEMO_look', null, { timeout: 10000 }).catch(() => {})
   const over = await page.evaluate(() => ({ at: window.openCodeBot.learn.journey.steps[window.openCodeBot.learn.journey.index]?.id, mode: window.openCodeBot.workspace.mode, done: window.openCodeBot.learn.journey.done.size }))
   check(over.at === 'DEMO_look' && over.mode === 'blocks' && over.done === 0, `Start over: the first step, in blocks, nothing done (${JSON.stringify(over)})`)
+  // Let's go! on a first visit leaves a beginner a next step: a notice that stays until the student picks one,
+  // pointing at Learn and the demo. In a visit of its own: the simulator it starts would spoil the reload above.
+  {
+    const first = await browser.newContext({ viewport: { width, height }, hasTouch: touch, serviceWorkers: 'block' })
+    await first.addInitScript((lang) => localStorage.getItem('opencodebot.lang.v1') || localStorage.setItem('opencodebot.lang.v1', lang), lang)
+    const p = await first.newPage()
+    await p.goto(BASE, { waitUntil: 'networkidle' })
+    await p.click('#modal[open] button[value="choice:go"]')
+    const note = p.locator('.toast-notice', { hasText: TABLES[lang]['welcome.nextTitle'] })
+    check(await note.waitFor({ timeout: 5000 }).then(() => true, () => false), "after Let's go!, a notice points the way to Learn")
+    check((await note.locator('button').allInnerTexts()).join('|') === [TABLES[lang]['welcome.nextLearn'], TABLES[lang]['welcome.demo'], TABLES[lang]['welcome.nextLater']].join('|'), 'with Open Learn, Try a Demo! and Not now')
+    await p.waitForTimeout(5000)
+    check(await note.isVisible(), 'and it stays until the student picks one')
+    await note.locator('button', { hasText: TABLES[lang]['welcome.nextLearn'] }).click()
+    check(await p.waitForFunction(() => document.getElementById('learn-drawer').dataset.open === 'true', null, { timeout: 5000 }).then(() => true, () => false), 'Open Learn opens Learn')
+    check((await note.count()) === 0, 'and the notice goes')
+    await p.reload({ waitUntil: 'networkidle' })
+    await p.click('#modal[open] button[value="choice:go"]')
+    await p.waitForTimeout(1500)
+    check((await note.count()) === 0, 'Resume on a later visit shows no notice')
+    await first.close()
+  }
   await context.close()
 }
 await browser.close()

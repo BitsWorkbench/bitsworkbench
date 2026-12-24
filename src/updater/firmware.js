@@ -5,7 +5,8 @@
  * `public/firmware/firmware.json` lists, for each board, the latest image
  * Firia Labs built: { file, date: 'YYYY-MM-DD', size, sha256 }. An image is
  * written only if its SHA-256 matches the list. A board with no entry is
- * not offered an update. Builds are compared by date: the boards' version
+ * not offered an update. One marked `trial: true` has not been put on a real
+ * board by this updater yet: it is offered on previews only (VITE_UPDATER=1). Builds are compared by date: the boards' version
  * strings (CodeX's "GA-050224", CodeBot's "6.1.0") can't be put in order.
  */
 
@@ -36,6 +37,7 @@ export async function loadFirmwareList(base = import.meta.env?.BASE_URL ?? '/', 
     const list = await res.json()
     const out = {}
     for (const [board, e] of Object.entries(list?.boards ?? {})) {
+      if (e?.trial && import.meta.env?.VITE_UPDATER !== '1') continue
       if (UPDATE_BOARDS[board] && typeof e?.file === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.date ?? '') && /^[0-9a-f]{64}$/.test(e.sha256 ?? '')) out[board] = e
     }
     return out

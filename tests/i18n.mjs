@@ -8,6 +8,8 @@ import path from 'node:path'
 import assert from 'node:assert/strict'
 import { t, listOf, pseudo, LANGUAGES } from '../src/i18n/index.js'
 import en from '../src/i18n/en.js'
+import es from '../src/i18n/es.js'
+import { KINDS } from '../src/sim/kinds.js'
 import { PROP_TILES } from '../src/sim/props.js'
 import { CARD_PRESETS, CARD_FONTS } from '../src/sim/cards.js'
 
@@ -35,6 +37,14 @@ test('an Html key escapes its placeholders', () => {
 })
 test('a missing key shows as itself', () => assert.equal(t('no.such.key'), 'no.such.key'))
 test('a list joins as the language does', () => assert.equal(listOf(['CodeX', 'CodeAIR']), 'CodeX and CodeAIR'))
+// Jill's review: "Press − to fold this guide away" read as a dash. The tip calls − a button
+// and names the chip's own word that brings the guide back.
+test('the guide tip says how to hide the guide and bring it back', () => {
+  for (const [lang, words] of [['en', en], ['es', es]]) {
+    assert.ok(words['journey.panTip'].includes(words['journey.unhide']), `${lang}: the tip names ${words['journey.unhide']}`)
+    assert.ok(/ − (button|botón)|(button|botón) − /.test(words['journey.panTip']), `${lang}: the tip calls − a button`)
+  }
+})
 
 // A part that loads on demand (src/blocks/libraries.js) brings its own words.
 const { LIBRARIES, DRAWERS } = await import('../src/blocks/libraries.js')
@@ -163,6 +173,15 @@ for (const lang of LANGUAGES.filter((l) => l !== 'en')) {
     assert.deepEqual(Object.keys(table).filter((k) => JSON.stringify(table[k]).includes('\u2014')), [])
   })
 }
+
+test('the sound file block names a sound the simulated CodeX has, and says it has them', () => {
+  for (const table of [en, es]) {
+    const tip = table['block.codex_mp3.tooltip']
+    const named = tip.match(/sounds\/(\w+)/)?.[1]
+    assert.ok(KINDS.codex.sounds.includes(named), `${named} is one of the simulated CodeX's sounds`)
+    assert.doesNotMatch(tip, /no sound files|no tiene archivos/)
+  }
+})
 
 test('the pseudo-language accents letters and keeps what the code fills in', () => {
   assert.equal(pseudo('Saved {file}.'), '⟦Šåṽéð {file}.⟧')

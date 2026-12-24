@@ -86,12 +86,15 @@ const CODEAIR_SOURCE = 'https://github.com/firialabs/codeair-circuitpython/tree/
 // A CodeBot or CodeX image carries CircuitPython's MP3 decoder, RealNetworks' Helix code under
 // RPSL 1.0: its text, and Firia Labs' change to the decoder, go with the image.
 const DEVICE_IMAGE = !!(LISTED.codebot || LISTED.codex)
-// With the updater turned off (VITE_UPDATER=0, docs/firmware-updater.md) the site's list is empty,
-// so a page from before, kept by a browser for offline use, stops offering it too.
-const updaterOff = {
-  name: 'updater-off',
+// The updater's list as this build serves it (docs/firmware-updater.md): a preview's whole; the
+// site's without the boards on trial; empty with the updater turned off. In the list itself, not
+// only in the page, so an older page a browser kept for offline use offers no more than it should.
+const updaterList = {
+  name: 'updater-list',
   generateBundle() {
-    if (process.env.VITE_UPDATER === '0') this.emitFile({ type: 'asset', fileName: 'firmware/firmware.json', source: '{ "boards": {} }\n' })
+    if (process.env.VITE_UPDATER === '1') return
+    const boards = process.env.VITE_UPDATER === '0' ? {} : Object.fromEntries(Object.entries(LISTED).filter(([, e]) => !e.trial))
+    this.emitFile({ type: 'asset', fileName: 'firmware/firmware.json', source: `${JSON.stringify({ boards }, null, 2)}\n` })
   },
 }
 const licenses = {
@@ -277,7 +280,7 @@ export default defineConfig({
     codexSoundsModule(),
     simAssetRevs(),
     licenses,
-    updaterOff,
+    updaterList,
     brandName,
     pages,
     VitePWA({
@@ -295,10 +298,13 @@ export default defineConfig({
         // JSPI (src/sim/support.js): fetched the first time one starts the
         // simulator, and kept from then on, so a browser with JSPI never
         // downloads or stores it.
+        // The Chinese, Japanese and Korean fonts for a code PDF come in a
+        // hundred parts each: a part is fetched when a PDF first needs it,
+        // and kept from then on (src/files/pdf-fonts.js).
         // The link preview picture is for other sites to fetch, never the app.
         // The updater's list is fetched afresh, never kept: it names what this
         // deploy serves, and its images are fetched only to update a board.
-        globIgnores: ['**/sim-assets/env/!(gym)/**', '**/learn/packs/!(index).json', '**/*asyncify*', 'social-card.png', 'firmware/**'],
+        globIgnores: ['**/sim-assets/env/!(gym)/**', '**/learn/packs/!(index).json', '**/*asyncify*', 'social-card.png', 'firmware/**', '**/noto-sans-{sc,jp,kr}-*.woff'],
         runtimeCaching: [{
           urlPattern: /\/sim-assets\/env\//,
           handler: 'CacheFirst',
@@ -307,6 +313,10 @@ export default defineConfig({
           urlPattern: /\/assets\/micropython-asyncify-[^/]*\.(js|wasm)$/,
           handler: 'CacheFirst',
           options: { cacheName: 'sim-asyncify', expiration: { maxEntries: 4 } },
+        }, {
+          urlPattern: /\/assets\/noto-sans-(sc|jp|kr)-[^/]*\.woff$/,
+          handler: 'CacheFirst',
+          options: { cacheName: 'pdf-cjk-fonts', expiration: { maxEntries: 400 } },
         }],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         // boards.html?boards=codex,codeair (or ?lang=es) is still boards.html,

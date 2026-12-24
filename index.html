@@ -91,6 +91,7 @@
           <div class="menu-wrap">
             <button id="btn-menu" class="btn btn-ghost" aria-haspopup="menu" aria-expanded="false" data-i18n-attr="title=btn.more;aria-label=btn.more">⋯</button>
             <div id="app-menu" class="app-menu" role="menu" hidden>
+              <button role="menuitem" data-action="pdf" data-i18n="menu.pdf"></button>
               <button role="menuitem" data-action="help" data-i18n="menu.help"></button>
               <button role="menuitem" data-action="about" data-i18n="menu.about"></button>
               <hr />
@@ -128,6 +129,7 @@
               <div class="code-pane" id="code-pane" hidden>
                 <nav class="py-palette" id="py-palette"></nav>
                 <div class="code-main">
+                  <p id="library-note" class="library-note" role="note" hidden></p>
                   <div id="python-editor" class="python-editor"></div>
                   <p id="python-editor-help" class="sr-only" data-i18n="text.editorHelp"></p>
                 </div>
@@ -168,6 +170,8 @@
         <!-- The simulator on top while it runs, the terminal panel below it; with
              no simulator the terminal fills the side. -->
         <section class="side-pane" id="side-pane" data-sim="false" data-term="open">
+          <!-- The goals (learn/hud.js) while no simulator is on show for them to lie over. -->
+          <div class="goals-dock" id="goals-dock"></div>
           <section class="sim-region" id="panel-sim" data-i18n-attr="aria-label=sim.regionLabel" hidden>
             <div id="sim-host" class="sim-host"></div>
           </section>

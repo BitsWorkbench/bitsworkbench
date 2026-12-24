@@ -24,6 +24,110 @@ adds a line under **Unreleased**.
   the buttons under the view, the ones drawn on the 3D board and CodeX's keys on
   the keyboard. A tap while the program is paused is still down for the next
   Step.
+- **Save code as PDF**, in the ⋯ menu: the program and every file it imports,
+  in the order it imports them, as one PDF ready to hand in (such as the
+  program code an AP Computer Science Principles Create task asks for). The
+  code is exactly as written, comments and all, in a monospaced font at 10,
+  11 or 12 point with line numbers (they can be turned off). A long line
+  wraps with a mark rather than being cut off. The other files in the folder
+  can be added. The PDF is made in the browser, offline too, and holds
+  nothing but the code: no name, no class, no lesson. Emoji, joined ones like
+  👩‍💻 too, are drawn whole and copy out as written (in a reader that keeps
+  what a PDF says its text is; one built on pdf.js, such as Firefox's, can
+  copy 👩‍💻 as 👨‍💻, as both are one drawing), and so are comments in
+  Chinese, Japanese, Korean, Hebrew, Arabic and Hindi: right-to-left text
+  reads right to left, and Arabic and Devanagari letters join as they should.
+  It is marked as browsers mark it; how it copies depends on the reader, as
+  with a PDF a browser prints.
+- The terminal's own lines, such as "CodeBot connected", no longer break into
+  the middle of a line the board is writing (its start-up banner), and wrap
+  at spaces rather than in the middle of a word.
+- Mission packs can say what they teach by the codes of a curriculum
+  framework, starting with AP Computer Science Principles as redesigned for
+  fall 2027: a pack and each mission, objective, journey, quiz and question
+  can carry its learning objectives, essential knowledge and skills, and how
+  fully it teaches each. A code the framework does not have is caught when the pack
+  is read. Students never see these tags. Packs that use them say format 8.
+- The simulated CodeAIR has an SD card: `sdcard.mount()` works, and what a
+  program saves in `/sd` (a flight log, a picture from the camera) stays on
+  the card for the next program. The Files panel lists the card's files
+  under **On the board**, where a log opens as text and a picture as a
+  picture, ready to download. A mission can start with the slot empty, to
+  show what a program does when there is no card.
+- The simulated CodeAIR runs trained neural networks: `tflite_detect` loads a
+  TensorFlow Lite model from the SD card and runs it on camera frames, giving
+  the scores the drone gives, in the time it takes the drone. A mission can
+  put the files it needs on the card as it begins, such as the model that
+  finds Cody and the helipad.
+- A mission's instructions can hold an interactive demo. The first lets the
+  student slide a threshold and watch a camera picture of a line turn black
+  and white, ready for Fly with Code's Line Patrol.
+- In a guided mission, the guide's bubble is headed by the objective the step
+  works toward ("Objective 4: Name that number"), the same number and title as
+  the objective on the right and in the goals list, in place of "Step 12 of
+  19", a count the student could not see anywhere else. Making a variable now
+  counts as soon as it is made: the guide no longer waited, with no next
+  instruction, after **Create variable** until the variable was used. A new
+  **set** block from the Variables palette holds a 0 to change, and an empty
+  slot in **create text with** no longer writes extra Python (a program with
+  one shows `print('')` where it showed `print(str('') + str(''))`). On a
+  phone, what the guide points at is where a tap reaches it: a category is
+  scrolled clear of the palette's size button, and a number at the end of a
+  long block is slid clear of the trash, the zoom buttons and the edge of the
+  blocks area (tapping it opened the trash). A step about **break out of
+  loop** points at it, not at the whole loop around it. A step that puts a
+  block inside an empty **if** shows the outline of the block there.
+- Coding with Robots and Fly with Code: every step is one thing to do, a step
+  in blocks speaks of blocks (and its Python stays with Python), a part to
+  click is ringed in the simulator, and the toolbox shows each board its own
+  examples. A part behind the board is shown from where it can be clicked.
+- In a guided mission, Python with a line indented under nothing no longer
+  counts as a finished step: Python stops at that line, and now so does the
+  check. The guide's bubble keeps off a block just made with **Duplicate**. A
+  name Python has not met is reported as "Python doesn't know this name".
+- Coding with CodeX: every step of missions 3 to 6 is one thing to do, which
+  the guide sees and answers with the next. Steps that asked for two or three
+  changes at once (add a block, then change its color, then its wait) are
+  split, and the guide points at the block each step changes.
+
+- In the Files panel, a file on the board that is not a program, such as a
+  log.txt a program wrote, opens to show what is in it, with a button to copy
+  it; a copy in this browser shows the same way. Clicking a file on the board
+  again no longer makes another copy each time: the copy made before is
+  opened, or kept, while it is unchanged.
+- On a real board over USB, the terminal shows only the student's own
+  program: Run and copying a file to the board no longer show "raw REPL;
+  CTRL-B to exit", the OKs or the soft reboot's lines, and Stop no longer
+  shows a KeyboardInterrupt traceback or CodeBot's line that turns its motors
+  off. With the board's files open, Stop could wait forever and leave
+  CodeBot's motors on; it now always finishes and turns them off.
+- The CodeBot bench checks: the wheel check counts a wheel at full speed
+  (it said "too fast to count" at 75% and 100%), and the buttons check
+  counts a press once even on a switch that bounces, and says when one does.
+- In the simulator, **⤵ Step** now shows beside Run before a program runs. It
+  starts the program paused at its first line, so a program that finishes in a
+  blink (four colors on one light, two messages on the screen) can be watched
+  one line at a time. Until now Step appeared only once a running program was
+  paused, which a program with no waits never gave the chance to do.
+- In the simulator, sleeping for less than no time is an error, as on the
+  board: CodeX says "sleep length must be non-negative" and CodeAIR "seconds
+  must be >= 0", at the student's line. It used to return quietly.
+- A mission pack can have a **🧰 toolbox**: a short guide to each idea a
+  mission introduces, opened from a word in the mission and kept by the
+  student, with the mission bar's 🧰 listing every tool found. In blocks a
+  tool's examples show as blocks, with their Python folded under them; in
+  Python, as Python. A student who switches to Python at a mission's opening
+  card now plays it in Python instead of finding the guide paused. The coach
+  keeps clear of the files list it has just opened, and puts the toolbox away
+  when it moves on, so the simulator is in sight again. Coding with CodeX
+  (until now Python with CodeX) has its first two missions as guided steps,
+  in blocks and in Python; it stays Coming soon on the site.
+- Mission packs can carry diagrams as SVG pictures, sharp at any size and
+  shown as pictures only, so nothing in them runs (docs/mission-packs.md).
+- In a class, a paid mission's seat is shared fairly: a student holds one
+  only while working on that pack's paid missions. Leaving the pack, or the
+  page, gives it back at once, so the next class finds the seats free; a tab
+  left in the background lets it go after a few minutes.
 - In the simulator, a CodeAIR's downdraft is now as strong as a real one's,
   from its weight and rotors, and blows along the floor in a thin layer. It
   blows a new tent card prop across the floor and rolls a paper cup that is
@@ -38,7 +142,6 @@ adds a line under **Unreleased**.
   slope instead of sitting level. It knocks the water bottle over when a guard
   hits it; its downdraft alone no longer does, which came from the old, rounder
   outline. Flying it is unchanged.
-
 - In the simulator, props can move. A CodeBot pushes the tennis ball and it
   rolls on; it slides the water bottle along; balloons are a new prop, light
   and bouncy. A box, cylinder, sphere or ramp has a mass you can set, with an

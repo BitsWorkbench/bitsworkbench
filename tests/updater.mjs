@@ -45,7 +45,12 @@ const visit = async (query) => {
   const board = new URLSearchParams(query).get('board')
   await page.goto(BASE, { waitUntil: 'domcontentloaded' })
   await page.evaluate((b) => localStorage.setItem('opencodebot.device.v1', b), board)
-  await page.goto(`${BASE}?${query}`, { waitUntil: 'networkidle' })
+  // The updater's list, asked for as the page opens (but not with the updater off, nor by the loopback's boards).
+  const answered = process.env.VITE_UPDATER === '0' || /flasher=/.test(query) ? null : page.waitForRequest((r) => r.url().endsWith('firmware/firmware.json')).then((r) => r.response()).catch(() => null)
+  await page.goto(`${BASE}?${query}`)
+  await answered
+  // Settled, or near enough: a request answered by a route as the page before went can hold this for good.
+  await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {})
   await page.waitForFunction(() => window.openCodeBot?.workspace?.targetId, null, { timeout: 30000 })
   // The any-board choice isn't kept that way: it's chosen as the picker would.
   await page.evaluate((b) => {
@@ -87,8 +92,9 @@ const listed = JSON.parse(readFileSync('public/firmware/firmware.json', 'utf8'))
 for (const [board, name] of [['codeair', 'CodeAIR'], ['codebot', 'CodeBot'], ['codex', 'CodeX']]) {
   await visit(`board=${board}`)
   const { shown, text } = await item()
-  if (listed[board] && process.env.VITE_UPDATER !== '0') check(text.includes(`Update my ${name}`), `${name}'s image is listed: "Update my ${name}"`)
-  else check(!shown, `${name} has no image listed, or the updater is off: nothing`)
+  const offers = listed[board]?.trial ? process.env.VITE_UPDATER === '1' : listed[board] && process.env.VITE_UPDATER !== '0'
+  if (offers) check(text.includes(`Update my ${name}`), `${name}'s image is listed: "Update my ${name}"`)
+  else check(!shown, `${name} has no image listed, or one on trial, or the updater is off: nothing`)
 }
 await page.route('**/firmware/firmware.json', (route) => route.fulfill({ contentType: 'application/json', body: '{ "boards": {} }' }))
 await visit('board=codeair')

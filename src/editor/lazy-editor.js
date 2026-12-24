@@ -151,7 +151,7 @@ export class LazyPythonEditor {
     box.remove()
     this.box = null
     this.editor = editor
-    if (this._line) editor.showLine(this._line)
+    if (this._line) editor.showLine(this._line, { select: this._lineSelect })
     this._line = null
     // The focus only if the box had it, or it was asked for and nothing else has it since.
     const free = !document.activeElement || document.activeElement === document.body
@@ -166,10 +166,11 @@ export class LazyPythonEditor {
     this.box?.focus()
   }
 
-  showLine(line) {
-    if (this.editor) return this.editor.showLine(line)
+  showLine(line, { select = true } = {}) {
+    if (this.editor) return this.editor.showLine(line, { select })
     this._line = line || null
-    if (this.box && line) {
+    this._lineSelect = select
+    if (this.box && line && select) {
       const lines = this.box.value.split('\n')
       if (line <= lines.length) {
         const from = lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0)

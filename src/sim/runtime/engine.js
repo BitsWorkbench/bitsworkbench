@@ -14,6 +14,14 @@
 import { encodePing, PING_REPLY as PING_REPLY_TEXT } from '../../device/data-pipe.js'
 
 const FRAME_MS = 16
+// The most the student's files on the simulated drive may hold, in bytes:
+// about what a board's drive has free. A file a program writes that would
+// take it past this is not kept (a program that logs forever cannot fill
+// the page's memory).
+export const DRIVE_CAP = 1024 * 1024
+// The most the simulated SD card keeps, in bytes: room for a mission's
+// flight logs and pictures, not a card's gigabytes (the page holds it).
+export const SD_CAP = 8 * 1024 * 1024
 const PING = encodePing()
 const PING_REPLY = [...new TextEncoder().encode(PING_REPLY_TEXT)]
 
@@ -42,7 +50,11 @@ export class Engine {
   constructor(opts) {
     this.o = opts
     this.world = opts.world
-    this.userFiles = {}            // saved to the board's drive (writeFile), on every VM
+    this.userFiles = {}            // the student's files at the top of the board's drive (text or bytes), on every VM
+    // The SD card in the slot (a CodeAIR's): whether one is in, and its files
+    // by path under /sd (bytes). On a VM only while a program has it mounted.
+    this.sd = { in: true, files: {} }
+    this._sdFS = null              // the file system of the VM the card is mounted on, if any
     this._lines = []               // lines typed while a program runs, for its input() (typed)
     this._serialIn = []            // bytes for the program's sys.stdin (_answerPings)
     this._typing = ''
@@ -300,6 +312,14 @@ export class Engine {
       guarded[k] = (...a) => (live() ? f(...a) : 0)
     }
     mp.registerJsModule('_sim', guarded)
+    // The SD card, for the simulated sdcardio and storage: mounted, its files
+    // are on the VM under /sd; unmounted or at the run's end, what the program
+    // left there goes back on the card.
+    mp.registerJsModule('_simsd', {
+      present: () => (live() && this.sd.in ? 1 : 0),
+      mount: () => (live() ? this._mountSd() : 0),
+      umount: () => { if (live()) this.unmountSd() },
+    })
     // The console, for a running program's input(): the lines typed at the
     // terminal (typed()), taken one at a time.
     mp.registerJsModule('_simin', {
@@ -331,10 +351,18 @@ export class Engine {
     this._serialIn = []          // bytes for sys.stdin
     this._ping = 0
     this._typing = ''            // the line being typed
-    this.mp = await this._newVM()
-    this._enterRealm()
-    this.mp.FS.writeFile('/main.py', source)
-    this.mp.runPython(`import random\nrandom.seed(${(seed ?? 0) >>> 0})\ndel random`)
+    try {
+      this.unmountSd()               // mounted at the terminal: what it wrote stays on the card
+      this.mp = await this._newVM()
+      // What the drive held as this run began: _keepDrive keeps what the program changed of it.
+      this._put = { ...this.userFiles }
+      this._enterRealm()
+      this.mp.FS.writeFile('/main.py', source)
+      this.mp.runPython(`import random\nrandom.seed(${(seed ?? 0) >>> 0})\ndel random`)
+    } catch (e) {
+      this.running = false       // it never started: the next run may
+      throw e
+    }
     this._rebase()
     this._lastYieldWall = this.now()
     this._lastYieldSim = this.world.timeUs
@@ -354,12 +382,246 @@ export class Engine {
       if (!stopped) this._out(new TextEncoder().encode(cleanTraceback(text)))
     }
     this._flushOutput()
+    this._keepDrive()
+    this.unmountSd()
     this.running = false
     this.held = false
     this._abandon = null
     this.o.onFrame?.()
     this.o.onState?.('idle')
     return result
+  }
+
+  // The files a program left at the top of its drive stay there, as on a
+  // board: what it wrote or changed is kept, and what it removed goes.
+  // Only its own changes, against what the drive held as it began: a file
+  // the page saved meanwhile (Run copying a companion while this program
+  // still ran) stays as the page saved it. main.py is the program's own
+  // (sim-device.js keeps it), and folders are the board's. A file that
+  // would take the drive past DRIVE_CAP keeps the copy it had, if any.
+  _keepDrive() {
+    const fs = this.mp?.FS
+    const put = this._put
+    this._put = null
+    if (!fs || !put) return
+    let names
+    try {
+      names = fs.readdir('/')
+    } catch {
+      return
+    }
+    const now = {}
+    for (const name of names) {
+      if (name === '.' || name === '..' || name === 'main.py') continue
+      try {
+        if (fs.isFile(fs.stat('/' + name).mode)) now[name] = fs.readFile('/' + name)
+      } catch {
+        // gone as it was read
+      }
+    }
+    const files = this.userFiles
+    const untouched = (name) => files[name] === put[name]
+    // Removed by the program, and not saved again by the page since.
+    for (const name of Object.keys(put)) if (!(name in now) && untouched(name)) delete files[name]
+    let used = 0
+    for (const v of Object.values(files)) used += sizeOf(v)
+    for (const name of Object.keys(now).sort()) {
+      if (name in files && !untouched(name)) continue
+      const bytes = now[name]
+      const was = files[name]
+      if (was != null && sameBytes(typeof was === 'string' ? new TextEncoder().encode(was) : was, bytes)) continue
+      const grown = used - (was == null ? 0 : sizeOf(was)) + bytes.length
+      if (grown > DRIVE_CAP) continue
+      files[name] = bytes
+      used = grown
+    }
+  }
+
+  // Mount the card on /sd: its files and folders there, for the program to
+  // open. 1 if mounted (or already), 0 with no card in the slot. Mounted on
+  // another VM (the terminal's), what that one left goes on the card first.
+  _mountSd() {
+    if (!this.sd.in) return 0
+    if (this._sdFS === this.mp.FS) return 1
+    this.unmountSd()
+    const fs = this.mp.FS
+    layCard(fs, this.sd.files)
+    this._sdFS = fs
+    return 1
+  }
+
+  // What is under the mounted /sd now goes on the card: each file by its
+  // path, an empty folder as its path and a slash. Files the program left as
+  // they were are kept first; a changed or new file that would take the card
+  // past SD_CAP keeps the copy it had, if that fits.
+  _saveSd() {
+    const fs = this._sdFS
+    if (!fs) return
+    const now = {}
+    const walk = (dir, rel) => {
+      let names
+      try {
+        names = fs.readdir(dir).filter((n) => n !== '.' && n !== '..')
+      } catch {
+        return
+      }
+      if (rel && !names.length) now[rel] = new Uint8Array(0)
+      for (const name of names) {
+        const path = `${dir}/${name}`
+        try {
+          const mode = fs.stat(path).mode
+          if (fs.isDir(mode)) walk(path, rel + name + '/')
+          else if (fs.isFile(mode)) now[rel + name] = fs.readFile(path)
+        } catch {
+          // gone as it was read
+        }
+      }
+    }
+    walk('/sd', '')
+    const was = this.sd.files
+    const same = (path) => was[path] != null && sameBytes(was[path], now[path])
+    const files = {}
+    let used = 0
+    for (const path of Object.keys(now)) {
+      if (!same(path)) continue
+      files[path] = now[path]
+      used += now[path].length
+    }
+    for (const path of Object.keys(now).sort()) {
+      if (same(path)) continue
+      let bytes = now[path]
+      if (used + bytes.length > SD_CAP) bytes = was[path]
+      if (!bytes || used + bytes.length > SD_CAP) continue
+      files[path] = bytes
+      used += bytes.length
+    }
+    this.sd.files = files
+  }
+
+  // Unmount the card: what is on /sd goes back on it, and /sd goes from the
+  // VM it was mounted on. At a run's end, before the next run's VM, and
+  // before the worker builds a new engine.
+  unmountSd() {
+    const fs = this._sdFS
+    if (!fs) return
+    this._saveSd()
+    this._sdFS = null
+    try {
+      // a program that changed into /sd: out of it, so the folder can go
+      if (fs.cwd() === '/sd' || fs.cwd().startsWith('/sd/')) fs.chdir('/')
+    } catch {
+      // the VM is gone
+    }
+    removeTree(fs, '/sd')
+  }
+
+  // The card's files: [{ name, size }] by path under /sd, or null with no card in.
+  // Mounted at the terminal, the card is read as it is there now.
+  sdFiles() {
+    if (!this.sd.in) return null
+    this._saveSd()
+    return Object.entries(this.sd.files)
+      .filter(([name]) => !name.endsWith('/'))
+      .map(([name, v]) => ({ name, size: v.length }))
+      .sort((a, b) => (a.name < b.name ? -1 : 1))
+  }
+
+  // A card file's bytes, or null if it is not there (or no card is in).
+  readSd(name) {
+    this._saveSd()
+    const v = this.sd.in ? this.sd.files[name] : null
+    return v == null ? null : v.slice()
+  }
+
+  // Put files on the card ({ path: bytes }), each replacing a file of its
+  // name (a mission's `sim.sd.files`); mounted, under /sd as well.
+  // Whatever is in a file's way goes: a file named as one of its folders,
+  // and a folder of its own name with what is in it. A file that would take
+  // the card past SD_CAP is not put, and its path is returned.
+  putSd(files) {
+    if (!this.sd.in) return []
+    this._saveSd()
+    const fs = this._sdFS
+    const left = []
+    for (const [path, bytes] of Object.entries(files)) {
+      const parts = path.split('/')
+      const ways = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'))
+      for (const k of Object.keys(this.sd.files)) {
+        if (ways.includes(k) || ways.some((w) => k === w + '/') || k === path + '/' || k.startsWith(path + '/')) delete this.sd.files[k]
+      }
+      const used = Object.entries(this.sd.files).reduce((n, [k, v]) => n + (k === path ? 0 : v.length), 0)
+      if (used + bytes.length > SD_CAP) {
+        left.push(path)
+        continue
+      }
+      this.sd.files[path] = bytes
+    }
+    // mounted: /sd on that VM made again from the card
+    if (fs) {
+      try {
+        if (fs.cwd() === '/sd' || fs.cwd().startsWith('/sd/')) fs.chdir('/')
+      } catch {
+        // the VM is gone
+      }
+      removeTree(fs, '/sd')
+      layCard(fs, this.sd.files)
+    }
+    return left
+  }
+
+  // Remove a card file; false if it is not there.
+  removeSd(name) {
+    this._saveSd()
+    if (!this.sd.in || !(name in this.sd.files) || name.endsWith('/')) return false
+    delete this.sd.files[name]
+    // its folder stays, as on a card, when this was its last file
+    const dir = name.includes('/') ? name.slice(0, name.lastIndexOf('/') + 1) : null
+    if (dir && !Object.keys(this.sd.files).some((k) => k.startsWith(dir))) this.sd.files[dir] = new Uint8Array(0)
+    try {
+      this._sdFS?.unlink('/sd/' + name)
+    } catch {
+      // not on the terminal's VM
+    }
+    return true
+  }
+
+  // The student's files on the drive: [{ name, size }], by name.
+  driveFiles() {
+    return Object.entries(this.userFiles)
+      .map(([name, v]) => ({ name, size: sizeOf(v) }))
+      .sort((a, b) => (a.name < b.name ? -1 : 1))
+  }
+
+  // A drive file's bytes, or null if it is not there.
+  readDrive(name) {
+    const v = this.userFiles[driveKey(this.userFiles, name)]
+    return v == null ? null : typeof v === 'string' ? new TextEncoder().encode(v) : v.slice()
+  }
+
+  // Save a file on the drive. As on a board's drive, capitals do not make
+  // another file: Helpers.py written over helpers.py keeps the name it had.
+  saveDrive(name, contents) {
+    this.userFiles[driveKey(this.userFiles, name) ?? name] = contents
+  }
+
+  // Rename a drive file; false if it is not there, or another file has the
+  // new name in any capitals.
+  renameDrive(from, to) {
+    const key = driveKey(this.userFiles, from)
+    const other = driveKey(this.userFiles, to)
+    if (key == null || (other != null && other !== key)) return false
+    const v = this.userFiles[key]
+    delete this.userFiles[key]
+    this.userFiles[to] = v
+    return true
+  }
+
+  // Remove a drive file; false if it is not there.
+  removeDrive(name) {
+    const key = driveKey(this.userFiles, name)
+    if (key == null) return false
+    delete this.userFiles[key]
+    return true
   }
 
   // Keys typed at the terminal while a program runs: echoed as a board echoes
@@ -482,6 +744,56 @@ export class Engine {
   }
 }
 
+// The name a drive file has, matched without regard to capitals (a board's drive is FAT), or null.
+function driveKey(files, name) {
+  if (name in files) return name
+  const low = name.toLowerCase()
+  return Object.keys(files).find((k) => k.toLowerCase() === low) ?? null
+}
+
+// Remove a folder and all under it from the VM's file system.
+// The card's files and folders under /sd on a VM's file system.
+function layCard(fs, files) {
+  fs.mkdirTree('/sd')
+  for (const [path, bytes] of Object.entries(files)) {
+    const dir = path.endsWith('/') ? path.slice(0, -1) : path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : null
+    if (dir) fs.mkdirTree('/sd/' + dir)
+    if (!path.endsWith('/')) fs.writeFile('/sd/' + path, bytes)
+  }
+}
+
+function removeTree(fs, dir) {
+  let names
+  try {
+    names = fs.readdir(dir)
+  } catch {
+    return
+  }
+  for (const name of names) {
+    if (name === '.' || name === '..') continue
+    const path = `${dir}/${name}`
+    try {
+      if (fs.isDir(fs.stat(path).mode)) removeTree(fs, path)
+      else fs.unlink(path)
+    } catch {
+      // gone already
+    }
+  }
+  try {
+    fs.rmdir(dir)
+  } catch {
+    // a program's cwd, or gone
+  }
+}
+
+const sizeOf = (v) => (typeof v === 'string' ? new TextEncoder().encode(v).length : v.length)
+
+function sameBytes(a, b) {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
 // The globals MicroPython's web port keeps its JS proxies in.
 const REALM = ['Module', 'proxy_js_ref', 'proxy_js_ref_next', 'proxy_js_ref_map', 'proxy_js_map',
   'proxy_js_existing', 'pyProxyFinalizationRegistry']
@@ -505,14 +817,15 @@ __run()
 // The same, with main.py's lines reported (the trace is on for its frames only).
 const RUN_MAIN_TRACED = RUN_MAIN.replace("    exec(", "    import _simtrace\n    _simtrace.on()\n    exec(")
 
+// Python standing in for what is C on the board (time.sleep's checks), so a
+// board's traceback has no frame of it.
+const BOARD_C = /^\s+File "\/lib\/(time|_sleep_rules)\.py"/
+
 // The traceback as the device would print it: without the frames of the
-// runner above.
+// runner above, nor of the simulator's stand-ins for the firmware's C.
 export function cleanTraceback(text) {
   const lines = text.replace(/\r/g, '').split('\n')
-  const kept = lines.filter((l, i) => {
-    if (!/^\s+File "<stdin>"/.test(l)) return true
-    return false
-  })
+  const kept = lines.filter((l) => !/^\s+File "<stdin>"/.test(l) && !BOARD_C.test(l))
   let s = kept.join('\n')
   if (!s.endsWith('\n')) s += '\n'
   return s.replace(/\n/g, '\r\n')

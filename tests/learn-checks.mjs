@@ -4,6 +4,7 @@
  * not matter; `...` is anything), counts and scopes, order, the checks of
  * what happened, and the regular-expression shapes a pack may not use.
  */
+import { readFileSync } from 'node:fs'
 import { met, same } from '../src/learn/checks.js'
 import { tree } from '../src/convert/tree.js'
 import { riskyRegex, RegexTester } from '../src/learn/regex.js'
@@ -73,6 +74,8 @@ check('but not by another module', !has('from time import sleep', 'import math\n
   check('nor in another function, nor nonlocal for global', !has('global menu_index', 'def other():\n    global menu_index\n\ndef menu_buttons():\n    menu_index = 1\n', { in: 'def menu_buttons(): ...' }) && !has('global menu_index', 'def f():\n    nonlocal menu_index\n') && has('nonlocal n', 'def f():\n    nonlocal m, n\n'))
 }
 check('comments are not code', !has('leds.user(255)', '# leds.user(255)\nx = 1\n'))
+check('a line indented under nothing meets no code check: Python stops at it', !has('b(2)', 'while True:\n    a(1)\nb(2)\n    c(3)\n') && !has('a(1)', '  a(1)\n') && !has('b(2)', 'while True:\n    a(1)\n  b(2)\n'))
+check('lines, comments and blank lines that do line up still do', has('d(1)', 'if x:\n    a(1); b(1)\n  # hi\nelse:\n  c(1)\n   \nd(1)\n'))
 check('a program that does not parse meets no code check', !has('x = 1', 'x = 1\nif\n'))
 
 console.log('Counts and scopes')
@@ -90,6 +93,37 @@ check('runs: a run without an error', met({ runs: true }, seen('', { runs: [{ ok
 check('runs for at least n seconds', met({ runs: true, seconds: 2 }, seen('', { runs: [{ ok: true, seconds: 2.5 }] })) && !met({ runs: true, seconds: 2 }, seen('', { runs: [{ ok: true, seconds: 1 }] })))
 check('prints: a regex output matched', met({ prints: '^hello' }, seen('', { printed: new Set(['^hello']) })) && !met({ prints: '^hello' }, seen('')))
 check('event, with a name', met({ event: 'file-created', name: 'a.py' }, seen('', { events: [{ name: 'file-created', detail: 'a.py' }] })) && !met({ event: 'file-created', name: 'a.py' }, seen('', { events: [{ name: 'file-created', detail: 'b.py' }] })))
+check('runs with a button pressed: that button, not the other', met({ runs: true, pressed: 1 }, seen('', { runs: [{ ok: true, seconds: 1, pressed: [1] }] })) && !met({ runs: true, pressed: 1 }, seen('', { runs: [{ ok: true, seconds: 1, pressed: [0] }] })))
+check('on a board over USB, where buttons cannot be seen, any run meets it', met({ runs: true, pressed: 1 }, seen('', { runs: [{ ok: true, seconds: 1, pressed: null }] })))
+check('and in the same run, without an error', !met({ runs: true, pressed: 0 }, seen('', { runs: [{ ok: true, seconds: 1, pressed: [] }, { ok: false, seconds: 1, pressed: [0] }] })) && !met({ runs: true, pressed: 0 }, seen('', { runs: [{ ok: true, seconds: 1 }] })))
+const shown = (...keys) => seen('', { shown: new Set(keys) })
+check('pixel: a run that showed pixel 0 green', met({ pixel: 0, color: 'GREEN' }, shown('0:0,255,0')))
+check('pixel: dimmed green is green', met({ pixel: 0, color: 'GREEN' }, shown('0:0,25,0')) && met({ pixel: 2, color: 'ORANGE' }, shown('2:51,33,0')))
+check('pixel: another color, or another pixel, is not', !met({ pixel: 0, color: 'GREEN' }, shown('0:255,0,0', '1:0,255,0', '0:0,255,40')))
+check('pixel: black is never met (every board starts off)', !met({ pixel: 3, color: 'BLACK' }, shown('3:0,0,0')))
+check('pixel: a pixel nearly off is no color', !met({ pixel: 0, color: 'RED' }, shown('0:1,1,1', '0:2,2,2', '0:11,0,0')) && met({ pixel: 0, color: 'RED' }, shown('0:12,0,0')))
+check('pixel: dark green, dimmed, is not green', !met({ pixel: 0, color: 'GREEN' }, shown(...[9, 10, 15, 20, 40].map((b) => `0:${Math.floor(34 * b / 100)},${Math.floor(139 * b / 100)},${Math.floor(34 * b / 100)}`))))
+check('pixel: a color as [r, g, b]', met({ pixel: 1, color: [255, 20, 147] }, shown('1:255,20,147')))
+check('pixel: on a board over USB, which cannot be seen, any run meets it', met({ pixel: 0, color: 'GREEN' }, shown('*')))
+check('pixel: nothing shown, not met', !met({ pixel: 0, color: 'GREEN' }, seen('')))
+const commented = (program) => met({ comment: 'display.show(...)' }, seen(program))
+check('comment: a comment with words just above the statement', commented('from codex import *\n# Show the music picture.\ndisplay.show(pics.MUSIC)\n'))
+check('comment: or at the end of its line', commented('display.show(pics.MUSIC)  # the music picture\n'))
+check('comment: or among the comment lines just above it', commented('# Show the\n# music picture.\ndisplay.show(pics.MUSIC)\n') && commented('# Show it.\n#\ndisplay.show(pics.MUSIC)\n'))
+check('comment: an empty comment (Add Comment, nothing typed) is none', !commented('#\ndisplay.show(pics.MUSIC)\n') && !commented('#   \ndisplay.show(pics.MUSIC)\n') && !commented('display.show(pics.MUSIC)  #\n'))
+check('comment: one above another statement, or the line before, is not its', !commented('# Wait.\ntime.sleep(1)\ndisplay.show(pics.MUSIC)\n') && !commented('# Wait.\n\ndisplay.show(pics.MUSIC)\n'))
+check('comment: a stray mark is no words', !commented('# ?\ndisplay.show(pics.MUSIC)\n') && !commented('# S\ndisplay.show(pics.MUSIC)\n'))
+check('comment: above a statement whose pattern starts on a later line', met({ comment: 'pics.MUSIC' }, seen('# The music picture.\ndisplay.show(\n    pics.MUSIC)\n')))
+check('comment: a program that does not parse meets none', !commented('# Show it.\ndisplay.show(pics.MUSIC)\nif\n'))
+
+// A pattern with a comment at the end of its line matches only a statement with that comment.
+const capstone = 'if buttons.was_pressed(1):\n    pass  # TODO: Spin in place\nelse:\n    pass  # TODO: Motors off\n'
+check('a pattern\'s comment: only the statement with that comment', has('pass  # TODO: Motors off', capstone, { max: 1 }) && !has('pass  # TODO: Turn', capstone))
+check('a pattern\'s comment: by its words, any case or spacing', has('pass  # todo:   motors OFF', capstone))
+check('a pattern\'s comment: or a comment line just above the statement', has('motors.enable(False)  # Motors off', '# Motors off\nmotors.enable(False)\n') && !has('motors.enable(False)  # Motors off', '# Motors off\nx = 1\nmotors.enable(False)\n'))
+check('a pattern without a comment matches with or without one', has('pass', capstone, { min: 2 }))
+check('a pattern\'s comment counts in order too', met({ order: ['pass  # TODO: Spin', 'pass  # TODO: Motors off'] }, seen(capstone)) && !met({ order: ['pass  # TODO: Motors off', 'pass  # TODO: Spin'] }, seen(capstone)))
+check('comment: none on the statement, not met', !commented('display.show(pics.MUSIC)\n') && !commented('# no show here\n'))
 check('all and any', met({ all: [{ has: 'x = 1' }, { any: [{ event: 'stepped' }, { runs: true }] }] }, seen('x = 1\n', { runs: [{ ok: true, seconds: 1 }] })))
 
 console.log('Regular expressions a pack may not use')
@@ -180,6 +214,37 @@ console.log('The time-box starts once its worker has loaded')
   check('without marking the regex slow', !neverStarts.slow.has('^ok') && made[0].terminated)
   await quietly(() => neverStarts.test('^ok', 'ok'))
   check('and the next test makes a new worker', made.length === 2)
+}
+
+// A block let go one row too high, or a line typed in the wrong place, does not meet the step: the steps after it
+// would then point at the wrong branch, and one of them could never be met.
+{
+  const steps = (id) => JSON.parse(readFileSync(new URL(`../public/learn/packs/${id}.json`, import.meta.url), 'utf8')).missions
+    .flatMap((m) => m.flow).flatMap((f) => f.chapters ?? []).flatMap((c) => c.steps)
+  const step = (pack, id, program) => met(steps(pack).find((s) => s.id === id).do, seen(program))
+  const branches = (one, two, three) => `if buttons.was_pressed(0):\n    motors.enable(True)\n${one}elif buttons.was_pressed(1):\n${two}else:\n${three}`
+  const off = '    motors.enable(False)\n', todo = '    pass  # TODO: Spin in place\n', last = '    pass  # TODO: Motors off\n'
+  check('Coding with Robots: a block put in the else if meets its step', step('PWR', 'PWR_TimeMotion_spinblocks', branches(off, off + todo, last)))
+  check('not one at the end of the branch above', !step('PWR', 'PWR_TimeMotion_spinblocks', branches(off + off, todo, last)))
+  check('a block put in the else meets its step', step('PWR', 'PWR_TimeMotion_stop', branches(off, off, off + last)))
+  check('not one at the end of the else if', !step('PWR', 'PWR_TimeMotion_stop', branches(off, off + off, last)))
+  const turns = (...first) => `while True:\n${first.map((l) => `    ${l}\n`).join('')}    leds.set(2, 50)\n    sleep(0.1)\n`
+  check("Fly with Code: LED 1's off line after its sleep meets its step", step('FLY', 'FLY_PreFlight_typefix1', turns('leds.set(1, 50)', 'sleep(0.1)', 'leds.set(1, 0)')))
+  check('not one before its sleep', !step('FLY', 'FLY_PreFlight_typefix1', turns('leds.set(1, 50)', 'leds.set(1, 0)', 'sleep(0.1)')))
+  check('at any brightness', step('FLY', 'FLY_PreFlight_typefix1', turns('leds.set(1, 100)', 'sleep(0.1)', 'leds.set(1, 0)').replace('(2, 50)', '(2, 100)')))
+  const lit = turns('leds.set(1, 50)', 'sleep(0.1)', 'leds.set(1, 0)').trimEnd() + '\n    leds.set(2, 0)\n    leds.set(3, 50)\n    sleep(0.1)\n'
+  check("LED 3's off line in the loop meets its step", step('FLY', 'FLY_PreFlight_typefix3', lit + '    leds.set(3, 0)\n'))
+  check('not one under the loop, outside it', !step('FLY', 'FLY_PreFlight_typefix3', lit + 'leds.set(3, 0)\n'))
+  // A step to copy a block: the copy meets it, the block itself moved there does not, or a later step finds one too few.
+  const copy = (first, then) => `while True:\n    leds.set(0, 50)\n    sleep(0.1)\n${first}    leds.set(1, 50)\n    sleep(0.1)\n${then}    leds.set(2, 50)\n    sleep(0.1)\n    leds.set(3, 50)\n    sleep(0.1)\n`
+  check("LED 0's off block copied under LED 1's wait meets its step", step('FLY', 'FLY_PreFlight_fix', copy('    leds.set(0, 0)\n', '    leds.set(0, 0)\n')))
+  check('not the block itself moved there', !step('FLY', 'FLY_PreFlight_fix', copy('', '    leds.set(0, 0)\n')))
+  const show = (first, then) => `leds.user_num(0, True)\ntime.sleep(delay)\n${first}leds.user_num(1, True)\ntime.sleep(delay)\n${then}leds.user_num(2, True)\ntime.sleep(delay)\nleds.user_num(3, True)\n`
+  check("Coding with Robots: LED 0's off block copied meets its step", step('PWR', 'PWR_TimeMotion_offall', show('leds.user_num(0, False)\n', 'leds.user_num(0, False)\n')))
+  check('not the block itself moved', !step('PWR', 'PWR_TimeMotion_offall', show('', 'leds.user_num(0, False)\n')))
+  // Then the copy gets its LED's number: the block it was copied from, given that number, does not meet the step.
+  check('the copy given its number meets its step', step('FLY', 'FLY_PreFlight_num1', copy('    leds.set(0, 0)\n', '    leds.set(1, 0)\n')) && step('PWR', 'PWR_TimeMotion_pick1', show('leds.user_num(0, False)\n', 'leds.user_num(1, False)\n')))
+  check('not the block it was copied from', !step('FLY', 'FLY_PreFlight_num1', copy('    leds.set(1, 0)\n', '    leds.set(0, 0)\n')) && !step('PWR', 'PWR_TimeMotion_pick1', show('leds.user_num(1, False)\n', 'leds.user_num(1, False)\n')))
 }
 
 if (failures) {

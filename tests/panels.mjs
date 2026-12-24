@@ -144,6 +144,44 @@ check((await widths()).state === 'closed', 'and when it comes back by itself aft
   await fresh.close()
 }
 
+// ------------------------------------- an error opens the terminal at its newest line
+{
+  const fresh = await browser.newContext({ viewport: { width: 1366, height: 768 } })
+  const p = await fresh.newPage()
+  p.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
+  const start = async () => {
+    await p.goto(`${BASE}?board=codebot`, { waitUntil: 'networkidle' })
+    if (await p.evaluate(() => document.getElementById('modal')?.open)) await p.click('#modal button[value="choice:go"]')
+    await p.waitForFunction(() => window.openCodeBot?.device.simulating && window.openCodeBot.device.state === 'ready', null, { timeout: 30000 })
+  }
+  await start()
+  for (const run of ['first', 'second', 'third']) {
+    // The second with the terminal closed again; the third, in a page just opened with it closed, with the side hidden while it runs.
+    if (run === 'second') await p.click('#btn-term-title')
+    if (run === 'third') {
+      await p.evaluate(() => window.openCodeBot._setTermOpen(false))
+      await start()
+    }
+    await p.waitForTimeout(400)
+    await p.evaluate((run) => window.openCodeBot.device.run(`from time import sleep\nfor i in range(20):\n    print(i)\n    sleep(0.1)\nprint("${run} run")\nnum = 1 + "a"\n`), run)
+    if (run === 'third') {
+      await p.waitForTimeout(900)
+      await p.evaluate(() => window.openCodeBot._setSideOpen(false))
+      await p.waitForFunction(() => window.openCodeBot.terminal.text().split('third run')[1]?.includes('TypeError'), null, { timeout: 8000 }).catch(() => {})
+      await p.evaluate(() => window.openCodeBot._setSideOpen(true))
+    }
+    const shown = await p.waitForFunction((run) => {
+      const { term } = window.openCodeBot.terminal
+      const { baseY, viewportY } = term.buffer.active
+      const rows = Array.from({ length: term.rows }, (_, i) => term.buffer.active.getLine(viewportY + i)?.translateToString(true) ?? '')
+      const all = window.openCodeBot.terminal.text()
+      return all.includes(`${run} run`) && all.split(`${run} run`)[1].includes('TypeError') && viewportY === baseY && rows.some((r) => r.includes('TypeError'))
+    }, run, { timeout: 8000 }).then(() => true, () => false)
+    check(shown, `the ${run} program's error is in sight in the terminal`)
+  }
+  await fresh.close()
+}
+
 await browser.close()
 server?.kill()
 if (problems.length) {

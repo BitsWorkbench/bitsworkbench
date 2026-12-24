@@ -123,7 +123,13 @@ await page.waitForSelector('#files-panel .files-section[data-store="folder"] .fi
 check(JSON.stringify(await items('folder')) === JSON.stringify(['📁 lib', '🐍 main.py', '🐍 my_program-2.py', '🐍 my_program.py', '📄 notes.txt']), `the folder's files show, folders first, hidden files left out (${(await items('folder')).join(', ')})`)
 await until(() => document.querySelector('#files-panel .files-section[data-store="browser"] .files-item'))
 check((await items('browser')).includes('🐍 my_program.py'), 'and this browser\'s files stay listed below it')
-check(await page.evaluate(() => document.querySelector('.files-item.is-other')?.getAttribute('aria-disabled') === 'true'), 'a file that is not Python cannot be opened')
+await page.click('.files-item.is-other:has-text("notes.txt")')
+await until(() => document.getElementById('modal')?.open)
+check(
+  await page.evaluate(() => document.querySelector('#modal h2')?.textContent === 'notes.txt' && !!document.querySelector('#modal .file-view') && window.openCodeBot.openFile?.path === 'my_program-2.py'),
+  'a file that is not Python is shown as it is, not opened in the editor',
+)
+await page.click('#modal button[value="ok"]')
 await page.click('.files-item:has-text("lib")')
 await page.waitForSelector('.files-item:has-text("helpers.py")')
 check(await page.isVisible('.files-item:has-text("helpers.py")'), 'a folder opens to show what is in it')

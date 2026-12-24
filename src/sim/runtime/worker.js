@@ -155,6 +155,17 @@ async function lay(kind) {
   spawn = placed.starts[kind] ?? env.spawns[0]
 }
 
+// Whether an SD card is in the slot (a mission's `sim.sd`), for a board with
+// one, and the files a mission puts on it not yet on it ({ path: bytes }).
+let sdIn = true
+let sdFiles = null
+function putSdFiles() {
+  if (!sdFiles || !engine?.sd.in) return
+  const left = engine.putSd(sdFiles)
+  if (left.length) console.warn('SD card full: not put on it:', left.join(', '))
+  sdFiles = null
+}
+
 function build(kind, seed) {
   world = new World(env, { seed })
   device = world.add(createDevice(kind, env, world.rng.fork(), spawn))
@@ -162,6 +173,11 @@ function build(kind, seed) {
   for (const part of [device.radio, device.infrared]) if (part) air.add(part)
   // CodeAIR's camera: the page draws each frame asked for (world/camera.js)
   if (device.camera) device.camera.onRequest = ({ id, w, h, gray, snapshot }) => post({ t: 'camera', id, w, h, gray, snapshot })
+  // The files saved on the board's drive stay on it through a move or a reset:
+  // the page sends a file again only when it changes.
+  const saved = engine?.userFiles
+  engine?.unmountSd()                 // mounted at the terminal: what it wrote stays on the card
+  const sd = engine?.sd               // and the SD card in the slot, as it was
   engine = new Engine({
     loadMicroPython: vm.loadMicroPython, wasmUrl: vm.wasmUrl, world, files: pythonFiles(kind), drive: driveFiles(kind, CODEX_SOUNDS),
     bridge: device.bridge,
@@ -173,6 +189,44 @@ function build(kind, seed) {
     onFrame: () => frame(true),
     onState: (state, line) => post({ t: 'state', state, line: line ?? null }),
   })
+  if (saved) engine.userFiles = saved
+  if (sd) engine.sd = sd
+  engine.sd.in = sdIn
+  putSdFiles()
+}
+
+// A move: a 'room' message (a new room), or a 'props' message that moves
+// the board (a mission's line course): the board at its start there.
+async function place(m) {
+  // (a move's props were taken when it came: a later change of them wins)
+  if (m.t === 'room') env = await loadEnv(m.env, assetsBase)
+  await lay(device.kind)
+  build(device.kind, m.seed ?? 1)
+  screenVersion = -1
+  post({ t: 'props', props: placed.props, at: env.courseAt, moved: true })
+  frame(true)
+}
+// Runs, moves and resets take turns, in the order they came: each builds
+// the world or runs on it, so none starts while another is part way (a run
+// sent while a room loads waits for it; a move sent while a program runs
+// waits for it to stop). A turn that fails says so and the next goes on.
+let turns = Promise.resolve()
+function inTurn(fn) {
+  turns = turns.then(fn).catch((err) => post({ t: 'error', message: String(err?.stack || err) }))
+}
+// Runs waiting their turn, and whether a stop came for them before they started.
+let waitingRuns = 0
+let stopWaiting = false
+// A move cuts off a program running where the board was, at once, as a reset
+// does (a mission's `sim` can arrive while one runs); the move follows when
+// it has ended.
+function move(m) {
+  if (engine.running) {
+    engine.stop()
+    engine.stop()
+  }
+  if (waitingRuns) stopWaiting = true   // a program still on its way would start in the old place
+  inTurn(() => place(m))
 }
 
 let screenVersion = -1
@@ -212,6 +266,8 @@ self.onmessage = async (e) => {
       case 'init':
         // props sent while this loads come after it, and win (case 'props')
         props = m.props ?? []
+        sdIn = m.sdIn ?? true
+        if (m.sdFiles) sdFiles = { ...sdFiles, ...m.sdFiles }
         await useVm(m.vm)
         assetsBase = m.assetsBase
         env = await loadEnv(m.env, assetsBase)
@@ -225,23 +281,20 @@ self.onmessage = async (e) => {
       case 'room':
         // A new room puts the robot back at its start; while starting, once started.
         if (!device) { roomWanted = m; break }
-        if (engine.running) return
-        env = await loadEnv(m.env, assetsBase)
-        await lay(device.kind)
-        build(device.kind, m.seed ?? 1)
-        screenVersion = -1
-        post({ t: 'props', props: placed.props, at: env.courseAt, moved: true })
-        frame(true)
+        move(m)
         break
       case 'props': {
         // Props moved, added or taken away: the world changes round the
         // board, which stays where it is; asked to (a line course laid, a
         // helipad), and with no program running, it starts again on it.
+        // `move` (a mission's line course) moves it even from a running
+        // program, as a new room does.
         props = m.props ?? []
         // still starting (init): it lays them when it gets there
         if (!device) break
+        if (m.move) { move(m); break }
         await lay(device.kind)
-        const restart = m.restart && !engine.running
+        const restart = m.restart && !engine.running && !waitingRuns
         if (restart) {
           build(device.kind, m.seed ?? 1)
           screenVersion = -1
@@ -250,18 +303,37 @@ self.onmessage = async (e) => {
         frame(true)
         break
       }
-      case 'run': {
-        if (engine.running) return
-        idle(false)
-        const result = await engine.run(m.source, { seed: m.seed ?? (Math.random() * 2 ** 32) >>> 0, stepFirst: !!m.stepFirst })
-        device.programEnded()         // what the device does when a program ends
-        frame(true)
-        idle(true)
-        post({ t: 'done', result })
+      case 'run':
+        waitingRuns++
+        inTurn(async () => {
+          waitingRuns--
+          // Stopped before it could start (a room still loading ahead of it).
+          if (stopWaiting) {
+            if (!waitingRuns) stopWaiting = false
+            post({ t: 'done', result: { stopped: true } })
+            return
+          }
+          idle(false)
+          let result
+          try {
+            result = await engine.run(m.source, { seed: m.seed ?? (Math.random() * 2 ** 32) >>> 0, stepFirst: !!m.stepFirst })
+            device.programEnded()     // what the device does when a program ends
+          } catch (err) {
+            // It could not start: the page hears it ended, or its Stop and Run wait for good.
+            post({ t: 'error', message: String(err?.stack || err) })
+            result = { ok: false, stopped: false, error: { name: 'Error', message: String(err?.message || err), line: null } }
+          } finally {
+            frame(true)
+            idle(true)
+          }
+          post({ t: 'done', result })
+        })
         break
-      }
       case 'stdin':
-        if (engine.running) {
+        if (waitingRuns) {
+          // A program on its way, not yet started: Ctrl-C stops it, and the REPL is not there to type to.
+          if (m.text.includes('\x03')) stopWaiting = true
+        } else if (engine.running) {
           if (m.text.includes('\x03')) engine.stop()
           else engine.typed(m.text)   // a line for the program's input()
         } else {
@@ -272,10 +344,37 @@ self.onmessage = async (e) => {
         device.camera?.deliver(m.id, m.px ?? null)
         break
       case 'file':
-        engine.userFiles[m.name] = m.contents
+        engine.saveDrive(m.name, m.contents)
         post({ t: 'saved', name: m.name })
         break
+      // The board's files browser (sim-device.js listFiles and the rest): each asked by id.
+      case 'drive': {
+        const value =
+          m.op === 'list' ? engine.driveFiles()
+            : m.op === 'read' ? engine.readDrive(m.name)
+              : m.op === 'rename' ? engine.renameDrive(m.name, m.to)
+                : m.op === 'remove' ? engine.removeDrive(m.name)
+                  // the SD card's, on a board with a slot (kinds.js `sd`)
+                  : !BOARDS[device.kind]?.sd ? null
+                    : m.op === 'sd-list' ? engine.sdFiles()
+                      : m.op === 'sd-read' ? engine.readSd(m.name)
+                        : m.op === 'sd-remove' ? engine.removeSd(m.name)
+                          : null
+        post({ t: 'drive', id: m.id, value })
+        break
+      }
+      // An SD card put in the slot or taken out (a mission's `sim.sd`); its
+      // files stay with it, and the mission's own go on it.
+      case 'sd':
+        sdIn = !!m.in
+        if (m.files) sdFiles = { ...sdFiles, ...m.files }
+        if (engine) {
+          engine.sd.in = sdIn
+          putSdFiles()
+        }
+        break
       case 'stop':
+        if (waitingRuns) stopWaiting = true
         engine.stop()
         if (m.hard) engine.stop()     // at once: no time to clean up (a reset)
         break
@@ -296,9 +395,12 @@ self.onmessage = async (e) => {
         break
       case 'reset':
         if (engine.running) return
-        build(device.kind, m.seed ?? 1)
-        screenVersion = -1
-        frame(true)
+        inTurn(() => {
+          if (engine.running) return
+          build(device.kind, m.seed ?? 1)
+          screenVersion = -1
+          frame(true)
+        })
         break
     }
   } catch (err) {

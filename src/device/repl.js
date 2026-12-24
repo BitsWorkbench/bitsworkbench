@@ -22,6 +22,16 @@ const EXEC_PAUSE_MS = 8
 const DEFAULT_TIMEOUT = 4000
 /** Keep only enough tail to span a prompt split across two serial reads. */
 const MATCH_TAIL = 4096
+/**
+ * A file is read off the board this many bytes at a time: in base64 that is
+ * 2 KB a reply, well inside MATCH_TAIL, which a whole reply must fit in.
+ */
+const READ_PIECE = 1536
+/**
+ * Entries listed a reply at a time, for the same reason: a name's hex can be
+ * 510 characters (a FAT name is up to 255), so even six of the longest fit.
+ */
+const LIST_PAGE = 6
 
 export class ReplTimeout extends Error {
   constructor(what) {
@@ -106,13 +116,14 @@ export class Repl {
 
     const payload = submit ? cmd + CTRL_D : cmd
     let timer
+    let mine
     const answer = new Promise((resolve, reject) => {
-      this._pending = { expect, buf: '', resolve, reject }
+      mine = this._pending = { expect, buf: '', resolve, reject }
       timer = setTimeout(() => {
-        if (this._pending) {
-          this._pending = null
-          reject(new ReplTimeout(String(expect)))
-        }
+        // Only its own wait: a later send's (Stop's, after this one was
+        // cancelled) is that send's to end.
+        if (this._pending === mine) this._pending = null
+        reject(new ReplTimeout(String(expect)))
       }, timeout)
     })
     // Nothing awaits `answer` until the write below settles; absorb an early
@@ -124,7 +135,7 @@ export class Repl {
       return await answer
     } finally {
       clearTimeout(timer)
-      this._pending = null
+      if (this._pending === mine) this._pending = null
     }
   }
 
@@ -140,6 +151,86 @@ export class Repl {
       }
     }
     return false
+  }
+
+  /** Into the raw REPL, from the friendly prompt. */
+  async enterRaw() {
+    await this.send(CTRL_A, { expect: /raw REPL[^\n]*\n>/, timeout: 3000 })
+  }
+
+  /**
+   * Back to the friendly prompt, once it is there (never throws). Sent even
+   * after a cancel (cancelPending): a board must never be left in raw mode.
+   */
+  async exitRaw() {
+    const back = this.waitFor(/>>> /, 3000).catch(() => {})
+    await this.link.send(CTRL_B).catch(() => {})
+    await back
+  }
+
+  /**
+   * Run `code` at the raw REPL (entered already) and answer what it printed.
+   * An error on the board throws, with its last line. What it prints must fit
+   * in MATCH_TAIL.
+   */
+  async rawCall(code, timeout = 6000) {
+    // The reply: OK, the output, an EOT, any error, another EOT, then the raw prompt.
+    const reply = await this.send(code, { submit: true, expect: /\x04[^\x04]*\x04>/, timeout })
+    const end = reply.lastIndexOf('\x04>')
+    const mid = reply.lastIndexOf('\x04', end - 1)
+    const ok = reply.indexOf('OK')
+    const error = reply.slice(mid + 1, end)
+    if (error.trim()) throw new Error(replErrorText(error))
+    // A reply longer than MATCH_TAIL lost its start: never read a part as the whole.
+    if (ok < 0 || ok > mid) throw new Error('The board said more than it could be read.')
+    return reply.slice(ok + 2, mid)
+  }
+
+  /**
+   * What is at the top of the board's drive, where Run puts main.py:
+   * [{ name, dir, size }], by name. At the raw REPL.
+   */
+  async listDir() {
+    const entries = []
+    for (let from = 0; ; from += LIST_PAGE) {
+      // Names travel in hex, so any name, in any letters, comes back whole.
+      const text = await this.rawCall(
+        `import os,binascii\nl=sorted(os.listdir())\nprint(len(l))\nfor n in l[${from}:${from + LIST_PAGE}]:\n try:\n  s=os.stat(n)\n  print(binascii.hexlify(n.encode()).decode(),s[0]&0x4000,s[6])\n except OSError:\n  pass`,
+      )
+      const [count, ...lines] = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+      for (const line of lines) {
+        const [hex, dir, size] = line.split(' ')
+        entries.push({ name: fromHex(hex), dir: dir !== '0', size: Number(size) })
+      }
+      if (from + LIST_PAGE >= Number(count)) return entries
+    }
+  }
+
+  /** A file's bytes, read a piece at a time. At the raw REPL. */
+  async readBytes(name) {
+    const pieces = []
+    for (let at = 0; ; at += READ_PIECE) {
+      const text = await this.rawCall(
+        `import binascii\nf=open(${pyName(name)},'rb')\nf.seek(${at})\nb=f.read(${READ_PIECE})\nf.close()\nprint(binascii.b2a_base64(b).decode().strip())`,
+      )
+      const piece = Uint8Array.from(atob(text.trim()), (c) => c.charCodeAt(0))
+      pieces.push(piece)
+      if (piece.length < READ_PIECE) break
+    }
+    const out = new Uint8Array(pieces.reduce((n, p) => n + p.length, 0))
+    let at = 0
+    for (const p of pieces) (out.set(p, at), (at += p.length))
+    return out
+  }
+
+  /** Rename a file at the top of the drive. At the raw REPL. */
+  async rename(from, to) {
+    await this.rawCall(`import os,binascii\nos.rename(${pyName(from)},${pyName(to)})\n${SYNC}`)
+  }
+
+  /** Remove a file at the top of the drive. At the raw REPL. */
+  async remove(name) {
+    await this.rawCall(`import os,binascii\nos.remove(${pyName(name)})\n${SYNC}`)
   }
 
   /**
@@ -183,7 +274,10 @@ export class Repl {
       submit: true,
       timeout: 6000,
     })
-    await this.send(CTRL_B, { expect: />>>|\r\n/, timeout: 3000 })
+    // Back at the friendly prompt (the file is written whether or not it comes).
+    await this.send(CTRL_B, { expect: />>> /, timeout: 3000 }).catch((err) => {
+      if (err instanceof ReplAborted) throw err
+    })
     onProgress?.(1)
   }
 }
@@ -218,6 +312,20 @@ export async function execRaw(repl, source, { onProgress, onSubmit, cancelled } 
   onSubmit?.()
   await repl.send(CTRL_D, { expect: /OK/, timeout: 4000 })
   onProgress?.(1)
+}
+
+/** Flush to flash where the port supports it; harmless where it does not. */
+const SYNC = 'try:\n os.sync()\nexcept Exception:\n pass'
+
+const hex = (text) => Array.from(new TextEncoder().encode(text), (b) => b.toString(16).padStart(2, '0')).join('')
+
+/** A name as a Python expression, in hex (binascii imported), so no name can break the line it is in. */
+const pyName = (name) => `binascii.unhexlify('${hex(name)}').decode()`
+
+function fromHex(text) {
+  const bytes = new Uint8Array((text?.length ?? 0) >> 1)
+  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(text.substr(i * 2, 2), 16)
+  return new TextDecoder().decode(bytes)
 }
 
 /** Pull the useful line out of a raw-REPL traceback. */

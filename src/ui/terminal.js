@@ -6,6 +6,7 @@
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
+import { AppLines } from './app-lines.js'
 
 const THEME = {
   background: '#2c2d31',
@@ -63,12 +64,29 @@ export class TerminalPanel {
       onInput(bytes)
     })
 
+    this.lines = new AppLines({
+      drawBoard: (data) => this._put(() => this.term.write(this.edits ? this.edits.push(data) : data)),
+      drawApp: (text) => this._put(() => this.term.write(text)),
+      cols: () => this.term.cols,
+    })
+
     this._observer = new ResizeObserver(() => this.resize())
     this._observer.observe(host)
     queueMicrotask(() => this.resize())
+    // Out of sight, xterm puts off its drawing's new size until its own observer (made in open(), so called
+    // before this one) finds it in sight. Fitted sooner, it takes lines written past its foot for a scroll
+    // back to the top and stays there, new output going on out of sight (a program's error opening the
+    // terminal for the first time). So it is fitted once in sight.
+    this._seen = new IntersectionObserver((entries) => {
+      this.inSight = entries.at(-1).isIntersecting
+      this.resize()
+    })
+    // The part of it xterm's own observer watches: a side hidden to no width still counts the host as in sight.
+    this._seen.observe(host.querySelector('.xterm-screen'))
   }
 
   resize() {
+    if (this.inSight === false) return
     try {
       this.fit.fit()
     } catch {
@@ -79,7 +97,7 @@ export class TerminalPanel {
   /** What the board (or the simulator) says, with its line editor's redraws made to fit wrapped lines (line-edits.js). */
   write(data) {
     this._wantEdits()
-    this._put(() => this.term.write(this.edits ? this.edits.push(data) : data))
+    this.lines.board(data)
   }
 
   /** Text from the app itself, drawn as it is. */
@@ -87,13 +105,16 @@ export class TerminalPanel {
     this._put(() => this.term.write(text))
   }
 
-  /** A friendly line from the app itself, in brand green. */
-  say(text) {
-    this._put(() => this.term.write(`\r\n\x1b[32m${text}\x1b[0m\r\n`))
+  /**
+   * A friendly line from the app itself, in brand green, never inside a line the board is writing
+   * (app-lines.js). `{ now: true }` for a line said just before a run, which must come before its output.
+   */
+  say(text, opts) {
+    this.lines.line(text, '\x1b[32m', opts)
   }
 
   warn(text) {
-    this._put(() => this.term.write(`\r\n\x1b[33m${text}\x1b[0m\r\n`))
+    this.lines.line(text, '\x1b[33m')
   }
 
   // line-edits.js loads with the first thing a board says, not on the first

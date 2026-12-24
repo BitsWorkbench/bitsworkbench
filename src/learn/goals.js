@@ -15,7 +15,7 @@ import { met, regexesOf, judgedThere } from './checks.js'
 const SETTLE_MS = 300 // a program still being typed is checked once it pauses
 /** How long after the last thing done a paid goal's check waits for more: one check per pause. */
 export const REMOTE_PAUSE_MS = 1500
-/** The most lines printed, parts picked and things done a check carries: the latest. */
+/** The most lines printed, parts picked, things done and pixel colors shown a check carries: the latest. */
 const KEPT = 200
 /** The class service takes a check of at most 256 KB; this leaves room. */
 const MOST_BYTES = 240_000
@@ -41,12 +41,13 @@ export class GoalWatcher extends EventTarget {
    */
   constructor({ device, program, tester }) {
     super()
+    this.device = device
     this.program = program
     this.tester = tester
     this.goals = null
     this.done = []
     this.seen = null
-    this.run = null // { started, failed } while a program runs
+    this.run = null // { started, failed, pressed } while a program runs
     this.line = ''
     this.decoder = new TextDecoder()
     device.addEventListener('state', (e) => this._state(e.detail.state))
@@ -62,7 +63,10 @@ export class GoalWatcher extends EventTarget {
     this.stop()
     this.goals = goals
     this.done = goals.map((_, i) => !!done[i])
-    this.seen = { program: this.program(), runs: [], events: [], printed: new Set(), picked: new Set(), lines: [], parts: [] }
+    this.seen = { program: this.program(), runs: [], events: [], printed: new Set(), picked: new Set(), shown: new Set(), lines: [], parts: [] }
+    // Already running when the watch begins (Run pressed during the step before): it has started.
+    if (this.run && !this.run.forgotten) this.seen.events.push({ name: 'started' })
+    if (this.run && !this.run.forgotten && this.run.pressed === null) this.seen.shown.add('*')
     this.remote = goals.some((g) => judgedThere(g.check)) ? remote : null
     this.sent = null
     this._check()
@@ -119,22 +123,77 @@ export class GoalWatcher extends EventTarget {
     this._remoteSoon()
   }
 
-  /** The student clicked a part of the simulated board. */
-  async pick(part) {
+  /** One of the simulated board's buttons (BTN 0, BTN 1) pressed: kept with the run, for `runs` with `pressed`. */
+  pressed(n) {
+    this.run?.pressed?.add(n)
+  }
+
+  /**
+   * A frame of the simulated board: each NeoPixel's color while a program
+   * runs, as it shows (brightness applied), kept for `pixel` checks. Each new
+   * color is checked as it comes, so only the latest few hundred are kept.
+   */
+  frame(snapshot) {
+    if (!this.goals || !this.run || this.run.forgotten) return
+    const shown = this.seen.shown
+    let fresh = false
+    snapshot?.devices?.[0]?.pixels?.forEach((p, n) => {
+      const key = `${n}:${p.join(',')}`
+      if (shown.has(key)) return
+      shown.add(key)
+      fresh = true
+    })
+    if (!fresh) return
+    // Oldest first, as a Set keeps them; never the over-USB '*' (it is added only where no frames come).
+    for (const key of shown) {
+      if (shown.size <= KEPT) break
+      shown.delete(key)
+    }
+    this._check()
+  }
+
+  /**
+   * The student clicked the simulated board: the part under the click, or
+   * its names, that part's first, then the small part within a fingertip
+   * (view.js partsAt). A pick check is met by either.
+   */
+  async pick(parts) {
+    const names = [].concat(parts).map(String)
     if (this.remote && this.seen) {
-      keep(this.seen.parts, String(part))
+      for (const name of names) keep(this.seen.parts, name)
       this._remoteSoon()
     }
-    await this._match('pick', part, this.seen?.picked)
+    for (const name of names) await this._match('pick', name, this.seen?.picked)
+  }
+
+  /**
+   * The run going on is not the student's to count: one stopped for them (a
+   * new chapter). Until the program is at rest, it neither starts a run nor
+   * meets one: a stopped CodeAIR lands first, and says it is running again
+   * while it does.
+   */
+  forgetRun() {
+    this.run = { forgotten: true }
   }
 
   _state(state) {
-    if (state === State.RUNNING && !this.run) this.run = { started: performance.now(), failed: false }
+    if (this.run?.forgotten) {
+      if (state !== State.RUNNING) this.run = null
+      return
+    }
+    if (state === State.RUNNING && !this.run) {
+      // On a board over USB its buttons can't be seen: null, a run that meets any `pressed`.
+      this.run = { started: performance.now(), failed: false, pressed: this.device.simulating === false ? null : new Set() }
+      // `started`: the program is running, met at once, so a step can say "watch it" before "press Stop".
+      // Nor its pixels: a run there meets any `pixel`.
+      if (this.run.pressed === null && this.seen) this.seen.shown.add('*')
+      this.event('started')
+    }
     else if (state !== State.RUNNING && this.run) {
-      const { started, failed } = this.run
+      const { started, failed, pressed } = this.run
       this.run = null
       if (!this.goals) return
-      this.seen.runs.push({ ok: !failed, seconds: (performance.now() - started) / 1000 })
+      this.seen.runs.push({ ok: !failed, seconds: (performance.now() - started) / 1000, pressed: pressed && [...pressed].sort((a, b) => a - b) })
       this._check()
       this._remoteSoon()
     }
