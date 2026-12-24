@@ -518,7 +518,7 @@ export default {
   'about.versionHtml': `<p class="about-version">Versión <span lang="zxx">{version}</span>, compilación <span lang="zxx">{build}</span>. Indica ambas cuando informes de un problema.</p>`,
 
   // Errores de Python, como los lee un estudiante
-  'pyerr.NameError': 'Algo todavía no tiene nombre',
+  'pyerr.NameError': 'Python no conoce este nombre',
   'pyerr.SyntaxError': 'El dispositivo no pudo leer ese código',
   'pyerr.TypeError': 'Esas piezas no encajan',
   'pyerr.ValueError': 'Ese valor estaba fuera de rango',

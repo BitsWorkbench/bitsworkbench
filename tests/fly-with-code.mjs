@@ -12,7 +12,7 @@
  *     finger on the phone) and to the trash, a value typed in a block, a color
  *     picked from its menu; in Python, the lines typed in the editor;
  *   - every question answered, every Next pressed, and each mission's finish
- *     reached, mission 1's leading into mission 2;
+ *     reached, each leading into the next;
  *   - the toolbox: its tools collected as their chips are clicked, its list,
  *     and a tool's example shown as blocks in blocks and as Python in Python.
  *
@@ -21,6 +21,7 @@
 import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { chromium, devices } from 'playwright'
+import { ringLook, wrongRing } from './fixtures/ring-check.mjs'
 
 const BASE = process.env.OCB_URL || 'http://localhost:4173/'
 const SHOTS = process.env.OCB_SHOTS || null
@@ -53,7 +54,7 @@ const SIZES = [
 const MODES = ['blocks', 'python'].filter((m) => !process.env.OCB_MODES || process.env.OCB_MODES.includes(m))
 
 /** The missions played, by id, in order. */
-const MISSIONS = (process.env.OCB_MISSIONS || 'FLY_Welcome').split(',')
+const MISSIONS = (process.env.OCB_MISSIONS || 'FLY_Welcome,FLY_Intro,FLY_PreFlight').split(',')
 
 const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePath: process.env.OCB_CHROMIUM } : {})
 for (const [size, device, touch] of SIZES) for (const mode of MODES) {
@@ -357,12 +358,16 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
       const o = ws.getOriginOffsetInPixels()
       const screen = (c) => ({ x: div.left + o.x + c.x * ws.scale, y: div.top + o.y + c.y * ws.scale })
       const r = block.getSvgRoot().getBoundingClientRect()
-      const grip = { x: r.left + 8, y: r.top + 10 }
+      // By its words: held by its left edge beside a phone's palette, the finger would drop it there, which deletes it.
+      const grip = { x: r.left + 32, y: r.top + 10 }
       const own = screen(block.previousConnection)
       const drop = screen(target)
       return { grip, hand: { x: drop.x + grip.x - own.x, y: drop.y + grip.y - own.y } }
     }, { blockId, after, into })
     if (!p) return false
+    // A copy that opened under the bubble (a phone): the bubble folded with its −, as its hint says.
+    const held = await page.evaluate(({ blockId, p }) => window.openCodeBot.workspace.workspace.getBlockById(blockId).getSvgRoot().contains(document.elementFromPoint(p.x, p.y)), { blockId, p: p.grip })
+    if (!held && (await page.isVisible('.journey-bubble [data-journey="fold"]'))) await tap('.journey-bubble [data-journey="fold"]')
     await drag(p.grip, p.hand, { sideways: false })
     await pause(400)
     return true
@@ -442,16 +447,16 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
     }
     const fix = /^FLY_PreFlight_fix([23]?)$/.exec(id)
     if (fix) {
-      // LED 0's off block duplicated, the copy put under this LED's wait.
+      // The off block of the LED before duplicated, the copy put under this LED's wait.
       const n = Number(fix[1] || 1)
-      const off = await programBlockId('leds.set(0, 0)')
+      const off = await programBlockId(`leds.set(${n - 1}, 0)`)
       const copy = off && (await duplicate(off))
       if (!copy) return false
       const wait = await page.evaluate((n) => window.openCodeBot.learn.journey.places.programBlock(`leds.set(${n}, 50)`)?.getNextBlock()?.id ?? null, n)
       return !!wait && moveBlock(copy, { after: wait })
     }
     const num = /^FLY_PreFlight_num([123])$/.exec(id)
-    if (num) return typeInto(await page.evaluate(() => window.openCodeBot.learn.journey.places.programBlock('leds.set(0, 0)', 2)?.id ?? null), 'NUM', num[1])
+    if (num) return typeInto(await page.evaluate((n) => window.openCodeBot.learn.journey.places.programBlock(`leds.set(${n - 1}, 0)`, 2)?.id ?? null, Number(num[1])), 'NUM', num[1])
     if (id === 'FLY_PreFlight_remix') return typeInField('field:speaker.beep(...)', '300')
     if (id === 'FLY_PreFlight_experiment') {
       const pixel = (await blockIds('codeair_pixel_set'))[0]
@@ -711,8 +716,11 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
         await tap(`.journey-answers [data-value="${right}"]`)
       } else if (s.do) {
         check(!s.point || !!w.place || s.skippable, `${label}: it points at something on screen`)
+        const ringed = await ringLook(page, s.point)
         const done = await act(w)
         let ok = done !== false && (await met(w.id, 12000))
+        const wrong = ok ? wrongRing(ringed, await ringLook(page, s.point)) : ''
+        if (ringed) check(!wrong, `${label}: the ring is on the block it changes${wrong && `: ${wrong}`}`)
         if (!ok && s.skippable && (await page.$('.journey-bubble [data-journey="skip"]'))) {
           // Only where the device has no way to do it (no goals on a phone's short view).
           console.log(`  skip  ${label}: skippable, skipped`)

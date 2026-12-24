@@ -94,6 +94,13 @@ try {
     await page.waitForFunction(() => [...document.querySelectorAll('.journey-centre img')].every((i) => i.complete))
     let r = await reachableButton(begin)
     check(r.ok, `the opening card's button is on screen and takes the click (${r.why})`)
+    // Its buttons' row sticks only where the card scrolls: over the simulator a sticky row that has nowhere to
+    // stick can leave an empty box painted under the card.
+    const row = await page.evaluate(() => {
+      const c = document.querySelector('.journey-centre')
+      return { sticky: getComputedStyle(c.querySelector(':scope > .journey-row:last-child')).position === 'sticky', scrolls: c.scrollHeight > c.clientHeight + 1 }
+    })
+    check(row.sticky === row.scrolls, `the buttons' row sticks only where the card scrolls (scrolls: ${row.scrolls}, sticky: ${row.sticky})`)
     await page.click(begin)
 
     await page.waitForSelector('.journey-bubble [data-journey="next"]', { timeout: 15000 })

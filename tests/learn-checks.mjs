@@ -73,6 +73,8 @@ check('but not by another module', !has('from time import sleep', 'import math\n
   check('nor in another function, nor nonlocal for global', !has('global menu_index', 'def other():\n    global menu_index\n\ndef menu_buttons():\n    menu_index = 1\n', { in: 'def menu_buttons(): ...' }) && !has('global menu_index', 'def f():\n    nonlocal menu_index\n') && has('nonlocal n', 'def f():\n    nonlocal m, n\n'))
 }
 check('comments are not code', !has('leds.user(255)', '# leds.user(255)\nx = 1\n'))
+check('a line indented under nothing meets no code check: Python stops at it', !has('b(2)', 'while True:\n    a(1)\nb(2)\n    c(3)\n') && !has('a(1)', '  a(1)\n') && !has('b(2)', 'while True:\n    a(1)\n  b(2)\n'))
+check('lines, comments and blank lines that do line up still do', has('d(1)', 'if x:\n    a(1); b(1)\n  # hi\nelse:\n  c(1)\n   \nd(1)\n'))
 check('a program that does not parse meets no code check', !has('x = 1', 'x = 1\nif\n'))
 
 console.log('Counts and scopes')

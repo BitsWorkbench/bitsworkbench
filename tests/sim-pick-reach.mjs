@@ -145,8 +145,7 @@ for (const [name, device, touch, near, far] of SIZES) {
   await context.close()
 }
 // CodeBot on a phone: its buttons' housings (the plunger shows where the
-// housing is), a wheel encoder and
-// an LED (a tap anywhere on its box names it) are picked by a tap beside them.
+// housing is) and an LED (a tap anywhere on its box names it) are picked by a tap beside them.
 {
   const name = 'Pixel 7, CodeBot'
   console.log(name)
@@ -233,19 +232,51 @@ for (const [name, device, touch, near, far] of SIZES) {
   }
   const bad = await scan(page)
   check(!bad.length, `${name}: turned round, no tap names two LEDs or buttons (${bad.slice(0, 4).join('; ')})`)
-  // Introducing CodeBot asks for a wheel encoder, then a button, from behind and low (its chapter's own
-  // camera): a tap in the middle of the encoder's slotted disc, which turns with the wheel, names it.
-  const pack = JSON.parse(readFileSync(new URL('../public/learn/packs/PWR.json', import.meta.url), 'utf8'))
-  const chapter = pack.missions.flatMap((m) => m.flow).flatMap((f) => f.chapters ?? []).find((c) => c.steps.some((s) => s.id === 'PWR_Intro_encoder'))
-  await page.evaluate((camera) => window.openCodeBot.device.sim.view.rig.setMode(camera.mode, camera), chapter.camera)
-  await page.waitForTimeout(800)
-  for (const id of ['PWR_Intro_encoder', 'PWR_Intro_button']) {
-    const step = chapter.steps.find((s) => s.id === id)
-    const b = await box(step.point.slice('part:'.length))
-    const names = b ? await tapAt({ x: b.x + b.w / 2, y: b.y + b.h / 2 }) : []
-    check(names.some((n) => new RegExp(step.do.pick).test(n)), `${name}: from its chapter's camera, a tap in the middle of the part ${id} rings meets it (${names.join(', ')})`)
-  }
   await context.close()
+}
+
+// Every part CodeBot's and CodeAIR's guided missions ask the student to click is one they can (CodeX's missions
+// have the student turn it over first): from the camera its chapter sets, a tap
+// in the middle of the ring meets the step (CodeBot's motors and encoder disc and CodeAIR's switch and USB port were behind
+// the board from the mission's first view).
+for (const [packId, board] of [['PWR', 'codebot'], ['FLY', 'codeair']]) {
+  const pack = JSON.parse(readFileSync(new URL(`../public/learn/packs/${packId}.json`, import.meta.url), 'utf8'))
+  for (const [size, device, touch] of [['Pixel 7', devices['Pixel 7'], true], ['Chromebook', { viewport: { width: 1366, height: 768 } }, false]]) {
+    const name = `${size}, ${pack.title}`
+    console.log(name)
+    const context = await browser.newContext({ ...device, serviceWorkers: 'block' })
+    const page = await context.newPage()
+    page.on('pageerror', (e) => problems.push(`${name}: page error: ${e.message}`))
+    await page.addInitScript((board) => {
+      localStorage.setItem('opencodebot.welcome.v1', 'off')
+      localStorage.setItem('opencodebot.device.v1', board)
+    }, board)
+    await page.goto(BASE, { waitUntil: 'networkidle' })
+    await page.waitForFunction(() => !!window.openCodeBot)
+    await page.click('#btn-conn')
+    await page.click('#btn-sim')
+    const journeys = pack.missions.flatMap((m) => m.flow).filter((f) => f.chapters)
+    const steps = journeys.flatMap((j) => {
+      let camera = j.sim?.camera
+      return j.chapters.flatMap((c) => {
+        camera = c.camera ?? camera
+        return c.steps.filter((s) => s.do?.pick && s.point?.startsWith('part:')).map((s) => ({ s, camera }))
+      })
+    })
+    await page.waitForFunction((re) => !!window.openCodeBot.device.sim.view?.partBox?.(new RegExp(re)), steps[0].s.point.slice(5), { timeout: 30000 })
+    await page.waitForTimeout(800)
+    await page.evaluate(() => window.openCodeBot.device.sim.addEventListener('pick', (e) => (window.picks = [].concat(e.detail))))
+    for (const { s, camera } of steps) {
+      if (camera) await page.evaluate((camera) => window.openCodeBot.device.sim.view.rig.setMode(camera.mode, camera), camera)
+      await page.waitForTimeout(800)
+      const b = await page.evaluate((re) => { window.picks = []; return window.openCodeBot.device.sim.view.partBox(new RegExp(re)) }, s.point.slice(5))
+      if (b) await (touch ? page.touchscreen.tap(b.x + b.w / 2, b.y + b.h / 2) : page.mouse.click(b.x + b.w / 2, b.y + b.h / 2))
+      await page.waitForTimeout(150)
+      const names = await page.evaluate(() => window.picks)
+      check(names.some((n) => new RegExp(s.do.pick).test(n)), `${name}: a tap in the middle of ${s.id}'s ring meets it (${names.join(', ')})`)
+    }
+    await context.close()
+  }
 }
 
 await browser.close()

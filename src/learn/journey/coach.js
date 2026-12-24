@@ -358,6 +358,7 @@ export class Coach extends EventTarget {
       c.style.left = `${Math.max(from + 12, Math.min((from + to) / 2 - w / 2, to - w - 12))}px`
       c.style.maxHeight = `${Math.max(120, innerHeight - 24)}px`
       c.style.top = `${Math.max(12, Math.min(want, innerHeight - c.offsetHeight - 12))}px`
+      c.toggleAttribute('data-scrolls', c.scrollHeight > c.clientHeight + 1)
     }
     this._centreFit = fit
     fit()
