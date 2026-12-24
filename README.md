@@ -251,6 +251,10 @@ one. A build for a class service names its student API when it is built:
 VITE_CLASSROOM_URL=https://classroom.example.org/client/v1 npm run build
 ```
 
+The Deploy workflow takes it from the repository variable `CLASSROOM_URL`.
+Without the variable the site is the open build. Setting it, or deleting it,
+takes effect the next time the workflow runs.
+
 The address is fixed at build time, never set at run time, so no link or
 setting can send a student's work anywhere else; and the app makes no request
 there until a student joins. The service must allow the site's origin (CORS).
