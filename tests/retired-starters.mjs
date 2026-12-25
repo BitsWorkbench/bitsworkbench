@@ -5,7 +5,10 @@
  * each language (fixtures/retired-codeair-starters.json), is replaced by
  * today's when it opens, whatever language it opens in. What Run then sends is
  * run in the simulator: three beeps after the press, then the propellers, and
- * never without them. Run after `npm run build`.
+ * never without them. In a second tab too, which only shows the program, and
+ * when Run comes the moment the page is there. (Not among them: a step inside
+ * one pull request, Dec 13, with the button and no words, never published.)
+ * Run after `npm run build`.
  */
 import fs from 'node:fs'
 import { chromium } from 'playwright'
@@ -31,10 +34,11 @@ const check = (ok, label) => {
 }
 
 const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePath: process.env.OCB_CHROMIUM } : {})
-const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
-page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
-await page.addInitScript(() => localStorage.setItem('opencodebot.welcome.v1', 'off'))
+const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+context.on('page', (p) => p.on('pageerror', (e) => problems.push(`page error: ${e.message}`)))
+await context.addInitScript(() => location.protocol.startsWith('http') && localStorage.setItem('opencodebot.welcome.v1', 'off')) // (a new page is about:blank first)
 
+let page = await context.newPage()
 const openIn = async (lang) => {
   // Not `networkidle`: the simulator, on by itself, may still be fetching the board.
   await page.goto(`${BASE}?lang=${lang}`, { waitUntil: 'load' })
@@ -74,7 +78,6 @@ for (const to of ['en', 'es']) {
         await app.stores.browser.write(app.openFile.path, old.python) // as that version wrote it
       }, { old, text })
       await openIn(to)
-      await page.waitForFunction(() => window.openCodeBot._currentPython().includes('is_pressed'), null, { timeout: 8000 }).catch(() => {})
       const code = await sent()
       const label = `the starter of ${old.from} (${old.lang}), left open ${text ? 'as Python' : 'in blocks'}, opened in ${to}`
       check(/is_pressed[^]*speaker\.beep[^]*take_off/.test(code), `${label}: Run sends today's`)
@@ -83,18 +86,67 @@ for (const to of ['en', 'es']) {
   }
 
   // A file opened from Files with no blocks kept for it: its Python alone, under every header.
-  for (const [i, old] of RETIRED.entries()) {
-    const file = await page.evaluate(async ({ old, path }) => {
+  // Shown in blocks and as Python, whichever view is on; and as another program may have left its line endings.
+  const files = RETIRED.flatMap((old) => ['blocks', 'text'].map((view) => ({ old, view, python: old.python })))
+  for (const old of programs) {
+    files.push({ old, view: 'blocks', python: old.python.replace(/\n/g, '\r\n'), ends: ', with Windows line endings' })
+    files.push({ old, view: 'blocks', python: old.python.trimEnd(), ends: ', without its last newline' })
+  }
+  for (const [i, { old, view, python, ends = '' }] of files.entries()) {
+    const file = await page.evaluate(async ({ old, path, view }) => {
       const app = window.openCodeBot
+      app.workspace.setMode(view, view === 'text' ? '' : undefined)
       await app.stores.browser.write(path, old.python)
       await app._openRef({ store: 'browser', path })
       await app._save(false)
       document.querySelectorAll('.toast button').forEach((b) => b.click())
       return app.stores.browser.read(path)
-    }, { old, path: `old-${to}-${i}.py` })
+    }, { old: { python }, path: `old-${to}-${i}.py`, view })
     const code = await sent()
-    check(file === code && /is_pressed[^]*speaker\.beep[^]*take_off/.test(code), `the file of ${old.from} (${old.lang}), opened in ${to}: Run sends today's, and the file holds it`)
+    check(file === code && /is_pressed[^]*speaker\.beep[^]*take_off/.test(code), `the file of ${old.from} (${old.lang})${ends}, opened in ${to} ${view === 'text' ? 'as Python' : 'in blocks'}: Run sends today's, and the file holds it`)
     toRun.add(code)
+  }
+}
+
+// A second tab, which only shows what the first has saved: the first tab's program is put back as it was.
+for (const old of programs) {
+  await openIn('en')
+  await page.evaluate(async (old) => {
+    const app = window.openCodeBot
+    await app._opening
+    app.workspace.setTarget('codeair')
+    app.workspace.setMode('blocks')
+    app.workspace.loadProject({ device: 'codeair', blocks: old.blocks })
+    await app._save(true)
+    app.workspace.save()
+    await app.stores.browser.write(app.openFile.path, old.python)
+  }, old)
+  const first = page
+  page = await context.newPage()
+  await openIn('en')
+  const code = await sent()
+  const shows = await page.evaluate(() => window.openCodeBot._readOnly)
+  const file = await first.evaluate(() => window.openCodeBot.stores.browser.read(window.openCodeBot.openFile.path))
+  check(shows && /is_pressed[^]*speaker\.beep[^]*take_off/.test(code) && file === old.python, `the starter of ${old.from} (${old.lang}) in a second tab, only shown: Run sends today's, and the file is not written`)
+  toRun.add(code)
+  await page.close()
+  page = first
+}
+
+// The student's: a word of it changed, and it stays, in either view.
+await openIn('en')
+for (const old of programs.filter((o) => o.python.includes('was_pressed'))) {
+  for (const view of ['blocks', 'text']) {
+    const mine = old.python.replace(' as rec', '')
+    const file = await page.evaluate(async ({ mine, view, path }) => {
+      const app = window.openCodeBot
+      app.workspace.setMode(view, view === 'text' ? '' : undefined)
+      await app.stores.browser.write(path, mine)
+      await app._openRef({ store: 'browser', path })
+      await app._save(false)
+      return app.stores.browser.read(path)
+    }, { mine, view, path: `mine-${old.lang}-${view}.py` })
+    check(file === mine, `the starter of ${old.from} (${old.lang}) with ' as rec' taken out, ${view === 'text' ? 'as Python' : 'in blocks'}, is the student's, and stays`)
   }
 }
 
