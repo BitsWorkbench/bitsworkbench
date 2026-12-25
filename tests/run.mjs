@@ -22,6 +22,7 @@ const SUITE = [
   ['protocol', 2],
   ['terminal', 1],
   ['generic-board', 5],
+  ['quiet-upload', 6],
   ['codebot-connect', 5],
   ['brand', 1],
   ['learn-pack', 1],

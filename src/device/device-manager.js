@@ -11,7 +11,8 @@
  */
 import { SerialLink } from './serial-link.js'
 import { ConsoleFilter } from './console-filter.js'
-import { Repl, ReplAborted, execRaw, CTRL_B, CTRL_C, CTRL_D } from './repl.js'
+import { UploadGate } from './upload-gate.js'
+import { Repl, ReplAborted, BoardError, execRaw, CTRL_B, CTRL_C, CTRL_D } from './repl.js'
 import { getTarget, targetIdForPort, TARGETS } from './targets.js'
 import { flavorOfBanner, setGenericFlavor } from './flavor.js'
 
@@ -26,6 +27,8 @@ const DEBUGGER_TARGETS = new Set(['codex', 'codebot'])
 const DEBUG_UNMUTE_MS = 3000
 const BOOT_NUDGE_MS = 1000
 const BOOT_WAIT_MS = 2200
+/** After a failed or cancelled upload, how long the board has to leave the raw REPL before the terminal shows it regardless. */
+const GATE_GRACE_MS = 1000
 const PROGRAM_FILENAME = 'main.py'
 /** CodeBot's motors off, as one line typed at its prompt (see parkActuators). */
 const PARK_ANSWER_MS = 2000
@@ -66,6 +69,11 @@ export class DeviceManager extends EventTarget {
     this._flavorKnown = false
     this._raw = null
     this._sending = null
+    // While the app is sending a file or a program: what the board says then
+    // is said to the app, not the student (upload-gate.js).
+    this._gate = null
+    // The board is at the prompt the last upload left it at, untouched since.
+    this._resting = false
     // A park sent to the prompt and not yet answered by the next one.
     this._parking = false
 
@@ -165,6 +173,8 @@ export class DeviceManager extends EventTarget {
     this._askedBanner = false
     this._flavorKnown = false
     this._raw = null
+    this._gate = null
+    this._resting = false
     this.filter.reset()
     this.repl.resume()
 
@@ -209,6 +219,7 @@ export class DeviceManager extends EventTarget {
     this.firmware = null
     this.busy = false
     this._raw = null
+    this._gate = null
     this.dispatchEvent(new CustomEvent('device', { detail: { targetId: null, target: null } }))
     this._setState(State.OFFLINE, t('usb.unplugged'))
   }
@@ -225,10 +236,15 @@ export class DeviceManager extends EventTarget {
     this.repl.feed(text)
     this._sniff(text)
 
+    if (this._gate) {
+      bytes = this._gate.push(bytes)
+      if (this._gate.open) this._gate = null
+    }
     // Only Firia Labs firmware brackets its debugger's chatter; on any other
     // board those bytes are the program's own.
     const visible = this._generic ? this._genericVisible(bytes) : this.filter.push(bytes)
     if (visible.length) {
+      this._resting = false
       this.dispatchEvent(new CustomEvent('data', { detail: visible }))
     }
   }
@@ -246,8 +262,6 @@ export class DeviceManager extends EventTarget {
       const raw = this._raw
       if (!raw) {
         out.push(b)
-      } else if (raw.phase === 'quiet') {
-        // Entering the raw REPL and sending the program: the board's replies are ours.
       } else if (raw.phase === 'ok') {
         raw.seen = (raw.seen + String.fromCharCode(b)).slice(-2)
         if (raw.seen === 'OK') raw.phase = 'running'
@@ -327,6 +341,11 @@ export class DeviceManager extends EventTarget {
   }
 
   _checkTraceback(text) {
+    // An error while a file is being sent is the upload's, which reports it.
+    if (this._gate) {
+      this._traceBuf = ''
+      return
+    }
     this._traceBuf = (this._traceBuf + text).slice(-2000)
     if (!this._traceBuf.includes('Traceback')) return
 
@@ -363,7 +382,15 @@ export class DeviceManager extends EventTarget {
   /** Raw bytes from the terminal go straight through to the board. */
   sendRaw(data) {
     if (!this.isConnected) return
-    if (typeof data === 'string' && data.includes(CTRL_C)) {
+    const cancel = typeof data === 'string' && data.includes(CTRL_C)
+    // While a file or a program is being sent, a key would land in the middle
+    // of it: only Ctrl-C counts, and it is Stop.
+    if (this._sending || this._gate) {
+      if (cancel) this.stop({ quiet: true }).catch(() => {})
+      return
+    }
+    this._resting = false
+    if (cancel) {
       this.repl.cancelPending()
       this.busy = false
     }
@@ -384,8 +411,7 @@ export class DeviceManager extends EventTarget {
     this._setState(State.LOADING, t('usb.sending'))
 
     try {
-      const atPrompt = await this.repl.interrupt()
-      if (!atPrompt) throw new DeviceUnresponsive()
+      await this._ownPort()
 
       const progress = (fraction) => this.dispatchEvent(new CustomEvent('progress', { detail: fraction }))
 
@@ -394,12 +420,12 @@ export class DeviceManager extends EventTarget {
         // write nothing to its drive. Its own main.py or code.py stays as it
         // was, and a CircuitPython drive is read-only to code anyway while
         // the computer has it.
-        const raw = { phase: 'quiet', eot: 0, seen: '', stopping: false, cancelled: false }
+        const raw = { phase: 'ok', eot: 0, seen: '', stopping: false, cancelled: false }
         this._raw = raw
         this._sending = execRaw(this.repl, source, {
           onProgress: progress,
           onSubmit: () => {
-            raw.phase = 'ok'
+            this._gate = null
           },
           cancelled: () => raw.cancelled,
         })
@@ -414,7 +440,7 @@ export class DeviceManager extends EventTarget {
         return true
       }
 
-      await this.repl.writeFile(PROGRAM_FILENAME, source, progress)
+      await this._sendFile(PROGRAM_FILENAME, source, progress)
 
       // Soft reboot: the board auto-runs main.py on the way back up.
       this.link.send(CTRL_D)
@@ -442,12 +468,16 @@ export class DeviceManager extends EventTarget {
       return true
     } catch (err) {
       this.busy = false
-      this._raw = null
       if (err instanceof ReplAborted) {
-        this._setState(State.READY, t('usb.stopped'))
+        if (this.isConnected) this._setState(State.READY, t('usb.stopped'))
+        else this._notice('error', t('usb.loadFailedTitle'), t('usb.unplugged'))
         return false
       }
       console.error(err)
+      // The program was submitted and never taken: what comes now is still not its output.
+      if (this._raw && !this._gate) this._gate = new UploadGate({ inRaw: true })
+      this._raw = null
+      this._showBoardError(err)
       // Break out of any half-finished triple-quoted string on the device.
       this.link.send(CTRL_C)
       await this.stop({ quiet: true })
@@ -460,20 +490,67 @@ export class DeviceManager extends EventTarget {
     }
   }
 
+  /**
+   * Bring the board to its prompt and take the port for an upload: from here
+   * to the friendly prompt that ends it, what the board says stays off the
+   * terminal. A program that was running says its last words first, except
+   * after an upload that left the board at its prompt: then nothing was.
+   */
+  async _ownPort() {
+    if (this._resting) this._gate = new UploadGate()
+    this._resting = false
+    if (!(await this.repl.interrupt())) throw new DeviceUnresponsive()
+    this._gate ??= new UploadGate()
+    // Nothing of the old program's is still on its way: the board is at its prompt.
+    this.filter.reset()
+  }
+
+  /** Write one file, the port already taken (_ownPort). The board is at its friendly prompt after. */
+  _sendFile(name, source, onProgress) {
+    return this.repl.writeFile(name, source, { onProgress, onLeave: () => this._leaveUpload() })
+  }
+
+  _leaveUpload() {
+    if (this._gate) this._gate.leaving = true
+  }
+
+  /** An upload that did not finish: its gate opens at the prompt, or soon after if no prompt comes. */
+  _dropGate() {
+    const gate = this._gate
+    if (gate) setTimeout(() => { if (this._gate === gate) this._gate = null }, GATE_GRACE_MS)
+  }
+
+  /** The board's own words about an upload it refused (a full or read-only drive), in the terminal. */
+  _showBoardError(err) {
+    if (!(err instanceof BoardError)) return
+    const bytes = Uint8Array.from(`\r\n${err.traceback}\r\n`, (c) => c.charCodeAt(0))
+    this.dispatchEvent(new CustomEvent('data', { detail: bytes }))
+  }
+
   /** Write a file to the board without running it. */
   async writeFile(name, contents) {
     if (!this.isConnected || this.busy) return false
     this.busy = true
     this.repl.resume()
     try {
-      if (!(await this.repl.interrupt())) throw new DeviceUnresponsive()
-      await this.repl.writeFile(name, contents, (fraction) => {
+      await this._ownPort()
+      await this._sendFile(name, contents, (fraction) => {
         this.dispatchEvent(new CustomEvent('progress', { detail: fraction }))
       })
+      this._resting = true
       this._setState(State.READY, t('usb.saved', { file: name }))
       return true
     } catch (err) {
+      if (err instanceof ReplAborted) {
+        // Stop, which says so itself, or the cable.
+        if (!this.isConnected) this._notice('error', t('usb.saveFailedTitle', { file: name }), t('usb.unplugged'))
+        return false
+      }
       console.error(err)
+      this._showBoardError(err)
+      this._leaveUpload()
+      await this.repl.interrupt().catch(() => {})
+      this._dropGate()
       // CircuitPython's drive is read-only to code while a computer has it mounted.
       const readOnly = /Errno 30|Read-only|EROFS/i.test(err.message || '')
       this._notice('error', t('usb.saveFailedTitle', { file: name }), readOnly ? t('usb.readOnlyDetail') : err.message || t('usb.tryAgain'))
@@ -505,6 +582,8 @@ export class DeviceManager extends EventTarget {
     // A program still being sent to the raw REPL: stop sending it first, or
     // the rest would arrive at the prompt Stop leaves the board at.
     if (this._raw) this._raw.cancelled = true
+    this._resting = false
+    this._leaveUpload()
     this.repl.cancelPending()
     if (this._sending) await this._sending.catch(() => {})
     this.busy = false
@@ -517,6 +596,7 @@ export class DeviceManager extends EventTarget {
     const stopped = await this.repl.interrupt({ tries: 5, timeout: 900 })
     // At the friendly prompt again, the raw REPL's markers are long gone.
     if (stopped) this._raw = null
+    this._dropGate()
     if (stopped) {
       this.parkActuators()
       this._setState(State.READY, t('usb.stoppedReady'))

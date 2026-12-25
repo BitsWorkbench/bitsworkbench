@@ -20,6 +20,8 @@ const CHUNK_SIZE = 1024
 const EXEC_CHUNK = 256
 const EXEC_PAUSE_MS = 8
 const DEFAULT_TIMEOUT = 4000
+/** What Ctrl-A answers, to its prompt: not the '>' of a friendly prompt still on its way. */
+const RAW_BANNER = /raw REPL[^\n]*\n>/
 /** Keep only enough tail to span a prompt split across two serial reads. */
 const MATCH_TAIL = 4096
 
@@ -34,6 +36,16 @@ export class ReplAborted extends Error {
   constructor() {
     super('Interrupted')
     this.name = 'ReplAborted'
+  }
+}
+
+/** The board raised an error at a line of the app's own: `message` is its last line, `traceback` all of it. */
+export class BoardError extends Error {
+  /** @param {string} reply the raw REPL's whole reply (latin-1): OK, output, EOT, error, EOT, `>` */
+  constructor(reply) {
+    super(replErrorText(reply))
+    this.name = 'BoardError'
+    this.traceback = reply.slice(reply.indexOf('Traceback')).split('\x04')[0].trimEnd()
   }
 }
 
@@ -143,23 +155,31 @@ export class Repl {
   }
 
   /**
-   * Write `source` to `filename` on the board using the raw REPL.
-   * @param {(fraction: number) => void} [onProgress]
+   * Run one line of the app's own in the raw REPL. The whole reply is wanted,
+   * to the raw prompt after its second EOT (a traceback's "<stdin>" has a '>'
+   * of its own); a traceback in it is thrown as a BoardError.
    */
-  async writeFile(filename, source, onProgress) {
+  async _exec(line, timeout) {
+    const reply = await this.send(line, { submit: true, expect: /\x04>/, timeout })
+    if (reply.includes('Traceback')) throw new BoardError(reply)
+  }
+
+  /**
+   * Write `source` to `filename` on the board using the raw REPL, and come
+   * back to the friendly prompt. When it throws, the board may still be in
+   * the raw REPL: the caller brings it back (interrupt).
+   * @param {object} [hooks]
+   * @param {(fraction: number) => void} [hooks.onProgress]
+   * @param {() => void} [hooks.onLeave] called just before the raw REPL is left: the next friendly prompt ends the upload
+   */
+  async writeFile(filename, source, { onProgress, onLeave } = {}) {
     const body = source.replace(/\r\n/g, '\n')
 
-    await this.send(CTRL_A, { expect: />/, timeout: 3000 })
+    await this.send(CTRL_A, { expect: RAW_BANNER, timeout: 3000 })
     // The file may not open (a CircuitPython drive is read-only to code while
-    // a computer has it): say why, not what failed after it. The whole reply
-    // is wanted, to the raw prompt after its second EOT (a traceback's
-    // "<stdin>" has a '>' of its own).
-    const opened = await this.send(`fd=open(${JSON.stringify(filename)}, "wb")`, { submit: true, expect: /\x04>/ })
-    if (opened.includes('Traceback')) {
-      await this.send(CTRL_B, { expect: />>>|\r\n/, timeout: 3000 }).catch(() => {})
-      throw new Error(replErrorText(opened))
-    }
-    await this.send('w=fd.write', { submit: true })
+    // a computer has it): _exec says why, not what failed after it.
+    await this._exec(`fd=open(${JSON.stringify(filename)}, "wb")`)
+    await this._exec('w=fd.write')
 
     for (let i = 0; i < body.length; i += CHUNK_SIZE) {
       // Each chunk travels inside a triple-quoted Python literal. Escaping
@@ -169,21 +189,15 @@ export class Repl {
         .substr(i, CHUNK_SIZE)
         .replace(/\\/g, '\\x5c')
         .replace(/'/g, "\\'")
-      const reply = await this.send(`w('''${chunk}'''.encode('utf-8'))`, {
-        submit: true,
-        timeout: 6000,
-      })
-      if (reply.includes('Traceback')) throw new Error(replErrorText(reply))
+      await this._exec(`w('''${chunk}'''.encode('utf-8'))`, 6000)
       onProgress?.(Math.min(1, (i + CHUNK_SIZE) / Math.max(1, body.length)))
     }
 
-    await this.send('fd.close()', { submit: true })
+    await this._exec('fd.close()')
     // Flush to flash where the port supports it; harmless where it does not.
-    await this.send('try:\n import os\n os.sync()\nexcept Exception: pass', {
-      submit: true,
-      timeout: 6000,
-    })
-    await this.send(CTRL_B, { expect: />>>|\r\n/, timeout: 3000 })
+    await this._exec('try:\n import os\n os.sync()\nexcept Exception: pass', 6000)
+    onLeave?.()
+    await this.send(CTRL_B, { expect: />>> /, timeout: 3000 })
     onProgress?.(1)
   }
 }
@@ -207,7 +221,7 @@ export async function execRaw(repl, source, { onProgress, onSubmit, cancelled } 
     if (repl.aborted || cancelled?.()) throw new ReplAborted()
   }
   stop()
-  await repl.send(CTRL_A, { expect: /raw REPL[^\n]*\n>/, timeout: 3000 })
+  await repl.send(CTRL_A, { expect: RAW_BANNER, timeout: 3000 })
   for (let i = 0; i < body.length; i += EXEC_CHUNK) {
     stop()
     await repl.link.send(body.subarray(i, i + EXEC_CHUNK))
