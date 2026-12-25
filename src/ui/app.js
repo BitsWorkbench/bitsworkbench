@@ -2856,7 +2856,7 @@ export class App {
     const board = boardOfPython(text)
     if (!board || board === this.workspace.targetId) return null
     const name = getTarget(board)?.name
-    if (this.device.isConnected && !this.device.simulating) {
+    if (this.device.isConnected && !this.device.simulating && this.device.targetId !== board) {
       toast({ kind: 'warn', title: t('files.otherBoardTitle', { device: name }), detail: t('pick.otherDetail', { device: getTarget(this.device.targetId)?.name }) })
       return null
     }
@@ -3483,9 +3483,12 @@ export class App {
   /** A project file's program as a new file, an old starter given way to today's; false if the open file was not left. */
   async _openProject(project, name) {
     if (!(await this._openAsNewFile(project, name))) return false
-    if (project.device) {
-      this.pickedTarget = project.device
-      localStorage.setItem(PICKED_DEVICE, project.device)
+    // A board on USB is the one it will run on, whatever board the file was saved for.
+    const board = (this.device.isConnected && !this.device.simulating && this.device.targetId) || project.device
+    if (board) {
+      this.workspace.setTarget(board)
+      this.pickedTarget = board
+      localStorage.setItem(PICKED_DEVICE, board)
     }
     if (project.mode === 'text' && typeof project.python === 'string') {
       this.workspace.setMode('text', project.python)
