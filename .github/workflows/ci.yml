@@ -56,6 +56,11 @@ jobs:
 
       - run: npm run build
 
+      # What the deploy asks of its bundle before it publishes, asked here first.
+      - name: Check the bundle is whole
+        if: matrix.shard == 1
+        run: node tests/built-site.mjs
+
       - run: npm test -- --shard ${{ matrix.shard }}/4
 
       # The budget for a school Chromebook (tests/perf.mjs). A report only: a
