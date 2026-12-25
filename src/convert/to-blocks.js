@@ -180,7 +180,7 @@ function importedNames(stmts, source) {
   const out = new Map()
   for (const s of stmts) {
     if (s.name !== 'ImportStatement') continue
-    const m = /^from\s+([A-Za-z_][\w.]*)\s+import\s+\(?([^()*]+?)\)?\s*$/s.exec(source.slice(s.from, s.to).replace(/#[^\n]*/g, ''))
+    const m = /^from\s+([A-Za-z_][\w.]*)\s+import\s+\(?([^()*]+)\)?\s*$/s.exec(source.slice(s.from, s.to).replace(/#[^\n]*/g, ''))
     if (!m) continue
     for (const part of m[2].split(',')) {
       const n = /^\s*([A-Za-z_]\w*)(?:\s+as\s+([A-Za-z_]\w*))?\s*$/.exec(part)

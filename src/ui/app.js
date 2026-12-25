@@ -1567,9 +1567,11 @@ export class App {
 
   /**
    * Python as blocks for the picked board: { ok, state } or { ok: false, line },
-   * or { ok: false, unavailable: true } until the converter is in (loadConverter).
+   * or { ok: false, unavailable: true } until the converter is in (loadConverter),
+   * or { ok: false, tooMuch: true } for a file no page could turn into them soon.
    */
   blocksFromPython(text) {
+    if (tooMuchForBlocks(text)) return { ok: false, tooMuch: true }
     return pythonToBlocks(text, this.workspace.targetId)
   }
 
@@ -1618,6 +1620,10 @@ export class App {
       if (result.unavailable) {
         // No way to blocks (offline, the part not in yet): the Python stays, as typed.
         toast({ kind: 'error', title: t('text.noConverterTitle'), detail: t('text.noConverterDetail') })
+        return false
+      }
+      if (result.tooMuch) {
+        toast({ kind: 'info', title: t('text.tooMuchTitle'), detail: t('text.tooMuchDetail') })
         return false
       }
       if (!result.ok) {
@@ -2274,7 +2280,7 @@ export class App {
       let result
       try {
         // An empty file needs no converter to be no blocks.
-        result = text.trim() || converterLoaded() ? blocksToShow(text, () => this.blocksFromPython(text)) : { ok: true, state: { blocks: { languageVersion: 0, blocks: [] } } }
+        result = text.trim() || converterLoaded() ? blocksToShow(text, (python) => this.blocksFromPython(python)) : { ok: true, state: { blocks: { languageVersion: 0, blocks: [] } } }
         if (result.ok) {
           ws.setMode('blocks')
           ws.workspace.clear()
@@ -3226,19 +3232,24 @@ function blankProgram(text) {
   return text.split('\n').every((line) => !line.trim() || (/^#/.test(line.trim()) && HEADER_COMMENT(line.trim().replace(/^#\s?/, ''))))
 }
 
-/** Whether a file is open (remembered from the last visit): the program is saved into it. */
-/** More blocks than this take many seconds to draw, on a small computer minutes; and so much Python, to read. */
-const MOST_BLOCKS = 1500
-const MOST_PYTHON = 60_000
+/** More blocks than this take many seconds to draw, on a small computer far more. */
+const MOST_BLOCKS = 800
+
+/** Whether a file's Python is too much to turn into blocks, or even to count them: too long, too many lines of code, or a line or a gap no program has. */
+function tooMuchForBlocks(text) {
+  if (text.length > 30_000 || /\s{2000}/.test(text)) return true
+  const lines = text.split('\n')
+  return lines.some((line) => line.length > 2000) || lines.filter((line) => /^\s*[^\s#]/.test(line)).length > 1500
+}
 
 /** A file's Python as blocks (`convert`), or { ok: false, tooMuch: true } for one with too many to show. */
 function blocksToShow(text, convert) {
-  if (text.length > MOST_PYTHON) return { ok: false, tooMuch: true }
-  const result = convert()
+  const result = convert(text)
   if (result.ok && (JSON.stringify(result.state).match(/"type":/g)?.length ?? 0) > MOST_BLOCKS) return { ok: false, tooMuch: true }
   return result
 }
 
+/** Whether a file is open (remembered from the last visit): the program is saved into it. */
 function hasOpenFile() {
   try {
     return !!JSON.parse(localStorage.getItem(OPEN_FILE))

@@ -60,7 +60,7 @@ export function copyable(name) {
  */
 export function importsOf(code) {
   const names = new Set()
-  for (const m of code.matchAll(/^[ \t]*(?:from[ \t]+([A-Za-z_]\w*)[\w.]*[ \t]+import\b|import[ \t]+([^\n#;]+))/gm)) {
+  for (const m of code.matchAll(/^[ \t]*(?:from[ \t]+([A-Za-z_]\w*)(?:\.[\w.]*)?[ \t]+import\b|import[ \t]+([^\n#;]+))/gm)) {
     const parts = m[1] ? [m[1]] : m[2].split(',')
     for (const part of parts) {
       const name = /^\s*([A-Za-z_]\w*)/.exec(part)?.[1]
