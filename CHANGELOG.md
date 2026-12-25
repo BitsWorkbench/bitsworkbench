@@ -7,6 +7,13 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- Sending a program to a board keeps the terminal clean: the board's own replies
+  to the upload ("raw REPL; CTRL-B to exit", "OK>OK>") no longer show. What your
+  program prints is untouched, whatever it prints.
+- If a board runs out of room partway through a file, the message says so, and
+  the board's own error shows in the terminal. If the cable comes out during an
+  upload, a message says that. Keys pressed in the terminal during an upload no
+  longer end up in the file; Ctrl-C there stops the upload.
 - CodeAIR's starter program and its flying examples no longer take off as soon
   as they run. They wait for button 0, lit blue, then beep three times, a second
   apart, before the propellers turn. They look at the button as it is, so a
