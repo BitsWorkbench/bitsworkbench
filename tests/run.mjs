@@ -32,7 +32,7 @@ const SUITE = [
   ['project', 29],
   ['starter-language', 130],
   ['retired-starters', 250],
-  ['take-off', 60],
+  ['take-off', 1],
   ['take-off-notice', 60],
   ['newer-save', 441],
   ['text-mode', 49],

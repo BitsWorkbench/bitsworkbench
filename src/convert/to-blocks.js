@@ -28,9 +28,6 @@ import { flavorOf } from '../device/flavor.js'
 import { isPinSetupLine } from '../blocks/pins.js'
 import { endOfLineData } from '../blocks/comments.js'
 
-/** Comes in with this part, since it reads the program with the same parser (take-off.js). */
-export { takesOffUnwarned } from './take-off-walk.js'
-
 const cache = new Map()
 function patterns(targetId) {
   // A MicroPython / CircuitPython board's blocks write the Python of its flavor;

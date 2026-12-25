@@ -87,6 +87,9 @@ await page.evaluate(async () => {
   Object.defineProperty(app.classroom, 'who', { configurable: true, get: () => 'Ana' })
 })
 
+// The simulator is in: until it is, there is nothing to run on.
+await page.waitForFunction(() => !document.getElementById('btn-run').disabled, null, { polling: 100, timeout: 60000 })
+
 const windows = (text) => text.replace(/\n/g, '\r\n')
 const old = EXAMPLES.filter((x) => x.lang === 'en' && x.example !== 'button' && x.from < '2026-12-22')
 const today = EXAMPLES.filter((x) => x.lang === 'en' && x.from >= '2026-12-22')
@@ -122,6 +125,15 @@ for (const kind of ['folder', 'class', 'browser']) {
   check((await open(kind, 'python', { 'two/mine.py': MINE })).after === 1, `${kind}: with no safety.py there, it is told of`)
 }
 
+// The flight missions, with the student's own safety.py beside them: they beep, so none is told of.
+const codes = read('../../public/learn/packs/FLY.json').missions.flatMap((m) => (m.flow || []).map((s) => s.code || '')).filter((c) => /take_off|motorPowerSet/.test(c) && !/TODO: Imports/.test(c))
+const safety = codes.find((c) => c.startsWith('"""Safety Module')) || read('../../public/learn/packs/FLY.json').missions.flatMap((m) => m.flow || []).find((s) => s.code?.startsWith('"""Safety Module'))?.code
+for (const view of ['blocks', 'python']) {
+  let quiet = 0
+  for (const code of codes) for (const text of [code, windows(code)]) if ((await open('folder', view, { [`m${n++}/mission.py`]: text, ...(safety ? { [`m${n - 1}/safety.py`]: safety } : {}) })).after === 0) quiet++
+  check(quiet === codes.length * 2, `${view}: ${quiet} of ${codes.length * 2} programs of the flight missions not told of`)
+}
+
 // Once each time it opens: closed, it stays closed through edits, saves and Runs, and comes back with the file.
 const square = old.find((x) => x.example === 'square').python
 await open('browser', 'python', { 'square.py': square })
@@ -141,44 +153,12 @@ check((await open('browser', 'blocks', { 'square.py': square })).after === 1, 'o
 await open('browser', 'blocks', { 'beeps.py': today[0].python })
 check((await shown()) === 0, 'another program opened, the words of the last one go')
 
-// Left open, and the page opened again: before the parser has come, too. In the student's language.
+// Left open, and the page opened again, in the student's language.
 await open('browser', 'python', { 'square.py': square })
 await start('es')
 await page.waitForSelector(NOTICE)
 check((await page.textContent(`${NOTICE} .toast-emoji`)) === '💛', 'with the emoji of a warning')
 check((await page.textContent(`${NOTICE} .toast-title`)).includes('sin un pitido') && (await shown()) === 1, 'the page opened again with it: told of, once, in Spanish')
-await page.route(/to-blocks/, (r) => r.abort())
-await start('en')
-await page.waitForSelector(NOTICE)
-check((await shown()) === 1, 'and with the parser out of reach, by its text')
-await page.unroute(/to-blocks/)
-
-// A parser that comes late: its text has a beep first, but one that may not sound, which is told of once the parser is in.
-{
-  const slow = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' }) // or its cache would have it at once
-  await slow.addInitScript(() => localStorage.setItem('opencodebot.welcome.v1', 'off'))
-  const late = await slow.newPage()
-  let release
-  const held = new Promise((resolve) => (release = resolve))
-  await late.route(/to-blocks/, (r) => held.then(() => r.continue()))
-  await late.goto(`${BASE}?lang=en`, { waitUntil: 'load' })
-  await late.waitForFunction(() => !!window.openCodeBot?.openFile, null, { polling: 200 })
-  await late.evaluate(async () => {
-    const app = window.openCodeBot
-    if (app.workspace.mode !== 'text') await app._toggleView()
-    await app._pickTarget('codeair')
-    await app.stores.browser.write('maybe.py', '# Device: CodeAIR drone\nfrom codeair import *\nfrom flight import *\n\nif buttons.is_pressed(BTN_1):\n    speaker.beep(660, 100)\nfly.take_off(0.4)\n')
-    app._openRef({ store: 'browser', path: 'maybe.py' })
-  })
-  await late.waitForFunction(() => window.openCodeBot.openFile?.path === 'maybe.py', null, { polling: 100 })
-  await late.waitForTimeout(2000)
-  const early = await late.locator(NOTICE).count()
-  release()
-  const came = await late.waitForSelector(NOTICE, { timeout: 20000 }).then(() => true, () => false)
-  check(early === 0 && came, `the parser late: judged again when it is in (${early}, ${came})`)
-  await slow.close()
-}
-
 // Under another board it cannot fly: told of once CodeAIR is the board.
 await start()
 await open('browser', 'blocks', { 'beeps.py': today[0].python })
@@ -192,12 +172,16 @@ const under = await page.evaluate(async ({ square, NOTICE }) => {
   await app._openRef({ store: 'browser', path: 'usb.py' })
   app._followBoard = follow
   await app._opening
+  // Saved there, it carries CodeBot's name.
+  app.workspace.dirty = true
+  await app._save(false)
+  const saved = await app.stores.browser.read('usb.py')
   const was = count()
   app._adoptConnectedTarget('codeair')
   await app._opening
-  return [was, count()]
+  return [was, count(), saved.match(/# Device: .*/)?.[0]]
 }, { square, NOTICE })
-check(under[0] === 0 && under[1] === 1, `opened under CodeBot, then CodeAIR plugged in: told of then (${under})`)
+check(under[0] === 0 && under[1] === 1, `opened and saved under CodeBot, then CodeAIR plugged in: told of then (${under})`)
 
 await browser.close()
 server?.close()

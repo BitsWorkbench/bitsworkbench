@@ -11,6 +11,7 @@ import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '.
 import { TerminalPanel } from './terminal.js'
 import { DataPanel } from './data-panel.js'
 import { toast, notice, showModal, choose } from './notify.js'
+import { fliesWithNoBeep } from './take-off.js'
 import { examplesFor, exampleProject, EXAMPLE_DEVICES } from '../examples/index.js'
 import { t, listOf, LANGUAGES, SOON_LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
 import { DeviceSwitch } from '../sim/device-switch.js'
@@ -21,7 +22,6 @@ import { SnippetPalette } from '../editor/palette.js'
 import { pythonToBlocks, loadConverter, converterLoaded, converterLoads } from '../convert/load.js'
 import { createFileStores } from '../files/store.js'
 import { companionsOf, CopiedFiles, copyable } from '../files/companions.js'
-import { flies, spinsWithoutBeep } from '../convert/take-off.js'
 import { createMyBlocksStore } from '../my-blocks/store.js'
 import { installMyBlocks } from '../my-blocks/blocks.js'
 import { FilesPanel } from './files-panel.js'
@@ -2258,15 +2258,15 @@ export class App {
   }
 
   /**
-   * A CodeAIR program whose propellers can start with no beep first
-   * (convert/take-off.js), wherever its file is: said once each time it opens,
-   * before a Run, and nothing of it is changed. Its own files that it imports
-   * are read too, as Run would copy them. A Run waits a second for it at the
-   * most: the parser, or a slow folder, may be longer.
+   * A CodeAIR program that can start the propellers and has no beep in it
+   * (take-off.js), wherever its file is: said once each time it opens, before
+   * a Run, and nothing of it is changed. Its own files that it imports are
+   * read too, as Run would copy them; a Run waits a second for them at the
+   * most, since a folder can be slow.
    */
   async _warnTakeOff() {
     const opened = (this._opened ??= { told: false })
-    const judge = async () => {
+    const look = async () => {
       const code = this._currentPython()
       const f = this.openFile
       const mine = async () => {
@@ -2274,23 +2274,15 @@ export class App {
         return store ? (await companionsOf(store, f.path, code)).files : []
       }
       const files = await mine().catch(() => [])
-      if (!flies([code, ...files.map((x) => x.text)].join('\n'))) return
-      const tell = () => {
-        // Another program meanwhile, or told already: nothing to say of this one.
-        if (opened !== this._opened || opened.told || this.workspace.targetId !== 'codeair') return
-        if (!spinsWithoutBeep(this._currentPython(), files)) return
-        opened.told = true
-        this.takeOffNotice = notice({ kind: 'warn', title: t('takeOff.noBeepTitle'), detail: t('takeOff.noBeepDetail'), actions: [{ label: t('modal.ok') }] })
-      }
-      const parser = loadConverter()
-      await Promise.race([parser, new Promise((resolve) => setTimeout(resolve, 800))])
-      const well = converterLoaded()
-      tell()
-      if (!well) parser.then(tell, () => {}) // by its text so far: judged again once the parser is in, however late
+      // Another program meanwhile, or told already: nothing to say of this one.
+      if (opened !== this._opened || opened.told || this.workspace.targetId !== 'codeair') return
+      if (!fliesWithNoBeep(this._currentPython(), ...files.map((x) => x.text))) return
+      opened.told = true
+      this.takeOffNotice = notice({ kind: 'warn', title: t('takeOff.noBeepTitle'), detail: t('takeOff.noBeepDetail'), actions: [{ label: t('modal.ok') }] })
     }
     if (this.workspace.targetId !== 'codeair' || this.workspace.unopened || opened.told) return
-    const judged = judge().catch((err) => console.warn('take off', err)) // never in the way of the program
-    await Promise.race([judged, new Promise((resolve) => setTimeout(resolve, 1000))])
+    const looked = look().catch((err) => console.warn('take off', err)) // never in the way of the program
+    await Promise.race([looked, new Promise((resolve) => setTimeout(resolve, 1000))])
   }
 
   /** The same, for the program this visit began with: judged with its file's own text, and left alone if that cannot be read. True if it was replaced. */
