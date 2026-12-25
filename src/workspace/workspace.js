@@ -26,10 +26,12 @@ const MAX_COPIES = 8
 
 /**
  * A program without the header the blocks wrote on it: the banner, then the
- * board by one of `names`. Null if it does not start with exactly that.
+ * board by one of `names`. Null if it does not start with exactly that. Line
+ * endings are as Windows writes them or not, the last one there or not: a file
+ * can lose either on its way through another program, unchanged by anyone.
  */
 function unheaded(python, names) {
-  const [banner, device, ...program] = python.split('\n')
+  const [banner, device, ...program] = python.replace(/\r\n/g, '\n').replace(/([^\n])$/, '$1\n').split('\n')
   const ours = banner.startsWith('# Made with ') && HEADER_COMMENT(banner.slice(2)) && names.some((name) => device === `# Device: ${name}`)
   return ours ? program.join('\n') : null
 }
@@ -696,7 +698,7 @@ const RETIRED_STARTERS = {
   }],
   codeair: [
     { ...WAS_CODEAIR, blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: airFlight } } }] } } },
-    { ...WAS_CODEAIR, blocks: { blocks: airStarter('codeair_button_was', airFlight) } },
+    { ...WAS_CODEAIR, spelled: [], blocks: { blocks: airStarter('codeair_button_was', airFlight) } }, // Dec 13 to 22: only ever written as now
   ],
 }
 
