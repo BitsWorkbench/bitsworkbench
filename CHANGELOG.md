@@ -23,6 +23,11 @@ adds a line under **Unreleased**.
   Spanish, whichever language it opens in, and for a saved Python file opened on
   its own. Some older ones still took off as soon as they ran, or with no beeps.
   In a second tab, which only shows the program, Run sends the new one too.
+  So too for one saved while another board was connected, which still took off
+  with no beep, and for a project file saved for another board, opened with
+  CodeAIR plugged in.
+- A program paused at a line has the line marked in a file with Windows line
+  endings too.
 - When a CodeAIR program opens that can start the propellers and has no beep in
   it, a message says so before you run it, with what to do. Your own imported
   files are looked in too, wherever the file is: in this browser, in a folder
