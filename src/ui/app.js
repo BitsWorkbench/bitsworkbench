@@ -25,6 +25,7 @@ import { programFiles } from '../files/program-files.js'
 import { pdfDialog } from './pdf-dialog.js'
 import { setModules } from '../blocks/modules.js'
 import { copyName, earlierCopies, isLibrary, libraryName, boardNameProblem } from '../files/board-files.js'
+import { flies, spinsWithoutBeep } from '../convert/take-off.js'
 import { createMyBlocksStore } from '../my-blocks/store.js'
 import { installMyBlocks } from '../my-blocks/blocks.js'
 import { FilesPanel } from './files-panel.js'
@@ -421,11 +422,11 @@ export class App {
     } else {
       toast({ kind: 'info', title: t('adopted.connectedTitle', { device }), detail: t('adopted.connectedDetail') })
     }
-    // A starter is judged for the board it is on: one opened under another board is judged now.
-    this._beforeRun(this._renewOpenStarter())
+    // A program is judged for the board it is on: one opened under another board is judged now.
+    this._beforeRun(this._judgeOpen())
   }
 
-  /** Work a Run waits for: an old starter still giving way to today's. Resolves as `work` does. */
+  /** Work a Run waits for, never long: an old starter giving way to today's, a take off with no beep being told. Resolves as `work` does. */
   _beforeRun(work) {
     this._opening = Promise.allSettled([this._opening, work])
     return work
@@ -586,7 +587,8 @@ export class App {
       ? { code: this.workspace.pythonText, blockAt: {} }
       : generateWithLines(this.workspace.workspace, this.workspace.targetId)
     // `live` until the run is over (the 'state' listener): its error is shown where it is (_showError).
-    this._ran = { code, blockAt, text: textMode, importsEnd: importsEnd(code), live: true }
+    // Its line endings as the editor has them, which marks a line only while it still holds this program.
+    this._ran = { code: code.replace(/\r\n?/g, '\n'), blockAt, text: textMode, importsEnd: importsEnd(code), live: true }
     // The last run's error (_showError) is lit no longer.
     this.workspace.workspace.highlightBlock?.(null)
     this.pythonEditor.showLine(null)
@@ -1357,7 +1359,8 @@ export class App {
         detail: t('switched.detail', { names: deviceNames(strays) }),
       })
     }
-    if (!startFresh) this._beforeRun(this._renewOpenStarter()) // opened under another board, judged for this one now
+    if (startFresh) this._newOpen()
+    else this._beforeRun(this._judgeOpen()) // opened under another board, judged for this one now
     this._renderDevicePicker()
     this._refreshDeviceChip()
     // The simulator loads the new board; with nothing connected it starts, if it can.
@@ -1726,6 +1729,8 @@ export class App {
       this.workspace.replaceBlocks(result.state)
     }
     this._fileChanged?.()
+    this._newOpen()
+    this._beforeRun(this._warnTakeOff())
     return true
   }
 
@@ -2327,7 +2332,7 @@ export class App {
     // An old starter gives way in either tab, and before a Run: the one that only shows runs programs too.
     let opened
     this._beforeRun(new Promise((resolve) => (opened = resolve)))
-    const renew = () => this._renewOpenStarter().finally(opened)
+    const renew = () => this._judgeOpen().finally(opened)
     if (!navigator.locks) return renew().then(() => this._settleCopies())
     navigator.locks
       .request(TAB_LOCK, take ? { steal: true } : { ifAvailable: true }, (lock) => {
@@ -2740,7 +2745,8 @@ export class App {
         toast({ kind: 'error', title: t('text.notParsedTitle'), detail: t('text.notParsedDetail', { line: result.line }) })
       }
     }
-    this._renewStarter(text)
+    this._newOpen()
+    if (!this._renewStarter(text)) this._beforeRun(this._warnTakeOff())
     ws.save()
     this._refreshFile()
     // The simulator loads the file's board, now that its program is in.
@@ -2748,17 +2754,60 @@ export class App {
     return true
   }
 
-  /** The same, for the program this visit began with: judged with its file's own text, and left alone if that cannot be read. */
+  /** The program on show, as this visit began or once its board is the one: an old starter gives way, or its take off is told. */
+  async _judgeOpen() {
+    if (!(await this._renewOpenStarter())) await this._warnTakeOff()
+  }
+
+  /** Another program is open: what was said of the last one goes, and this one may be told of once. */
+  _newOpen() {
+    this.takeOffNotice?.close()
+    this.takeOffNotice = null
+    this._opened = { told: false }
+  }
+
+  /**
+   * A CodeAIR program whose propellers can start with no beep first
+   * (convert/take-off.js), wherever its file is: said once each time it opens,
+   * before a Run, and nothing of it is changed. Its own files that it imports
+   * are read too, as Run would copy them. A Run waits a second for it at the
+   * most: the parser, or a slow folder, may be longer.
+   */
+  async _warnTakeOff() {
+    const opened = (this._opened ??= { told: false })
+    const judge = async () => {
+      const code = this._currentPython()
+      const f = this.openFile
+      const mine = async () => {
+        const store = f && (await this._storeFor(f, false))
+        return store ? (await companionsOf(store, f.path, code)).files : []
+      }
+      const files = await mine().catch(() => [])
+      if (!flies([code, ...files.map((x) => x.text)].join('\n'))) return
+      await Promise.race([loadConverter(), new Promise((resolve) => setTimeout(resolve, 800))])
+      // Another program meanwhile, or told already: nothing to say of this one.
+      if (opened !== this._opened || opened.told || this.workspace.targetId !== 'codeair') return
+      if (!spinsWithoutBeep(this._currentPython(), files)) return
+      opened.told = true
+      this.takeOffNotice = notice({ kind: 'warn', title: t('takeOff.noBeepTitle'), detail: t('takeOff.noBeepDetail'), actions: [{ label: t('modal.ok') }] })
+    }
+    if (this.workspace.targetId !== 'codeair' || this.workspace.unopened || opened.told) return
+    const judged = judge().catch((err) => console.warn('take off', err)) // never in the way of the program
+    await Promise.race([judged, new Promise((resolve) => setTimeout(resolve, 1000))])
+  }
+
+  /** The same, for the program this visit began with: judged with its file's own text, and left alone if that cannot be read. True if it was replaced. */
   async _renewOpenStarter() {
     const f = this.openFile
     if (!f) return this._renewStarter()
-    if (f.store !== 'browser') return
+    if (f.store !== 'browser') return false
     try {
       const text = await this._inTurn(() => this.stores.browser.read(f.path))
-      if (typeof text === 'string' && this.openFile?.path === f.path && this.openFile.store === f.store) this._renewStarter(text)
+      if (typeof text === 'string' && this.openFile?.path === f.path && this.openFile.store === f.store) return this._renewStarter(text)
     } catch {
       // not read: the program stays as it is
     }
+    return false
   }
 
   /**
@@ -3424,6 +3473,7 @@ export class App {
     this._saveFailed = false
     this._typedBack = null
     this._setOpenFile({ store: kind, folder: kind === 'browser' ? null : store.name, path })
+    this._newOpen()
     ws.loadProject({ ...project, name: undefined, mode: undefined, python: undefined })
     ws.workspace.cleanUp()
     if (this.view === 'python') ws.setMode('text', this._blocksPython())
@@ -3445,6 +3495,7 @@ export class App {
     }
     // With the project's own Python in place, if it had any: that is what is judged.
     if (this._renewStarter()) await this._save(true)
+    else await this._warnTakeOff()
     return true
   }
 

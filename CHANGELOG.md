@@ -23,6 +23,11 @@ adds a line under **Unreleased**.
   Spanish, whichever language it opens in, and for a saved Python file opened on
   its own. Some older ones still took off as soon as they ran, or with no beeps.
   In a second tab, which only shows the program, Run sends the new one too.
+- When a CodeAIR program opens that could start the propellers with no warning
+  beep, a message says so before you run it, with what to do. It goes by what
+  the program does, your own imported files included, wherever the file is: in
+  this browser, in a folder on the computer or in a class. Nothing in the file
+  changes, and Run works as ever.
 - A Python file with Windows line endings opens in the Python view as it should.
   Before, the last program stayed on show, and typing then wrote it over the
   file just opened.

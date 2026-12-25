@@ -54,6 +54,11 @@ export function converterLoaded() {
   return !!part
 }
 
+/** The part itself, or null until it is in (take-off.js, whose walk comes with it). */
+export function converterPart() {
+  return part
+}
+
 /**
  * Python as blocks: to-blocks.js pythonToBlocks once the part is in. Before
  * that, { ok: false, unavailable: true }, never a line that does not parse:

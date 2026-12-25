@@ -220,7 +220,7 @@ for (const [device, waits] of [['codeair', 'buttons.is_pressed(BTN_0)'], ['codeb
       await app.stores.browser.write(path, text)
       await app._openRef({ store: 'browser', path })
       await app._save(false)
-      const told = !!document.querySelector('.toast-notice')
+      const told = !!document.querySelector('.toast-notice[data-kind="info"]')
       document.querySelectorAll('.toast button').forEach((b) => b.click())
       return { told, open: app.openFile.path === path, mode: app.workspace.mode, file: await app.stores.browser.read(path), python: app._currentPython() }
     }, { text, path: `${device}-old-${what.replace(/\W+/g, '-')}.py`, laidOut: text === as010 ? { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: OLD_STARTERS[device] } } }] } } : null })
@@ -235,7 +235,7 @@ for (const [device, waits] of [['codeair', 'buttons.is_pressed(BTN_0)'], ['codeb
     const r = await page.evaluate(async () => {
       const app = window.openCodeBot
       await app._save(false)
-      const told = !!document.querySelector('.toast-notice')
+      const told = !!document.querySelector('.toast-notice[data-kind="info"]')
       document.querySelectorAll('.toast button').forEach((b) => b.click())
       return { told, file: await app.stores.browser.read(app.openFile.path), python: app._currentPython() }
     })
