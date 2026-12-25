@@ -320,6 +320,7 @@ export default {
   'shared.openedInstead': 'Your folder {folder} could not be used, so it is in this browser instead: {file}, in Files.',
   'shared.failedTitle': 'Could not open the shared project',
   'shared.failedDetail': 'Check your connection, then open the link again.',
+  'shared.noRoom': 'There is no room left in this browser to keep it. Open the link in another browser, or on another computer.',
   'shared.damaged': 'The link is damaged, or part of it was cut off. Ask for it again, by email if it came in a chat or a text message.',
   'shared.newer': 'The link was made by a newer version of {app}. Reload the page to get the newest version, then open the link again.',
   'shared.browser': 'This browser is too old to open shared projects. Update it, or use another one, then open the link again.',

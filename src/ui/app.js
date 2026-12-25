@@ -2230,7 +2230,9 @@ export class App {
     const [stem, ext] = name.match(/^(.*?)(\.[^.]*)?$/).slice(1)
     for (let n = 1; ; n++) {
       const path = `${dir ? `${dir}/` : ''}${n === 1 ? stem : `${stem}-${n}`}${ext || ''}`
-      if (!(await store.exists(path))) return path
+      if (await store.exists(path)) continue
+      this.unmarkFromLink(this._refIn(store.kind, path)) // what was there once is gone
+      return path
     }
   }
 
@@ -2499,6 +2501,7 @@ export class App {
     if (!this._canWrite()) return t('tabs.elsewhereTitle')
     const store = this.stores[storeKind]
     if (await store.exists(path)) return t('files.exists', { name: baseName(path) })
+    this.unmarkFromLink(this._refIn(storeKind, path)) // what was there once is gone
     // A new file opens at once: the open one is saved first (or left by choice).
     if (kind === 'file' && !(await this._leaveFile())) return t('files.notLeft')
     try {
@@ -2670,19 +2673,42 @@ export class App {
     return !!f && this._fromLinks().has(this._layoutKey(f))
   }
 
+  /** True if it is kept for the next visit too. */
   _changeFromLinks(change) {
     const marks = this._fromLinks()
     change(marks)
     try {
       localStorage.setItem(FROM_LINKS, JSON.stringify([...marks]))
+      return true
     } catch {
-      this._linkMarks = marks // storage blocked: for this visit
+      this._linkMarks = marks // storage full or blocked: for this visit
+      return false
     }
   }
 
-  /** These files come from a link: said before they are written. */
+  /**
+   * These files come from a link: said before they are written. False, with
+   * none marked, if that cannot be kept: they must not be written then, or
+   * the next visit would take them for the student's own. In a full storage
+   * the oldest layouts make room, as they do for newer ones (_keepLayouts).
+   */
   markFromLink(refs) {
-    this._changeFromLinks((marks) => refs.forEach((f) => marks.add(this._layoutKey(f))))
+    const keys = refs.map((f) => this._layoutKey(f))
+    for (;;) {
+      if (this._changeFromLinks((marks) => keys.forEach((key) => marks.add(key)))) return true
+      const oldest = Object.entries(this._layouts()).sort((a, b) => a[1].at - b[1].at)
+      if (!oldest.length) break
+      this._keepLayouts(Object.fromEntries(oldest.slice(1)))
+      if (Object.keys(this._layouts()).length >= oldest.length) break // storage blocked: nothing can be changed
+    }
+    this._changeFromLinks((marks) => keys.forEach((key) => marks.delete(key)))
+    return false
+  }
+
+  /** Nothing from a link is at this path, nor in it if it is a folder: none was written after all, or it is gone. */
+  unmarkFromLink(ref) {
+    const at = this._layoutKey(ref)
+    if ([...this._fromLinks()].some((key) => key === at || key.startsWith(`${at}/`))) this._moveFromLink(ref, null)
   }
 
   /** A file, or a folder and all in it, is at `to` now, or (null) gone. */

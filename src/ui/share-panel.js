@@ -232,23 +232,18 @@ async function modalFree() {
 function keep(app, store, files) {
   return app._inTurn(async () => {
     const [program, ...others] = files
-    let made = null
+    const name = others.length ? program.name.replace(/\.py$/i, '').replace(/\./g, '_') : program.name
+    const made = await app._freePath(store, '', name)
+    const paths = others.length ? files.map((file) => `${made}/${file.name}`) : [made]
+    if (!app.markFromLink(paths.map((path) => app._refIn(store.kind, path)))) throw new Error(t('shared.noRoom'))
     try {
-      if (!others.length) {
-        const path = await app._freePath(store, '', program.name)
-        app.markFromLink([{ store: 'browser', folder: null, path }])
-        await store.write((made = path), program.text)
-        return { store: store.kind, path }
-      }
-      const folder = await app._freePath(store, '', program.name.replace(/\.py$/i, '').replace(/\./g, '_'))
-      made = folder
-      app.markFromLink(files.map((file) => ({ store: 'browser', folder: null, path: `${folder}/${file.name}` })))
-      await store.mkdir(folder)
-      for (const file of files) await store.write(`${folder}/${file.name}`, file.text)
-      return { store: store.kind, path: `${folder}/${program.name}` }
+      if (others.length) await store.mkdir(made)
+      for (const [i, file] of files.entries()) await store.write(paths[i], file.text)
+      return { store: store.kind, path: paths[0] }
     } catch (err) {
       // Half of it is no use.
-      if (made) await store.remove(made).catch(() => {})
+      await store.remove(made).catch(() => {})
+      if (!(await store.exists(made).catch(() => true))) app.unmarkFromLink(app._refIn(store.kind, made))
       throw err
     }
   })

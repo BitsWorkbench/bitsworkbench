@@ -312,6 +312,7 @@ export default {
   'shared.openedInstead': 'No se pudo usar tu carpeta {folder}, así que está en este navegador: {file}, en Archivos.',
   'shared.failedTitle': 'No se pudo abrir el proyecto compartido',
   'shared.failedDetail': 'Revisa tu conexión y abre el enlace otra vez.',
+  'shared.noRoom': 'No queda espacio en este navegador para guardarlo. Abre el enlace en otro navegador o en otra computadora.',
   'shared.damaged': 'El enlace está dañado o le falta una parte. Pídelo otra vez, por correo si llegó en un chat o un mensaje de texto.',
   'shared.newer': 'El enlace se hizo con una versión más nueva de {app}. Recarga la página para tener la versión más nueva y abre el enlace otra vez.',
   'shared.browser': 'Este navegador es demasiado viejo para abrir proyectos compartidos. Actualízalo, o usa otro, y abre el enlace otra vez.',

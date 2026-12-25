@@ -328,6 +328,66 @@ console.log('A student who works in a folder')
   await fay.context.close()
 }
 
+// ------------------------------------- the mark that a file came from a link
+console.log('A browser with little room, and names used again')
+{
+  const kim = await person()
+  page = await kim.open()
+  await settled(page)
+  const marks = () => page.evaluate(() => JSON.parse(localStorage.getItem('opencodebot.fromLinks.v1') || '[]'))
+  /** Take what room is left, to the last letter. */
+  const fill = () => page.evaluate(() => {
+    let text = localStorage.getItem('test.full') || ''
+    for (let n = 1 << 22; n >= 1; n >>= 1) {
+      try {
+        localStorage.setItem('test.full', text + 'x'.repeat(n))
+        text += 'x'.repeat(n)
+      } catch { /* less, then */ }
+    }
+  })
+  const go = async (link) => {
+    await page.evaluate((hash) => { location.hash = hash }, new URL(link).hash)
+    await until(page, () => document.getElementById('modal').open)
+    await page.click('#modal button[value="choice:open"]')
+  }
+  const calm = await linkOf({ board: 'codebot', view: 'python', files: [{ name: 'calm.py', text: 'x = 1\n' }] })
+  await page.evaluate(() => {
+    localStorage.setItem('opencodebot.layouts.v1', JSON.stringify({ 'browser::old.py': { python: 'x', blocks: { pad: 'y'.repeat(4000) }, at: 1 }, 'browser::new.py': { python: 'x', blocks: {}, at: 2 } }))
+  })
+  await fill()
+  await go(calm)
+  check(await until(page, () => window.openCodeBot.openFile?.path === 'calm.py'), 'storage full: the oldest layout makes room, and it opens')
+  check((await marks()).includes('browser::calm.py'), 'marked, for the next visit too')
+  check(await page.evaluate(() => { const l = JSON.parse(localStorage.getItem('opencodebot.layouts.v1')); return !l['browser::old.py'] && !!l['browser::new.py'] }), 'the newer layout is still there')
+
+  await page.evaluate(() => { localStorage.removeItem('opencodebot.layouts.v1') })
+  await fill()
+  const before = Object.keys(await files(page)).length
+  await go(calm)
+  check(await until(page, (words) => [...document.querySelectorAll('#toast-stack .toast')].some((x) => x.innerText.includes(words)), en['shared.noRoom'], 5000), 'no room at all: it says so')
+  check(Object.keys(await files(page)).length === before && (await page.evaluate(() => location.hash.startsWith('#share='))), 'nothing is written that could not be marked, and the link stays')
+  await page.evaluate(() => { localStorage.removeItem('test.full'); history.replaceState(null, '', location.pathname + location.search) })
+
+  // A copy that could not be written leaves no mark for a later file of that name.
+  await page.evaluate(() => {
+    const { browser } = window.openCodeBot.stores
+    browser.write = (path, text) => (/helpers\.py$/.test(path) ? Promise.reject(new Error('disk full')) : Object.getPrototypeOf(browser).write.call(browser, path, text))
+  })
+  await go(gameLink)
+  check(await until(page, () => [...document.querySelectorAll('#toast-stack .toast')].some((x) => x.innerText.includes('disk full')), null, 5000) && !(await marks()).some((k) => k.startsWith('browser::game')), 'a copy that could not be written leaves no mark')
+  await page.evaluate(() => { delete window.openCodeBot.stores.browser.write; history.replaceState(null, '', location.pathname + location.search) })
+
+  // One gone some other way: a new file there is the student's own.
+  await page.evaluate(async () => {
+    const app = window.openCodeBot
+    app.markFromLink([{ store: 'browser', folder: null, path: 'mine.py' }, { store: 'browser', folder: null, path: 'mine2.py' }])
+    await app._createEntry('browser', 'mine.py', 'file')
+    await app._freePath(app.stores.browser, '', 'mine2.py')
+  })
+  check(!(await marks()).some((k) => /mine/.test(k)), 'a new file at a path a link once used is not taken for the link\'s')
+  await kim.context.close()
+}
+
 // ------------------------------------------------- a link made to do harm
 console.log('Whose program is held to what a link may bring')
 {
