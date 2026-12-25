@@ -237,6 +237,51 @@ for (const old of programs) {
   toRun.add(code)
 }
 
+// CodeAIR already on USB, and an old starter opened that is saved for another board, or opened while the
+// page was on another board's program: judged for the one it will run on.
+await page.close()
+page = await context.newPage()
+await page.goto(`${BASE}?lang=en&device=loopback&board=codeair`, { waitUntil: 'load' })
+await page.waitForFunction(() => !!window.openCodeBot?.openFile, null, { polling: 200 })
+await plugIn('codeair', 300)
+for (const old of programs) {
+  for (const device of ['codebot', 'codex', 'generic']) {
+    for (const typed of [false, true]) {
+      await page.evaluate(({ old, device, typed }) => window.openCodeBot._importFile(new File([JSON.stringify({ device, blocks: old.blocks, ...(typed ? { mode: 'text', python: old.python } : {}) })], 'old.json')), { old, device, typed })
+      const code = await sent()
+      check(/is_pressed[^]*speaker\.beep[^]*take_off/.test(code), `the starter of ${old.from} (${old.lang}) in a project file for ${device}, ${typed ? 'as Python' : 'in blocks'}, CodeAIR on USB: Run sends today's`)
+    }
+  }
+  await page.evaluate(async (old) => {
+    const app = window.openCodeBot
+    app.workspace.setTarget('codebot') // as an example for CodeBot leaves it
+    await app.stores.browser.write('beside.py', old.python)
+    await app._openRef({ store: 'browser', path: 'beside.py' })
+  }, old)
+  const code = await sent()
+  check(/is_pressed[^]*speaker\.beep[^]*take_off/.test(code), `the starter of ${old.from} (${old.lang}) as a file, after a program for CodeBot, CodeAIR on USB: Run sends today's`)
+}
+// A file that names no board is for the one on USB too; and blocks of another board are named, when their project is.
+{
+  const [board, words] = await page.evaluate(async () => {
+    const app = window.openCodeBot
+    app.workspace.setTarget('codebot')
+    await app.stores.browser.write('plain.py', 'from flight import *\nfly.take_off(0.4)\nfly.land()\n')
+    await app._openRef({ store: 'browser', path: 'plain.py' })
+    const board = app.workspace.targetId
+    document.querySelectorAll('.toast').forEach((x) => x.remove())
+    if (app.workspace.mode === 'text') await app._toggleView()
+    const blocks = { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: { type: 'codebot_leds_all', fields: { ON: '0xFF' } } } } }] } }
+    await app._importFile(new File([JSON.stringify({ device: 'codebot', blocks })], 'leds.json'))
+    return [board, [...document.querySelectorAll('.toast')].map((x) => x.textContent).join(' | ')]
+  })
+  check(board === 'codeair', `a file that names no board, after a program for CodeBot, CodeAIR on USB: for ${board}`)
+  check(/CodeBot/.test(words), `a CodeBot project with CodeAIR on USB: its blocks are named (${words.replace(/\s+/g, ' ')})`)
+}
+await page.close()
+page = await context.newPage()
+await openIn('en')
+
 // The student's: a word of it changed, and it stays, in either view.
 await openIn('en')
 for (const old of programs.filter((o) => o.python.includes('was_pressed'))) {

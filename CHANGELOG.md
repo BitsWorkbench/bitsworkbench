@@ -24,7 +24,8 @@ adds a line under **Unreleased**.
   its own. Some older ones still took off as soon as they ran, or with no beeps.
   In a second tab, which only shows the program, Run sends the new one too.
   So too for one saved while another board was connected, which still took off
-  with no beep.
+  with no beep, and for a project file saved for another board, opened with
+  CodeAIR plugged in.
 - A program paused at a line has the line marked in a file with Windows line
   endings too.
 - A Python file with Windows line endings opens in the Python view as it should.

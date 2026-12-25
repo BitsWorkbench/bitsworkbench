@@ -2292,16 +2292,24 @@ export class App {
     await this._useSim({ show: false })
   }
 
+  /** The board on USB, which is the one a Run goes to; null with none, or on the simulator. */
+  _boardOnUsb() {
+    return (this.device.isConnected && !this.device.simulating && this.device.targetId) || null
+  }
+
   /**
-   * The board a program's imports name, if it is not the one picked: switch to
-   * it (not while another board is on USB). Returns the board switched to, for
-   * the simulator to load once the file is open; else null.
+   * The board a program's imports name, or the one on USB if they name none, if
+   * it is not the one picked: switch to it (not while another board is on USB).
+   * Returns the board switched to, for the simulator to load once the file is
+   * open; else null.
    */
   _followBoard(text) {
-    const board = boardOfPython(text)
+    const named = boardOfPython(text)
+    const usb = this._boardOnUsb()
+    const board = named || usb
     if (!board || board === this.workspace.targetId) return null
     const name = getTarget(board)?.name
-    if (this.device.isConnected && !this.device.simulating) {
+    if (usb && usb !== board) {
       toast({ kind: 'warn', title: t('files.otherBoardTitle', { device: name }), detail: t('pick.otherDetail', { device: getTarget(this.device.targetId)?.name }) })
       return null
     }
@@ -2310,7 +2318,7 @@ export class App {
     this.workspace.setTarget(board)
     this._renderDevicePicker()
     this._refreshDeviceChip()
-    toast({ kind: 'info', title: t('switched.title', { device: name }), detail: t('files.boardFromFile', { device: name }) })
+    toast({ kind: 'info', title: t('switched.title', { device: name }), detail: named ? t('files.boardFromFile', { device: name }) : undefined })
     return board
   }
 
@@ -2855,9 +2863,15 @@ export class App {
   /** A project file's program as a new file, an old starter given way to today's; false if the open file was not left. */
   async _openProject(project, name) {
     if (!(await this._openAsNewFile(project, name))) return false
-    if (project.device) {
-      this.pickedTarget = project.device
-      localStorage.setItem(PICKED_DEVICE, project.device)
+    // A board on USB is the one it will run on, whatever board the file was saved for.
+    const board = this._boardOnUsb() || project.device
+    if (board) {
+      const strays = [...devicesUsed(this.workspace.workspace)].filter((id) => id !== board)
+      if (board !== this.workspace.targetId && strays.length && project.mode !== 'text')
+        toast({ kind: 'info', title: t('switched.title', { device: getTarget(board)?.name }), detail: t('switched.detail', { names: deviceNames(strays) }) })
+      this.workspace.setTarget(board)
+      this.pickedTarget = board
+      localStorage.setItem(PICKED_DEVICE, board)
     }
     if (project.mode === 'text' && typeof project.python === 'string') {
       this.workspace.setMode('text', project.python)
