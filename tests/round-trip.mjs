@@ -890,6 +890,14 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
     const again = r.back && (await from(r.back))
     check(again && JSON.stringify(again.shape) === JSON.stringify(r.shape) && again.back === r.back, `${what}: its blocks' Python makes the same blocks and Python again`)
   }
+  // A list over lines, its last comma and a comment on one of them: a list, and the comment once.
+  {
+    const typed = '# The way\nroutes = [\n    (1, 2),  # first\n    (3, x // 2 ** 2),\n]\nprint(routes)\n'
+    const r = await from(typed)
+    check(r.back.split('# first').length === 2, `a comment inside a list is kept once (${JSON.stringify(r.back)})`)
+    const again = await from(r.back)
+    check(again.back === r.back, 'and once more when its Python comes back')
+  }
   // Names set from values written apart are set from a tuple of them.
   let r = await from('fwd, up, down = 1, 0.5, 2\n')
   check(lineOf(r, 'fwd, up, down') === 'fwd, up, down = (1, 0.5, 2)' && !greyIn(r), `a, b, c = 1, 2, 3 is set from a tuple (${lineOf(r, 'fwd, up, down')})`)

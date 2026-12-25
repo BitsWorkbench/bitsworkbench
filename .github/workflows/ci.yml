@@ -13,8 +13,7 @@ concurrency:
 jobs:
   # The suite in four parts side by side (tests/run.mjs, balanced by each
   # test's time on this runner): some 15 minutes each, where the whole took
-  # an hour. A hung browser should not hold a runner
-  # for hours.
+  # an hour. A hung browser should not hold a runner for hours.
   tests:
     name: tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04

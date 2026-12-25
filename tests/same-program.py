@@ -64,11 +64,10 @@ class N(ast.NodeTransformer):
             for a in n.args:
                 if isinstance(a,ast.Constant) and isinstance(a.value,float) and a.value==int(a.value): a.value=int(a.value)
         return n
-def body(t):
-    m=ast.parse(t); w=N(m)
-    for x in m.body:
-        if isinstance(x,ast.ImportFrom):
-            for a in x.names: w.imp[a.asname or a.name]=x.module+'.'+a.name
+def imports(t):
+    return {a.asname or a.name: f'{x.module}.{a.name}' for x in ast.parse(t).body if isinstance(x,ast.ImportFrom) for a in x.names}
+def body(t,imp):
+    m=ast.parse(t); w=N(m); w.imp=imp
     f=lambda x: isinstance(x,ast.FunctionDef)
     b=[x for x in m.body if not isinstance(x,(ast.Import,ast.ImportFrom)) and not (isinstance(x,ast.Assign) and isinstance(x.value,ast.Constant) and x.value.value is None)]
     b=[x for x in b if not (isinstance(x,ast.Expr) and isinstance(x.value,ast.Constant) and isinstance(x.value.value,str)) and ast.unparse(x)!='motors.enable(True)']
@@ -81,8 +80,10 @@ def renamed(text):
     return {n: n[:-1] for n in ('sum2','str2','list2') if n in text}
 def same(a,b):
     for new,old in renamed(b).items(): b=b.replace(new,old)
-    try: a=body(a)
+    try: ast.parse(a)
     except SyntaxError: return True # a piece of a program, as a lesson shows it: Python cannot read it either
-    try: return a==body(b)
+    try:
+        imp={**imports(b),**imports(a)} # (a piece of a program has none, and the blocks write them)
+        return body(a,imp)==body(b,imp)
     except SyntaxError: return False
 print(json.dumps([i for i,(a,b) in enumerate(json.load(sys.stdin)) if not same(a,b)]))

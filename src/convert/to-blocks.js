@@ -648,6 +648,12 @@ class Context {
     return (this.notes.get(s) || []).some((c) => !c.ownLine && c.text === text)
   }
 
+  /** The code of the grey Python blocks in a block's slots. */
+  greyIn(block) {
+    const code = this.greyAt.get(block)
+    return [...(code ? [code] : []), ...Object.values(block.inputs || {}).flatMap((i) => (i.block ? this.greyIn(i.block) : []))]
+  }
+
   /**
    * Put the comments of these statements on their block (less a pattern's
    * own end-of-line comment). Comments above come first; one that ends the
@@ -657,9 +663,11 @@ class Context {
   note(block, stmts, own = null) {
     const above = []
     const ends = []
+    const kept = this.greyIn(block) // (a comment inside one is in it already)
     for (const s of stmts) {
       for (const c of this.notes.get(s) || []) {
         if (own !== null && !c.ownLine && c.text === own) continue
+        if (kept.some((u) => u.from <= c.from && c.from < u.to)) continue
         ;(c.ownLine ? above : ends).push(c)
       }
     }

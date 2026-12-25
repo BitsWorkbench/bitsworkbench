@@ -35,10 +35,17 @@ function sum(node) {
   return node.name === 'BinaryExpression' && text(node.children[1]) === '+' ? [...sum(node.children[0]), node.children[2]] : [node]
 }
 
+/** What a node holds, without comments and the comma a list may end with. */
+const BRACKETED = new Set(['ArrayExpression', 'TupleExpression', 'DictionaryExpression', 'SetExpression'])
+function held(n) {
+  const all = n.children.filter((c) => c.name !== 'Comment')
+  return BRACKETED.has(n.name) ? all.filter((c, k) => c.name !== ',' || k < all.length - 2) : all
+}
+
 /** A piece of a program as a text that is the same for two that do the same. `names`: what a name stands for. */
 export function canon(node, names = (n) => n, float = true) {
   const go = (n, f = float) => canon(n, names, f)
-  const kids = (n, f = float) => n.children.filter((c) => c.name !== 'Comment').map((c) => go(c, f))
+  const kids = (n, f = float) => held(n).map((c) => go(c, f))
   if (names.spelled?.has(node)) return names.spelled.get(node)
   if (node.name === 'Number') return float ? number(node) : number(node).replace(/^(int|float) /, '')
   if (node.name === 'String') return JSON.stringify(decode(node.text) ?? node.text)
@@ -121,7 +128,7 @@ export function differences(source, made, { skip, alias = new Map(), own = new S
     if (canon(a, theirs) === canon(b, ours)) return
     if (a.name === 'ArgList' && b.name === 'ArgList' && matched.has(a) && sameArgs(a, b)) return
     // The smallest part that differs, as long as the rest is the same shape.
-    const [x, y] = [a.children, b.children]
+    const [x, y] = [held(a), held(b)]
     if (a.name === b.name && x.length && x.length === y.length && x.every((c, k) => c.name === y[k].name || !['+', '-', 'and', 'or', 'not'].includes(text(c))) && !isCompare(a) && !['and', 'or', '+'].includes(text(x[1] ?? {}))) {
       const inner = x.map((c, k) => [c, y[k]]).filter(([c, d]) => canon(c, theirs) !== canon(d, ours))
       if (inner.length && inner.every(([c]) => c.children.length || c.name === 'Number')) return inner.forEach(([c, d]) => value(c, d))
