@@ -168,11 +168,14 @@ export class PythonEditor {
    * Replace the whole program (a new project, or switching to text mode).
    * A fresh state, so undo history starts here: Ctrl+Z cannot undo the
    * program away to nothing. The cursor starts at the end, where a new line
-   * of program usually goes.
+   * of program usually goes. The editor counts every line ending as one
+   * character, Windows' two as well, so its own text says where the end is;
+   * the app is told the text as it came, and a file only opened is not changed.
    */
   set value(text) {
-    if (text === this.value) return
-    this.view.setState(EditorState.create({ doc: text, selection: { anchor: text.length }, extensions: this.extensions }))
+    const doc = text.replace(/\r\n?/g, '\n')
+    if (doc === this.value) return
+    this.view.setState(EditorState.create({ doc, selection: { anchor: doc.length }, extensions: this.extensions }))
     this.onChange?.(text)
     this._markLater()
   }
