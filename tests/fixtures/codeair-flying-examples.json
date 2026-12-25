@@ -1,0 +1,170 @@
+[
+ {
+  "from": "2026-11-12",
+  "lang": "en",
+  "example": "hop",
+  "python": "# Made with OpenCodeBot 💚 — blocks in, Python out.\n# Device: CodeAIR drone\n\nfrom codeair import *\nfrom colors import *\nfrom flight import *\n\nwith recorder:\n    fly.take_off(0.4)\n    fly.steady(2)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-11-12",
+  "lang": "en",
+  "example": "square",
+  "python": "# Made with OpenCodeBot 💚 — blocks in, Python out.\n# Device: CodeAIR drone\n\nfrom codeair import *\nfrom colors import *\nfrom flight import *\n\nwith recorder:\n    fly.take_off(0.5)\n    for count in range(4):\n        fly.forward(0.5)\n        fly.turn_right(90)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-11-12",
+  "lang": "en",
+  "example": "button",
+  "python": "# Made with OpenCodeBot 💚 — blocks in, Python out.\n# Device: CodeAIR drone\n\nfrom codeair import *\nfrom colors import *\nfrom flight import *\nimport time\n\ncount = None\n\n\npixels.fill(BLUE, brightness=40)\nwhile not buttons.was_pressed(0):\n    time.sleep(50 / 1000)\nfor count in range(3, 0, -1):\n    speaker.beep(660, 100)\n    time.sleep(1)\nwith recorder:\n    fly.take_off(0.5)\n    fly.circle_left(0.5)\n    fly.land()\npixels.off()\n"
+ },
+ {
+  "from": "2026-11-12",
+  "lang": "es",
+  "example": "hop",
+  "python": "# Made with OpenCodeBot 💚 — blocks in, Python out.\n# Device: Dron CodeAIR\n\nfrom codeair import *\nfrom colors import *\nfrom flight import *\n\nwith recorder:\n    fly.take_off(0.4)\n    fly.steady(2)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-11-12",
+  "lang": "es",
+  "example": "square",
+  "python": "# Made with OpenCodeBot 💚 — blocks in, Python out.\n# Device: Dron CodeAIR\n\nfrom codeair import *\nfrom colors import *\nfrom flight import *\n\nwith recorder:\n    fly.take_off(0.5)\n    for count in range(4):\n        fly.forward(0.5)\n        fly.turn_right(90)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-11-12",
+  "lang": "es",
+  "example": "button",
+  "python": "# Made with OpenCodeBot 💚 — blocks in, Python out.\n# Device: Dron CodeAIR\n\nfrom codeair import *\nfrom colors import *\nfrom flight import *\nimport time\n\ncuenta = None\n\n\npixels.fill(BLUE, brightness=40)\nwhile not buttons.was_pressed(0):\n    time.sleep(50 / 1000)\nfor cuenta in range(3, 0, -1):\n    speaker.beep(660, 100)\n    time.sleep(1)\nwith recorder:\n    fly.take_off(0.5)\n    fly.circle_left(0.5)\n    fly.land()\npixels.off()\n"
+ },
+ {
+  "from": "2026-11-16",
+  "lang": "en",
+  "example": "hop",
+  "python": "# Made with Codacious 💚 Blocks in, Python out.\n# Device: CodeAIR drone\n\nfrom codeair import *\nfrom colors import *\nfrom flight import *\n\nwith recorder:\n    fly.take_off(0.4)\n    fly.steady(2)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-11-16",
+  "lang": "en",
+  "example": "square",
+  "python": "# Made with Codacious 💚 Blocks in, Python out.\n# Device: CodeAIR drone\n\nfrom codeair import *\nfrom colors import *\nfrom flight import *\n\nwith recorder:\n    fly.take_off(0.5)\n    for count in range(4):\n        fly.forward(0.5)\n        fly.turn_right(90)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-11-16",
+  "lang": "en",
+  "example": "button",
+  "python": "# Made with Codacious 💚 Blocks in, Python out.\n# Device: CodeAIR drone\n\nfrom codeair import *\nfrom colors import *\nfrom flight import *\nimport time\n\ncount = None\n\n\npixels.fill(BLUE, brightness=40)\nwhile not buttons.was_pressed(0):\n    time.sleep(0.05)\nfor count in range(3, 0, -1):\n    speaker.beep(660, 100)\n    time.sleep(1)\nwith recorder:\n    fly.take_off(0.5)\n    fly.circle_left(0.5)\n    fly.land()\npixels.off()\n"
+ },
+ {
+  "from": "2026-11-16",
+  "lang": "es",
+  "example": "hop",
+  "python": "# Made with Codacious 💚 Blocks in, Python out.\n# Device: Dron CodeAIR\n\nfrom codeair import *\nfrom colors import *\nfrom flight import *\n\nwith recorder:\n    fly.take_off(0.4)\n    fly.steady(2)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-11-16",
+  "lang": "es",
+  "example": "square",
+  "python": "# Made with Codacious 💚 Blocks in, Python out.\n# Device: Dron CodeAIR\n\nfrom codeair import *\nfrom colors import *\nfrom flight import *\n\nwith recorder:\n    fly.take_off(0.5)\n    for count in range(4):\n        fly.forward(0.5)\n        fly.turn_right(90)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-11-16",
+  "lang": "es",
+  "example": "button",
+  "python": "# Made with Codacious 💚 Blocks in, Python out.\n# Device: Dron CodeAIR\n\nfrom codeair import *\nfrom colors import *\nfrom flight import *\nimport time\n\ncuenta = None\n\n\npixels.fill(BLUE, brightness=40)\nwhile not buttons.was_pressed(0):\n    time.sleep(0.05)\nfor cuenta in range(3, 0, -1):\n    speaker.beep(660, 100)\n    time.sleep(1)\nwith recorder:\n    fly.take_off(0.5)\n    fly.circle_left(0.5)\n    fly.land()\npixels.off()\n"
+ },
+ {
+  "from": "2026-12-03",
+  "lang": "en",
+  "example": "hop",
+  "python": "# Made with BitsWorkbench 💚 Blocks in, Python out.\n# Device: CodeAIR drone\n\nfrom codeair import *\nfrom flight import *\n\nwith recorder as rec:\n    fly.take_off(0.4)\n    fly.steady(2)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-12-03",
+  "lang": "en",
+  "example": "square",
+  "python": "# Made with BitsWorkbench 💚 Blocks in, Python out.\n# Device: CodeAIR drone\n\nfrom codeair import *\nfrom flight import *\n\nwith recorder as rec:\n    fly.take_off(0.5)\n    for count in range(4):\n        fly.forward(0.5)\n        fly.turn_right(90)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-12-03",
+  "lang": "en",
+  "example": "button",
+  "python": "# Made with BitsWorkbench 💚 Blocks in, Python out.\n# Device: CodeAIR drone\n\nfrom codeair import *\nfrom flight import *\nimport time\n\ncount = None\n\n\npixels.fill(BLUE, brightness=40)\nwhile not buttons.was_pressed(BTN_0):\n    time.sleep(0.05)\nfor count in range(3, 0, -1):\n    speaker.beep(660, 100)\n    time.sleep(1)\nwith recorder as rec:\n    fly.take_off(0.5)\n    fly.circle_left(0.5)\n    fly.land()\npixels.off()\n"
+ },
+ {
+  "from": "2026-12-03",
+  "lang": "es",
+  "example": "hop",
+  "python": "# Made with BitsWorkbench 💚 Blocks in, Python out.\n# Device: Dron CodeAIR\n\nfrom codeair import *\nfrom flight import *\n\nwith recorder as rec:\n    fly.take_off(0.4)\n    fly.steady(2)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-12-03",
+  "lang": "es",
+  "example": "square",
+  "python": "# Made with BitsWorkbench 💚 Blocks in, Python out.\n# Device: Dron CodeAIR\n\nfrom codeair import *\nfrom flight import *\n\nwith recorder as rec:\n    fly.take_off(0.5)\n    for count in range(4):\n        fly.forward(0.5)\n        fly.turn_right(90)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-12-03",
+  "lang": "es",
+  "example": "button",
+  "python": "# Made with BitsWorkbench 💚 Blocks in, Python out.\n# Device: Dron CodeAIR\n\nfrom codeair import *\nfrom flight import *\nimport time\n\ncuenta = None\n\n\npixels.fill(BLUE, brightness=40)\nwhile not buttons.was_pressed(BTN_0):\n    time.sleep(0.05)\nfor cuenta in range(3, 0, -1):\n    speaker.beep(660, 100)\n    time.sleep(1)\nwith recorder as rec:\n    fly.take_off(0.5)\n    fly.circle_left(0.5)\n    fly.land()\npixels.off()\n"
+ },
+ {
+  "from": "2026-12-13",
+  "lang": "en",
+  "example": "hop",
+  "python": "# Made with BitsWorkbench 💚 Blocks in, Python out.\n# Device: CodeAIR drone\n\nfrom codeair import *\nfrom flight import *\nimport time\n\npixels.fill(BLUE, brightness=40)\nprint('Press button 0 to go')\nwhile not buttons.was_pressed(BTN_0):\n    time.sleep(0.05)\npixels.off()\nwith recorder as rec:\n    fly.take_off(0.4)\n    fly.steady(2)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-12-13",
+  "lang": "en",
+  "example": "square",
+  "python": "# Made with BitsWorkbench 💚 Blocks in, Python out.\n# Device: CodeAIR drone\n\nfrom codeair import *\nfrom flight import *\nimport time\n\npixels.fill(BLUE, brightness=40)\nprint('Press button 0 to go')\nwhile not buttons.was_pressed(BTN_0):\n    time.sleep(0.05)\npixels.off()\nwith recorder as rec:\n    fly.take_off(0.5)\n    for count in range(4):\n        fly.forward(0.5)\n        fly.turn_right(90)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-12-13",
+  "lang": "es",
+  "example": "hop",
+  "python": "# Made with BitsWorkbench 💚 Blocks in, Python out.\n# Device: Dron CodeAIR\n\nfrom codeair import *\nfrom flight import *\nimport time\n\npixels.fill(BLUE, brightness=40)\nprint('Presiona el botón 0 para empezar')\nwhile not buttons.was_pressed(BTN_0):\n    time.sleep(0.05)\npixels.off()\nwith recorder as rec:\n    fly.take_off(0.4)\n    fly.steady(2)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-12-13",
+  "lang": "es",
+  "example": "square",
+  "python": "# Made with BitsWorkbench 💚 Blocks in, Python out.\n# Device: Dron CodeAIR\n\nfrom codeair import *\nfrom flight import *\nimport time\n\npixels.fill(BLUE, brightness=40)\nprint('Presiona el botón 0 para empezar')\nwhile not buttons.was_pressed(BTN_0):\n    time.sleep(0.05)\npixels.off()\nwith recorder as rec:\n    fly.take_off(0.5)\n    for count in range(4):\n        fly.forward(0.5)\n        fly.turn_right(90)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-12-22",
+  "lang": "en",
+  "example": "hop",
+  "python": "# Made with BitsWorkbench 💚 Blocks in, Python out.\n# Device: CodeAIR drone\n\nfrom codeair import *\nfrom flight import *\nimport time\n\ncount = None\n\n\npixels.fill(BLUE, brightness=40)\nprint('Press button 0 to go')\nwhile not buttons.is_pressed(BTN_0):\n    time.sleep(0.05)\nfor count in range(3, 0, -1):\n    speaker.beep(660, 100)\n    time.sleep(1)\npixels.off()\nwith recorder as rec:\n    fly.take_off(0.4)\n    fly.steady(2)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-12-22",
+  "lang": "en",
+  "example": "square",
+  "python": "# Made with BitsWorkbench 💚 Blocks in, Python out.\n# Device: CodeAIR drone\n\nfrom codeair import *\nfrom flight import *\nimport time\n\ncount = None\n\n\npixels.fill(BLUE, brightness=40)\nprint('Press button 0 to go')\nwhile not buttons.is_pressed(BTN_0):\n    time.sleep(0.05)\nfor count in range(3, 0, -1):\n    speaker.beep(660, 100)\n    time.sleep(1)\npixels.off()\nwith recorder as rec:\n    fly.take_off(0.5)\n    for count2 in range(4):\n        fly.forward(0.5)\n        fly.turn_right(90)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-12-22",
+  "lang": "en",
+  "example": "button",
+  "python": "# Made with BitsWorkbench 💚 Blocks in, Python out.\n# Device: CodeAIR drone\n\nfrom codeair import *\nfrom flight import *\nimport time\n\ncount = None\n\n\npixels.fill(BLUE, brightness=40)\nwhile not buttons.is_pressed(BTN_0):\n    time.sleep(0.05)\nfor count in range(3, 0, -1):\n    speaker.beep(660, 100)\n    time.sleep(1)\nwith recorder as rec:\n    fly.take_off(0.5)\n    fly.circle_left(0.5)\n    fly.land()\npixels.off()\n"
+ },
+ {
+  "from": "2026-12-22",
+  "lang": "es",
+  "example": "hop",
+  "python": "# Made with BitsWorkbench 💚 Blocks in, Python out.\n# Device: Dron CodeAIR\n\nfrom codeair import *\nfrom flight import *\nimport time\n\ncuenta = None\n\n\npixels.fill(BLUE, brightness=40)\nprint('Presiona el botón 0 para empezar')\nwhile not buttons.is_pressed(BTN_0):\n    time.sleep(0.05)\nfor cuenta in range(3, 0, -1):\n    speaker.beep(660, 100)\n    time.sleep(1)\npixels.off()\nwith recorder as rec:\n    fly.take_off(0.4)\n    fly.steady(2)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-12-22",
+  "lang": "es",
+  "example": "square",
+  "python": "# Made with BitsWorkbench 💚 Blocks in, Python out.\n# Device: Dron CodeAIR\n\nfrom codeair import *\nfrom flight import *\nimport time\n\ncuenta = None\n\n\npixels.fill(BLUE, brightness=40)\nprint('Presiona el botón 0 para empezar')\nwhile not buttons.is_pressed(BTN_0):\n    time.sleep(0.05)\nfor cuenta in range(3, 0, -1):\n    speaker.beep(660, 100)\n    time.sleep(1)\npixels.off()\nwith recorder as rec:\n    fly.take_off(0.5)\n    for count in range(4):\n        fly.forward(0.5)\n        fly.turn_right(90)\n    fly.land()\n"
+ },
+ {
+  "from": "2026-12-22",
+  "lang": "es",
+  "example": "button",
+  "python": "# Made with BitsWorkbench 💚 Blocks in, Python out.\n# Device: Dron CodeAIR\n\nfrom codeair import *\nfrom flight import *\nimport time\n\ncuenta = None\n\n\npixels.fill(BLUE, brightness=40)\nwhile not buttons.is_pressed(BTN_0):\n    time.sleep(0.05)\nfor cuenta in range(3, 0, -1):\n    speaker.beep(660, 100)\n    time.sleep(1)\nwith recorder as rec:\n    fly.take_off(0.5)\n    fly.circle_left(0.5)\n    fly.land()\npixels.off()\n"
+ }
+]

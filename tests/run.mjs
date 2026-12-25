@@ -56,6 +56,8 @@ const TIMED = [
   ['project', 55],
   ['starter-language', 130],
   ['retired-starters', 250],
+  ['take-off', 1],
+  ['take-off-notice', 60],
   ['newer-save', 433],
   ['text-mode', 70],
   ['lazy-parts', 86],
