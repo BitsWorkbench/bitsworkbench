@@ -38,7 +38,7 @@ export function notice(content) {
   const el = document.createElement('div')
   el.className = 'toast toast-notice'
   el.innerHTML = `
-    <span class="toast-emoji" aria-hidden="true">${EMOJI.info}</span>
+    <span class="toast-emoji" aria-hidden="true"></span>
     <span class="toast-body">
       <strong class="toast-title"></strong>
       <span class="toast-detail"></span>
@@ -49,6 +49,7 @@ export function notice(content) {
     // A keyboard on a button that is replaced moves to the new first one.
     const hadFocus = el.contains(document.activeElement)
     el.dataset.kind = kind
+    el.querySelector('.toast-emoji').textContent = EMOJI[kind] || EMOJI.info
     el.querySelector('.toast-title').textContent = title
     el.querySelector('.toast-detail').textContent = detail
     el.querySelector('.toast-detail').hidden = !detail

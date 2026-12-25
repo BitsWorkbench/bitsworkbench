@@ -13,6 +13,8 @@
  */
 import fs from 'node:fs'
 import { chromium } from 'playwright'
+import en from '../src/i18n/en.js'
+import es from '../src/i18n/es.js'
 import { preview } from './fixtures/preview.mjs'
 import { runHeadless, haveFlight } from '../src/sim/headless.js'
 
@@ -62,6 +64,10 @@ const program = (python) => python.split('\n').slice(2).join('\n') // without it
 const programs = [...new Map(RETIRED.map((r) => [program(r.python), r])).values()]
 check(RETIRED.length === 16 && programs.length === 5, `${RETIRED.length} retired starters, ${programs.length} different programs`)
 const toRun = new Set()
+// The names a file's `# Device:` line can have: each one there is now must be among those it knows.
+const known = fs.readFileSync(new URL('../src/workspace/workspace.js', import.meta.url), 'utf8').match(/const BOARD_NAMES = \[[^\]]*\]/)[0]
+const names = [en, es].flatMap((words) => Object.entries(words).filter(([key]) => key.endsWith('.fullName')).map(([, name]) => name))
+check(names.length > 8 && names.every((name) => known.includes(`'${name}'`)), `all ${names.length} names of boards are known on a program`)
 
 // Left open by an earlier visit, in blocks or as Python, then the page opened again.
 for (const to of ['en', 'es']) {
@@ -161,6 +167,52 @@ for (const old of programs) {
     toRun.add(code)
   }
 }
+
+// The board really swapped, as USB does it, with the program saved under each on the way: the save writes that board's name on it.
+await page.close()
+page = await context.newPage()
+const plugIn = (board, wait) =>
+  page.evaluate(async ({ board, wait }) => {
+    const app = window.openCodeBot
+    if (app.device.isConnected) await app.device.disconnect()
+    app.device.board.board = board
+    await app.device.connect()
+    await new Promise((resolve) => setTimeout(resolve, wait))
+    await app._save(false)
+  }, { board, wait })
+for (const [i, old] of programs.entries()) {
+  for (const way of ['codebot, codex', 'codebot, then the page opened again']) {
+    const load = async (board) => {
+      await page.goto(`${BASE}?lang=en&device=loopback&board=${board}`, { waitUntil: 'load' })
+      await page.waitForFunction(() => !!window.openCodeBot?.openFile, null, { polling: 200 })
+    }
+    await load('codebot')
+    await plugIn('codebot', 100)
+    const path = `swap-${i}-${way.length}.py`
+    await page.evaluate(async ({ old, path }) => {
+      const app = window.openCodeBot
+      if (app.workspace.mode === 'text') await app._toggleView()
+      await app.stores.browser.write(path, old.python)
+      await app._openRef({ store: 'browser', path })
+    }, { old, path })
+    await page.waitForTimeout(1200)
+    if (way === 'codebot, codex') await plugIn('codex', 1200)
+    else await load('codebot')
+    // Not CodeAIR's name on it any more: the page saves it a moment after it opens.
+    let under
+    for (let n = 0; n < 40 && !/# Device: Code(Bot|X)/.test(under); n++) {
+      await page.waitForTimeout(200)
+      under = await page.evaluate((path) => window.openCodeBot.stores.browser.read(path), path)
+    }
+    await plugIn('codeair', 0)
+    const code = await sent()
+    check(/# Device: Code(Bot|X)/.test(under) && /is_pressed[^]*speaker\.beep[^]*take_off/.test(code), `the starter of ${old.from} (${old.lang}), on USB ${way}, then CodeAIR: saved as ${/# Device: .*/.exec(under)?.[0]}, Run sends today's`)
+    toRun.add(code)
+  }
+}
+await page.close()
+page = await context.newPage()
+await openIn('en')
 
 // A project file from before files were Python, with Run at once, while its new file is still being written.
 for (const old of programs) {
