@@ -342,6 +342,33 @@ check(elsewhere.size === 0, `nothing went anywhere but the app's site and the cl
     const n = beeps ? 0 : 1
     check(first === n && then === n, `a flying class file, ${beeps ? 'its imported file beeps: not told of' : 'no beep in either: told of'}, and the same with the page opened again (${first}, ${then})`)
   }
+  // The class's files cannot be listed after a reload: nothing is said of what is not known, until the student has joined again.
+  for (const [what, harm] of [
+    ['the session run out', async () => fake.state.expire()],
+    ['the class out of reach', async () => p.route('**/client/v1/**', (r) => r.abort())],
+  ]) {
+    for (const name of ['safety', 'moves']) {
+      await p.evaluate(async (name) => {
+        const app = window.openCodeBot
+        await app._openRef({ store: 'class', path: `fly_${name}.py` })
+        await app._opening
+        await app._save(false)
+        await app.classroom.flush()
+      }, name)
+      await p.waitForFunction(async () => (await window.openCodeBot.classroom.pending()).length === 0, null, { polling: 500 })
+      await harm()
+      await p.reload({ waitUntil: 'load' })
+      await ready()
+      await p.waitForTimeout(3000)
+      const before = await said()
+      const open = await p.evaluate(() => window.openCodeBot.openFile.path)
+      await p.unrouteAll()
+      await p.evaluate((code) => window.openCodeBot.classroom.join(code, { key: 's-ana', label: 'Ana R.' }), CODE)
+      await p.waitForTimeout(2500)
+      const after = await said()
+      check(open === `fly_${name}.py` && before === 0 && after === (name === 'safety' ? 0 : 1), `a flying class file opened again with ${what}: nothing said, and joined again, ${name === 'safety' ? 'still nothing: its imported file beeps' : 'told of: no beep in either'} (${before}, ${after})`)
+    }
+  }
   await own.close()
 }
 

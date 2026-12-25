@@ -2774,8 +2774,9 @@ export class App {
    * a Run, and nothing of it is changed. Its own files that it imports are
    * read too, as Run would copy them; a Run waits a second for them at the
    * most, since a folder can be slow. While one it imports cannot be read (after
-   * a reload, a folder not allowed again or a class not loaded yet), nothing is
-   * said: it is looked at again once they are back (_warnUnread).
+   * a reload, a folder not allowed again, or a class not loaded, not joined or
+   * out of reach), nothing is said: it is looked at again once they are back
+   * (_warnUnread).
    */
   async _warnTakeOff() {
     const opened = (this._opened ??= { told: false })
@@ -2785,7 +2786,7 @@ export class App {
       let files = []
       let unread = false
       try {
-        if (f) files = (await companionsOf(await this._storeFor(f, false), f.path, code)).files
+        if (f) ({ files, missing: unread } = await companionsOf(await this._storeFor(f, false), f.path, code))
       } catch {
         unread = [...importsOf(code)].some((name) => copyable(`${name}.py`)) // one may be the student's own
       }
