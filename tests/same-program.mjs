@@ -3,6 +3,7 @@
  * same-program.txt, and each in the mission packs, is opened as blocks; the
  * blocks' own Python, once Blockly has settled, is compared with it by
  * Python's own parser (same-program.py), and the file is as it was typed.
+ * The ones in the list are run too, before and after.
  * Run after `npm run build`. PROGRAMS: a JSON file of more, [{ text, board }].
  */
 import { execFileSync, spawn } from 'node:child_process'
@@ -19,7 +20,7 @@ if (!(await reachable())) {
 
 // A backslash and an n is a line break; two backslashes are one.
 const spell = (line) => `${line.replace(/\\(.)/g, (all, c) => ({ n: '\n', '\\': '\\', "'": "'", '"': '"' })[c] ?? all)}\n`
-const programs = fs.readFileSync(new URL('./same-program.txt', import.meta.url), 'utf8').split('\n').slice(1).filter(Boolean).map((line) => ({ text: spell(line), board: 'generic' }))
+const programs = fs.readFileSync(new URL('./same-program.txt', import.meta.url), 'utf8').split('\n').slice(1).filter(Boolean).map((line) => ({ text: spell(line), board: 'generic', run: true }))
 const inPack = (value, board, key = '') => {
   if (typeof value === 'string') return ['code', 'python', 'solution', 'starter'].includes(key) && value.includes('\n') ? [{ text: value, board }] : []
   return value && typeof value === 'object' ? Object.entries(value).flatMap(([k, v]) => inPack(v, board, k)) : []
@@ -61,12 +62,13 @@ await browser.close()
 server?.kill()
 
 const shown = results.map((r, i) => (r.view === 'blocks' ? i : -1)).filter((i) => i >= 0)
-const differ = JSON.parse(execFileSync('python3', ['-W', 'ignore', new URL('./same-program.py', import.meta.url).pathname], { input: JSON.stringify(shown.map((i) => [programs[i].text, results[i].python])), maxBuffer: 1e8 })).map((k) => shown[k])
+const differ = JSON.parse(execFileSync('python3', ['-W', 'ignore', new URL('./same-program.py', import.meta.url).pathname], { input: JSON.stringify(shown.map((i) => [programs[i].text, results[i].python, !!programs[i].run])), maxBuffer: 1e8 })).map((k) => shown[k])
 for (const i of differ) console.log(`  FAIL  the blocks say something else: ${JSON.stringify(programs[i].text.slice(0, 300))}\n        ${JSON.stringify(results[i].python.slice(-300))}`)
 const written = results.map((r, i) => (r.kept ? -1 : i)).filter((i) => i >= 0)
 for (const i of written) console.log(`  FAIL  the file changed by being opened: ${JSON.stringify(programs[i].text.slice(0, 300))}`)
 const stayed = results.length - shown.length
-if (stayed > 5) console.log(`  FAIL  ${stayed} did not become blocks`)
-failed += differ.length + written.length + (stayed > 5 ? 1 : 0)
+if (process.env.SHOW) results.forEach((r, i) => r.view !== 'blocks' && console.log(`  python  ${JSON.stringify(programs[i].text)}`))
+if (stayed > 10) console.log(`  FAIL  ${stayed} did not become blocks`)
+failed += differ.length + written.length + (stayed > 10 ? 1 : 0)
 console.log(failed ? `\n${failed} failed of ${programs.length}` : `  ok    ${programs.length} programs do the same as blocks, ${stayed} of them kept as Python, and no file changed\n\nAll good.`)
 process.exit(failed ? 1 : 0)

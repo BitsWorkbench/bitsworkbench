@@ -156,7 +156,7 @@ if (fs.existsSync('src/share/link.js')) {
 }
 
 console.log('Left open by the version before, whose blocks said something else')
-for (const place of ['browser', 'folder']) {
+for (const place of ['browser', 'folder', 'edited']) {
   const { context, page } = await visit()
   // What that version left: the blocks of another reading of the file, and no word of where they came from.
   await page.evaluate(() => window.openCodeBot.stores.browser.write('typed.py', 'print("read wrong")\nif not (x1 and X1):\n    print(1)\n'))
@@ -172,8 +172,8 @@ for (const place of ['browser', 'folder']) {
     }
     localStorage.removeItem('opencodebot.asTyped.v1')
     localStorage.removeItem('opencodebot.layouts.v1')
-    change('opencodebot.project.v1', (project) => delete project.filesAsTyped)
-    change('opencodebot.openFile.v1', (file) => Object.assign(file, { saved: text, store: place, folder: place === 'folder' ? 'Mine' : null }))
+    change('opencodebot.project.v1', (project) => delete project.file)
+    change('opencodebot.openFile.v1', (file) => Object.assign(file, { saved: text, store: place === 'folder' ? 'folder' : 'browser', folder: place === 'folder' ? 'Mine' : null }))
   }, [PROGRAM, place])
   await page.goto(BASE, { waitUntil: 'networkidle' })
   await page.waitForFunction(() => !!window.openCodeBot?.openFile)
@@ -182,7 +182,7 @@ for (const place of ['browser', 'folder']) {
     check((await read(page, 'typed.py')) === PROGRAM, 'the first visit since: the file is as it was')
     await untouched(page, 'typed.py', PROGRAM, 'since the update')
   } else {
-    // A folder not allowed again yet: its changes may be in the blocks alone, so they are kept beside it.
+    // Changed as the page closed, or in a folder not allowed again yet: changes may be in the blocks alone, so they are kept beside it.
     await settle(page)
     const now = await page.evaluate(async () => {
       const app = window.openCodeBot
@@ -190,7 +190,7 @@ for (const place of ['browser', 'folder']) {
       for (const name of ['typed recovered.py', 'typed-recovered.py', 'typed_recovered.py']) if (await app.stores.browser.exists(name)) kept.push(await app.stores.browser.read(name))
       return { file: app.openFile, python: app._currentPython(), kept }
     })
-    check(now.file.folder === 'Mine' && now.file.saved === PROGRAM && now.python === PROGRAM, 'in a folder not allowed yet: the file’s own program is on show')
+    check(now.file.folder === (place === 'folder' ? 'Mine' : null) && now.file.saved === PROGRAM && now.python === PROGRAM, `${place}: the file’s own program is on show`)
     check(now.kept.length === 1 && now.kept[0].includes('read wrong'), `and the blocks that said something else are kept as a file (${now.kept.length})`)
   }
   await context.close()
@@ -213,6 +213,77 @@ console.log('A save while another file is on its way')
   }, PROGRAM)
   check((await read(page, 'typed.py')) === PROGRAM, 'the file being left is as it was')
   check((await read(page, 'other.py')) === 'print(2)\n', 'and so is the other')
+  await context.close()
+}
+
+console.log('Another flavor of Python picked for the board')
+{
+  const { context, page } = await visit()
+  const TICKS = 'import time\nt=time.ticks_ms() / 1000\nprint( t )\n'
+  await page.evaluate((text) => window.openCodeBot.stores.browser.write('typed.py', text), TICKS)
+  await open(page, 'typed.py')
+  await settle(page)
+  await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'CircuitPython').click())
+  await settle(page)
+  check((await page.evaluate(() => localStorage.getItem('opencodebot.flavor.v1'))) === 'circuitpython' && (await read(page, 'typed.py')) === TICKS, 'the file is as it was')
+  await reload(page)
+  await page.keyboard.press('Control+s')
+  await settle(page)
+  check((await read(page, 'typed.py')) === TICKS, 'and after a reload')
+  await context.close()
+}
+
+console.log('No room left in the browser’s storage')
+for (const [how, leave] of [['none at all', 1], ['too little for the typed text', 20000]]) {
+  const { context, page } = await visit()
+  const long = `# ${'n'.repeat(30000)}\n${PROGRAM}`
+  await page.evaluate(async ([text, long]) => {
+    await window.openCodeBot.stores.browser.write('before.py', text)
+    await window.openCodeBot.stores.browser.write('typed.py', long)
+  }, [PROGRAM, long])
+  await open(page, 'before.py')
+  await settle(page)
+  await page.evaluate((leave) => {
+    for (let n = 1 << 20, i = 0; n >= leave;) {
+      try { localStorage.setItem(`fill${i++}`, 'x'.repeat(n)) } catch { n >>= 1 }
+    }
+  }, leave)
+  await open(page, 'typed.py')
+  await settle(page)
+  await reload(page)
+  await page.keyboard.press('Control+s')
+  await settle(page)
+  check((await read(page, 'typed.py')) === long, `${how}: the open file is as it was after a reload`)
+  check((await read(page, 'before.py')) === PROGRAM, `${how}: and so is the one before`)
+  await context.close()
+}
+{
+  const { context, page } = await visit()
+  await context.addInitScript(() => {
+    const set = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'opencodebot.asTyped.v1') throw new DOMException('full', 'QuotaExceededError')
+      return set.call(this, key, value)
+    }
+  })
+  await reload(page)
+  await page.evaluate((text) => window.openCodeBot.stores.browser.write('typed.py', text), PROGRAM)
+  await open(page, 'typed.py')
+  await untouched(page, 'typed.py', PROGRAM, 'its text not kept')
+  await context.close()
+}
+
+console.log('Undo, with nothing changed')
+{
+  const { context, page } = await visit()
+  await page.evaluate((text) => Promise.all([window.openCodeBot.stores.browser.write('typed.py', text), window.openCodeBot.stores.browser.write('other.py', 'print( 9 )\n')]), PROGRAM)
+  await open(page, 'other.py')
+  await settle(page)
+  await open(page, 'typed.py')
+  await page.waitForTimeout(500)
+  await page.evaluate(() => { for (let i = 0; i < 6; i++) window.openCodeBot.workspace.workspace.undo(false) })
+  await settle(page)
+  check((await read(page, 'typed.py')) === PROGRAM && (await view(page)) === 'blocks', 'the file before does not come back into this one')
   await context.close()
 }
 

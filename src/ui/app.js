@@ -4,7 +4,7 @@ import { State, createDevice, deviceKindFromUrl } from '../device/device-target.
 import '../device/device-manager.js'
 import '../device/loopback-device.js'
 import { SUPPORTED_TARGETS, getTarget } from '../device/targets.js'
-import { FLAVORS, flavorEvents, genericFlavor, setGenericFlavor } from '../device/flavor.js'
+import { FLAVORS, flavorEvents, flavorOf, genericFlavor, setGenericFlavor } from '../device/flavor.js'
 import * as Blockly from 'blockly/core'
 import { BlockWorkspace, STARTER_PROJECTS, fileNameFor } from '../workspace/workspace.js'
 import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '../blocks/index.js'
@@ -195,6 +195,7 @@ export class App {
     // (A file open: a kept copy is never brought back over it, workspace restore.)
     const fileOpen = hasOpenFile()
     const restored = this.workspace.restore({ fileOpen })
+    this.workspace.itsFile = () => this._projectFile()
     // Nothing saved, but a file open: the program is the file's, never the starter over it.
     const fromFile = !restored && fileOpen && !this.workspace.unopened
     const starter = () => this.pickedTarget && this.workspace.loadProject(STARTER_PROJECTS[this.pickedTarget] || { blocks: {} })
@@ -1307,8 +1308,8 @@ export class App {
     return this._asTyped() ?? this._blocksPython()
   }
 
-  // The Python the blocks on show came from: { text, python, board }, its text as typed and the
-  // Python they made of it on that board. Kept for a reload, which brings back the blocks alone.
+  // The Python the blocks on show came from: { text, python, board, flavor }, its text as typed and the
+  // Python they made of it on that board, of that flavor. Kept for a reload, which brings back the blocks alone.
   get _typedBack() {
     return this._cameFrom ?? null
   }
@@ -1317,29 +1318,51 @@ export class App {
     this._cameFrom = back
     if (this._blocked()) return
     try {
+      localStorage.removeItem(AS_TYPED) // (never the last one's, if there is no room for this one)
       if (back) localStorage.setItem(AS_TYPED, JSON.stringify(back))
-      else localStorage.removeItem(AS_TYPED)
     } catch {
-      // storage full or blocked: a reload then has the blocks' own Python
+      // storage full or blocked: after a reload the program comes from its file (_backAsTyped)
     }
+  }
+
+  /** The blocks on show were made of `text`, and nobody has changed them. */
+  _cameOf(text, python = this._blocksPython()) {
+    const board = this.workspace.targetId
+    this._typedBack = { text, python, board, flavor: flavorOf(board) }
+  }
+
+  /** Kept with the program between visits: the file it is, and whether its blocks are only another view of what was typed there. */
+  _projectFile() {
+    return { is: this.openFile ? this._layoutKey(this.openFile) : null, asTyped: this.workspace.mode !== 'text' && this._asTyped() !== null }
   }
 
   /**
    * After a reload: the blocks are back, and with them the Python they came
    * from, if nobody had changed them. Blocks an earlier version saved may say
    * something else than the typed file they came from: the file's program is
-   * the one that opens, and nothing is written to it.
+   * the one that opens, and nothing is written to it. The same where the
+   * browser's storage had no room for all of it: the program kept is another
+   * file's, or an older one of this file, or its typed text is not there.
    */
-  _backAsTyped() {
+  async _backAsTyped() {
     const ws = this.workspace
     const f = this.openFile
-    if (ws.mode !== 'text') {
+    const was = ws.savedFor
+    if (f && was) {
+      // (Every write to a file is remembered with it, so a file that holds something else is newer than what is kept here.)
+      this._holdSaves = (this._holdSaves || 0) + 1
       try {
-        this._cameFrom = JSON.parse(localStorage.getItem(AS_TYPED))
-      } catch {
-        this._cameFrom = null
+        const now = f.store === 'browser' ? await this.stores.browser.read(f.path).catch(() => null) : null
+        if (this.openFile !== f) return
+        const text = now ?? f.saved
+        const lost = ws.mode !== 'text' && was.asTyped && !this._keptAsTyped()
+        if (typeof text === 'string' && ((now !== null && now !== f.saved) || was.is !== this._layoutKey(f) || lost)) return await this._fileFirst({ ...f, saved: text }, null)
+      } finally {
+        this._holdSaves--
       }
-      if (this._asTyped() === null) this._cameFrom = null
+    }
+    if (ws.mode !== 'text') {
+      this._keptAsTyped()
       const theirs = this._cameFrom || !ws.fromEarlier || typeof f?.saved !== 'string' ? null : this._settled()
       if (theirs !== null && theirs !== f.saved) {
         return this._fileFirst(f, theirs).finally(() => {
@@ -1351,20 +1374,31 @@ export class App {
     ws.fromEarlier = false
   }
 
+  /** The typed Python the blocks on show came from, kept from the last visit: whether it is there, and theirs. */
+  _keptAsTyped() {
+    try {
+      this._cameFrom = JSON.parse(localStorage.getItem(AS_TYPED))
+    } catch {
+      this._cameFrom = null
+    }
+    if (this._asTyped() === null) this._cameFrom = null
+    return !!this._cameFrom
+  }
+
   /** The Python of the blocks on show, once Blockly has looked at them. */
   _settled() {
     return settledPython(Blockly.serialization.workspaces.save(this.workspace.workspace), this.workspace.targetId)
   }
 
-  /** The open file's own program in place of the blocks on show, whose Python is `theirs`. */
+  /** The open file's own program in place of the blocks on show, whose Python is `theirs` (null: not of this file, or nothing new in them). */
   async _fileFirst(f, theirs) {
     if (!(await this._openRef(f, { text: f.saved, left: true }).catch(() => false))) {
       this.workspace.setMode('text', f.saved)
       this.pythonEditor.value = f.saved
     }
-    // In this browser the file has every change. In a folder not allowed again, or a class not
-    // joined, they may be in the blocks alone: those become a file of their own.
-    if (f.store === 'browser' || this._blocked() || theirs === this._blocksPython() || sameProgram(theirs, f.saved)) return
+    // A change made just before the page closed, or while the file could not be written (a folder
+    // not allowed again, a class not joined), may be in the blocks alone: those become a file of their own.
+    if (theirs === null || this._blocked() || theirs === this._blocksPython() || sameProgram(theirs, f.saved)) return
     try {
       const path = await this._inTurn(async () => {
         const path = await this._freePath(this.stores.browser, '', fileNameFor(t('unopened.recoveredName', { name: baseName(f.path).replace(/\.py$/i, '') }), 'py'))
@@ -1384,7 +1418,7 @@ export class App {
    */
   _asTyped() {
     const back = this._typedBack
-    return back && generatePython(this.workspace.workspace, back.board) === back.python ? back.text : null
+    return back && generatePython(this.workspace.workspace, back.board, back.flavor) === back.python ? back.text : null
   }
 
   /**
@@ -1633,7 +1667,7 @@ export class App {
       } else if (!result.ok) return false
       else {
         this.workspace.replaceBlocks(result.state)
-        this._typedBack = { text: python, python: this._blocksPython(), board: this.workspace.targetId }
+        this._cameOf(python)
       }
     }
     this._fileChanged?.()
@@ -1744,7 +1778,7 @@ export class App {
       }
       try {
         this.workspace.replaceBlocks(result.state)
-        this._typedBack = { text: typed, python: this._blocksPython(), board: this.workspace.targetId }
+        this._cameOf(typed)
       } catch (err) {
         if (!this._isFromLink(this.openFile)) throw err
         console.warn('blocks', err)
@@ -1755,7 +1789,7 @@ export class App {
       }
       this._drawn()
     } else {
-      this._typedBack = { text: typed, python: this._blocksPython(), board: this.workspace.targetId }
+      this._cameOf(typed)
     }
     this.workspace.setMode('blocks')
     return true
@@ -1844,7 +1878,10 @@ export class App {
     $('btn-use-tab').addEventListener('click', () => this._claimTab(true))
     if (!this.openFile) {
       if (!this.workspace.unopened) this._fileStarted = this._startFile()
-    } else this._setOpenFile(this.openFile)
+    } else {
+      this._keptIs = this._layoutKey(this.openFile)
+      this._setOpenFile(this.openFile)
+    }
     this._claimTab()
   }
 
@@ -2292,6 +2329,10 @@ export class App {
     } catch {
       // storage blocked: the file is forgotten on reload, nothing worse
     }
+    // The program kept says which file it is (_projectFile): a new name for it is kept with it.
+    const is = this.openFile && this._layoutKey(this.openFile)
+    if (is !== this._keptIs) this.workspace.save()
+    this._keptIs = is
   }
 
   /** The open file's name in the bar, with a dot while the program differs from it, and a loud button while saving fails. */
@@ -2406,7 +2447,7 @@ export class App {
       this.pythonEditor.focus()
     } else if (layout && laidOut()) {
       ws.setMode('blocks')
-      this._typedBack = { text, python: this._settled(), board: this.workspace.targetId }
+      this._cameOf(text, this._settled())
     } else {
       let result
       try {
@@ -2417,7 +2458,7 @@ export class App {
           ws.workspace.clear()
           ws.replaceBlocks(result.state)
           ws.workspace.cleanUp()
-          this._typedBack = { text, python: this._blocksPython(), board: this.workspace.targetId }
+          this._cameOf(text)
           this._drawn()
         }
       } catch (err) {
@@ -2450,6 +2491,7 @@ export class App {
         toast({ kind: 'error', title: t('text.notParsedTitle'), detail: t('text.notParsedDetail', { line: result.line }) })
       }
     }
+    ws.workspace.clearUndo() // the blocks of the file before are not this one's to go back to
     this._rememberOpenFile()
     this._newOpen()
     if (!this._renewStarter(text)) this._beforeRun(this._warnTakeOff())
@@ -3189,6 +3231,7 @@ export class App {
     this._newOpen()
     ws.loadProject({ ...project, name: undefined, mode: undefined, python: undefined })
     ws.workspace.cleanUp()
+    ws.workspace.clearUndo()
     if (this.view === 'python') ws.setMode('text', this._blocksPython())
     await this._save(true)
     if (!$('files-panel').hidden) await this._renderFiles()

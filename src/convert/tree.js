@@ -20,6 +20,7 @@ export function tree(source) {
   const build = (cursor) => {
     const node = { name: cursor.name, from: cursor.from, to: cursor.to, children: [] }
     if (cursor.type.isError && !error) error = { from: cursor.from, line: lineAt(source, cursor.from) }
+    if (node.name === 'FormatString') node.inside = inside(cursor)
     if (LEAVES.has(cursor.name) || !cursor.firstChild()) {
       node.text = source.slice(cursor.from, cursor.to)
       return node
@@ -45,6 +46,17 @@ export function tree(source) {
     } while (cursor.nextSibling())
     cursor.parent()
     return node
+  }
+  /** What an f-string holds in its braces: its text is the whole of it, but the names in there are read. */
+  const inside = (cursor) => {
+    const [out, was] = [[], error]
+    if (cursor.firstChild()) {
+      do if (cursor.name === 'FormatReplacement') out.push(build(cursor))
+      while (cursor.nextSibling())
+      cursor.parent()
+    }
+    error = was
+    return out
   }
   const root = logic(build(parser.parse(source).cursor()))
   if (error) {
@@ -103,6 +115,13 @@ function hasLooseNot(node) {
     return isLogic(held) && !held.paren && (held.name === 'BinaryExpression' || hasLooseNot(held))
   }
   return [node.children[0], node.children[2]].some((c) => !c.paren && hasLooseNot(c))
+}
+
+/** Every node of a program with the one it is in, those in an f-string's braces too, in order. */
+export function everyNode(node, see, parent = null) {
+  see(node, parent)
+  for (const c of node.children) everyNode(c, see, node)
+  for (const c of node.inside ?? []) everyNode(c, see, node)
 }
 
 /** The expression inside any number of parentheses. */

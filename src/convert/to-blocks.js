@@ -18,7 +18,7 @@
  * Code that does not parse is not converted: the result names its line.
  */
 import * as Blockly from 'blockly/core'
-import { tree, statementsOf, lineAt, unwrap } from './tree.js'
+import { tree, statementsOf, everyNode, lineAt, unwrap } from './tree.js'
 import { patternsFor } from './patterns.js'
 import { loadedIds, loadedLibrary } from '../blocks/libraries.js'
 import { pythonGenerator } from 'blockly/python'
@@ -86,15 +86,28 @@ const HELPERS = { statementsOf, codeEnd, lineAt }
 export function pythonToBlocks(source, targetId, { imports = '', most = Infinity } = {}) {
   const parsed = tree(source)
   if (parsed.root.error) return { ok: false, line: parsed.root.error.line }
+  // Python that reads the program's names from text, or lists them: they cannot be told from its code.
+  const names = namesIn(parsed.root)
+  if (['exec', 'eval', 'globals', 'locals', 'vars'].some((n) => names.has(n))) return { ok: false, differs: true }
   const board = boardOf(source) || targetId
-  const asPython = new Set()
-  let parents = null
+  const convert = (asPython) => asBlocks(parsed, source, board, imports, asPython, most)
+  const parents = parentsOf(parsed.root)
+  const result = roundsOf(parsed.root, board, convert, parents, new Set())
+  if (!result.differs) return result
+  // A variable the blocks cannot call by its name (`sum`), and Python they leave as it is that does
+  // (`print(f"{sum}")`): that variable stays Python wherever it is.
+  const kept = clashing(parsed.root, parents)
+  return kept.size ? roundsOf(parsed.root, board, convert, parents, kept) : result
+}
+
+/** The blocks, with more of the program left as Python each round until they say what it says. */
+function roundsOf(root, board, convert, parents, asPython) {
   for (let round = 0; round < MOST_ROUNDS; round++) {
     let ctx
     let result
     let made
     try {
-      ;({ ctx, ...result } = asBlocks(parsed, source, board, imports, asPython, most))
+      ;({ ctx, ...result } = convert(asPython))
       if (result.tooMuch) return result
       made = tree(settledPython(result.state, board))
     } catch (err) {
@@ -103,16 +116,32 @@ export function pythonToBlocks(source, targetId, { imports = '', most = Infinity
       return { ok: false, differs: true }
     }
     if (made.root.error) return { ok: false, differs: true }
-    const found = notSame(parsed.root, made.root, ctx)
+    const found = notSame(root, made.root, ctx)
     if (!found.size) return result
-    parents ??= parentsOf(parsed.root)
     for (let node of found) {
       while (node && (asPython.has(node) || NO_BLOCK_OF_ITS_OWN.has(node.name))) node = parents.get(node)
-      if (!node || node === parsed.root) return { ok: false, differs: true }
+      if (!node || node === root) return { ok: false, differs: true }
       asPython.add(node)
     }
   }
   return { ok: false, differs: true }
+}
+
+/** Where the program uses a variable by a name Blockly would write another way: the values, and the statements that set it. */
+function clashing(root, parents) {
+  const names = new Blockly.Names(pythonGenerator.RESERVED_WORDS_)
+  const taken = new Set([...boundNames(root, { deep: true })].filter((n) => names.getName(n, Blockly.Names.NameType.DEVELOPER_VARIABLE) !== n))
+  const out = new Set()
+  everyNode(root, (n) => {
+    if (n.name !== 'VariableName' || !taken.has(n.text)) return
+    let at = n
+    while (at && !/Statement$|Definition$|FormatString/.test(at.name)) at = parents.get(at)
+    if (!at) return // (in an f-string, which stays as it is)
+    const set = new Set()
+    binds(at, set)
+    out.add(set.has(n.text) || /Definition$/.test(at.name) ? at : n)
+  })
+  return out
 }
 
 /** How often to try again with more of a program left as Python. */
@@ -133,54 +162,92 @@ function parentsOf(root) {
 
 /** Where the blocks' Python (`made`) says something else than the student's: same.js `differences`. */
 function notSame(root, made, ctx) {
-  const theirs = openingNones(root, ctx)
-  const ours = openingNones(made, ctx)
-  return differences(root, made, {
+  const theirs = openingOf(root, ctx)
+  const ours = openingOf(made, ctx)
+  const found = differences(root, made, {
     alias: ctx.imported,
     own: ctx.own,
+    numbers: ctx.numbers,
     matched: ctx.matched,
     spelled: ctx.spelled,
     used: (loop, name) => readOutsideLoops(root, name),
     skip: (s, isOurs) => leftOut(s, isOurs ? ours : theirs, ctx),
   })
+  // The motors turned on at the start in one only.
+  if (!theirs.enable !== !ours.enable) found.add(theirs.enable ?? root)
+  return found
 }
 
 /** Whether a name is read anywhere but in a loop that gives it its value. */
 function readOutsideLoops(node, name) {
   if (node.name === 'VariableName') return node.text === name
   if (node.name === 'ForStatement' && node.children[1]?.text === name) return node.children.slice(2, -1).some((c) => readOutsideLoops(c, name))
-  return node.children.some((c) => readOutsideLoops(c, name))
+  return [...node.children, ...(node.inside ?? [])].some((c) => readOutsideLoops(c, name))
 }
 
 const plainText = (n) => n.text ?? n.children.map(plainText).join(' ')
 
+const isEnable = (s) => s.name === 'ExpressionStatement' && /^motors \. enable \( True \)$/.test(plainText(s))
+
+/**
+ * The line that turns the motors on, as long as nothing before it has to do
+ * with the motors: the blocks write it at the top, where it does the same.
+ * One further on, or inside an `if`, stays where it is. Null for none.
+ */
+function firstEnable(root, ctx) {
+  if (ctx.own.has('motors')) return null
+  const reach = functionReach(root)
+  for (const s of statementsOf(root)) {
+    if (isEnable(s)) return s
+    if (!functionName(s) && s.name !== 'ImportStatement' && reach(namesIn(s)).names.has('motors')) return null
+  }
+  return null
+}
+
+/** An import the blocks may write at the top wherever it was: of a module of the board's or Python's, and of names with no other meaning. */
+function goesAnywhere(s, ctx) {
+  const words = s.children.map((c) => c.text ?? c.name)
+  const modules = words[0] === 'from' ? [words[1]] : s.children.filter((c, k) => c.name === 'VariableName' && [undefined, 'import', ','].includes(words[k - 1])).map((c) => c.text)
+  const bound = new Set()
+  binds(s, bound)
+  return modules.every((m) => BLOCK_MODULES.has(m)) && ![...bound].some((n) => ctx.own.has(n))
+}
+
 /** The header the blocks write or leave out, and what is no code: nothing to compare (pythonToBlocks has its own care of it). */
 function leftOut(s, opening, ctx) {
-  if (s.name === 'ImportStatement') return true
+  if (s.name === 'ImportStatement') return opening.lines.has(s) || goesAnywhere(s, ctx)
   if (s.name === 'ScopeStatement') return plainText(s.children[0]) === 'global' && s.children.slice(1).every((c) => c.name !== 'VariableName' || ctx.assigned.has(c.text))
-  if (s.name === 'ExpressionStatement') return s.children[0]?.name === 'String' || /^motors \. enable \( True \)$/.test(plainText(s))
+  if (s.name === 'ExpressionStatement') return s.children[0]?.name === 'String' || s === opening.enable
   if (s.name !== 'AssignStatement') return false
   if (isPinSetupLine(plainText(s).replace(/ ([.(),]) ?/g, '$1'))) return true
-  return opening.has(s)
+  return opening.lines.has(s)
 }
 
-/** The `x = None` lines a program opens with, before any other code. */
-function openingNones(root, ctx) {
-  const out = new Set()
+/** What a program opens with: `lines`, its imports and `x = None`s before any other code, and `enable` (firstEnable). */
+function openingOf(root, ctx) {
+  const opening = { lines: new Set(), enable: firstEnable(root, ctx) }
   for (const s of statementsOf(root)) {
-    if (s.name === 'AssignStatement' && /^\w+ = None$/.test(plainText(s))) out.add(s)
-    else if (s.name !== 'FunctionDefinition' && !leftOut(s, out, ctx)) break
+    if (s.name === 'ImportStatement' || isNone(s, ctx)) opening.lines.add(s)
+    else if (s.name !== 'FunctionDefinition' && !leftOut(s, opening, ctx)) break
   }
-  return out
+  return opening
 }
 
-function asBlocks({ root, comments }, source, board, imports, asPython, most) {
+/** `x = None`, as the blocks write for each variable; not for a name an import gave a meaning before. */
+const isNone = (s, ctx) => s.name === 'AssignStatement' && /^\w+ = None$/.test(plainText(s)) && !ctx.brought.has(s.children[0].text)
+
+function asBlocks({ root, comments }, source, board, imports, asPython, most, enable = true) {
   const ctx = new Context(source, patterns(board), partsConvert())
   ctx.asPython = asPython
   ctx.root = root
   ctx.assigned = assignedNames(root)
   // Names the program gives a meaning of its own: a block never spells them its own way.
-  ctx.own = new Set([...ctx.assigned, ...definedNames(root)])
+  ctx.own = new Set([...ctx.assigned, ...definedNames(root), ...boundNames({ children: statementsOf(root).filter((s) => s.name !== 'ImportStatement') }, { deep: true })])
+  ctx.numbers = numberNames(root)
+  ctx.brought = new Set() // the names its imports bring
+  for (const s of statementsOf(root)) if (s.name === 'ImportStatement') binds(s, ctx.brought)
+  const begins = enable ? firstEnable(root, ctx) : null
+  const enabling = asPython.has(begins) ? null : begins // the line that turns the motors on, for the blocks to write
   ctx.lists = listNames(root)
   // `imports`: import lines the code runs with but does not hold (a CodeTrek
   // chunk, whose imports go at the top of the student's program).
@@ -202,13 +269,14 @@ function asBlocks({ root, comments }, source, board, imports, asPython, most) {
   top = top.filter((s) => {
     const text = ctx.text(s)
     const isHeader =
-      s.name === 'ImportStatement' ||
-      (!seenCode && (text === 'motors.enable(True)' || /^[A-Za-z_]\w* = None$/.test(text) || isPinSetupLine(text)))
+      (s.name === 'ImportStatement' && (!seenCode || goesAnywhere(s, ctx))) ||
+      s === enabling ||
+      (!seenCode && (isNone(s, ctx) || isPinSetupLine(text)))
     // (A docstring opening the program is not code: the imports after it are still at its top.)
     const docstring = !seenCode && s.name === 'ExpressionStatement' && /^[rRuU]?("""|'''|"|')[^]*\1$/.test(text)
     if (isHeader) header.push(s)
     else if (!docstring) seenCode = true
-    if (isHeader && !seenCode) atTop.add(s)
+    if (isHeader && (!seenCode || s === enabling)) atTop.add(s)
     return !isHeader
   })
   // A CircuitPython pin the setup claims (`pin_LED = digitalio.DigitalInOut(board.LED)`) is the Pins blocks', not a variable.
@@ -220,8 +288,8 @@ function asBlocks({ root, comments }, source, board, imports, asPython, most) {
   // Functions the blocks can hold come out of the program, as Blockly puts
   // every function before the rest; any other `def` stays where it is.
   ctx.functions = functionsOf(top, ctx.assigned)
-  const shares = sharedLocals(top)
-  for (const s of top) if (asPython.has(s) || shares.has(functionName(s))) ctx.functions.delete(functionName(s))
+  const typed = keptFunctions(root)
+  for (const s of top) if (asPython.has(s) || typed.has(functionName(s))) ctx.functions.delete(functionName(s))
   const defs = top.filter((s) => ctx.functions.has(functionName(s)))
   top = top.filter((s) => !defs.includes(s))
 
@@ -256,6 +324,8 @@ function asBlocks({ root, comments }, source, board, imports, asPython, most) {
   if (most < Infinity && costOf(built, most) > most) return { ok: false, tooMuch: true }
   const made = new Set(madeLines(built, board))
   const greyCode = ctx.greyCode([...defBlocks, ...start, foreverBlock])
+  // Nothing here drives the motors, so no block writes the line that turns them on: it is one itself.
+  if (enabling && !made.has('motors.enable(True)') && !/\bmotors\b/.test(greyCode)) return asBlocks({ root, comments }, source, board, imports, asPython, most, false)
   // `from colors import *` goes too where the blocks import CodeX or CodeAIR, which bring the colours.
   const coloursMade = made.has('from codex import *') || made.has('from codeair import *')
   // An import at the top that nothing uses yet (`import radio`, written before the code
@@ -283,9 +353,9 @@ function asBlocks({ root, comments }, source, board, imports, asPython, most) {
   }
   start.unshift(...kept.filter((s) => !carried.includes(s)).map((s) => ctx.grey(s)))
   ctx.stated = stated
-  // A program that never turns its motors on or off keeps it so: the motor blocks would
+  // A program that does not begin by turning its motors on keeps it so: the motor blocks would
   // write `motors.enable(True)`, and the robot would drive where the typed program did not.
-  ctx.motorsAsTyped = made.has('motors.enable(True)') && !/\bmotors\s*\.\s*enable\b/.test(source)
+  ctx.motorsAsTyped = made.has('motors.enable(True)') && !enabling
   return {
     ctx,
     ok: true,
@@ -350,7 +420,7 @@ function aliasHolds(root, source, name, full, extra = []) {
       if (node.text === module && !object) ok = false
       return
     }
-    for (const c of node.children || []) walk(c, node, src)
+    for (const c of [...(node.children || []), ...(node.inside || [])]) walk(c, node, src)
   }
   walk(root, null, source)
   for (const e of extra) walk(e, null, e.src)
@@ -393,11 +463,9 @@ const BLOCK_MODULES = new Set([
  * the blocks write themselves that no Python left grey uses (a program of
  * nothing but `from codex import *` is no blocks at all, and the blocks bring
  * the import back as soon as one needs it); `from botcore import leds` where
- * the blocks import all of botcore; `motors.enable(True)` where no grey Python
- * drives the motors.
+ * the blocks import all of botcore.
  */
 function unneeded(line, made, greyCode) {
-  if (line === 'motors.enable(True)') return !/\bmotors\b/.test(greyCode)
   const uses = (name) => new RegExp(`\\b${name}\\b`).test(greyCode)
   const star = /^from ([A-Za-z_]\w*) import \*$/.exec(line)
   if (star) return BLOCK_MODULES.has(star[1]) && !greyCode.trim()
@@ -496,47 +564,175 @@ function functionsOf(top, variables) {
   return out
 }
 
+/** The names a target gives a value: `x`, `x, y`, `[a, *b]`; not `x[0]` nor `x.y`. */
+function targetNames(node, out) {
+  if (node.name === 'VariableName') out.add(node.text)
+  else if (!['MemberExpression', 'CallExpression'].includes(node.name)) node.children.forEach((c) => targetNames(c, out))
+}
+
+/** Where a scope of its own begins, whose names are not those around it. */
+const OWN_SCOPE = new Set(['FunctionDefinition', 'ClassDefinition', 'LambdaExpression'])
+const isComprehension = (n) => /Comprehension/.test(n.name)
+
+/** What this node itself binds, however Python lets it: assigned, looped over, `as`, imported, defined, `:=`. */
+function binds(node, out) {
+  const kids = node.children
+  const after = (word) => kids.forEach((c, k) => word === (c.text ?? c.name) && kids[k + 1] && targetNames(kids[k + 1], out))
+  const op = kids.findLastIndex((c) => c.name === 'AssignOp' || c.name === 'UpdateOp')
+  if (node.name === 'AssignStatement' || node.name === 'UpdateStatement') kids.slice(0, Math.max(op, 0)).forEach((c) => c.name !== 'TypeDef' && targetNames(c, out))
+  else if (node.name === 'DeleteStatement') kids.forEach((c) => targetNames(c, out))
+  else if (node.name === 'NamedExpression') targetNames(kids[0], out)
+  else if (node.name === 'ForStatement') kids.slice(1, kids.findIndex((c) => (c.text ?? c.name) === 'in')).forEach((c) => targetNames(c, out))
+  else if (node.name === 'WithStatement' || node.name === 'TryStatement') after('as')
+  else if (node.name === 'FunctionDefinition' || node.name === 'ClassDefinition') kids.filter((c) => c.name === 'VariableName').slice(0, 1).forEach((c) => out.add(c.text))
+  else if (/Pattern$/.test(node.name)) kids.forEach((c) => c.name === 'VariableName' && out.add(c.text))
+  else if (node.name === 'ImportStatement') {
+    const words = kids.map((c) => c.text ?? c.name)
+    const from = words[0] === 'from' ? words.indexOf('import') : 0
+    for (let k = from + 1; k < kids.length; k++) {
+      if (kids[k].name !== 'VariableName' || words[k - 1] === '.' || words[k + 1] === 'as') continue
+      out.add(words[k])
+    }
+  }
+}
+
+/** The names bound under a node in its own scope; `deep`: in the scopes inside it too. */
+function boundNames(node, { deep = false } = {}, out = new Set()) {
+  const walk = (n) => {
+    if (!isComprehension(n)) binds(n, out)
+    if (!deep && OWN_SCOPE.has(n.name)) return
+    n.children.forEach(walk)
+  }
+  node.children.forEach(walk)
+  return out
+}
+
+/** The names under a node, those in an f-string's braces too. */
+function namesIn(node, out = new Set()) {
+  everyNode(node, (n) => n.name === 'VariableName' && out.add(n.text))
+  return out
+}
+
 /**
- * The functions with a variable of their own that would not stay so. Blocks
- * have one kind of variable, the whole program's: a function that sets its own
- * `x` would set that of another part of the program that reads `x`, or of a
- * function that calls it. (Else it makes no difference, and the function is a block.)
+ * Whether any of these names may be read before it has a value: Python stops
+ * there, where the blocks' variable would still have the one a call before
+ * gave it. What only some ways through the code set counts as not set.
  */
-function sharedLocals(top) {
-  const defs = top.filter((s) => functionName(s))
-  const names = (node, out = new Set()) => {
-    if (node.name === 'VariableName') out.add(node.text)
-    node.children.forEach((c) => names(c, out))
-    return out
+function readsTooSoon(body, own) {
+  let has = new Set()
+  let soon = false
+  const walk = (n) => {
+    if (n.name === 'VariableName') {
+      if (own.has(n.text) && !has.has(n.text)) soon = true
+      return
+    }
+    if (OWN_SCOPE.has(n.name) || isComprehension(n)) return void binds(n, has)
+    const given = new Set()
+    binds(n, given)
+    const targets = new Set()
+    if (n.name === 'AssignStatement') n.children.slice(0, n.children.findLastIndex((c) => c.name === 'AssignOp')).forEach((c) => targets.add(c))
+    if (n.name === 'ForStatement') n.children.slice(1, n.children.findIndex((c) => (c.text ?? c.name) === 'in')).forEach((c) => targets.add(c))
+    const bodies = n.children.filter((c) => c.name === 'Body')
+    const names = (c) => c.name === 'VariableName' && given.has(c.text) && !['UpdateStatement', 'AssignStatement', 'ForStatement'].includes(n.name)
+    for (const c of n.children) if (!targets.has(c) && !bodies.includes(c) && !names(c)) walk(c)
+    for (const c of n.inside ?? []) walk(c)
+    if (n.name === 'WithStatement' || !bodies.length) {
+      given.forEach((name) => has.add(name))
+      return bodies.forEach(walk)
+    }
+    // Each branch by itself; after them, what every one has set, if one is sure to run (or the code goes on in none).
+    const before = has
+    const ends = []
+    for (const b of bodies) {
+      has = new Set([...before, ...given])
+      walk(b)
+      if (!leaves(b)) ends.push(has)
+    }
+    const words = n.children.map((c) => c.text ?? c.name)
+    const forever = n.name === 'WhileStatement' && n.children[1]?.text === 'True'
+    if (n.name === 'IfStatement' && !words.includes('else')) ends.push(before)
+    has = n.name === 'IfStatement' || forever ? new Set([...(ends[0] ?? before)].filter((name) => ends.every((e) => e.has(name)))) : before
   }
+  walk(body)
+  return soon
+}
+
+/** Whether nothing follows this body: it returns, stops, or goes round again. */
+function leaves(body) {
+  return ['ReturnStatement', 'RaiseStatement', 'BreakStatement', 'ContinueStatement'].includes(statementsOf(body).at(-1)?.name)
+}
+
+/** The program's own functions at its top level, and what each reaches: every one it may call, in turn. */
+function functionReach(root) {
+  const defs = statementsOf(root).filter(functionName)
+  const seen = new Map(defs.map((s) => [functionName(s), new Set()]))
+  for (const s of defs) namesIn({ children: s.children.slice(2) , name: '' }, seen.get(functionName(s)))
+  return (names, out = new Set()) => {
+    const left = [...names]
+    while (left.length) {
+      const n = left.pop()
+      if (!seen.has(n) || out.has(n)) continue
+      out.add(n)
+      left.push(...seen.get(n))
+    }
+    return { functions: out, names: new Set([...names, ...[...out].flatMap((n) => [...seen.get(n)])]) }
+  }
+}
+
+/**
+ * The functions that must stay as they were typed. Blocks have one kind of
+ * variable, the whole program's: a function that sets its own `x` would set
+ * that of another part of the program that reads `x`, or of a function that
+ * calls it. (Else it makes no difference, and the function is a block.) And
+ * Blockly writes every function first: one used before its `def` stops the
+ * typed program, and would not stop the blocks'.
+ */
+function keptFunctions(root) {
+  const top = statementsOf(root)
+  const defs = top.filter(functionName)
+  const reach = functionReach(root)
   const all = defs.map((s) => {
+    const body = s.children.find((c) => c.name === 'Body') ?? s
     const globals = new Set()
-    const find = (n) => {
+    let holds = false // a function, a class or a generator, which keep a variable for later
+    everyNode(body, (n) => {
       if (n.name === 'ScopeStatement') n.children.forEach((c) => c.name === 'VariableName' && globals.add(c.text))
-      n.children.forEach(find)
-    }
-    find(s)
+      if (OWN_SCOPE.has(n.name) || n.name === 'YieldExpression' || n.name === 'YieldStatement') holds = true
+    })
     const params = new Set(s.children.find((c) => c.name === 'ParamList')?.children.filter((c) => c.name === 'VariableName').map((c) => c.text))
-    const set = assignedNames(s)
-    const seen = names(s.children.find((c) => c.name === 'Body') ?? s) // (not its own name, unless it calls itself)
-    return {
-      name: functionName(s),
-      own: new Set([...set].filter((n) => !globals.has(n) && !params.has(n))),
-      outer: new Set([...seen].filter((n) => !params.has(n) && (globals.has(n) || !set.has(n)))),
-      seen,
-    }
+    const own = new Set([...boundNames(body)].filter((n) => !globals.has(n) && !params.has(n)))
+    const seen = namesIn(body)
+    return { name: functionName(s), own, seen, outer: new Set([...seen].filter((n) => !params.has(n) && !own.has(n))), holds, soon: readsTooSoon(body, own) }
   })
-  const rest = { name: '', children: top.filter((s) => !functionName(s)) }
-  const [setThere, seenThere] = [assignedNames(rest), readNames(rest)]
-  const by = new Map(all.map((f) => [f.name, f]))
-  const reach = (f, out = new Set()) => {
-    for (const n of f.seen) if (by.has(n) && !out.has(n)) reach(by.get(n), out.add(n))
-    return out
-  }
+  const rest = { name: '', children: top.filter((s) => !functionName(s) && s.name !== 'ImportStatement') }
+  const seenThere = readNames(rest)
+  // Names with one meaning for the whole program: its functions, classes and imports.
+  const defined = new Set(all.map((f) => f.name))
+  for (const s of top) if (s.name === 'ImportStatement' || s.name === 'ClassDefinition') binds(s, defined)
+  // A function handed on by its name (`each(blink, 3)`, `[go, stop]`) may be called from anywhere.
+  const handed = new Set()
+  everyNode(root, (n, parent) => {
+    if (n.name === 'VariableName' && parent?.name !== 'FunctionDefinition' && !(parent?.name === 'CallExpression' && parent.children[0] === n)) handed.add(n.text)
+  })
   const out = new Set()
-  for (const f of all) for (const n of f.own) if ((setThere.has(n) && seenThere.has(n)) || all.some((g) => g.outer.has(n))) out.add(f.name)
-  // Two that share a name, one calling the other (or itself).
-  for (const f of all) for (const n of reach(f)) if ([...by.get(n).own].some((v) => f.own.has(v))) out.add(n)
+  const by = new Map(all.map((f) => [f.name, f]))
+  for (const f of all) {
+    const others = all.filter((g) => g !== f)
+    if (f.soon || (f.holds && f.own.size)) out.add(f.name)
+    for (const n of f.own) {
+      if (seenThere.has(n) || defined.has(n) || others.some((g) => g.outer.has(n))) out.add(f.name)
+      if (handed.has(f.name) && others.some((g) => g.own.has(n))) out.add(f.name)
+    }
+    // Two that share a name, one calling the other (or itself).
+    for (const n of reach(f.seen).functions) if ([...by.get(n).own].some((v) => f.own.has(v))) out.add(n)
+  }
+  // Used before it is there.
+  const before = new Set()
+  for (const s of top) {
+    const name = functionName(s)
+    if (!name) reach(namesIn(s)).functions.forEach((n) => before.add(n))
+    else if (before.has(name)) out.add(name)
+  }
   return out
 }
 
@@ -546,9 +742,26 @@ function readNames(node, names = new Set()) {
   if (node.name === 'AssignStatement' && node.children[0]?.name === 'VariableName') skip = node.children[0]
   if (node.name === 'ForStatement') skip = node.children[1]
   if (node.name === 'VariableName') names.add(node.text)
-  for (const c of node.children) if (c !== skip) readNames(c, names)
+  for (const c of [...node.children, ...(node.inside ?? [])]) if (c !== skip) readNames(c, names)
   return names
 }
+
+const NO_TEXT = new Set(['Number', 'Boolean', 'ArrayExpression', 'TupleExpression', 'DictionaryExpression', 'SetExpression'])
+
+/** Variables the program only ever sets to something that is not text, everywhere it sets them. */
+function numberNames(root) {
+  const [set, other] = [new Set(), new Set()]
+  everyNode(root, (n, parent) => {
+    const [first, op, value, more] = n.children
+    const plain = n.name === 'AssignStatement' && first?.name === 'VariableName' && op?.name === 'AssignOp' && NO_TEXT.has(value?.name) && !more
+    if (plain) set.add(first.text)
+    else if (n.name === 'UpdateStatement' && first?.name === 'VariableName' && value?.name === 'Number') set.add(first.text)
+    else if (n.name === 'ParamList') namesIn(n, other)
+    else if (!(n.name === 'ForStatement' && first && isRange(n))) binds(n, other)
+  })
+  return new Set([...set].filter((n) => !other.has(n)))
+}
+const isRange = (loop) => loop.children[3]?.name === 'CallExpression' && loop.children[3].children[0]?.text === 'range'
 
 /** The board a program's own import names, if any. */
 function boardOf(source) {
@@ -1433,7 +1646,7 @@ function callArgs(node, name) {
 /** Whether a name is used anywhere under a node. */
 function uses(node, name) {
   if (node.name === 'VariableName' && node.text === name) return true
-  return (node.children || []).some((c) => uses(c, name))
+  return [...(node.children || []), ...(node.inside || [])].some((c) => uses(c, name))
 }
 
 const copy = (block) => JSON.parse(JSON.stringify(block))

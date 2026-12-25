@@ -1,10 +1,16 @@
 """
 Whether two programs do the same, by Python's own reading of them: standard
-input is a JSON list of [typed, from blocks]; out go the numbers of those that
-do not. Used by tests/same-program.mjs.
+input is a JSON list of [typed, from blocks, run]; out go the numbers of those that
+do not. The ordinary Python among them (`run`) is run as well, and must print
+the same and stop the same way. Used by tests/same-program.mjs.
 """
 import ast
+import io
 import json
+import os
+import random
+import re
+import signal
 import sys
 
 
@@ -38,6 +44,7 @@ class N(ast.NodeTransformer):
         s.generic_visit(n)
         if ast.get_docstring(n) is not None: n.body[0].value.value='' # (its lines' ends are not kept)
         return n
+    def visit_Constant(s,n): n.kind=None; return n # (u'a' is 'a')
     def visit_Pass(s,n): return None
     def visit_Global(s,n): return None
     def visit_AugAssign(s,n):
@@ -82,15 +89,38 @@ def body(t,imp):
     m.body=b
     return [ast.dump(x) for x in w.visit(m).body]
 
-def renamed(text):
-    """The blocks write a name Python has a use for another way (`sum`, `sum2`): told by its own line of the header."""
-    return {n: n[:-1] for n in ('sum2','str2','list2') if n in text}
+def renamed(a,b):
+    """The blocks write a name Python has a use for another way (`sum`, `sum2`): one the typed program does not have."""
+    words=lambda t: set(re.findall(r'\w+',t))
+    loops=lambda t,n: re.search(rf'\bfor {n} in\b',t) # (a counter of the blocks' own is no other name for one)
+    return {n: n[:-1] for n in words(b)-words(a) if n[-1]=='2' and n[:-1] in words(a) and (loops(a,n[:-1]) or not loops(b,n))}
 def same(a,b):
-    for new,old in renamed(b).items(): b=b.replace(new,old)
+    for new,old in renamed(a,b).items(): b=re.sub(rf'\b{new}\b',old,b)
     try: ast.parse(a)
     except SyntaxError: return True # a piece of a program, as a lesson shows it: Python cannot read it either
     try:
         imp={**imports(b),**imports(a)} # (a piece of a program has none, and the blocks write them)
         return body(a,imp)==body(b,imp)
     except SyntaxError: return False
-print(json.dumps([i for i,(a,b) in enumerate(json.load(sys.stdin)) if not same(a,b)]))
+def said(text):
+    """What a program prints when it is run, and how it stops, by itself in a process of its own."""
+    r,w=os.pipe(); pid=os.fork()
+    if not pid:
+        try:
+            os.close(r); sys.path[:]=[p for p in sys.path if p]; signal.alarm(3)
+            random.seed(1); sys.stdin=io.StringIO(''); out=sys.stdout=io.StringIO(); end=''
+            try: exec(compile(text,'p.py','exec'),{'__name__':'__main__'})
+            except BaseException as e: end=f'{type(e).__name__}: {e}'
+            os.write(w,(out.getvalue()+'\n'+end)[:60000].encode(errors='replace'))
+        finally: os._exit(0)
+    os.close(w)
+    with os.fdopen(r,'rb') as f: got=f.read()
+    os.waitpid(pid,0)
+    return got
+def differs(a,b,run):
+    if not same(a,b): return True
+    if not run: return False
+    typed=said(a)
+    # (A line or two cut from a program stops at once at a name it does not have.)
+    return not re.search(rb'\n(NameError|SyntaxError|IndentationError): .*$',typed) and typed!=said(b)
+print(json.dumps([i for i,(a,b,run) in enumerate(json.load(sys.stdin)) if differs(a,b,run)]))

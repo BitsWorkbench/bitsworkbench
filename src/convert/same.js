@@ -5,7 +5,7 @@
  * does, read as the same (`canon`). What is left over stays Python
  * (to-blocks.js), so becoming blocks never changes a program.
  */
-import { statementsOf } from './tree.js'
+import { everyNode, statementsOf } from './tree.js'
 import { decode } from './to-blocks.js'
 
 const COMPARE = new Set(['<', '>', '<=', '>=', '==', '!=', 'in', 'is', 'not'])
@@ -42,17 +42,33 @@ function held(n) {
   return BRACKETED.has(n.name) ? all.filter((c, k) => c.name !== ',' || k < all.length - 2) : all
 }
 
+/** Calls that take a length of time, a speed or an angle: 1.0 does what 1 does. (`display.print(1.0)` shows it; most others may.) */
+const ANY_KIND = /^(time\.sleep|motors\.run|fly\.\w+|math\.(sqrt|sin|cos|tan|radians|degrees))$/
+const takesAnyKind = (name, names) => ANY_KIND.test(name) && !names.own?.has(name.split('.')[0])
+const negative = (n) => n.name === 'UnaryExpression' && text(n.children[0]) === '-' && n.children[1]?.name === 'Number'
+const anyKind = (n) => (n.name === 'Number' ? number(n) : `-${number(n.children[1])}`).replace(/(int|float) /, '')
+
+/** Whether joining this to text with `+` stops the program: a number for sure. (The blocks would write `str(...)`, and it would go on.) */
+function neverText(n, names) {
+  if (['Number', 'Boolean', 'None', 'ArrayExpression', 'TupleExpression', 'DictionaryExpression', 'SetExpression'].includes(n.name)) return true
+  if (n.name === 'VariableName') return !!names.numbers?.has(n.text)
+  if (n.name === 'CallExpression') return ['int', 'len', 'float', 'round', 'abs'].some((f) => isCall(n, f)) && !names.own?.has(n.children[0].text)
+  if (n.name === 'UnaryExpression') return true
+  return n.name === 'BinaryExpression' && (['-', '/', '//', '**'].includes(text(n.children[1])) || (['+', '*'].includes(text(n.children[1])) && neverText(n.children[0], names) && neverText(n.children[2], names)))
+}
+
 /** A piece of a program as a text that is the same for two that do the same. `names`: what a name stands for. */
-export function canon(node, names = (n) => n, float = true) {
-  const go = (n, f = float) => canon(n, names, f)
-  const kids = (n, f = float) => held(n).map((c) => go(c, f))
+export function canon(node, names = (n) => n) {
+  const go = (n) => canon(n, names)
+  const kids = (n) => held(n).map((c) => go(c))
   if (names.spelled?.has(node)) return names.spelled.get(node)
-  if (node.name === 'Number') return float ? number(node) : number(node).replace(/^(int|float) /, '')
+  if (node.name === 'Number') return number(node)
   if (node.name === 'String') return JSON.stringify(decode(node.text) ?? node.text)
   if (node.name === 'VariableName') return names(node.text)
+  if (node.inside && names.renamed?.size) return withNames(node, names.renamed)
   if (node.text !== undefined) return node.text || node.name
   if (node.name === 'AssignStatement') node = tupled(node)
-  if (node.name === 'UnaryExpression' && text(node.children[0]) === '-' && node.children[1]?.name === 'Number') return `-${go(node.children[1])}`
+  if (negative(node)) return `-${go(node.children[1])}`
   if (isChained(node)) {
     const chain = (n) => (isChained(n) ? [...chain(n.children[0]), ...n.children.slice(1)] : n.children)
     return `chain(${chain(node).map((c) => go(c)).join(' ')})`
@@ -63,19 +79,27 @@ export function canon(node, names = (n) => n, float = true) {
     if (op === '+') {
       const parts = sum(node)
       // Joining text: the blocks write `str(x)` for each part that is not text already.
-      if (parts.some((p) => isText(p) || only(p, 'str'))) return `join(${parts.map((p) => go(only(p, 'str') ?? p)).join(', ')})`
+      if (parts.some((p) => isText(p) || only(p, 'str'))) return `join(${parts.map((p) => (names.numbers && !only(p, 'str') && neverText(p, names) ? `not text ${go(p)}` : go(only(p, 'str') ?? p))).join(', ')})`
     }
   }
   if (node.name === 'MemberExpression' && text(node.children[1]) === '.') return `${go(node.children[0])}.${text(node.children[2])}`
   if (node.name === 'CallExpression') {
     const [callee, args] = node.children
-    // A board's or a module's own function (`time.sleep(1.0)`, `leds.user(1)`) takes 1.0 as 1.
     const name = go(callee)
-    const library = /^[A-Za-z_]\w*\./.test(name) && !names.own?.has(name.split('.')[0])
+    const loose = takesAnyKind(name, names)
     const plain = (n) => (name === 'range' ? (only(n, 'int') ?? n) : n)
-    return `${name}(${(args?.children || []).filter((c) => !['(', ')', ','].includes(c.name)).map((c) => go(plain(c), float && !library)).join(', ')})`
+    return `${name}(${(args?.children || []).filter((c) => !['(', ')', ','].includes(c.name)).map((c) => (loose && (c.name === 'Number' || negative(c)) ? anyKind(c) : go(plain(c)))).join(', ')})`
   }
   return `${node.name}[${kids(node).join(' ')}]`
+}
+
+/** An f-string's text with its names as they are written now. */
+function withNames(node, renamed) {
+  const at = []
+  for (const part of node.inside) everyNode(part, (n) => n.name === 'VariableName' && renamed.has(n.text) && at.push(n))
+  let out = node.text
+  for (const n of at.sort((a, b) => b.from - a.from)) out = out.slice(0, n.from - node.from) + renamed.get(n.text) + out.slice(n.to - node.from)
+  return out
 }
 
 /** `x = 1, 2` as `x = (1, 2)`. */
@@ -95,26 +119,28 @@ const defName = (s) => (s.name === 'FunctionDefinition' ? s.children[1]?.text : 
  * otherwise. `skip(statement, made)`: a statement of either side to pass over, one the
  * blocks write or leave out themselves. `alias`: the student's name -> `module.name`.
  */
-export function differences(source, made, { skip, alias = new Map(), own = new Set(), used, matched = new Set(), spelled = new Map() }) {
+export function differences(source, made, { skip, alias = new Map(), own = new Set(), numbers = new Set(), used, matched = new Set(), spelled = new Map() }) {
   const out = new Set()
-  const theirs = Object.assign((n) => alias.get(n) ?? renamed.get(n) ?? n, { own, spelled })
-  const ours = Object.assign((n) => alias.get(n) ?? n, { own })
   // A name Python or a block has a use for is written another way by the blocks (`sum`, `sum2`):
   // the same everywhere, or not the same program.
   const renamed = new Map()
+  const theirs = Object.assign((n) => alias.get(n) ?? renamed.get(n) ?? n, { own, spelled, renamed, numbers })
+  const ours = Object.assign((n) => alias.get(n) ?? n, { own, numbers })
   const sawNames = (a, b) => {
     if (a.name === 'VariableName' && b.name === 'VariableName' && !alias.has(a.text) && own.has(a.text) && /^\w+\d+$/.test(b.text) && b.text.startsWith(a.text) && !own.has(b.text)) renamed.set(a.text, b.text)
     if (a.children.length === b.children.length) a.children.forEach((c, k) => sawNames(c, b.children[k]))
   }
   const kids = (n) => tupled(n).children.filter((c) => c.name !== 'Comment' && !BODY(c))
   /** A call's arguments, given by position or name or left out as its block says they may be: `matched`. */
-  const sameArgs = (a, b) => {
+  const sameArgs = (a, b, callee) => {
+    const loose = callee && takesAnyKind(canon(callee, theirs), theirs)
+    const plain = (c, names) => (loose && (c.name === 'Number' || negative(c)) ? anyKind(c) : canon(c, names))
     const values = (n) => n.children.filter((c, k) => !['(', ')', ',', 'AssignOp'].includes(c.name) && n.children[k + 1]?.name !== 'AssignOp')
     const [x, y] = [values(a), values(b)]
-    const left = x.map((c) => canon(c, theirs, false))
+    const left = x.map((c) => plain(c, theirs))
     const more = [] // the block writes these out: a default the call left to the library
     for (const c of y) {
-      const at = left.indexOf(canon(c, ours, false))
+      const at = left.indexOf(plain(c, ours))
       if (at < 0) {
         more.push(c)
         continue
@@ -124,14 +150,14 @@ export function differences(source, made, { skip, alias = new Map(), own = new S
     }
     return (!x.length || !more.length) && [...x, ...more].every((c) => !c.children.length || c.name === 'UnaryExpression')
   }
-  const value = (a, b) => {
+  const value = (a, b, callee) => {
     if (canon(a, theirs) === canon(b, ours)) return
-    if (a.name === 'ArgList' && b.name === 'ArgList' && matched.has(a) && sameArgs(a, b)) return
+    if (a.name === 'ArgList' && b.name === 'ArgList' && matched.has(a) && sameArgs(a, b, callee)) return
     // The smallest part that differs, as long as the rest is the same shape.
     const [x, y] = [held(a), held(b)]
     if (a.name === b.name && x.length && x.length === y.length && x.every((c, k) => c.name === y[k].name || !['+', '-', 'and', 'or', 'not'].includes(text(c))) && !isCompare(a) && !['and', 'or', '+'].includes(text(x[1] ?? {}))) {
       const inner = x.map((c, k) => [c, y[k]]).filter(([c, d]) => canon(c, theirs) !== canon(d, ours))
-      if (inner.length && inner.every(([c]) => c.children.length || c.name === 'Number')) return inner.forEach(([c, d]) => value(c, d))
+      if (inner.length && inner.every(([c]) => c.children.length || c.name === 'Number')) return inner.forEach(([c, d]) => value(c, d, a.name === 'CallExpression' ? a.children[0] : null))
     }
     out.add(a)
   }

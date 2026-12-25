@@ -406,7 +406,7 @@ export class BlockWorkspace extends EventTarget {
     // Nor may a version that could not open the saved project (restore).
     if (this.unopened) return
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...this.toProject(), ...(this.fromEarlier ? {} : { filesAsTyped: true }) }))
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...this.toProject(), ...(this.fromEarlier ? {} : { file: this.itsFile?.() ?? {} }) }))
     } catch {
       // Private browsing, or a full quota — not worth interrupting a lesson.
     }
@@ -431,7 +431,8 @@ export class BlockWorkspace extends EventTarget {
       // (Its text as it was: a copy of it, kept by an older visit, can go.)
       if (!why) this.openedRaw = raw
       // Saved by a version that wrote over a typed file when its blocks were only looked at (App _backAsTyped).
-      if (!why) this.fromEarlier = !JSON.parse(raw).filesAsTyped
+      if (!why) this.savedFor = JSON.parse(raw).file ?? null // the file it was, and whether nobody had changed it (App _projectFile)
+      if (!why) this.fromEarlier = !this.savedFor
       if (!why) return true
       // `unopenedRaw`: the text kept; `copyKept`: whether a copy of it is stored for sure.
       this.unopenedRaw = raw
