@@ -128,7 +128,8 @@ for (const kind of ['folder', 'class', 'browser']) {
 // The flight missions, with the student's own safety.py beside them: they beep, so none is told of.
 const codes = read('../../public/learn/packs/FLY.json').missions.flatMap((m) => (m.flow || []).map((s) => s.code || '')).filter((c) => /take_off|motorPowerSet/.test(c) && !/TODO: Imports/.test(c))
 const safety = codes.find((c) => c.startsWith('"""Safety Module')) || read('../../public/learn/packs/FLY.json').missions.flatMap((m) => m.flow || []).find((s) => s.code?.startsWith('"""Safety Module'))?.code
-for (const view of ['blocks', 'python']) {
+if (!codes.length) console.log('  --  no mission here flies: the flight missions are not tried')
+for (const view of codes.length ? ['blocks', 'python'] : []) {
   let quiet = 0
   for (const code of codes) for (const text of [code, windows(code)]) if ((await open('folder', view, { [`m${n++}/mission.py`]: text, ...(safety ? { [`m${n - 1}/safety.py`]: safety } : {}) })).after === 0) quiet++
   check(quiet === codes.length * 2, `${view}: ${quiet} of ${codes.length * 2} programs of the flight missions not told of`)
