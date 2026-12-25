@@ -22,6 +22,7 @@ adds a line under **Unreleased**.
 - That now goes for every CodeAIR starter program there has been, in English or
   Spanish, whichever language it opens in, and for a saved Python file opened on
   its own. Some older ones still took off as soon as they ran, or with no beeps.
+  In a second tab, which only shows the program, Run sends the new one too.
 - A starter program you have not changed is still known as one after you switch
   between English and Spanish, so picking another board opens that board's
   starter.
