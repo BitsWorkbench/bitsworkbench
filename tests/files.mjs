@@ -467,6 +467,28 @@ check(!!rollback.after.error && !rollback.after.taken, 'and says what went wrong
 check(rollback.lesson === 'print("lesson")\n' && rollback.listed.includes('lesson.py'), `a copy left by a rename cut short is restored when the folder opens (${rollback.listed})`)
 check(rollback.recovered === 'print("older")\n' && rollback.main === 'print("main")\n', 'beside the file of that name if it is there (main-recovered.py), never over it')
 
+// ------------------------------------------------- Windows line endings, in the Python view
+await p2.evaluate(async () => {
+  const app = window.openCodeBot
+  if (app.workspace.mode !== 'text') await app._toggleView()
+  await app.pythonEditor.load()
+})
+const mine = '# mine\r\nprint("one")\r\nprint("two")\r\nprint("three")\r\n'
+await p2.setInputFiles('#file-input', { name: 'from_windows.py', mimeType: 'text/x-python', buffer: Buffer.from(mine) })
+await p2.waitForFunction(() => window.openCodeBot.openFile?.path === 'from_windows.py')
+await p2.waitForTimeout(1200)
+const shown = await p2.evaluate(() => window.openCodeBot.pythonEditor.value)
+check(shown === mine.replace(/\r\n/g, '\n'), `a file with Windows line endings opens in the Python view (${JSON.stringify(shown.slice(0, 60))})`)
+check((await read2('from_windows.py')) === mine, 'and only opened, it is not written')
+await p2.locator('.cm-content').focus()
+await p2.keyboard.type('x = 4')
+let typed = null
+for (let i = 0; i < 50 && !typed?.includes('x = 4'); i++) {
+  await p2.waitForTimeout(200)
+  typed = await read2('from_windows.py')
+}
+check(typed === `${mine.replace(/\r\n/g, '\n')}x = 4`, `and what is typed goes at the end of it, the rest kept (${JSON.stringify(typed)})`)
+
 // ------------------------------------------------------------ two tabs
 const p3 = await plain.newPage()
 p3.on('pageerror', (e) => problems.push(`page error (second tab): ${e.message}`))
