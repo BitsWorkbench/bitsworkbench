@@ -11,7 +11,7 @@
  * this only catches a broken or missing bundle before and after publishing.
  */
 import { readFileSync, existsSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 const problems = []
 const check = (ok, label) => {
@@ -48,8 +48,13 @@ for (const page of ['index.html', 'boards.html']) {
   }
 }
 if (bundle) {
+  // The app is in the bundle, or in a file of its own that the bundle loads (assets/app-*.js).
   const path = join('dist', bundle.replace(/^\.?\//, ''))
-  check(existsSync(path) && statSync(path).size > 100_000, `the bundle is the app, not a stub (${existsSync(path) ? statSync(path).size : 0} bytes)`)
+  const code = existsSync(path) ? readFileSync(path, 'utf8') : ''
+  const app = code.match(/\bfrom\s*"\.\/(app-[\w-]+\.js)"/)?.[1]
+  const size = (file) => (existsSync(file) ? statSync(file).size : 0)
+  const bytes = Math.max(size(path), app ? size(join(dirname(path), app)) : 0)
+  check(bytes > 100_000, `the bundle is the app, not a stub (${bytes} bytes${app ? `, in ${app}` : ''})`)
 }
 
 const url = process.argv[2]
