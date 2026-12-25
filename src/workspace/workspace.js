@@ -22,14 +22,24 @@ const COPY_PREFIX = 'opencodebot.project.unopened.'
 const MAX_COPIES = 8
 
 /**
- * A program without the header the blocks wrote on it: the banner, then the
- * board by one of `names`. Null if it does not start with exactly that. Line
+ * Every name a program's `# Device:` line has given a board, in either
+ * language. The blocks write the line for the board picked, so a program saved
+ * under another board than its own carries that one's.
+ */
+const BOARD_NAMES = [
+  'CodeBot CB3', 'CodeBot CB2 (older model)', 'CodeBot CB2 (modelo anterior)', 'CodeX handheld', 'CodeX de mano', 'CodeAIR drone', 'Dron CodeAIR',
+  'Other Python board', 'Otra placa Python', 'MicroPython / CircuitPython board', 'Placa MicroPython / CircuitPython',
+]
+
+/**
+ * A program without the header the blocks wrote on it: the banner, then a
+ * board by its name. Null if it does not start with exactly that. Line
  * endings are as Windows writes them or not, the last one there or not: a file
  * can lose either on its way through another program, unchanged by anyone.
  */
-function unheaded(python, names) {
+function unheaded(python) {
   const [banner, device, ...program] = python.replace(/\r\n/g, '\n').replace(/([^\n])$/, '$1\n').split('\n')
-  const ours = banner.startsWith('# Made with ') && HEADER_COMMENT(banner.slice(2)) && names.some((name) => device === `# Device: ${name}`)
+  const ours = banner.startsWith('# Made with ') && HEADER_COMMENT(banner.slice(2)) && BOARD_NAMES.some((name) => device === `# Device: ${name}`)
   return ours ? program.join('\n') : null
 }
 
@@ -184,7 +194,7 @@ export class BlockWorkspace extends EventTarget {
     // Python opened with no blocks behind it yet (a file with no layout kept) is judged by its text.
     const drawn = !text || parts(ws) !== '0 0'
     const everyWay = retired.flatMap((starter) => inEachLanguage(starter.blocks).map((blocks) => ({ ...starter, blocks })))
-    const old = everyWay.some(({ blocks, names, spelled }) => {
+    const old = everyWay.some(({ blocks, spelled }) => {
       const scratch = new Blockly.Workspace()
       try {
         Blockly.serialization.workspaces.load(blocks, scratch)
@@ -193,7 +203,7 @@ export class BlockWorkspace extends EventTarget {
         for (const [now, was] of spelled) written.push(written.at(-1).replace(now, was))
         // Blocks made from an older file's Python keep its spelling, so any of them will do here too.
         if (drawn && (parts(ws) !== parts(scratch) || !written.includes(bare(ws)))) return false
-        return texts.every((t) => written.includes(unheaded(t, names)))
+        return texts.every((t) => written.includes(unheaded(t)))
       } finally {
         scratch.dispose()
       }
@@ -592,10 +602,9 @@ const airCountdown = (next) => ({
 // Earlier starters (Dec 2026): before they waited for a button, and CodeAIR's before it
 // counted down. One kept from an earlier visit, as it came, is still the starter (isStarter), and
 // is replaced when it opens (renewStarter), in whatever language it was saved, known by the Python
-// saved for it: the board's name in each language there was, and `spelled`, how the blocks wrote it
+// saved for it: `spelled` is how the blocks wrote it
 // before, newest first: [what they wrote after, what they wrote then], each on top of the last.
 const WAS_CODEAIR = {
-  names: ['CodeAIR drone', 'Dron CodeAIR'],
   spelled: [
     ['with recorder as rec:', 'with recorder:'], // to Dec 4, 0.1.0 with it
     ['from codeair import *\n', 'from codeair import *\nfrom colors import *\n'], // to Nov 17
@@ -603,7 +612,6 @@ const WAS_CODEAIR = {
 }
 const RETIRED_STARTERS = {
   codebot: [{
-    names: ['CodeBot CB3'],
     spelled: [['leds.user(0b11111111)', 'leds.user(0xFF)']],
     blocks: { blocks: { languageVersion: 0, blocks: [{
       type: 'ocb_on_start', x: 60, y: 60,

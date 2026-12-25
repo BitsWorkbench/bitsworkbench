@@ -503,7 +503,8 @@ export class App {
     const { code, blockAt } = textMode
       ? { code: this.workspace.pythonText, blockAt: {} }
       : generateWithLines(this.workspace.workspace, this.workspace.targetId)
-    this._ran = { code, blockAt, text: textMode }
+    // Its line endings as the editor has them, which marks a line only while it still holds this program.
+    this._ran = { code: code.replace(/\r\n?/g, '\n'), blockAt, text: textMode }
     if (!(await this._copyCompanions(code))) return
     // The mission drawer gets out of the way of the simulator and the terminal; the rail brings it back.
     this.learn.collapse()

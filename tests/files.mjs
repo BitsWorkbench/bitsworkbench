@@ -474,6 +474,19 @@ await p2.waitForTimeout(1200)
 const shown = await p2.evaluate(() => window.openCodeBot.pythonEditor.value)
 check(shown === mine.replace(/\r\n/g, '\n'), `a file with Windows line endings opens in the Python view (${JSON.stringify(shown.slice(0, 60))})`)
 check((await read2('from_windows.py')) === mine, 'and only opened, it is not written')
+const marked = await p2.evaluate(async () => {
+  const app = window.openCodeBot
+  const { showLine } = app.pythonEditor
+  const lines = []
+  app.pythonEditor.showLine = (line) => lines.push(line)
+  app.device.run = async () => {}
+  await app._run()
+  app._showLine(3)
+  delete app.device.run
+  app.pythonEditor.showLine = showLine
+  return lines.at(-1)
+})
+check(marked === 3, `a program paused at a line of it has the line marked (${marked})`)
 await p2.locator('.cm-content').focus()
 await p2.keyboard.type('x = 4')
 let typed = null
