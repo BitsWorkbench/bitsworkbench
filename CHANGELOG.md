@@ -23,6 +23,9 @@ adds a line under **Unreleased**.
   Spanish, whichever language it opens in, and for a saved Python file opened on
   its own. Some older ones still took off as soon as they ran, or with no beeps.
   In a second tab, which only shows the program, Run sends the new one too.
+- A Python file with Windows line endings opens in the Python view as it should.
+  Before, the last program stayed on show, and typing then wrote it over the
+  file just opened.
 - A starter program you have not changed is still known as one after you switch
   between English and Spanish, so picking another board opens that board's
   starter.

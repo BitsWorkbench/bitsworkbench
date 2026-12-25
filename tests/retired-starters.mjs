@@ -6,7 +6,8 @@
  * today's when it opens, whatever language it opens in. What Run then sends is
  * run in the simulator: three beeps after the press, then the propellers, and
  * never without them. In a second tab too, which only shows the program, and
- * when Run comes the moment the page is there. (Not among them: a step inside
+ * when Run comes the moment the page is there. And when it was opened under
+ * another board, or comes in a project file. (Not among them: a step inside
  * one pull request, Dec 13, with the button and no words, never published.)
  * Run after `npm run build`.
  */
@@ -89,13 +90,16 @@ for (const to of ['en', 'es']) {
   // Shown in blocks and as Python, whichever view is on; and as another program may have left its line endings.
   const files = RETIRED.flatMap((old) => ['blocks', 'text'].map((view) => ({ old, view, python: old.python })))
   for (const old of programs) {
-    files.push({ old, view: 'blocks', python: old.python.replace(/\n/g, '\r\n'), ends: ', with Windows line endings' })
-    files.push({ old, view: 'blocks', python: old.python.trimEnd(), ends: ', without its last newline' })
+    for (const view of ['blocks', 'text']) {
+      files.push({ old, view, python: old.python.replace(/\n/g, '\r\n'), ends: ', with Windows line endings' })
+      files.push({ old, view, python: old.python.trimEnd(), ends: ', without its last newline' })
+    }
   }
   for (const [i, { old, view, python, ends = '' }] of files.entries()) {
     const file = await page.evaluate(async ({ old, path, view }) => {
       const app = window.openCodeBot
       app.workspace.setMode(view, view === 'text' ? '' : undefined)
+      if (view === 'text') await app.pythonEditor.load() // the text box before it takes a file its own way
       await app.stores.browser.write(path, old.python)
       await app._openRef({ store: 'browser', path })
       await app._save(false)
@@ -131,6 +135,54 @@ for (const old of programs) {
   toRun.add(code)
   await page.close()
   page = first
+}
+
+// Opened while another board is on USB, so not judged for CodeAIR: it gives way when CodeAIR is the board, plugged in or picked.
+await openIn('en')
+for (const old of programs) {
+  for (const how of ['plugged in', 'picked']) {
+    const waiting = await page.evaluate(async ({ old, path }) => {
+      const app = window.openCodeBot
+      app.workspace.setMode('blocks')
+      await app._pickTarget('codebot')
+      const follow = app._followBoard
+      app._followBoard = () => null // what it does with another board on USB
+      await app.stores.browser.write(path, old.python)
+      await app._openRef({ store: 'browser', path })
+      app._followBoard = follow
+      return app.workspace.targetId === 'codebot' && /take_off/.test(app._currentPython()) && !/is_pressed/.test(app._currentPython())
+    }, { old, path: `usb-${old.lang}-${old.from}-${how}.py`.replace(/[^\w.-]/g, '_') })
+    const code = await page.evaluate(async (how) => {
+      const app = window.openCodeBot
+      const picked = how === 'picked' ? app._pickTarget('codeair') : app._adoptConnectedTarget('codeair')
+      await picked
+    }, how).then(sent)
+    check(waiting && /is_pressed[^]*speaker\.beep[^]*take_off/.test(code), `the starter of ${old.from} (${old.lang}), opened under CodeBot, then CodeAIR ${how}: Run sends today's`)
+    toRun.add(code)
+  }
+}
+
+// A project file from before files were Python, with Run at once, while its new file is still being written.
+for (const old of programs) {
+  const imported = await page.evaluate(async (old) => {
+    const app = window.openCodeBot
+    const store = app.stores.browser
+    const write = store.write.bind(store)
+    let writing
+    const began = new Promise((resolve) => (writing = resolve))
+    store.write = async (...a) => {
+      writing()
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      return write(...a)
+    }
+    window.importing = app._importFile(new File([JSON.stringify({ device: 'codeair', blocks: old.blocks })], 'old.json')).finally(() => delete store.write)
+    await began
+    return !!app.openFile
+  }, old)
+  const code = await sent()
+  await page.evaluate(() => window.importing)
+  check(imported && /is_pressed[^]*speaker\.beep[^]*take_off/.test(code), `the starter of ${old.from} (${old.lang}) in a project file, Run while it opens: Run sends today's`)
+  toRun.add(code)
 }
 
 // The student's: a word of it changed, and it stays, in either view.
