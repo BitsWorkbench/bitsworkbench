@@ -263,14 +263,16 @@ export class BlockWorkspace extends EventTarget {
     const parts = (w) => `${w.getAllBlocks(false).length} ${w.getVariableMap().getAllVariables().length}`
     // Python opened with no blocks behind it yet (a file with no layout kept) is judged by its text.
     const drawn = !text || parts(ws) !== '0 0'
-    const old = retired.some(({ blocks, names, spelled }) => {
+    const everyWay = retired.flatMap((starter) => inEachLanguage(starter.blocks).map((blocks) => ({ ...starter, blocks })))
+    const old = everyWay.some(({ blocks, names, spelled }) => {
       const scratch = new Blockly.Workspace()
       try {
         Blockly.serialization.workspaces.load(blocks, scratch)
-        const python = generatePython(scratch, this.targetId)
-        if (drawn && (parts(ws) !== parts(scratch) || generatePython(ws, this.targetId) !== python)) return false
-        const program = python.split('\n').slice(2).join('\n') // its header is today's, whatever the language calls the board
-        const written = [program, program.replace(...spelled)]
+        const bare = (w) => generatePython(w, this.targetId).split('\n').slice(2).join('\n') // the header is today's, whatever the language calls the board
+        const written = [bare(scratch)]
+        for (const [now, was] of spelled) written.push(written.at(-1).replace(now, was))
+        // Blocks made from an older file's Python keep its spelling, so any of them will do here too.
+        if (drawn && (parts(ws) !== parts(scratch) || !written.includes(bare(ws)))) return false
         return texts.every((t) => written.includes(unheaded(t, names)))
       } finally {
         scratch.dispose()
@@ -669,13 +671,20 @@ const airCountdown = (next) => ({
 
 // Earlier starters (Dec 2026): before they waited for a button, and CodeAIR's before it
 // counted down. One kept from an earlier visit, as it came, is still the starter (isStarter), and
-// is replaced when it opens (renewStarter), known by the Python saved for it: the board's name in
-// each language there was, and `spelled`, what the blocks write now and what 0.1.0 wrote.
-const WAS_CODEAIR = { names: ['CodeAIR drone', 'Dron CodeAIR'], spelled: ['with recorder as rec:', 'with recorder:'] }
+// is replaced when it opens (renewStarter), in whatever language it was saved, known by the Python
+// saved for it: the board's name in each language there was, and `spelled`, how the blocks wrote it
+// before, newest first: [what they wrote after, what they wrote then], each on top of the last.
+const WAS_CODEAIR = {
+  names: ['CodeAIR drone', 'Dron CodeAIR'],
+  spelled: [
+    ['with recorder as rec:', 'with recorder:'], // to Dec 4, 0.1.0 with it
+    ['from codeair import *\n', 'from codeair import *\nfrom colors import *\n'], // to Nov 17
+  ],
+}
 const RETIRED_STARTERS = {
   codebot: [{
     names: ['CodeBot CB3'],
-    spelled: ['leds.user(0b11111111)', 'leds.user(0xFF)'],
+    spelled: [['leds.user(0b11111111)', 'leds.user(0xFF)']],
     blocks: { blocks: { languageVersion: 0, blocks: [{
       type: 'ocb_on_start', x: 60, y: 60,
       inputs: { DO: { block: {
