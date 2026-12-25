@@ -261,6 +261,23 @@ for (const old of programs) {
   const code = await sent()
   check(/is_pressed[^]*speaker\.beep[^]*take_off/.test(code), `the starter of ${old.from} (${old.lang}) as a file, after a program for CodeBot, CodeAIR on USB: Run sends today's`)
 }
+// A file that names no board is for the one on USB too; and blocks of another board are named, when their project is.
+{
+  const [board, words] = await page.evaluate(async () => {
+    const app = window.openCodeBot
+    app.workspace.setTarget('codebot')
+    await app.stores.browser.write('plain.py', 'from flight import *\nfly.take_off(0.4)\nfly.land()\n')
+    await app._openRef({ store: 'browser', path: 'plain.py' })
+    const board = app.workspace.targetId
+    document.querySelectorAll('.toast').forEach((x) => x.remove())
+    if (app.workspace.mode === 'text') await app._toggleView()
+    const blocks = { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: { type: 'codebot_leds_all', fields: { ON: '0xFF' } } } } }] } }
+    await app._importFile(new File([JSON.stringify({ device: 'codebot', blocks })], 'leds.json'))
+    return [board, [...document.querySelectorAll('.toast')].map((x) => x.textContent).join(' | ')]
+  })
+  check(board === 'codeair', `a file that names no board, after a program for CodeBot, CodeAIR on USB: for ${board}`)
+  check(/CodeBot/.test(words), `a CodeBot project with CodeAIR on USB: its blocks are named (${words.replace(/\s+/g, ' ')})`)
+}
 await page.close()
 page = await context.newPage()
 await openIn('en')
