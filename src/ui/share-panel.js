@@ -107,9 +107,10 @@ function forgetLink() {
 }
 
 /**
- * The project in the address: shown, then opened as a new copy in this
- * browser's own files if the student says so. Never over anything, and it
- * never runs. True once it is open.
+ * The project in the address: shown, then opened as a new copy if the student
+ * says so, where they work: in the folder on their computer their open file is
+ * in, else in this browser's own files (never in a class). Never over
+ * anything, and it never runs. True once it is open.
  */
 export async function openShared(app) {
   const hash = location.hash
@@ -135,7 +136,7 @@ export async function openShared(app) {
       title: t('shared.title'),
       bodyHtml: `<p>${esc(t('shared.what'))}</p>
         <p class="share-name"><strong>${esc(program.name)}</strong>${board ? `<br>${esc(t('shared.board', { device: getTarget(board).name }))}` : ''}${others.length ? `<br>${esc(t('shared.with', { files: listOf(others.map((x) => x.name)) }))}` : ''}</p>
-        <p>${esc(t('shared.copy'))}${app._readOnly ? ` ${esc(t('shared.elsewhere'))}` : ''}</p>
+        <p>${esc(whereTo(app.openFile))}${app._readOnly ? ` ${esc(t('shared.elsewhere'))}` : ''}</p>
         <p>${esc(t('shared.safe'))}</p>`,
       choices: [
         { value: 'no', label: t('shared.no') },
@@ -159,18 +160,46 @@ export async function openShared(app) {
     app._claimTab(true)
     return new Promise(() => {})
   }
+  // First, while the click still counts: a folder may have to be allowed again.
+  const wanted = app.openFile?.store === 'folder' ? app.openFile.folder : null
+  const folder = wanted === null ? null : await folderOf(app)
   if (!(await app._leaveFile())) return false
-  const path = await keep(app, project.files)
-  if (!path) return false
+  const kept = (folder && (await keep(app, folder, project.files).catch(() => null))) || (await keep(app, app.stores.browser, project.files).catch((err) => {
+    toast({ kind: 'error', title: t('shared.failedTitle'), detail: err.message })
+    return null
+  }))
+  if (!kept) return false
   if (location.hash === hash) forgetLink()
   // The mission open here is about the student's own program, not this one.
   if (app.learn.isOpen) app.learn.close()
   // (A board on USB says which Python it speaks.)
   if (project.flavorFor && !app._boardOnUsb()) setGenericFlavor(project.flavorFor)
-  const opened = await app._openRef({ store: 'browser', path }, { text: project.files[0].text, left: true, view: project.view, board })
+  const opened = await app._openRef(kept, { text: project.files[0].text, left: true, view: project.view, board })
   if (!document.getElementById('files-panel').hidden) await app._renderFiles()
-  if (opened) toast({ kind: 'info', title: t('shared.openedTitle'), detail: t('shared.openedDetail', { file: path }) })
+  if (opened) {
+    const file = kept.path
+    if (kept.store === 'folder') toast({ kind: 'info', title: t('shared.openedTitle'), detail: t('shared.openedFolder', { file, folder: wanted }) })
+    else if (wanted !== null) toast({ kind: 'warn', title: t('shared.openedTitle'), detail: t('shared.openedInstead', { file, folder: wanted }) })
+    else toast({ kind: 'info', title: t('shared.openedTitle'), detail: t('shared.openedDetail', { file }) })
+  }
   return opened
+}
+
+/** Where the copy will go, said before the student chooses. */
+function whereTo(open) {
+  if (open?.store === 'folder') return t('shared.copyFolder', { folder: open.folder })
+  return t(open?.store === 'class' ? 'shared.copyClass' : 'shared.copy')
+}
+
+/** The open file's folder, if files can be put in it now, asking for it if need be; null if refused, moved or removed. */
+async function folderOf(app) {
+  try {
+    const folder = await app._storeFor(app.openFile, true)
+    await folder.ready()
+    return folder
+  } catch {
+    return null
+  }
 }
 
 /** Whether the student said yes to this link just before the page reloaded; asked once. */
@@ -193,12 +222,11 @@ async function modalFree() {
 }
 
 /**
- * The files, new in this browser: a program alone under a name not taken; one
- * with files it imports in a new folder, so their names stay as it imports
- * them. The program's path, or null (and why, in a toast) if there is no room.
+ * The files, new in `store`: a program alone under a name not taken; one with
+ * files it imports in a new folder, so their names stay as it imports them.
+ * Where the program is; throws, with nothing left behind, if there is no room.
  */
-function keep(app, files) {
-  const store = app.stores.browser
+function keep(app, store, files) {
   return app._inTurn(async () => {
     const [program, ...others] = files
     let made = null
@@ -206,19 +234,17 @@ function keep(app, files) {
       if (!others.length) {
         const path = await app._freePath(store, '', program.name)
         await store.write((made = path), program.text)
-        return path
+        return { store: store.kind, path }
       }
       const folder = await app._freePath(store, '', program.name.replace(/\.py$/i, '').replace(/\./g, '_'))
       made = folder
       await store.mkdir(folder)
       for (const file of files) await store.write(`${folder}/${file.name}`, file.text)
-      return `${folder}/${program.name}`
+      return { store: store.kind, path: `${folder}/${program.name}` }
     } catch (err) {
       // Half of it is no use.
       if (made) await store.remove(made).catch(() => {})
-      toast({ kind: 'error', title: t('shared.failedTitle'), detail: err.message })
-      return null
+      throw err
     }
   })
 }
-

@@ -7,6 +7,11 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A shared project opens where you work: if your open file is in a folder on
+  your computer, the copy is saved in that folder, in a new folder of its own
+  when other files come with it. Otherwise, or if the folder cannot be used, it
+  is saved in this browser. The question says where before you choose, and a
+  message says where it went.
 - Share, beside the program's name, makes a link that holds the whole project:
   your program, the files it uses, and its board. Send it to another person,
   and it opens in their browser as a new copy, in blocks or Python as you had

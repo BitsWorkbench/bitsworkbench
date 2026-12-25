@@ -228,6 +228,106 @@ const longLink = await share(sender)
 check(longLink?.length > 3900 && (await dialog(sender)).includes(en['share.long']), `a long link says some apps cut one (${longLink?.length} characters)`)
 await closeDialog(sender)
 
+// --------------------------------------------- a folder on the computer
+console.log('A student who works in a folder')
+{
+  // The picker cannot be answered here: it hands over a folder of the browser's
+  // own private files, with permissions this test says yes or no to.
+  const fay = await person()
+  await fay.context.addInitScript(() => {
+    window.__asked = 0
+    const say = { state: () => localStorage.getItem('test.folder') || 'granted' }
+    FileSystemDirectoryHandle.prototype.queryPermission = async () => say.state()
+    FileSystemDirectoryHandle.prototype.requestPermission = async () => {
+      window.__asked++
+      if (!navigator.userActivation.isActive) throw new DOMException('no click', 'SecurityError')
+      if (say.state() === 'prompt') localStorage.setItem('test.folder', localStorage.getItem('test.answer'))
+      return say.state()
+    }
+    window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('Robots', { create: true })
+  })
+  page = await fay.open()
+  await settled(page)
+  /** What is in the folder: every file's text by its path. */
+  const inFolder = () => page.evaluate(async () => {
+    await window.openCodeBot._fileQueue
+    const all = {}
+    const walk = async (d, at) => { for await (const [n, e] of d.entries()) e.kind === 'directory' ? await walk(e, `${at}${n}/`) : (all[at + n] = await (await e.getFile()).text()) }
+    await walk(await (await navigator.storage.getDirectory()).getDirectoryHandle('Robots', { create: true }), '')
+    return all
+  })
+  const ask = async (link) => {
+    await page.evaluate((hash) => { location.hash = hash }, new URL(link).hash)
+    await until(page, () => document.getElementById('modal').open)
+    return dialog(page)
+  }
+  const yes = (path, store) => page.click('#modal button[value="choice:open"]').then(() => until(page, ([path, store]) => window.openCodeBot.openFile?.path === path && window.openCodeBot.openFile.store === store, [path, store]))
+  const toast = (words) => until(page, (words) => [...document.querySelectorAll('#toast-stack .toast')].some((x) => x.innerText.includes(words)), words, 5000)
+  const say = (key, vars) => Object.entries(vars).reduce((s, [k, v]) => s.replace(`{${k}}`, v), en[key])
+  const mine = 'print("mine")\n'
+  /** Back to their own file in the folder, as another visit finds it: `state` is what the browser says of the folder then, `answer` the student's. */
+  const visit = async (state, answer = '') => {
+    await page.evaluate(async () => { await window.openCodeBot._openRef({ store: 'folder', path: 'robot.py' }) })
+    await settled(page)
+    await page.evaluate(([s, a]) => { localStorage.setItem('test.folder', s); localStorage.setItem('test.answer', a) }, [state, answer])
+    await page.reload({ waitUntil: 'networkidle' })
+    await page.waitForFunction(() => window.openCodeBot?.openFile?.path === 'robot.py')
+    await page.waitForTimeout(500)
+  }
+  await page.evaluate(async (mine) => {
+    const app = window.openCodeBot
+    await app.stores.folder.pickFolder()
+    await app.stores.folder.write('robot.py', mine)
+    await app._openRef({ store: 'folder', path: 'robot.py' })
+  }, mine)
+  const one = await linkOf({ board: 'codebot', view: 'python', files: [{ name: 'robot.py', text: 'print("a friend")\n' }] })
+
+  check((await ask(one)).includes(say('shared.copyFolder', { folder: 'Robots' })), 'the question names the folder')
+  check(await yes('robot-2.py', 'folder'), 'one file goes beside theirs, under a name not taken')
+  check(await toast(say('shared.openedFolder', { file: 'robot-2.py', folder: 'Robots' })), 'and the message says so')
+  let had = await inFolder()
+  check(had['robot.py'] === mine && had['robot-2.py'] === 'print("a friend")\n' && !Object.keys(await files(page)).includes('robot-2.py'), 'theirs is as it was, and nothing went in the browser')
+  await ask(gameLink)
+  check(await yes('game/game.py', 'folder'), 'with other files, it goes in a new folder there')
+  had = await inFolder()
+  check(had['game/game.py'] === PY && had['game/more.py'] === 'x = 1\n' && !!had['game/helpers.py'], 'all of them')
+  await ask(gameLink)
+  check(await yes('game-2/game.py', 'folder') && (await inFolder())['game/game.py'] === PY, 'and again: another folder, the first left alone')
+
+  await visit('prompt', 'granted')
+  await ask(one)
+  check((await page.evaluate(() => window.__asked)) === 0, 'after a reload, the folder is not asked for before the click')
+  check(await yes('robot-3.py', 'folder') && (await page.evaluate(() => window.__asked)) === 1, 'the click asks for it, once, and the copy goes there')
+
+  await visit('prompt', 'denied')
+  await ask(one)
+  check(await yes('robot.py', 'browser'), 'refused: it goes in the browser')
+  check(await toast(say('shared.openedInstead', { file: 'robot.py', folder: 'Robots' })), 'and the message says it went there instead')
+  await page.evaluate(() => localStorage.setItem('test.folder', 'granted'))
+  check(!(await inFolder())['robot-4.py'] && (await inFolder())['robot.py'] === mine, 'with nothing put in the folder')
+  await page.evaluate(() => window.openCodeBot.stores.folder.reopen())
+
+  await visit('granted')
+  await page.evaluate(async () => (await navigator.storage.getDirectory()).removeEntry('Robots', { recursive: true }))
+  await ask(one)
+  check(await yes('robot-2.py', 'browser'), 'a folder since removed: it goes in the browser')
+  check(await toast(say('shared.openedInstead', { file: 'robot-2.py', folder: 'Robots' })), 'and the message says so')
+  check((await files(page))['robot-2.py'] === 'print("a friend")\n', 'whole')
+
+  // A folder that takes the first file and no more: nothing half made is left in it.
+  await page.evaluate(async (mine) => {
+    const { folder } = window.openCodeBot.stores
+    await folder.pickFolder()
+    await folder.write('robot.py', mine)
+    await window.openCodeBot._openRef({ store: 'folder', path: 'robot.py' })
+    const write = folder.write.bind(folder)
+    folder.write = (path, text) => (path.endsWith('helpers.py') ? Promise.reject(new Error('disk full')) : write(path, text))
+  }, mine)
+  await ask(gameLink)
+  check(await yes('game/game.py', 'browser') && JSON.stringify(Object.keys(await inFolder())) === '["robot.py"]', 'a folder with no room: all of it goes in the browser, and none is left in the folder')
+  await fay.context.close()
+}
+
 // ------------------------------------------------- a link made to do harm
 console.log('A link that is too much for the page')
 for (const [what, text] of [

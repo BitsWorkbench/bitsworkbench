@@ -25,6 +25,7 @@
  * A folder store also has:
  * - `remembered()`            the name of a folder that can be reopened, or null
  * - `pickFolder()`            ask the student for a folder; its name, or null if they cancelled
+ * - `ready()`                 throws unless files can be put in it now (call from a click: it may ask)
  * - `reopen()`                reopen the remembered folder (call from a click); its name, or null
  *
  * Paths use '/' and are relative to the store's top.

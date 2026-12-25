@@ -128,6 +128,7 @@ const classWork = work('s-ana', 'robot.py')
 await page.waitForTimeout(300) // the panel is put away
 const other = await makeLink('http://x/', { board: 'codebot', view: 'python', files: [{ name: 'robot.py', text: 'print("from a friend")\n' }] })
 await page.evaluate((hash) => { location.hash = hash }, new URL(other).hash)
+check(await until((said) => document.getElementById('modal').open && document.getElementById('modal').innerText.includes(said), en['shared.copyClass']), 'the question about a shared program says it will not go in the class')
 await page.click('#modal button[value="choice:open"]')
 check(await until(() => window.openCodeBot.openFile?.store === 'browser' && window.openCodeBot._currentPython().includes('from a friend')), 'a shared robot.py opens in this browser, not in the class')
 await page.waitForTimeout(1500)

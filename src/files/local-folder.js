@@ -163,6 +163,12 @@ export class LocalFolderStore {
     return null
   }
 
+  /** Throws unless files can be put here now: allowed (asking the student if it needs to, from a click), and still there. */
+  async ready() {
+    await this._writable()
+    await this.list()
+  }
+
   async _writable() {
     if (!(await allowed(this.root, true))) throw new Error('not allowed')
   }
