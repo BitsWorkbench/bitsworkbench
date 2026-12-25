@@ -308,6 +308,70 @@ check(await untilNode(() => work('s-ben', 'ben (from this computer).py') === 'tw
 
 check(elsewhere.size === 0, `nothing went anywhere but the app's site and the class${elsewhere.size ? ': ' + [...elsewhere].join('; ') : ''}`)
 
+// ------------------------------------------------------------ a page opened again with a flying program
+// Its files come with the class, a moment after the page: a beep in the student's safety.py counts.
+{
+  const own = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  await own.addInitScript(() => location.protocol.startsWith('http') && localStorage.setItem('opencodebot.welcome.v1', 'off'))
+  const p = await own.newPage()
+  const ready = () => p.waitForFunction(() => !!window.openCodeBot?.classroom && !!window.openCodeBot.openFile)
+  await p.goto(`${app.url}?lang=en`, { waitUntil: 'load' })
+  await ready()
+  await p.click('#btn-learn')
+  await p.click('#class-section [data-class-join]')
+  await p.fill('#class-code', CODE)
+  await p.click('#class-dialog button[type="submit"]')
+  await p.click('#class-dialog .class-name:has-text("Ana R.")')
+  await p.waitForFunction(() => window.openCodeBot.classroom.joined)
+  const said = () => p.locator('.toast-notice[data-kind="warn"]').count()
+  for (const beeps of [true, false]) {
+    await p.evaluate(async (beeps) => {
+      const app = window.openCodeBot
+      await app._pickTarget('codeair')
+      const name = beeps ? 'safety' : 'moves'
+      await app.stores.class.write(`${name}.py`, `from codeair import *\ndef go():\n    ${beeps ? 'speaker.beep(660, 100)' : 'pixels.off()'}\n`)
+      await app.stores.class.write(`fly_${name}.py`, `from codeair import *\nfrom flight import *\nfrom ${name} import go\n\ngo()\nfly.take_off(0.4)\nfly.land()\n`)
+      await app._openRef({ store: 'class', path: `fly_${name}.py` })
+      await app._opening
+    }, beeps)
+    const first = await said()
+    await p.reload({ waitUntil: 'load' })
+    await ready()
+    await p.waitForTimeout(3000)
+    const then = await said()
+    const n = beeps ? 0 : 1
+    check(first === n && then === n, `a flying class file, ${beeps ? 'its imported file beeps: not told of' : 'no beep in either: told of'}, and the same with the page opened again (${first}, ${then})`)
+  }
+  // The class's files cannot be listed after a reload: nothing is said of what is not known, until the student has joined again.
+  for (const [what, harm] of [
+    ['the session run out', async () => fake.state.expire()],
+    ['the class out of reach', async () => p.route('**/client/v1/**', (r) => r.abort())],
+  ]) {
+    for (const name of ['safety', 'moves']) {
+      await p.evaluate(async (name) => {
+        const app = window.openCodeBot
+        await app._openRef({ store: 'class', path: `fly_${name}.py` })
+        await app._opening
+        await app._save(false)
+        await app.classroom.flush()
+      }, name)
+      await p.waitForFunction(async () => (await window.openCodeBot.classroom.pending()).length === 0, null, { polling: 500 })
+      await harm()
+      await p.reload({ waitUntil: 'load' })
+      await ready()
+      await p.waitForTimeout(3000)
+      const before = await said()
+      const open = await p.evaluate(() => window.openCodeBot.openFile.path)
+      await p.unrouteAll()
+      await p.evaluate((code) => window.openCodeBot.classroom.join(code, { key: 's-ana', label: 'Ana R.' }), CODE)
+      await p.waitForTimeout(2500)
+      const after = await said()
+      check(open === `fly_${name}.py` && before === 0 && after === (name === 'safety' ? 0 : 1), `a flying class file opened again with ${what}: nothing said, and joined again, ${name === 'safety' ? 'still nothing: its imported file beeps' : 'told of: no beep in either'} (${before}, ${after})`)
+    }
+  }
+  await own.close()
+}
+
 await browser.close()
 app.close()
 await fake.close()

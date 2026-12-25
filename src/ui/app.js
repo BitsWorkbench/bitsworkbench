@@ -11,6 +11,7 @@ import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '.
 import { TerminalPanel } from './terminal.js'
 import { DataPanel } from './data-panel.js'
 import { toast, notice, showModal, choose } from './notify.js'
+import { fliesWithNoBeep } from './take-off.js'
 import { examplesFor, exampleProject, EXAMPLE_DEVICES } from '../examples/index.js'
 import { t, listOf, LANGUAGES, SOON_LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
 import { DeviceSwitch } from '../sim/device-switch.js'
@@ -20,7 +21,7 @@ import { LazyPythonEditor } from '../editor/lazy-editor.js'
 import { SnippetPalette } from '../editor/palette.js'
 import { pythonToBlocks, loadConverter, converterLoaded, converterLoads } from '../convert/load.js'
 import { createFileStores } from '../files/store.js'
-import { companionsOf, CopiedFiles, copyable } from '../files/companions.js'
+import { companionsOf, CopiedFiles, copyable, importsOf } from '../files/companions.js'
 import { createMyBlocksStore } from '../my-blocks/store.js'
 import { installMyBlocks } from '../my-blocks/blocks.js'
 import { FilesPanel } from './files-panel.js'
@@ -344,11 +345,11 @@ export class App {
     } else {
       toast({ kind: 'info', title: t('adopted.connectedTitle', { device }), detail: t('adopted.connectedDetail') })
     }
-    // A starter is judged for the board it is on: one opened under another board is judged now.
-    this._beforeRun(this._renewOpenStarter())
+    // A program is judged for the board it is on: one opened under another board is judged now.
+    this._beforeRun(this._judgeOpen())
   }
 
-  /** Work a Run waits for: an old starter still giving way to today's. Resolves as `work` does. */
+  /** Work a Run waits for, never long: an old starter giving way to today's, a take off with no beep being told. Resolves as `work` does. */
   _beforeRun(work) {
     this._opening = Promise.allSettled([this._opening, work])
     return work
@@ -1194,7 +1195,8 @@ export class App {
         detail: t('switched.detail', { names: deviceNames(strays) }),
       })
     }
-    if (!startFresh) this._beforeRun(this._renewOpenStarter()) // opened under another board, judged for this one now
+    if (startFresh) this._newOpen()
+    else this._beforeRun(this._judgeOpen()) // opened under another board, judged for this one now
     this._renderDevicePicker()
     this._refreshDeviceChip()
     // The simulator loads the new board; with nothing connected it starts, if it can.
@@ -1541,6 +1543,8 @@ export class App {
       this.workspace.replaceBlocks(result.state)
     }
     this._fileChanged?.()
+    this._newOpen()
+    this._beforeRun(this._warnTakeOff())
     return true
   }
 
@@ -1744,8 +1748,9 @@ export class App {
     const folder = this.stores.folder
     if (!folder) return null
     if (folder.name === f.folder) return folder
-    if (ask && (await folder.remembered()) === f.folder && (await folder.reopen()) === f.folder) return folder
-    return null
+    if (!ask || (await folder.remembered()) !== f.folder || (await folder.reopen()) !== f.folder) return null
+    this._warnUnread()
+    return folder
   }
 
   /** The program changed: save it to its file a moment later. */
@@ -1873,7 +1878,7 @@ export class App {
     // An old starter gives way in either tab, and before a Run: the one that only shows runs programs too.
     let opened
     this._beforeRun(new Promise((resolve) => (opened = resolve)))
-    const renew = () => this._renewOpenStarter().finally(opened)
+    const renew = () => this._judgeOpen().finally(opened)
     if (!navigator.locks) return renew().then(() => this._settleCopies())
     navigator.locks
       .request(TAB_LOCK, take ? { steal: true } : { ifAvailable: true }, (lock) => {
@@ -2145,7 +2150,8 @@ export class App {
    * Work on another file: this one is saved first; the other opens in the
    * view the student is in (as blocks, the way it was left when its Python is
    * unchanged; else from its Python, which stays Python at a line that does
-   * not parse). A file whose imports name another board switches to it.
+   * not parse). A file whose imports name another board switches to it, and
+   * one that names none to the board on USB (_followBoard).
    */
   async _openRef(ref, options = {}) {
     // The page already names this file as open (the last visit's), but its
@@ -2232,7 +2238,8 @@ export class App {
         toast({ kind: 'error', title: t('text.notParsedTitle'), detail: t('text.notParsedDetail', { line: result.line }) })
       }
     }
-    this._renewStarter(text)
+    this._newOpen()
+    if (!this._renewStarter(text)) this._beforeRun(this._warnTakeOff())
     ws.save()
     this._refreshFile()
     // The simulator loads the file's board, now that its program is in.
@@ -2240,17 +2247,70 @@ export class App {
     return true
   }
 
-  /** The same, for the program this visit began with: judged with its file's own text, and left alone if that cannot be read. */
+  /** The program on show, as this visit began or once its board is the one: an old starter gives way, or its take off is told. */
+  async _judgeOpen() {
+    if (!(await this._renewOpenStarter())) await this._warnTakeOff()
+  }
+
+  /** Another program is open: what was said of the last one goes, and this one may be told of once. */
+  _newOpen() {
+    this.takeOffNotice?.close()
+    this.takeOffNotice = null
+    this._opened = { told: false }
+  }
+
+  /**
+   * A CodeAIR program that can start the propellers and has no beep in it
+   * (take-off.js), wherever its file is: said once each time it opens, before
+   * a Run, and nothing of it is changed. Its own files that it imports are
+   * read too, as Run would copy them; a Run waits a second for them at the
+   * most, since a folder can be slow. While one it imports cannot be read (after
+   * a reload, a folder not allowed again, or a class not loaded, not joined or
+   * out of reach), nothing is said: it is looked at again once they are back
+   * (_warnUnread).
+   */
+  async _warnTakeOff() {
+    const opened = (this._opened ??= { told: false })
+    const look = async () => {
+      const code = this._currentPython()
+      const f = this.openFile
+      let files = []
+      let unread = false
+      try {
+        if (f) ({ files, missing: unread } = await companionsOf(await this._storeFor(f, false), f.path, code))
+      } catch {
+        unread = [...importsOf(code)].some((name) => copyable(`${name}.py`)) // one may be the student's own
+      }
+      // Another program meanwhile, or told already: nothing to say of this one.
+      if (opened !== this._opened || opened.told || this.workspace.targetId !== 'codeair') return
+      opened.unread = unread
+      if (unread || !fliesWithNoBeep(this._currentPython(), ...files.map((x) => x.text))) return
+      opened.told = true
+      this.takeOffNotice = notice({ kind: 'warn', title: t('takeOff.noBeepTitle'), detail: t('takeOff.noBeepDetail'), actions: [{ label: t('modal.ok') }] })
+    }
+    if (this.workspace.targetId !== 'codeair') this.takeOffNotice?.close()
+    if (this.workspace.targetId !== 'codeair' || this.workspace.unopened || opened.told) return
+    const looked = look().catch((err) => console.warn('take off', err)) // never in the way of the program
+    await Promise.race([looked, new Promise((resolve) => setTimeout(resolve, 1000))])
+  }
+
+  /** The open program's folder or class is back: its take off is looked at again, if its files could not be read. */
+  _warnUnread() {
+    if (this._opened?.unread) this._beforeRun(this._warnTakeOff())
+  }
+
+  /** The same, for the program this visit began with: judged with its file's own text, and left alone if that cannot be read. True if it was replaced. */
   async _renewOpenStarter() {
     const f = this.openFile
     if (!f) return this._renewStarter()
-    if (f.store !== 'browser') return
+    if (f.store !== 'browser') return false
     try {
       const text = await this._inTurn(() => this.stores.browser.read(f.path))
-      if (typeof text === 'string' && this.openFile?.path === f.path && this.openFile.store === f.store) this._renewStarter(text)
+      if (typeof text === 'string' && this.openFile?.path === f.path && this.openFile.store === f.store) return this._renewStarter(text)
     } catch {
       // not read: the program stays as it is
     }
+    return false
   }
 
   /**
@@ -2292,9 +2352,10 @@ export class App {
     await this._useSim({ show: false })
   }
 
-  /** The board on USB, which is the one a Run goes to; null with none, or on the simulator. */
+  /** The board on USB, which is the one a Run goes to; null with none, on the simulator, or for one the editor has no blocks for. */
   _boardOnUsb() {
-    return (this.device.isConnected && !this.device.simulating && this.device.targetId) || null
+    const id = this.device.isConnected && !this.device.simulating && this.device.targetId
+    return id && getTarget(id)?.supported ? id : null
   }
 
   /**
@@ -2409,6 +2470,7 @@ export class App {
     const folder = this.stores.folder
     const name = again ? await folder.reopen() : await folder.pickFolder()
     if (!name) return
+    this._warnUnread()
     const f = this.openFile
     if (f?.store === 'browser') {
       const file = baseName(f.path)
@@ -2594,6 +2656,7 @@ export class App {
     if (this._learnOn && $('learn-drawer').dataset.open === 'true') this._renderLearn(!!$('learn-drawer-body').querySelector('.ex-more')?.open)
     if (!$('files-panel').hidden) this._renderFiles()
     this._refreshFile()
+    this._warnUnread()
   }
 
   /** An assignment from My class: its pack, at its mission, with the student's progress in it. */
@@ -2852,6 +2915,7 @@ export class App {
     this._saveFailed = false
     this._typedBack = null
     this._setOpenFile({ store: kind, folder: kind === 'browser' ? null : store.name, path })
+    this._newOpen()
     ws.loadProject({ ...project, name: undefined, mode: undefined, python: undefined })
     ws.workspace.cleanUp()
     if (this.view === 'python') ws.setMode('text', this._blocksPython())
@@ -2879,6 +2943,7 @@ export class App {
     }
     // With the project's own Python in place, if it had any: that is what is judged.
     if (this._renewStarter()) await this._save(true)
+    else await this._warnTakeOff()
     return true
   }
 

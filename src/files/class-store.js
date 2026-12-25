@@ -37,6 +37,16 @@ export class ClassStore {
     this.dirs = new Set() // folders made here, until a file is saved in them
   }
 
+  /**
+   * Whether the class's list of files has come, for this student on this page.
+   * Until it has (the session ran out, or the class cannot be reached), list()
+   * gives only what this page holds: a file missing from it may still be there.
+   */
+  get listed() {
+    this._mine()
+    return this.known !== null
+  }
+
   /** Every file path: the class's, and those waiting to send. */
   async _paths(fresh) {
     this._mine()

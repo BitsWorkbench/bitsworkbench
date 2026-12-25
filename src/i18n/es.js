@@ -545,6 +545,8 @@ export default {
   ...starterWords.es,
   'starter.renewedTitle': 'Tienes un programa inicial más nuevo',
   'starter.renewedDetail': 'Espera a que presiones el botón 0 antes de que {device} se mueva. El anterior podía moverse en cuanto se ejecutaba. No lo habías cambiado, así que no se pierde nada tuyo.',
+  'takeOff.noBeepTitle': 'Las hélices pueden arrancar sin un pitido de aviso',
+  'takeOff.noBeepDetail': 'Todavía no encontramos ningún pitido en este programa. Si hiciste un archivo safety.py en una misión, guárdalo en la misma carpeta e impórtalo: su cuenta regresiva suena. Si no, añade un pitido antes de despegar. Antes de presionar Ejecutar, pon CodeAIR en el suelo, con espacio libre alrededor, y mantén lejos las manos y el pelo. Tu archivo no ha cambiado.',
 
   // Aprender: inicios rápidos, luego los demás ejemplos de una placa (src/examples)
   'btn.learn': 'Aprender',

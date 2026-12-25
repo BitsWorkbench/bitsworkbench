@@ -28,6 +28,11 @@ adds a line under **Unreleased**.
   CodeAIR plugged in.
 - A program paused at a line has the line marked in a file with Windows line
   endings too.
+- When a CodeAIR program opens that can start the propellers and has no beep in
+  it, a message says so before you run it, with what to do. Your own imported
+  files are looked in too, wherever the file is: in this browser, in a folder
+  on the computer or in a class. Nothing in the file changes, and Run works as
+  ever. It is a reminder: it does not check that a beep comes in time.
 - A Python file with Windows line endings opens in the Python view as it should.
   Before, the last program stayed on show, and typing then wrote it over the
   file just opened.
