@@ -2156,18 +2156,24 @@ export class App {
     }
   }
 
-  _setOpenFile(file) {
+  _setOpenFile(file, { remember = true } = {}) {
     this.openFile = file
     if (this._blocked()) return this._refreshFile()
+    if (remember) this._rememberOpenFile()
+    if (file) this.workspace.rename(baseName(file.path).replace(/\.py$/i, ''))
+    this.filesPanel.setCurrent(file)
+    this._refreshFile()
+  }
+
+  /** The next visit begins with the open file. */
+  _rememberOpenFile() {
+    if (this._blocked()) return
     try {
-      if (file) localStorage.setItem(OPEN_FILE, JSON.stringify(file))
+      if (this.openFile) localStorage.setItem(OPEN_FILE, JSON.stringify(this.openFile))
       else localStorage.removeItem(OPEN_FILE)
     } catch {
       // storage blocked: the file is forgotten on reload, nothing worse
     }
-    if (file) this.workspace.rename(baseName(file.path).replace(/\.py$/i, ''))
-    this.filesPanel.setCurrent(file)
-    this._refreshFile()
   }
 
   /** The open file's name in the bar, with a dot while the program differs from it, and a loud button while saving fails. */
@@ -2266,7 +2272,8 @@ export class App {
         return false
       }
     }
-    this._setOpenFile({ ...f, saved: text })
+    // Kept for the next visit only once it is on show: one the page could not open must not meet it again.
+    this._setOpenFile({ ...f, saved: text }, { remember: false })
     if ((view ?? this.view) === 'python') {
       // The blocks behind it, for the way back: as it was left, or none yet.
       if (!layout || !laidOut()) ws.workspace.clear()
@@ -2313,6 +2320,7 @@ export class App {
         toast({ kind: 'error', title: t('text.notParsedTitle'), detail: t('text.notParsedDetail', { line: result.line }) })
       }
     }
+    this._rememberOpenFile()
     this._newOpen()
     if (!this._renewStarter(text)) this._beforeRun(this._warnTakeOff())
     ws.save()
@@ -3232,14 +3240,23 @@ function blankProgram(text) {
   return text.split('\n').every((line) => !line.trim() || (/^#/.test(line.trim()) && HEADER_COMMENT(line.trim().replace(/^#\s?/, ''))))
 }
 
-/** More blocks than this take many seconds to draw, on a small computer far more. */
+/** A file with more blocks than this opens as Python: they take seconds to draw, on a small computer many. The Blocks switch, asked for, goes further (convert/to-blocks.js). */
 const MOST_BLOCKS = 800
 
-/** Whether a file's Python is too much to turn into blocks, or even to count them: too long, too many lines of code, or a line or a gap no program has. */
+/** More words and signs than this in a program are not turned into blocks: about 700 lines, comments and all. */
+const MOST_WORDS = 6000
+
+/**
+ * Whether a file's Python is too much to turn into blocks. The work goes by
+ * its words and signs, each at most a block or two, so they are counted first,
+ * whatever it says; the converter then counts the blocks before its own slow
+ * part. A gap no program has is slow to Blockly.
+ */
 function tooMuchForBlocks(text) {
   if (text.length > 30_000 || /\s{2000}/.test(text)) return true
-  const lines = text.split('\n')
-  return lines.some((line) => line.length > 2000) || lines.filter((line) => /^\s*[^\s#]/.test(line)).length > 1500
+  const words = /\w+|[^\s\w]/g
+  for (let count = 0; words.test(text); ) if (++count > MOST_WORDS) return true
+  return false
 }
 
 /** A file's Python as blocks (`convert`), or { ok: false, tooMuch: true } for one with too many to show. */

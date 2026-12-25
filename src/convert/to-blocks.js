@@ -53,7 +53,32 @@ const HELPERS = { statementsOf, codeEnd, lineAt }
  * `imports`: import lines the code runs under but does not hold, read only
  * for what names mean (`from time import sleep`).
  */
-export function pythonToBlocks(source, targetId, { imports = '' } = {}) {
+export function pythonToBlocks(source, targetId, options) {
+  try {
+    return convert(source, targetId, options)
+  } catch (err) {
+    // Nested deeper than the page can follow.
+    if (err instanceof RangeError) return { ok: false, tooMuch: true }
+    throw err
+  }
+}
+
+/** More blocks than this (those inside others counted) take many seconds to make and to draw. */
+const MOST_BLOCKS = 1500
+
+/** How many blocks a saved state holds, those inside others and their default values too. */
+export function blocksIn(state) {
+  let count = 0
+  const left = [state]
+  while (left.length) {
+    const part = left.pop()
+    if (typeof part.type === 'string') count++
+    for (const value of Object.values(part)) if (value && typeof value === 'object') left.push(value)
+  }
+  return count
+}
+
+function convert(source, targetId, { imports = '' } = {}) {
   const { root, comments } = tree(source)
   if (root.error) return { ok: false, line: root.error.line }
   const board = boardOf(source) || targetId
@@ -130,7 +155,10 @@ export function pythonToBlocks(source, targetId, { imports = '' } = {}) {
   // The header lines the blocks would not write again stay, in order, first.
   // A `from time import sleep` the blocks have no more need of goes: they
   // write `import time` and `time.sleep(...)` themselves (see importedNames).
-  const made = new Set(madeLines(ctx.state(defBlocks, start, foreverBlock), board))
+  const built = ctx.state(defBlocks, start, foreverBlock)
+  // Counted here: all before is quick, and all after takes time for each block.
+  if (blocksIn(built) > MOST_BLOCKS) return { ok: false, tooMuch: true }
+  const made = new Set(madeLines(built, board))
   const greyCode = ctx.greyCode([...defBlocks, ...start, foreverBlock])
   // `from colors import *` goes too where the blocks import CodeX or CodeAIR, which bring the colours.
   const coloursMade = made.has('from codex import *') || made.has('from codeair import *')

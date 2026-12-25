@@ -229,6 +229,32 @@ check(longLink?.length > 3900 && (await dialog(sender)).includes(en['share.long'
 await closeDialog(sender)
 
 // ------------------------------------------------- a link made to do harm
+console.log('A browser with no room left')
+{
+  const abe = await person()
+  page = await abe.open()
+  await settled(page)
+  await put(page, { 'robot.py': 'print("MY OWN WORK")\n' }, 'robot.py')
+  await page.evaluate(() => {
+    const { put } = IDBObjectStore.prototype
+    IDBObjectStore.prototype.put = function (...args) {
+      const request = put.apply(this, args)
+      request.onsuccess = () => this.transaction.abort()
+      return request
+    }
+    window.__room = () => { IDBObjectStore.prototype.put = put }
+  })
+  await page.evaluate((hash) => { location.hash = hash }, new URL(gameLink).hash)
+  await until(page, () => document.getElementById('modal').open)
+  await page.click('#modal button[value="choice:open"]')
+  check(await until(page, (title) => [...document.querySelectorAll('#toast-stack .toast')].some((x) => x.innerText.includes(title)), en['shared.failedTitle'], 5000), 'it says the project could not be opened')
+  await page.evaluate(() => window.__room())
+  await page.evaluate(() => window.openCodeBot._save(false))
+  const all = await files(page)
+  check(all['robot.py'] === 'print("MY OWN WORK")\n' && !Object.keys(all).some((path) => path.startsWith('game')), `the student's own file is as it was, nothing is half made, and saves go on (${Object.keys(all)})`)
+  await abe.context.close()
+}
+
 console.log('A link that is too much for the page')
 for (const [what, text, view = 'blocks', board = 'codebot'] of [
   ['5,000 lines', 'x = 1\n'.repeat(5000)],
