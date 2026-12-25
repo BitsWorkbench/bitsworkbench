@@ -17,7 +17,7 @@
 import { tree, statementsOf, unwrap } from './tree.js'
 
 const SPINS = new Set(
-  ['take_off', 'takeoff', 'go_to', 'start_trajectory', 'send_packet', '_send_packet', 'send_setpoint'].concat(['velocity_world', 'zdistance', 'hover', 'position'].map((s) => `send_${s}_setpoint`))
+  ['__enter__', 'take_off', 'takeoff', 'go_to', 'start_trajectory', 'send_packet', '_send_packet', 'send_setpoint'].concat(['velocity_world', 'zdistance', 'hover', 'position'].map((s) => `send_${s}_setpoint`))
 )
 const TURNS = ['left', 'right', 'forward', 'back', 'up', 'down', 'turn_left', 'turn_right', 'circle_left', 'circle_right']
 const MOVES = new Set([...TURNS, ...TURNS.map((m) => `start_${m}`), 'start_linear_motion', 'move_distance', 'stop', 'steady', '_set_vel_setpoint'])
@@ -40,6 +40,8 @@ const COMPOUND = /^(If|While|For|Try|With|Match)Statement$/
 const UNWARNED = Symbol('unwarned')
 /** Handed over: a flight call itself, `fly.take_off` with no brackets. */
 const FLIGHT_CALL = Symbol('flight call')
+/** What `numbers` holds for a list, tuple or text that surely has something in it. */
+const FULL = 'full'
 /** Steps after which a program is too tangled to be judged safe. */
 const MOST_STEPS = 200000
 
@@ -61,6 +63,9 @@ function argsOf(call) {
   return out
 }
 
+/** `[f(x) for x in steps]`, and `any(f(x) for x in steps)`, whose `for` is among the arguments. */
+const goesRound = (node) => /Comprehension/.test(node.name) || (node.name === 'ArgList' && node.children.some((c) => c.name === 'for'))
+
 /** The names, attributes and items a target sets: `a, (b, c.d)`. */
 function targets(node, out = []) {
   if (node.name === 'VariableName' || node.name === 'MemberExpression') out.push(node)
@@ -75,7 +80,7 @@ function sets(node) {
   if (node.name === 'UpdateStatement' || node.name === 'NamedExpression') return targets(kids[0])
   if (node.name === 'DeleteStatement' || node.name === 'ScopeStatement' || node.name === 'CapturePattern') return kids.flatMap((c) => targets(c))
   const out = []
-  if (node.name === 'ForStatement' || /Comprehension/.test(node.name)) {
+  if (node.name === 'ForStatement' || goesRound(node)) {
     let on = false
     for (const c of kids) {
       if (c.name === 'for') on = true
@@ -110,7 +115,7 @@ class Walk {
   constructor(main, files, text) {
     this.root = main
     this.files = files
-    this.toImport = new Map(files)
+    this.imported = new Set()
     this.motorWords = MOTOR_WORDS.test(text)
 
     // Read over the whole program once, before walking it.
@@ -128,9 +133,13 @@ class Walk {
     this.methods = new Map() // name: every class's method of that name
     this.names = new Map() // another name for something known here: 'go' for 'take_off'
     this.given = new Map() // name: the places setting it that were understood
-    this.numbers = new Map() // name: the number it surely holds here
+    this.numbers = new Map() // name: the number it surely holds here, or FULL
     this.handed = new Set() // functions kept or passed along, which may run at any call that is not known
     this.flyHanded = false // `fly` itself, kept or passed along
+    this.highHanded = false // and `fly_high`, whose land() starts the propellers from the floor
+    this.home = new Map() // a function: whether it is written in the program itself, not a file it imports
+    this.watched = [] // for each loop being walked whose test goes by names alone: how things stood as each was set
+    this.importing = new Set()
     this.changes = 0 // grows with each of these, since a function may then do something else
     this.done = new Map() // a function's way out, by how it was entered
     this.loops = [] // the breaks of each loop being walked
@@ -194,6 +203,7 @@ class Walk {
     switch (s.name) {
       case 'FunctionDefinition':
         state = this.defaults(s, state)
+        this.home.set(s, this.main)
         this.learn(this.functions, nameOf(s), s, s)
         return state
       case 'ClassDefinition':
@@ -217,8 +227,16 @@ class Walk {
         this.expression(s, state)
         return null
       default:
-        return this.expression(s, state)
+        state = this.expression(s, state)
+        return this.exits(s) ? null : state
     }
+  }
+
+  /** `sys.exit()`, by that name. */
+  exits(s) {
+    const call = s.name === 'ExpressionStatement' && unwrap(s.children[0])
+    const callee = call?.name === 'CallExpression' && call.children[0]
+    return !!callee && isAttribute(callee) && callee.children[0].text === 'sys' && callee.children.at(-1).text === 'exit' && !this.mayBeOwn(callee) && !this.attributes.has('exit')
   }
 
   // ---- what names mean
@@ -245,6 +263,8 @@ class Walk {
   /** `name` is now another name for what `value` names, if that is known. */
   alias(name, value, at) {
     let known = false
+    // Which object's it is, is not known: `t.beep` may be the program's own.
+    if (isAttribute(value) && this.mayBeOwn(value) && this.methods.has(value.children.at(-1).text)) return false
     for (const op of this.ops(value)) known = !this.learn(this.names, name, op, at)
     const of = value.name === 'VariableName' ? value.text : isAttribute(value) && this.mayBeOwn(value) ? value.children.at(-1).text : null
     if (of && of !== name) {
@@ -256,7 +276,10 @@ class Walk {
 
   /** The known things an expression can name, whatever the program calls them. */
   ops(node) {
-    if (node.name === 'CallExpression') return [...this.ops(unwrap(node.children[0]))].some((op) => COMMANDERS.has(op)) ? new Set(['fly']) : new Set()
+    if (node.name === 'CallExpression') {
+      const made = [...this.ops(unwrap(node.children[0]))].filter((op) => COMMANDERS.has(op))
+      return new Set(made.map((op) => (op === 'HighLevelCommander' ? 'fly_high' : 'fly')))
+    }
     if (node.name === 'VariableName') {
       const out = new Set(this.names.get(node.text))
       if (PLAIN.has(node.text) && !this.functions.has(node.text)) out.add(node.text)
@@ -296,14 +319,16 @@ class Walk {
     let understood = false
     if (name && value.name === 'LambdaExpression') {
       state = this.defaults(value, state)
+      this.home.set(value, this.main)
       this.learn(this.functions, name, value, s)
       understood = true
     } else if (name && (value.name === 'VariableName' || value.name === 'MemberExpression')) understood = this.alias(name, value, s)
-    const n = name ? this.number(value) : null
+    const n = name ? this.value(value) : null
     if (!understood) state = this.expression(value, state)
     for (const c of parts.slice(0, -1)) if (c.name !== 'VariableName') state = this.expression(c, state)
     this.forget(s)
     if (n !== null && !this.untracked.has(name)) this.numbers.set(name, n)
+    for (const w of this.watched) if (sets(s).some((t) => w.names.has(t.text))) w.states.push(state)
     return state
   }
 
@@ -331,12 +356,33 @@ class Walk {
       return Number.isNaN(n) ? null : n
     }
     if (node.name === 'Boolean') return node.text === 'True' ? 1 : 0
-    if (node.name === 'VariableName') return this.untracked.has(node.text) ? null : (this.numbers.get(node.text) ?? null)
+    if (node.name === 'VariableName') {
+      if (this.untracked.has(node.text)) return null
+      const known = this.numbers.get(node.text)
+      if (known !== undefined) return known === FULL ? null : known
+      const only = this.only.get(node.text) // `COUNT = 3`, set nowhere else: the same wherever it is read
+      return only && only.name !== 'VariableName' ? this.number(only) : null
+    }
     if (node.name === 'UnaryExpression' && node.children[0].text === '-') {
       const n = this.number(unwrap(node.children[1]))
       return n === null ? null : -n
     }
     return null
+  }
+
+  /** What a name set to this surely holds: a number, FULL, or null when not known. */
+  value(node) {
+    return this.number(node) ?? (this.lasts(node) ? FULL : null)
+  }
+
+  /** A list, tuple or text that surely has something in it, however often it is gone round: not a `zip`, which is used up. */
+  lasts(node) {
+    if (node.name === 'VariableName') {
+      if (this.shrinks || this.untracked.has(node.text)) return false
+      const only = this.only.get(node.text)
+      return this.numbers.get(node.text) === FULL || (!!only && only.name !== 'VariableName' && this.lasts(only))
+    }
+    return ['String', 'TupleExpression', 'ArrayExpression'].includes(node.name) && this.holds(node) === true
   }
 
   /** Whether a test holds, or null when that is not known. */
@@ -363,10 +409,7 @@ class Walk {
       const items = node.children.filter((c) => !['(', ')', '[', ']', ','].includes(c.name))
       return items.some((c) => c.name === '*') ? null : items.length > 0
     }
-    if (node.name === 'VariableName') {
-      const value = this.shrinks || this.untracked.has(node.text) ? null : this.only.get(node.text)
-      return value && value.name !== 'VariableName' && this.holds(value) === true ? true : null
-    }
+    if (node.name === 'VariableName') return this.lasts(node) ? true : null
     const name = node.name === 'CallExpression' ? node.children[0].text : null
     if (!name || this.bound.has(name)) return null
     const { list, spread } = argsOf(node)
@@ -374,6 +417,8 @@ class Walk {
     if (['enumerate', 'reversed', 'sorted', 'list', 'tuple'].includes(name)) return list[0] ? this.holds(list[0]) : null
     if (name === 'zip') return list.length && list.every((a) => this.holds(a) === true) ? true : null
     if (name !== 'range') return null
+    const counted = list.length === 1 && list[0].name === 'CallExpression' && list[0].children[0].text === 'len' && !this.bound.has('len') ? argsOf(list[0]).list[0] : null
+    if (counted) return this.lasts(counted) ? true : null // range(len(notes))
     const n = list.map((a) => this.number(a))
     if (!n.length || n.includes(null)) return null
     const [from, to, step] = n.length === 1 ? [0, n[0], 1] : [n[0], n[1], n[2] ?? 1]
@@ -411,9 +456,14 @@ class Walk {
     const [body, after] = bodies(s)
     const forever = ['Boolean', 'Number'].includes(test.name) && this.truth(test) === true
     state = this.expression(test, state)
+    // Its test holds at first and goes by names nothing else sets: it ends only once one of them is set in here.
+    const watch = { names: new Set(sets({ name: 'DeleteStatement', children: [test] }).map((t) => t.text)), states: [] }
+    if (first === true) this.watched.push(watch)
     const { end, breaks } = first === false ? { end: state, breaks: [] } : this.loop(body, state)
+    if (first === true) this.watched.pop()
     if (end) this.expression(test, end)
     let out = forever ? null : first === true ? end : both(state, end)
+    if (first === true && out) out = watch.states.length ? { ...out, beeped: out.beeped || watch.states.every((x) => x.beeped) } : null
     if (after && out) out = this.block(after, out)
     return breaks.reduce(both, out)
   }
@@ -423,6 +473,7 @@ class Walk {
     const [body, after] = bodies(s)
     state = this.expression(over, state)
     const holds = this.holds(over)
+    for (const w of this.watched) if (sets(s).some((t) => w.names.has(t.text))) w.states.push(state)
     const { end, breaks } = holds === false ? { end: state, breaks: [] } : this.loop(body, state)
     let out = holds === null ? both(state, end) : end
     if (after && out) out = this.block(after, out)
@@ -475,7 +526,7 @@ class Walk {
       if (c.name === 'Body') {
         let out = this.block(c, state)
         if (!entered) return out
-        for (const def of this.methods.get('__exit__') || []) this.enter(def, both(state, out))
+        for (const def of this.methods.get('__exit__') || []) state = both(state, this.enter(def, both(state, out)))
         out = both(out, state) // it may have failed in there, and gone on
         return out
       }
@@ -527,6 +578,7 @@ class Walk {
         if (def.name !== 'FunctionDefinition') state = this.statement(c, state) || state
         else {
           state = this.defaults(def, state)
+          this.home.set(def, this.main)
           this.learn(this.methods, nameOf(def), def)
         }
       }
@@ -542,8 +594,7 @@ class Walk {
     this.hand(def) // what the decorator does with it is not known, so it may run already
     this.learn(this.functions, nameOf(def), s) // nor what its name is now
     for (const d of s.children.filter((c) => c.name === 'Decorator')) state = this.expression(d, state)
-    this.runHanded(state)
-    return state
+    return this.runHanded(state)
   }
 
   import(s, state) {
@@ -551,13 +602,18 @@ class Walk {
     const from = words[0].name === 'from'
     const modules = from ? [words[1]?.text] : words.slice(1).filter((w, i, all) => w.name === 'VariableName' && all[i - 1]?.name !== 'as').map((w) => w.text)
     for (const module of modules) {
-      const root = this.toImport.get(module)
-      if (!root) continue
-      this.toImport.delete(module) // a module's program runs once
-      const was = [this.main, this.numbers, this.loops, this.returns]
-      ;[this.main, this.numbers, this.loops, this.returns] = [false, new Map(), [], []]
-      state = this.block(root, state) || state
-      ;[this.main, this.numbers, this.loops, this.returns] = was
+      const root = this.files.get(module)
+      if (!root || this.importing.has(module)) continue
+      // A module's program runs once: here, or where it was imported before, such as in the other arm of an `if`.
+      const again = this.imported.has(module)
+      this.imported.add(module)
+      this.importing.add(module)
+      const was = [this.main, this.numbers, this.loops, this.returns, this.watched]
+      ;[this.main, this.numbers, this.loops, this.returns, this.watched] = [false, new Map(), [], [], []]
+      const out = this.block(root, state) || state
+      ;[this.main, this.numbers, this.loops, this.returns, this.watched] = was
+      this.importing.delete(module)
+      state = again ? both(state, out) : out
     }
     // `from flight import fly as f`, `from safety import button_arm as arm`
     for (let i = 1; i < words.length - 1; i++) if (words[i].name === 'as') this.alias(words[i + 1].text, words[i - 1], s)
@@ -575,18 +631,18 @@ class Walk {
     const ways = this.done.get(def)
     if (ways.has(way)) return ways.get(way)
     ways.set(way, state)
-    const was = [this.numbers, this.loops, this.last]
-    ;[this.numbers, this.loops] = [numbers, []]
+    const was = [this.numbers, this.loops, this.last, this.main]
+    ;[this.numbers, this.loops, this.main] = [numbers, [], this.home.get(def) ?? this.main]
     this.returns.push([])
     const body = bodies(def)[0]
     const end = body ? this.block(body, state) : this.expression(def.children.at(-1), state)
-    ;[this.numbers, this.loops, this.last] = was
+    ;[this.numbers, this.loops, this.last, this.main] = was
     const out = this.returns.pop().reduce(both, end) || state
     ways.set(way, out)
     return out
   }
 
-  /** The numbers a call surely gives a function's parameters. */
+  /** What a call surely gives a function's parameters. */
   passed(def, args, own) {
     const out = new Map()
     if (!args || args.spread) return out
@@ -596,8 +652,8 @@ class Walk {
     names.slice(own ? 1 : 0).forEach((p, i) => {
       const after = params.slice(params.indexOf(p) + 1).filter((c) => c.name !== 'TypeDef')
       const given = args.list[i] || args.named.get(p.text)
-      const n = given ? this.number(given) : after[0]?.name === 'AssignOp' && after[1].name !== 'VariableName' ? this.number(after[1]) : null
-      if (n !== null) out.set(p.text, n)
+      const n = given ? this.value(given) : after[0]?.name === 'AssignOp' && after[1].name !== 'VariableName' ? this.value(after[1]) : null
+      if (n !== null && !this.untracked.has(p.text)) out.set(p.text, n)
     })
     return out
   }
@@ -609,16 +665,22 @@ class Walk {
     if (inits.length) state = inits.map((d) => this.enter(d, state, args, true)).reduce(both)
     else {
       for (const d of this.methods.get('__init__') || []) state = both(state, this.enter(d, state))
-      this.runHanded(state) // it may keep and call what it was given, by a base or a decorator
+      state = this.runHanded(state) // it may keep and call what it was given, by a base or a decorator
     }
     // Python calls the others by itself, such as for `bot + 1`.
-    for (const d of defs(def)) if (/^__(?!init__|enter__|exit__)\w+__$/.test(nameOf(d))) state = both(state, this.enter(d, state))
+    const more = def.children.some((c) => c.name === 'ArgList') ? [...this.methods.values()].flatMap((m) => [...m]) : defs(def) // with what it takes after
+    for (const d of more) if (/^__(?!init__|enter__|exit__)\w+__$/.test(nameOf(d))) state = both(state, this.enter(d, state))
     return state
   }
 
-  /** Everything handed over may run here, or not. */
+  /** Everything handed over may run here, or not, in any order and more than once: the state after it. */
   runHanded(state) {
-    for (const def of [...this.handed]) this.enter(def, state)
+    for (;;) {
+      let after = state
+      for (const def of [...this.handed]) after = both(after, this.enter(def, state))
+      if (after.ready === state.ready) return state
+      state = { ...state, ready: true } // one enables flying, and a move of another then flies
+    }
   }
 
   // ---- expressions
@@ -628,6 +690,7 @@ class Walk {
     if (++this.steps > MOST_STEPS) throw UNWARNED
     if (node.name === 'LambdaExpression') {
       state = this.defaults(node, state)
+      this.home.set(node, this.main)
       this.hand(node)
       return state
     }
@@ -636,7 +699,7 @@ class Walk {
     let kids = node.children
     const around = kids.findIndex((c) => c.name === 'for')
     if (around > 0) kids = [...kids.slice(around), ...kids.slice(0, around)] // `[f() for f in steps]`: what it goes round comes first
-    const maybe = /^(ConditionalExpression|AssertStatement)$/.test(node.name) || /Comprehension/.test(node.name) || (node.name === 'BinaryExpression' && kids.some((c) => c.name === 'and' || c.name === 'or'))
+    const maybe = /^(ConditionalExpression|AssertStatement)$/.test(node.name) || goesRound(node) || (node.name === 'BinaryExpression' && kids.some((c) => c.name === 'and' || c.name === 'or'))
     const first = { AssertStatement: 1, ConditionalExpression: -1 }[node.name] ?? 0 // the last part that is surely worked out
     for (const [i, c] of kids.entries()) {
       if (c.name === 'Body' || c.name === 'TypeDef') continue
@@ -678,6 +741,10 @@ class Walk {
       this.flyHanded = true
       this.changes++
     }
+    if (!this.highHanded && (ops.has('fly_high') || ops.has('HighLevelCommander'))) {
+      this.highHanded = true
+      this.changes++
+    }
     if ([...ops].some((op) => op !== 'beep' && !FLYERS.has(op) && !COMMANDERS.has(op)) && !(isAttribute(node) && this.isOwnObject(unwrap(node.children[0])))) this.hand(FLIGHT_CALL)
     const attribute = isAttribute(node)
     if (node.name === 'MemberExpression' && !(attribute && this.mayBeOwn(node))) return state
@@ -708,19 +775,20 @@ class Walk {
     if (own.length) {
       let out = own.map((def) => this.follow(def, state, args, awaited, attribute && this.methods.get(name)?.has(def))).reduce(both)
       if (!sure) {
-        this.runHanded(state)
-        out = both(out, state)
+        out = both(out, this.runHanded(state))
       }
       // `drone.take_off()`, with `fly` passed along: it may be that one.
       if (ops.size && (plain ? !sure : !this.isOwnObject(object) && (this.flyHanded || [...this.ops(object)].some((op) => FLYERS.has(op))))) out = both(out, this.known(ops, callee, object, args, state))
       return out
     }
-    if (this.beeps(callee)) return args.list.some((a) => this.off(a)) ? state : { ...state, beeped: true }
-    if (!sure || (!plain && !attribute) || (attribute && this.bound.has(object.text) && !DATA.has(name))) this.runHanded(state)
+    // Of no pitch it fails, and with no pulse it is silent; of no length, it starts and goes on.
+    if (this.beeps(callee)) return this.off(args.list[0] || args.named.get('frequency')) || this.off(args.list[2] || args.named.get('duty_cycle')) ? state : { ...state, beeped: true }
+    if (!sure || (!plain && !attribute) || (attribute && this.bound.has(object.text) && !DATA.has(name))) state = this.runHanded(state)
     // Given a function, something the program did not write may call it.
-    else if (!(plain ? HARMLESS : DATA).has(name) && this.givesFunction(node)) this.runHanded(state)
-    if (attribute && ((object.text === 'crtp' && name === 'send') || (name === 'land' && [...this.ops(object)].includes('fly_high')))) return this.spin(state)
-    if (attribute && /^set(_by_name)?$/.test(name) && /param_manager$/.test(object.text || object.children.at(-1)?.text || '')) return this.setting(args, state)
+    else if (!(plain ? HARMLESS : DATA).has(name) && this.givesFunction(node)) state = this.runHanded(state)
+    if (attribute && ((object.text === 'crtp' && name === 'send') || (name === 'land' && (this.ops(object).has('fly_high') || (this.highHanded && this.mayBeOwn(callee) && !this.isOwnObject(object)))))) return this.spin(state)
+    // Its manager, by its own name or one of the program's; `leds.set(0, 50)` is neither.
+    if (attribute && /^set(_by_name)?$/.test(name) && (this.mayBeOwn(callee) || /param_manager$/.test(object.text || object.children.at(-1)?.text || ''))) return this.setting(args, state)
     return this.known(ops, callee, object, args, state)
   }
 
