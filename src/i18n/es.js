@@ -158,6 +158,8 @@ export default {
   'files.empty': 'Todavía no hay archivos aquí.',
   'files.unsaved': 'Todavía sin guardar',
   'files.openFailed': 'No se pudo abrir {file}',
+  'files.blocksKeptTitle': 'Tu archivo está como lo guardaste',
+  'files.blocksKeptDetail': 'Los bloques en pantalla decían otra cosa que {name}. Se guardaron como {file}, en Archivos.',
   'files.openedAsPython': 'El archivo está abierto como Python, tal como está. Revisa tu conexión para verlo como bloques.',
   'files.saveFailed': 'No se pudo guardar {file}',
   'files.reopenDetail': 'Vuelve a permitir la carpeta {folder}: presiona el botón de la barra.',
@@ -258,6 +260,8 @@ export default {
   'editor.controlCharacter': 'Carácter de control',
   'text.notParsedTitle': 'Primero corrige el Python',
   'text.notParsedDetail': 'La línea {line} tiene un error, así que todavía no puede convertirse en bloques. El cursor está en ella.',
+  'text.differsTitle': 'Este programa se queda en Python',
+  'text.differsDetail': 'Los bloques no pueden mostrarlo sin cambiar lo que hace. Tu Python se queda tal como está.',
   'text.noConverterTitle': 'Los bloques no se cargaron',
   'text.noConverterDetail': 'Tu Python se queda tal como está. Revisa tu conexión y vuelve a intentarlo.',
 

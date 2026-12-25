@@ -214,7 +214,9 @@ for (const [id, speaks] of [['codebot'], ['codex'], ['codeair'], ['generic', 'mi
         // "remove" is a statement, not a value.
         const statement = item.type === 'lists_getIndex' && fields.MODE === 'REMOVE'
         if (statement) block.extraState = { isStatement: true }
-        const stmt = output && !statement ? { type: 'ocb_print', inputs: { TEXT: { block } } } : block
+        // `break` and `continue` are blocks in a loop; anywhere else they are no program's.
+        const inLoop = item.type === 'controls_flow_statements'
+        const stmt = inLoop ? { type: 'controls_repeat_ext', inputs: { TIMES: { shadow: { type: 'math_number', fields: { NUM: 10 } } }, DO: { block } } } : output && !statement ? { type: 'ocb_print', inputs: { TEXT: { block } } } : block
         const state = { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 40, y: 40, inputs: { DO: { block: stmt } } }] } }
         const r = window.rtTrip(state)
         trips++

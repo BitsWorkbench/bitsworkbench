@@ -110,6 +110,7 @@ export class BlockWorkspace extends EventTarget {
     this.targetId = targetId
     this.paletteOf = palette
     this.name = DEFAULT_PROJECT_NAME
+    this.fromEarlier = false
     /** 'blocks', or 'text' once the student starts typing Python. */
     this.mode = 'blocks'
     /** The typed program, used only in text mode. */
@@ -405,7 +406,7 @@ export class BlockWorkspace extends EventTarget {
     // Nor may a version that could not open the saved project (restore).
     if (this.unopened) return
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.toProject()))
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...this.toProject(), ...(this.fromEarlier ? {} : { filesAsTyped: true }) }))
     } catch {
       // Private browsing, or a full quota — not worth interrupting a lesson.
     }
@@ -429,6 +430,8 @@ export class BlockWorkspace extends EventTarget {
       const why = this.tryLoad(raw)
       // (Its text as it was: a copy of it, kept by an older visit, can go.)
       if (!why) this.openedRaw = raw
+      // Saved by a version that wrote over a typed file when its blocks were only looked at (App _backAsTyped).
+      if (!why) this.fromEarlier = !JSON.parse(raw).filesAsTyped
       if (!why) return true
       // `unopenedRaw`: the text kept; `copyKept`: whether a copy of it is stored for sure.
       this.unopenedRaw = raw

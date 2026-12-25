@@ -1,0 +1,401 @@
+# Ordinary Python, one small program a line (\n is a line break), for tests/same-program.mjs.
+if 0 < x < 10:\n    print(x)
+y = 1 < x <= 5
+if a == b == c:\n    print(1)
+while 0 <= i < n:\n    i += 1
+if a < b and b < c:\n    print(1)
+if not (a < b):\n    print(1)
+if (a < b) == c:\n    print(1)
+if a < (b < c):\n    print(1)
+if (a < b) == True:\n    print(1)
+if (a < b) != 0:\n    print(1)
+if x == True:\n    print(1)
+if x == "a":\n    print(1)
+if 1 == "a":\n    print(1)
+if x + 1 == "a":\n    print(1)
+if len(s) == "a":\n    print(1)
+if "a" < 3:\n    print(1)
+if [1] == 1:\n    print(1)
+if True == 1:\n    print(1)
+if (x > 1) > 0:\n    print(1)
+if random.randint(1, 2) == "a":\n    print(1)
+if x not in y:\n    print(1)
+if x in (1, 2):\n    print(1)
+if "a" in "abc":\n    print(1)
+if x is None:\n    print(1)
+if x is not None:\n    print(1)
+if x == None:\n    print(1)
+if not x in y:\n    print(1)
+if not x:\n    print(1)
+if not not x:\n    print(1)
+y = 1 if x else 2
+y = (1 if x else 2) + 3
+y = 1 if x else 2 if z else 3
+y = 1 if 0 < x < 3 else "a"
+print("a" if x == 1 else "b")
+y = a[1:2]
+y = a[:2]
+y = a[1:]
+y = a[::-1]
+y = a[-1]
+y = a[-2:]
+y = a[i + 1]
+a[0] = 1
+a[-1] = 2
+a[i][j] = 3
+a[1:2] = [3]
+del a[0]
+del a
+a, b = 1, 2
+a, b = b, a
+a = b = 1
+(a, b), c = (1, 2), 3
+a, *b = [1, 2, 3]
+x += 1
+x += 1.5
+x += y
+x += "a"
+x -= 1
+x -= -1
+x *= 2
+x /= 2
+x //= 2
+x %= 2
+x **= 2
+x |= 1
+x &= 1
+x ^= 1
+x <<= 1
+x >>= 1
+a[0] += 1
+a.b += 1
+s = "a"\ns += "b"
+l = []\nl += [1]
+y = 1 + 2 * 3
+y = (1 + 2) * 3
+y = 1 - (2 - 3)
+y = 1 - 2 - 3
+y = 1 / (2 / 3)
+y = 1 / 2 / 3
+y = 2 ** 3 ** 2
+y = (2 ** 3) ** 2
+y = -2 ** 2
+y = (-2) ** 2
+y = 2 ** -1
+y = -x
+y = - -x
+y = -(x + 1)
+y = +x
+y = ~x
+y = x // 2
+y = x % 2
+y = x // 2 * 2
+y = x % 2 * 3
+y = 2 * (x % 3)
+y = x & 1
+y = x | 1 & 2
+y = (x | 1) & 2
+y = x ^ 3
+y = x << 2 + 1
+y = (x << 2) + 1
+y = x >> 1
+y = a and b or c
+y = a and (b or c)
+y = (a or b) and c
+y = not a and b
+y = not (a and b)
+y = not a == b
+y = a or b or c
+y = a or (b or c)
+y = 5 and 3
+y = (a, b)
+y = ()
+y = (1,)
+y = []
+y = [1, [2, 3], "a"]
+y = {}
+y = {"a": 1, 2: [3]}
+y = {1, 2}
+y = [i for i in range(3)]
+y = [i * 2 for i in a if i > 1]
+y = {i: 1 for i in a}
+y = sum(i for i in a)
+y = [0] * 5
+y = [0] * n
+y = [[0] * 3 for _ in range(3)]
+y = lambda a: a + 1
+def f(a, b=2):\n    return a + b\nprint(f(1))
+def f(a, b=2):\n    return a + b\nprint(f(1, b=3))
+def f(*args, **kw):\n    return args
+def f():\n    pass
+def f():\n    return
+def f():\n    return None
+def f():\n    return 1, 2
+def f(x):\n    if x:\n        return 1\n    return 2
+def f(x):\n    if x:\n        return 1\n    print(2)\n    return 3
+def f(x):\n    if x:\n        return\n    print(2)
+def f(x):\n    return x\n    print(1)
+def f():\n    def g():\n        return 1\n    return g()\nprint(f())
+def f():\n    global x\n    x = 1
+def f():\n    x = 1\n    print(x)
+x = 0\ndef f():\n    x = 1\nf()\nprint(x)
+x = 0\ndef f():\n    global x\n    x += 1\nf()
+x = 0\ndef f():\n    print(x)\nf()
+def f():\n    x = 0\n    def g():\n        nonlocal x\n        x = 1
+def f(a: int) -> int:\n    return a
+x: int = 1
+def f():\n    "says so"\n    return 1
+def f(a):\n    a += 1\n    return a
+def a():\n    b()\ndef b():\n    print(1)\na()
+f(1)\ndef f(x):\n    print(x)
+x = 1\ndef f():\n    print(x)\nx = 2\nf()
+class A:\n    x = 1\n    def f(self):\n        self.x = 2\nA().f()
+@d\ndef f():\n    pass
+for i in range(3):\n    print(i)
+for i in range(3):\n    print(i)\nelse:\n    print("done")
+while x:\n    x -= 1\nelse:\n    print(1)
+for i in range(1, 4):\n    print(i)
+for i in range(1, 11):\n    print(i)
+for i in range(10, 0, -1):\n    print(i)
+for i in range(0, 10, 3):\n    print(i)
+for i in range(a, b):\n    print(i)
+for i in range(a, b, c):\n    print(i)
+for i in range(n):\n    print(i)
+for i in range(3):\n    i = 5\n    print(i)
+for i in range(3):\n    pass\nprint(i)
+for _ in range(3):\n    print(1)
+for i in range(3):\n    print("a")
+for i in range(3):\n    for i in range(2):\n        print(i)
+for c in "abc":\n    print(c)
+for i, c in enumerate(a):\n    print(i, c)
+for k in {"a": 1}:\n    print(k)
+for i in range(2.0):\n    print(i)
+for i in range(-3):\n    print(i)
+while True:\n    print(1)
+while True:\n    if x:\n        break\n    print(1)\nprint(2)
+while True:\n    print(1)\nprint(2)
+while 1:\n    print(1)
+while not x:\n    x = 1
+while x < 3:\n    x += 1\n    if x == 2:\n        continue\n    print(x)
+for i in range(3):\n    continue
+if a:\n    pass
+if a:\n    print(1)\nelif b:\n    print(2)\nelse:\n    print(3)
+if a:\n    print(1)\nelse:\n    if b:\n        print(2)
+if a:\n    pass\nelse:\n    print(1)
+if a: print(1)
+x = 1; y = 2
+try:\n    x = 1\nexcept ValueError:\n    x = 2\nexcept (KeyError, TypeError) as e:\n    print(e)\nelse:\n    x = 3\nfinally:\n    x = 4
+try:\n    x = 1\nexcept:\n    pass
+try:\n    x = 1\nfinally:\n    x = 2
+raise ValueError("a")
+assert x, "a"
+with open("a") as f:\n    print(f.read())
+import math\nprint(math.pi)
+import math\nprint(math.sqrt(2))
+import math\nprint(math.sin(1))
+import math\nprint(math.sin(math.radians(30)))
+import math as m\nprint(m.floor(2.5))
+from math import sqrt\nprint(sqrt(4))
+import random\nprint(random.randint(1, 6))
+import random\nprint(random.randrange(6))
+import random\nprint(random.random())
+import random\nprint(random.choice([1, 2]))
+import random\nprint(random.choice(a))
+import time\ntime.sleep(1)
+from time import sleep\nsleep(0.5)
+import time\nt = time.ticks_ms()
+print()
+print("a", "b")
+print("a", end="")
+print("a", x, 1)
+print("a" + str(x))
+print(f"a {x} b")
+print(f"{x:.2f}")
+print(f"{x!r} {{}}")
+print("%d" % x)
+print("{} a".format(x))
+print('it\\'s')
+print("say \\"hi\\"")
+print("a\\nb")
+print("a\\\\b")
+print("""a\nb""")
+print("a" "b")
+print(b"a")
+print(r"a\\b")
+print("é 💚")
+print(1.0)
+print(1e3)
+print(0x10)
+print(0b101)
+print(1_000)
+print(1j)
+print(-1)
+print(.5)
+print(12345678901234567890)
+print(0.1 + 0.2)
+print(1 == 1.0)
+y = str(1)
+y = int("1")
+y = int(x)
+y = float("1.5")
+y = int(input("a"))
+y = input()
+y = input("name? ")
+y = len(a)
+y = len("abc")
+y = abs(x)
+y = abs(-3)
+y = round(x)
+y = round(x, 2)
+y = min(a, b)
+y = max(1, 2, 3)
+y = max(a)
+y = sum(a)
+y = min(max(x, 0), 10)
+y = sorted(a)
+y = list(range(3))
+y = bool(x)
+y = type(x)
+a.append(1)
+a.pop()
+y = a.pop()
+y = a.pop(0)
+a.insert(0, 1)
+a.remove(1)
+a.sort()
+a.reverse()
+y = a.index(1)
+y = a.count(1)
+y = "a".upper()
+y = s.lower().strip()
+y = s.split(",")
+y = ",".join(a)
+y = s.replace("a", "b")
+y = s[0]
+y = s[len(s) - 1]
+y = s.find("a")
+y = "a" * 3
+y = "a" + "b"
+y = "a" + "b" + "c"
+y = "a" + ("b" + "c")
+y = 1 + 2 + 3
+y = 1 + (2 + 3)
+y = x == y
+y = (x := 1)
+y = True
+y = None
+y = not True
+y = x and not z
+...
+pass
+"just text"
+1 + 2
+x
+f(1)(2)
+f(a)[0].b.c(1)
+f(*a, **b)
+# a comment\nx = 1
+x = 1  # beside\n\n\n# alone\n\ny = 2
+# only a comment
+if x:\n    # inside\n    print(1)\n# after\nprint(2)
+if x:\n    print(1)\n    # at the end\nprint(2)
+def f():\n    # first\n    pass
+x = [\n    1,  # one\n    2,\n]
+x = (1 +\n     2)
+x = 1 + \\\n    2
+if (a and\n        b):\n    print(1)
+print(1)\n\n\n\nprint(2)
+sum = 1\nprint(sum)
+print = 3
+str = "a"\nprint(str)
+list = [1]\nlist.append(2)
+x1 = 1\nX1 = 2\nprint(x1, X1)
+def f(x):\n    print(x)\nx = 3\nf(1)\nprint(x)
+i = 5\nfor i in range(2):\n    print(i)\nprint(i)
+count = 0\ndef up():\n    global count\n    count = count + 1\nup()\nprint(count)
+x = 1\nx = x + 1
+x = x + 1
+x = 1 + x
+x = x - 1
+x = x + -1
+x = "a"\nx = x + "b"
+x = 5\nx = x * 2
+t = 1, 2
+t = 1,
+x = a if a > b else b
+x = a or "none"
+if x == 1 or 2:\n    print(1)
+if x % 2 == 0:\n    print(1)
+if x % 2:\n    print(1)
+if x == 0 or x == 1 and y:\n    print(1)
+if (x == 0 or x == 1) and y:\n    print(1)
+if x > 1 and x < 5 and y == 2:\n    print(1)
+if x and y == "a" != z:\n    print(1)
+if x != y != z:\n    print(1)
+if a.b < 3 < a.c:\n    print(1)
+if None:\n    print(1)
+if 1:\n    print(1)
+if "a":\n    print(1)
+if []:\n    print(1)
+if a + b:\n    print(1)
+if f(x):\n    print(1)
+if not f(x) == 1:\n    print(1)
+x = 1 < 2
+x = (1 < 2) + 1
+x = -(1 < 2)
+x = abs(1 < 2)
+x = [1 < 2, not a]
+x = str(1 < 2)
+x = 1 + True
+x = 1 + "a"
+x = "a" - 1
+x = [1] + [2]
+x = [1] + 2
+x = not 1
+x = not "a"
+x = "a" and 1
+x = 1 or "a"
+x = range(3)
+x = len(3)
+x = abs("a")
+x = round("a")
+x = "a"[0]
+x = [1, 2][0]
+x = 5[0]
+x = int("a") + "b"
+for i in range("a"):\n    print(i)
+for i in range(1 < 2):\n    print(i)
+for i in 5:\n    print(i)
+while 5:\n    print(1)
+while "a":\n    print(1)
+import time\ntime.sleep("a")
+import time\ntime.sleep(1 < 2)
+import random\nx = random.randint("a", 1 < 2)
+import random\nx = random.choice("abc")
+import math\nx = math.sqrt("a")
+import math\nx = math.sqrt(1 < 2)
+a.append(1 < 2)
+"abc".append(1)
+x = "abc".index("a")
+x = "a".join("b")
+x = 3 .real
+x = (1 < 2) if (3 < 4) else (5 < 6)
+x = (a in b) in c
+x = a in b in c
+x = a is b is c
+x = not a in b
+x = a not in b
+x = (a not in b) == c
+x = a == (not b)
+while True:\n    if x:\n        continue\n    print(1)
+while True:\n    if x:\n        break\n    print(1)
+def f():\n    if x is None:\n        return\n    print(1)\n    return 2
+def f():\n    while x:\n        if y:\n            break\n        if z:\n            continue\n        return 3
+break
+if x:\n    continue
+def f(n):\n    if n < 2:\n        return 1\n    a = f(n - 1)\n    b = n\n    return a * b
+count = 2\nfor _ in range(count):\n    print(1)\nprint(count)
+ball = 1\nBALL = 2\nprint(ball, BALL)\nball += BALL
+x = a and not b or c
+x = not a or not b and c
+if a:\n    x = [0] * 3 + [1]

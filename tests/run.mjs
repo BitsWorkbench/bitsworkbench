@@ -4,7 +4,7 @@
  * `npm run build` first.
  *
  *   npm test                    every test, in the order below
- *   npm test -- --shard 2/3     the second of three parts, as CI runs them side by side
+ *   npm test -- --shard 2/4     the second of four parts, as CI runs them side by side
  *   npm test -- --list          the files, one a line, with the part each falls in
  *
  * The parts are balanced by the seconds each test took on CI's runner (the
@@ -65,6 +65,8 @@ const SUITE = [
   ['learn-guided', 63],
   ['learn-demo', 243],
   ['round-trip', 7],
+  ['same-program', 90],
+  ['untouched', 120],
   ['start-imports', 8],
   ['generic-ui', 4],
   ['my-blocks', 4],
@@ -104,7 +106,7 @@ function main(args) {
   if (at >= 0) {
     const m = /^(\d+)\/(\d+)$/.exec(args[at + 1] ?? '')
     if (!m || +m[1] < 1 || +m[1] > +m[2]) {
-      console.error('run.mjs: --shard takes a part and a count, like 2/3')
+      console.error('run.mjs: --shard takes a part and a count, like 2/4')
       process.exit(2)
     }
     ;[k, n] = [+m[1], +m[2]]

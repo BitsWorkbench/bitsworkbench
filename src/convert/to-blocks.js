@@ -22,11 +22,13 @@ import { tree, statementsOf, lineAt, unwrap } from './tree.js'
 import { patternsFor } from './patterns.js'
 import { loadedIds, loadedLibrary } from '../blocks/libraries.js'
 import { pythonGenerator } from 'blockly/python'
-import { generatePython, DEVICE_IMPORT, HEADER_COMMENT } from '../blocks/generate.js'
+import { DEVICE_IMPORT, HEADER_COMMENT } from '../blocks/generate.js'
+import { settledPython } from '../blocks/settled.js'
 import { BRAND } from '../brand.js'
 import { flavorOf } from '../device/flavor.js'
 import { isPinSetupLine } from '../blocks/pins.js'
 import { endOfLineData } from '../blocks/comments.js'
+import { differences, isChained } from './same.js'
 
 const cache = new Map()
 function patterns(targetId) {
@@ -52,12 +54,106 @@ const HELPERS = { statementsOf, codeEnd, lineAt }
  * the board they are for. { ok: false, line }: the code does not parse there.
  * `imports`: import lines the code runs under but does not hold, read only
  * for what names mean (`from time import sleep`).
+ *
+ * The blocks say what the code says: their Python is compared with it, as
+ * programs (same.js), and whatever differs stays Python, then what it is in,
+ * until nothing does. { ok: false, differs: true } for a program that never
+ * comes out the same.
  */
 export function pythonToBlocks(source, targetId, { imports = '' } = {}) {
-  const { root, comments } = tree(source)
-  if (root.error) return { ok: false, line: root.error.line }
+  const parsed = tree(source)
+  if (parsed.root.error) return { ok: false, line: parsed.root.error.line }
   const board = boardOf(source) || targetId
+  const asPython = new Set()
+  let parents = null
+  for (let round = 0; round < MOST_ROUNDS; round++) {
+    let ctx
+    let result
+    let made
+    try {
+      ;({ ctx, ...result } = asBlocks(parsed, source, board, imports, asPython))
+      made = tree(settledPython(result.state, board))
+    } catch (err) {
+      // Blocks that Blockly will not put together: the program opens as its Python.
+      console.warn('blocks', err)
+      return { ok: false, differs: true }
+    }
+    if (made.root.error) return { ok: false, differs: true }
+    const found = notSame(parsed.root, made.root, ctx)
+    if (!found.size) return result
+    parents ??= parentsOf(parsed.root)
+    for (let node of found) {
+      while (node && (asPython.has(node) || NO_BLOCK_OF_ITS_OWN.has(node.name))) node = parents.get(node)
+      if (!node || node === parsed.root) return { ok: false, differs: true }
+      asPython.add(node)
+    }
+  }
+  return { ok: false, differs: true }
+}
+
+/** How often to try again with more of a program left as Python. */
+const MOST_ROUNDS = 12
+
+/** Parts of a program that are never a block, or a grey one, by themselves. */
+const NO_BLOCK_OF_ITS_OWN = new Set(['ArgList', 'Body', 'ParamList', 'Script', 'AssignOp', 'UpdateOp', 'ArithOp', 'CompareOp', 'PropertyName'])
+
+function parentsOf(root) {
+  const out = new Map()
+  const walk = (n) => n.children.forEach((c) => {
+    out.set(c, n)
+    walk(c)
+  })
+  walk(root)
+  return out
+}
+
+/** Where the blocks' Python (`made`) says something else than the student's: same.js `differences`. */
+function notSame(root, made, ctx) {
+  const theirs = openingNones(root, ctx)
+  const ours = openingNones(made, ctx)
+  return differences(root, made, {
+    alias: ctx.imported,
+    own: ctx.own,
+    matched: ctx.matched,
+    spelled: ctx.spelled,
+    used: (loop, name) => readOutsideLoops(root, name),
+    skip: (s, isOurs) => leftOut(s, isOurs ? ours : theirs, ctx),
+  })
+}
+
+/** Whether a name is read anywhere but in a loop that gives it its value. */
+function readOutsideLoops(node, name) {
+  if (node.name === 'VariableName') return node.text === name
+  if (node.name === 'ForStatement' && node.children[1]?.text === name) return node.children.slice(2, -1).some((c) => readOutsideLoops(c, name))
+  return node.children.some((c) => readOutsideLoops(c, name))
+}
+
+const plainText = (n) => n.text ?? n.children.map(plainText).join(' ')
+
+/** The header the blocks write or leave out, and what is no code: nothing to compare (pythonToBlocks has its own care of it). */
+function leftOut(s, opening, ctx) {
+  if (s.name === 'ImportStatement') return true
+  if (s.name === 'ScopeStatement') return plainText(s.children[0]) === 'global' && s.children.slice(1).every((c) => c.name !== 'VariableName' || ctx.assigned.has(c.text))
+  if (s.name === 'ExpressionStatement') return s.children[0]?.name === 'String' || /^motors \. enable \( True \)$/.test(plainText(s))
+  if (s.name !== 'AssignStatement') return false
+  if (isPinSetupLine(plainText(s).replace(/ ([.(),]) ?/g, '$1'))) return true
+  return opening.has(s)
+}
+
+/** The `x = None` lines a program opens with, before any other code. */
+function openingNones(root, ctx) {
+  const out = new Set()
+  for (const s of statementsOf(root)) {
+    if (s.name === 'AssignStatement' && /^\w+ = None$/.test(plainText(s))) out.add(s)
+    else if (s.name !== 'FunctionDefinition' && !leftOut(s, out, ctx)) break
+  }
+  return out
+}
+
+function asBlocks({ root, comments }, source, board, imports, asPython) {
   const ctx = new Context(source, patterns(board), partsConvert())
+  ctx.asPython = asPython
+  ctx.root = root
   ctx.assigned = assignedNames(root)
   // Names the program gives a meaning of its own: a block never spells them its own way.
   ctx.own = new Set([...ctx.assigned, ...definedNames(root)])
@@ -100,12 +196,14 @@ export function pythonToBlocks(source, targetId, { imports = '' } = {}) {
   // Functions the blocks can hold come out of the program, as Blockly puts
   // every function before the rest; any other `def` stays where it is.
   ctx.functions = functionsOf(top, ctx.assigned)
+  const shares = sharedLocals(top)
+  for (const s of top) if (asPython.has(s) || shares.has(functionName(s))) ctx.functions.delete(functionName(s))
   const defs = top.filter((s) => ctx.functions.has(functionName(s)))
   top = top.filter((s) => !defs.includes(s))
 
   let forever = null
   const last = top[top.length - 1]
-  if (last && isForever(last)) {
+  if (last && isForever(last) && !asPython.has(last)) {
     forever = last
     top = top.slice(0, -1)
   }
@@ -163,6 +261,7 @@ export function pythonToBlocks(source, targetId, { imports = '' } = {}) {
   // write `motors.enable(True)`, and the robot would drive where the typed program did not.
   ctx.motorsAsTyped = made.has('motors.enable(True)') && !/\bmotors\s*\.\s*enable\b/.test(source)
   return {
+    ctx,
     ok: true,
     state: ctx.state(defBlocks, start, foreverBlock),
     targetId: board,
@@ -371,6 +470,60 @@ function functionsOf(top, variables) {
   return out
 }
 
+/**
+ * The functions with a variable of their own that would not stay so. Blocks
+ * have one kind of variable, the whole program's: a function that sets its own
+ * `x` would set that of another part of the program that reads `x`, or of a
+ * function that calls it. (Else it makes no difference, and the function is a block.)
+ */
+function sharedLocals(top) {
+  const defs = top.filter((s) => functionName(s))
+  const names = (node, out = new Set()) => {
+    if (node.name === 'VariableName') out.add(node.text)
+    node.children.forEach((c) => names(c, out))
+    return out
+  }
+  const all = defs.map((s) => {
+    const globals = new Set()
+    const find = (n) => {
+      if (n.name === 'ScopeStatement') n.children.forEach((c) => c.name === 'VariableName' && globals.add(c.text))
+      n.children.forEach(find)
+    }
+    find(s)
+    const params = new Set(s.children.find((c) => c.name === 'ParamList')?.children.filter((c) => c.name === 'VariableName').map((c) => c.text))
+    const set = assignedNames(s)
+    const seen = names(s.children.find((c) => c.name === 'Body') ?? s) // (not its own name, unless it calls itself)
+    return {
+      name: functionName(s),
+      own: new Set([...set].filter((n) => !globals.has(n) && !params.has(n))),
+      outer: new Set([...seen].filter((n) => !params.has(n) && (globals.has(n) || !set.has(n)))),
+      seen,
+    }
+  })
+  const rest = { name: '', children: top.filter((s) => !functionName(s)) }
+  const [setThere, seenThere] = [assignedNames(rest), readNames(rest)]
+  const by = new Map(all.map((f) => [f.name, f]))
+  const reach = (f, out = new Set()) => {
+    for (const n of f.seen) if (by.has(n) && !out.has(n)) reach(by.get(n), out.add(n))
+    return out
+  }
+  const out = new Set()
+  for (const f of all) for (const n of f.own) if ((setThere.has(n) && seenThere.has(n)) || all.some((g) => g.outer.has(n))) out.add(f.name)
+  // Two that share a name, one calling the other (or itself).
+  for (const f of all) for (const n of reach(f)) if ([...by.get(n).own].some((v) => f.own.has(v))) out.add(n)
+  return out
+}
+
+/** Names read anywhere under a node: not only given a value. */
+function readNames(node, names = new Set()) {
+  let skip = null
+  if (node.name === 'AssignStatement' && node.children[0]?.name === 'VariableName') skip = node.children[0]
+  if (node.name === 'ForStatement') skip = node.children[1]
+  if (node.name === 'VariableName') names.add(node.text)
+  for (const c of node.children) if (c !== skip) readNames(c, names)
+  return names
+}
+
 /** The board a program's own import names, if any. */
 function boardOf(source) {
   for (const [id, line] of Object.entries(DEVICE_IMPORT)) {
@@ -434,15 +587,9 @@ function hasOwnBreak(node) {
 
 /** The lines of Python a workspace state makes, spaces collapsed. */
 function madeLines(state, board) {
-  const ws = new Blockly.Workspace()
-  try {
-    Blockly.serialization.workspaces.load(state, ws)
-    return generatePython(ws, board)
-      .split('\n')
-      .map((l) => l.trim().replace(/\s+/g, ' '))
-  } finally {
-    ws.dispose()
-  }
+  return settledPython(state, board)
+    .split('\n')
+    .map((l) => l.trim().replace(/\s+/g, ' '))
 }
 
 class Context {
@@ -458,6 +605,9 @@ class Context {
     this.functions = new Map() // Python name -> { name, params, returns }: functionsOf
     this.fn = null // the function whose body is being made into blocks
     this.loose = [] // comments with no code after them: workspace notes
+    this.asPython = new Set() // nodes that stay Python: no block says the same (pythonToBlocks)
+    this.matched = new Set() // the argument lists a block's own rules for them fit (matchArgs)
+    this.spelled = new Map() // a number -> the name its block writes for it (`BTN_0` for 0)
     this.greyAt = new WeakMap() // a grey Python block -> the code it holds
   }
 
@@ -559,6 +709,7 @@ class Context {
 
   statementAt(stmts, i) {
     const s = stmts[i]
+    if (this.asPython.has(s)) return null
     // `pass  # TODO: ...` is a step left for the student: the "to do" block.
     const todo = s.name === 'PassStatement' && this.todoAt(s)
     if (todo) return { block: todo, count: 1 }
@@ -571,7 +722,7 @@ class Context {
     }
     for (const p of this.pats.statements) {
       const n = p.stmts.length
-      if (i + n > stmts.length) continue
+      if (i + n > stmts.length || (n > 1 && stmts.slice(i, i + n).some((x) => this.asPython.has(x)))) continue
       // A block that writes its own comment (a note's name) is known by it.
       if (p.comment !== null && !this.endComment(stmts[i + n - 1], p.comment)) continue
       const binds = newBinds()
@@ -749,6 +900,8 @@ class Context {
 
   value(u, check) {
     u = unwrap(u)
+    // `a < b < c` is one comparison, and no block's.
+    if (this.asPython.has(u) || isChained(u)) return this.greyValue(u)
     // A name the program gives a value is its variable, even one a block writes too:
     // after `WHITE = RED`, the WHITE in `display.print("x", WHITE)` is the student's.
     if (u.name === 'VariableName' && this.assigned.has(u.text)) {
@@ -761,6 +914,7 @@ class Context {
       // forms, before the operators (`'a' + str(b)` is a join, not a sum).
       if (p.size < HAND_SIZE && byHand === null) {
         byHand = HAND_VALUE[u.name]?.call(this, u) || false
+        if (byHand && !fits(this.outputOf(byHand), check)) byHand = false
         if (byHand) return byHand
       }
       const binds = newBinds()
@@ -771,7 +925,7 @@ class Context {
     }
     if (byHand === null) {
       byHand = HAND_VALUE[u.name]?.call(this, u)
-      if (byHand) return byHand
+      if (byHand && fits(this.outputOf(byHand), check)) return byHand
     }
     // A library's own forms, after every block's (CodeX's colour `(r, g, b)` before a tuple).
     const byPart = this.byPart('values', u)
@@ -783,14 +937,22 @@ class Context {
     // A board's own name that a slot's dropdown block writes, anywhere else a value goes:
     // the RIGHT in CodeBot's `sensed[RIGHT]` is the wheel dropdown's right.
     const named = this.namedPick(u)
-    if (named) return named
-    const grey = { type: 'ocb_python_value', fields: { CODE: this.text(u) } }
+    return named || this.greyValue(u)
+  }
+
+  /** A piece of Python with no block: a grey Python block for a slot. */
+  greyValue(u) {
+    // (`x := 1` in a slot needs the parentheses it came with.)
+    const code = u.name === 'NamedExpression' ? `(${this.text(u)})` : this.text(u)
+    const grey = { type: 'ocb_python_value', fields: { CODE: code } }
     this.greyAt.set(grey, u)
     return grey
   }
 
   /** The block a pattern matched, with its fields and inputs filled in. */
   build(p, binds) {
+    for (const list of binds.matched) this.matched.add(list)
+    for (const [node, name] of binds.spelled) this.spelled.set(node, name)
     const block = { type: p.type }
     if (p.extraState) block.extraState = p.extraState
     const fields = { ...p.combo }
@@ -1007,12 +1169,13 @@ const HAND = {
    * (Any other `for` is "for each item in list", by its pattern.)
    */
   ForStatement(s) {
-    const [, target, , iter, body] = s.children
+    const [, target, , iter, body, more] = s.children
+    if (more) return null // `else`: no loop block has one
     if (target?.name !== 'VariableName' || iter?.name !== 'CallExpression' || body?.name !== 'Body') return null
     const args = callArgs(iter, 'range')
     if (!args) return null
     let block
-    if (args.length === 1 && !uses(body, target.text)) {
+    if (args.length === 1 && !uses(body, target.text) && !readOutsideLoops(this.root, target.text)) {
       // Blockly writes `range(int(n))` when n is not a plain number.
       const times = callArgs(args[0], 'int')?.length === 1 ? callArgs(args[0], 'int')[0] : args[0]
       block = {
@@ -1080,7 +1243,7 @@ const HAND_VALUE = {
     // `len(x)`: the length of a list, or of a text.
     const len = callArgs(u, 'len')
     if (len?.length === 1) {
-      const of = this.value(len[0])
+      const of = this.value(len[0], ['String', 'Array'])
       const arg = unwrap(len[0])
       const list = this.outputOf(of)?.includes('Array') || (arg.name === 'VariableName' && this.lists.has(arg.text))
       return { type: list ? 'lists_length' : 'text_length', inputs: { VALUE: { block: of } } }
@@ -1262,7 +1425,7 @@ function fits(output, input) {
   return output.some((t) => input.includes(t))
 }
 
-const newBinds = () => ({ values: {}, stmts: {}, fields: {} })
+const newBinds = () => ({ values: {}, stmts: {}, fields: {}, matched: [], spelled: [] })
 
 // --------------------------------------------------------------- matching
 
@@ -1282,9 +1445,13 @@ function match(p, u, binds, pat, ctx) {
   // Another spelling of a name the block writes (define.js alias): `0` for `BTN_0`.
   // (Not where the program gives that name a meaning of its own: `BTN_0 = 1`.)
   const alias = p.name === 'VariableName' && u.name === 'Number' && !ctx?.own?.has(p.text) ? pat.alias?.[p.text] : undefined
-  if (alias !== undefined) return sameLeaf({ name: 'Number', text: alias }, u)
+  if (alias !== undefined) return sameLeaf({ name: 'Number', text: alias }, u) && !!binds.spelled.push([u, p.text])
   if (p.name !== u.name) return false
-  if (p.name === 'ArgList' && (pat.omit || pat.signature)) return matchArgs(p, u, binds, pat, ctx)
+  if (p.name === 'ArgList' && (pat.omit || pat.signature)) {
+    const fit = matchArgs(p, u, binds, pat, ctx)
+    if (fit) binds.matched.push(u)
+    return fit
+  }
   if (p.name === 'Body') {
     const ps = statementsOf(p)
     const s = ps.length === 1 && /^__s_(\w+)__$/.exec(ps[0].children[0]?.text || '')

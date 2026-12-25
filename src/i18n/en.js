@@ -185,6 +185,8 @@ export default {
   'files.empty': 'No files here yet.',
   'files.unsaved': 'Not saved yet',
   'files.openFailed': 'Could not open {file}',
+  'files.blocksKeptTitle': 'Your file is as you last saved it',
+  'files.blocksKeptDetail': 'The blocks on show said something else than {name}. They are kept as {file}, in Files.',
   'files.openedAsPython': 'The file is open as Python, just as it is. Check your connection to see it as blocks.',
   'files.saveFailed': 'Could not save {file}',
   'files.reopenDetail': 'Allow the folder {folder} again: press the button in the bar.',
@@ -264,6 +266,8 @@ export default {
   'editor.controlCharacter': 'Control character',
   'text.notParsedTitle': 'Fix the Python first',
   'text.notParsedDetail': 'Line {line} has a mistake, so it cannot become blocks yet. The cursor is on it.',
+  'text.differsTitle': 'This program stays in Python',
+  'text.differsDetail': 'Blocks cannot show it without changing what it does. Your Python is kept just as it is.',
   'text.noConverterTitle': 'Blocks did not load',
   'text.noConverterDetail': 'Your Python is kept just as it is. Check your connection, then try again.',
 
