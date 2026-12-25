@@ -69,8 +69,9 @@ export class Library {
    * Keep a pack file's text: a pack (replacing one of the same id, and keeping
    * its rest if the rest still follows it), or the rest of a pack already
    * kept. Returns the pack as it now reads; throws a PackError if it is not one.
+   * `own`: it comes with the app (the pack then says so, `pack.own`), not from a file.
    */
-  async add(text) {
+  async add(text, { own = false } = {}) {
     let raw
     try {
       raw = JSON.parse(text)
@@ -87,7 +88,7 @@ export class Library {
     }
     const pack = readPack(this.words(text))
     const old = await tx(PACKS, 'readonly', (s) => s.get(pack.id))
-    const entry = { id: pack.id, text, ...(old?.rest ? { rest: old.rest } : {}) }
+    const entry = { id: pack.id, text, ...(own ? { own } : {}), ...(old?.rest ? { rest: old.rest } : {}) }
     await tx(PACKS, 'readwrite', (s) => s.put(entry))
     return warned(await this._joined(entry))
   }
@@ -100,13 +101,16 @@ export class Library {
 
   /** A kept pack, with its rest if the rest still follows it, and its paid missions while it is a class pack. */
   async _joined(entry) {
-    let pack = readPack(this.words(entry.text))
+    let pack = { ...readPack(this.words(entry.text)), ...(entry.own ? { own: true } : {}) }
     const kept = this.scopeOf(pack.id) ? await tx(PAID, 'readonly', (s) => s.getAll(this._paidRange(pack.id))) : []
     const index = kept.find((k) => k.key === this._paidKey(pack.id, 'index'))
     // A class's paid missions take the place of a second file kept from before.
     if (entry.rest && !index) {
       try {
+        const first = pack.missions.length
         pack = joinRest(pack, readRest(entry.rest))
+        // Which missions came from the second file, for what may be shared (share/held.js).
+        pack = { ...pack, missions: pack.missions.map((m, i) => (i < first ? m : { ...m, second: true })) }
       } catch {
         // a rest that no longer follows: the pack alone
       }

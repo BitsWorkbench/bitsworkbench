@@ -114,6 +114,10 @@ await page.click('#btn-view')
 await page.click('#python-editor .cm-content')
 await page.keyboard.type('print("hello class")\n')
 check(await untilNode(() => work('s-ana', 'robot.py')?.includes('hello class')), 'a pause in typing saves to the class')
+await page.click('#btn-share')
+await until(() => document.getElementById('modal').open)
+check(await page.evaluate((words) => !document.querySelector('.share-link') && document.getElementById('modal').innerText.includes(words), en['share.heldClass'].replace('{name}', 'robot.py')), 'a class file is not shared by a link, and Share says why')
+await page.evaluate(() => document.getElementById('modal').close())
 const saves = fake.state.calls('save_work').length
 
 await page.click('#btn-conn')

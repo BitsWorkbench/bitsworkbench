@@ -169,6 +169,13 @@ check(!!sent && sent.program.includes(TYPED) && Array.isArray(sent.runs) && Arra
 const typed = checks('TESTP_B_1').length
 check(typed <= 3, `a pause in typing is one check, not one a key: ${typed}`)
 
+await page.click('#btn-share')
+await page.waitForSelector('#modal[open]')
+check(await page.evaluate(() => !document.querySelector('.share-link') && !document.querySelector('#modal').innerText.includes('#share=')), "a paid mission's program gets no link to share")
+await page.evaluate(() => document.getElementById('modal').close())
+await page.click('#python-editor .cm-content')
+await page.keyboard.press('Control+End')
+
 console.log('too many checks')
 fake.state.checkFails.push(429)
 await page.keyboard.type('# still going\n')

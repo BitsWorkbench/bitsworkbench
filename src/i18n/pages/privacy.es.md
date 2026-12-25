@@ -1,6 +1,6 @@
 # Política de privacidad
 
-*Vigente desde el 3 de diciembre de 2026. Última actualización: 3 de diciembre de 2026.*
+*Vigente desde el 3 de diciembre de 2026. Última actualización: 25 de diciembre de 2026.*
 
 *Esta traducción se hizo por máquina y aún no la ha revisado una persona. Si hay alguna
 diferencia, rige la [versión en inglés](index.html).*
@@ -26,13 +26,19 @@ Tus programas y tu configuración se quedan contigo:
 
 - **En este navegador.** {app} guarda tus programas, los bloques que guardas en Mis bloques, los
   paquetes de misiones que abres y dónde vas en ellos, y tu configuración (idioma, diseño, volumen)
-  en el almacenamiento propio de este navegador, en esta computadora. Nunca salen de ahí. Borrar los
+  en el almacenamiento propio de este navegador, en esta computadora. Se quedan ahí a menos que tú
+  los envíes a otro lugar, de alguna de las formas que siguen. Borrar los
   datos del navegador para este sitio los elimina.
 - **En una carpeta que eliges.** En Chrome y Edge puedes abrir una carpeta de tu computadora y
   guardar ahí tus programas. {app} lee y escribe solo en la carpeta que eliges, y solo mientras lo
   permitas.
 - **En tu placa.** Cuando presionas Ejecutar con una placa conectada, tu programa se copia a la placa
   por el cable USB. Va directo del navegador a la placa.
+- **En un enlace que compartes.** Cuando presionas Compartir, {app} crea un enlace que lleva dentro
+  una copia de tu programa, su nombre y los archivos que usa. El enlace se crea en tu navegador, y no
+  se nos envía nada: el navegador no envía esa parte del enlace al sitio cuando se abre. Quien tenga
+  el enlace puede ver el programa, y también el servicio de correo o chat con el que lo envías. No
+  podemos retirar un enlace, así que no compartas un programa que contenga información personal.
 
 El simulador funciona por completo en tu navegador. Nada de lo que haces en él se envía a ningún
 lado.
@@ -75,7 +81,8 @@ público.
 {app} no recopila información personal de nadie, así que no recopila ninguna de niños menores de 13
 años, y no hay nada que un padre o un maestro tenga que revisar o borrar con nosotros. Los programas
 de un estudiante están en su navegador, sus carpetas y su placa, donde él, un padre o un maestro
-pueden verlos, guardarlos o borrarlos en cualquier momento.
+pueden verlos, guardarlos o borrarlos en cualquier momento. Un programa que comparte con un enlace
+lo tiene también quien tenga el enlace.
 
 ## Tus derechos
 
