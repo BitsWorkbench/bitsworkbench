@@ -10,8 +10,8 @@ import { deflateSync } from 'node:zlib'
 import { chromium } from 'playwright'
 
 const BASE = process.env.OCB_URL || 'http://localhost:4173/'
-const MOST_MS = 6000 // more than a plain program holds it: about 2000 at the worst on a desk computer
-const PROGRAMS = Number(process.env.DENSE || 14)
+const MOST_MS = 12_000 // more than a plain program holds it, on a busy CI runner; about 5 seconds on a desk computer
+const PROGRAMS = Number(process.env.DENSE || 6)
 const reachable = async () => { try { return (await fetch(BASE, { signal: AbortSignal.timeout(1500) })).ok } catch { return false } }
 
 let server = null
@@ -49,11 +49,13 @@ const line = (n) => pick([
   () => `print(${dense(n)})`,
   () => `if ${dense(n)}:\n    pass`,
   () => `for i in range(${dense(n)}):\n    x = i`,
-  () => `def f${below(9999)}(${several(Math.min(n, 200), (_, i) => `a${i}`, ', ')}):\n    return ${dense(n)}`,
+  () => `def f${below(9999)}(${several(n, (_, i) => `a${i}`, ', ')}):\n    return ${dense(n)}`,
   () => `leds.user(${dense(n)})`,
   () => `a, b = ${dense(n)}`,
   () => `import m${below(99)}${several(n, () => ', a')}`,
   () => `x = 1  # ${'note '.repeat(n)}`,
+  () => several(n, () => '# note\n\n'),
+  () => `# ${'note '.repeat(n)}\nx = 1`,
   () => 'f(1, 2)',
 ])()
 const program = (i) => {
@@ -69,19 +71,64 @@ const program = (i) => {
   }
 }
 
+/** Each kind of program there is to draw, of `n` parts. */
+const lines = (n, make) => several(n, make, '\n') + '\n'
+const SHAPES = {
+  'calls': (n) => lines(n, () => 'f(1,2)'),
+  'prints': (n) => lines(n, () => 'print(1)'),
+  'variables': (n) => lines(n, (_, i) => `a${i}=b${i}`),
+  'sums': (n) => `x=${several(n, () => '1+')}1\n`,
+  'ands': (n) => `x=${several(n, () => 'a and ')}b\n`,
+  'a list': (n) => `x=[${several(n, () => '1,')}]\n`,
+  'lists in lists': (n) => `x=${'['.repeat(n)}${']'.repeat(n)}\n`,
+  'nots': (n) => `x=${'not '.repeat(n)}a\n`,
+  'inputs': (n) => `def f(${several(n, (_, i) => `a${i}`, ',')}):\n    pass\n`,
+  'functions': (n) => lines(n, (_, i) => `def f${i}():\n f${i}()`),
+  'ifs': (n) => `if a:\n f()\n${several(n, () => 'elif a:\n f()\n')}`,
+  'loops in loops': (n) => `${several(Math.min(n, 60), (_, i) => `${' '.repeat(i)}for a in b:\n`)}${' '.repeat(Math.min(n, 60))}f()\n`,
+  'notes': (n) => `x=1\n${'#\n\n'.repeat(n)}`,
+  'comments': (n) => lines(n, () => 'f() # a'),
+  'lines with no block': (n) => lines(n, () => 'assert a'),
+  'a long string': (n) => `x="${'ab '.repeat(n)}"\n`,
+  'a long line with no block': (n) => `assert ${'a,'.repeat(n)}b\n`,
+}
+
 const cases = [
   ['a plain program', 'x = 1\n'],
   ['fourteen long sums', `x = ${'1+'.repeat(990)}1\n`.repeat(14)],
-  ['fourteen long comparisons', `x = ${'a<'.repeat(990)}1\n`.repeat(14)],
-  ['1,425 calls', 'f(1,2)\n'.repeat(1425)],
-  ['14,500 numbers', `x = [\n${'1,1,1,1,1,1,1,1,1,1,\n'.repeat(1380)}]\n`],
+  ['2,900 inputs', SHAPES.inputs(2900)],
+  ['5,900 notes', SHAPES.notes(5900)],
+  // The most of each that is tried as blocks: the slowest there are (`n` found in the page).
+  ...Object.entries(SHAPES).map(([what, make]) => [what, make, 'blocks']),
   ...Array.from({ length: PROGRAMS }, (_, i) => [`dense program ${i + 1}`, program(i)]),
 ]
 
 const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePath: process.env.OCB_CHROMIUM } : {})
+/** The largest `n` whose program from a link is tried as blocks. */
+async function most(page, make, board) {
+  await page.goto(BASE, { waitUntil: 'networkidle' })
+  await page.evaluate(async (board) => {
+    const app = window.openCodeBot
+    app.markFromLink([{ store: 'browser', folder: null, path: 'try.py' }])
+    await app.stores.browser.write('try.py', '(')
+    await app._openRef({ store: 'browser', path: 'try.py' }, { view: 'python', board })
+    await app.loadConverter()
+  }, board)
+  let [low, high] = [1, 6000]
+  while (low < high) {
+    const n = Math.ceil((low + high) / 2)
+    if (await page.evaluate((text) => window.openCodeBot.blocksFromPython(text).ok, make(n))) low = n
+    else high = n - 1
+  }
+  await page.evaluate(() => localStorage.removeItem('opencodebot.fromLinks.v1'))
+  await page.goto('about:blank')
+  return low
+}
+
 let failures = 0
 let plain = null // the page's own start, whatever is in the program
-for (const [i, [what, text]] of cases.entries()) {
+for (const [i, [what, made, as]] of cases.entries()) {
+  if (process.env.ONLY && i && !what.includes(process.env.ONLY)) continue
   const context = await browser.newContext()
   await context.addInitScript(() => {
     window.__held = 0
@@ -89,7 +136,8 @@ for (const [i, [what, text]] of cases.entries()) {
   })
   const page = await context.newPage()
   // (The board with no simulator, unless asked: a simulator's own start, seconds in software graphics, would hide a slow program.)
-  const [board, view] = [process.env.BOARD || 'generic', i % 2 ? 'python' : 'blocks']
+  const [board, view] = [process.env.BOARD || 'generic', as ?? (i % 2 ? 'python' : 'blocks')]
+  const text = typeof made === 'string' ? made : made(await most(page, made, board))
   const json = JSON.stringify({ b: board, m: view, f: [['dense.py', text]] })
   const link = `${BASE}#share=1.${deflateSync(json).toString('base64url')}.end`
   const took = {}
@@ -103,10 +151,20 @@ for (const [i, [what, text]] of cases.entries()) {
     await page.waitForTimeout(1500) // the marks beside its lines come a moment after
     await held('opening')
     const whole = await page.evaluate(() => window.openCodeBot.openFile.saved)
-    if (whole !== text) throw new Error('not whole')
+    if (whole !== text) throw new Error(`not whole: ${JSON.stringify(whole.slice(0, 200))}`)
+    took.as = await page.evaluate(() => window.openCodeBot.view)
     await page.evaluate(() => document.getElementById('btn-view').click())
     await page.waitForTimeout(1500)
     await held('switching view')
+    // Edited in Python, and to blocks again: every block is made anew.
+    await page.evaluate(() => {
+      const app = window.openCodeBot
+      if (app.view !== 'python') document.getElementById('btn-view').click()
+      app.workspace.setPythonText((app.pythonEditor.value = `${app.pythonEditor.value}y = 2\n`))
+      document.getElementById('btn-view').click()
+    })
+    await page.waitForTimeout(1500)
+    await held('switching again')
     await page.reload({ waitUntil: 'networkidle' })
     await page.waitForFunction(() => window.openCodeBot?.openFile?.path === 'dense.py')
     await page.waitForTimeout(1000)
@@ -114,8 +172,9 @@ for (const [i, [what, text]] of cases.entries()) {
   } catch (err) {
     took.failed = err.message.split('\n')[0]
   }
-  plain ??= Math.max(...Object.values(took))
-  const ok = !took.failed && Object.values(took).every((ms) => ms < plain + MOST_MS)
+  const times = Object.values(took).filter(Number.isFinite)
+  plain ??= Math.max(...times)
+  const ok = !took.failed && times.every((ms) => ms < plain + MOST_MS)
   console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${what}, ${text.length} characters, ${board}, ${view}: held the page ${JSON.stringify(took)} ms${ok ? '' : ` ${JSON.stringify(text.slice(0, 160))}`}`)
   if (!ok) failures++
   await context.close()

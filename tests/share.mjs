@@ -229,6 +229,40 @@ check(longLink?.length > 3900 && (await dialog(sender)).includes(en['share.long'
 await closeDialog(sender)
 
 // ------------------------------------------------- a link made to do harm
+console.log('Whose program is held to what a link may bring')
+{
+  const lin = await person()
+  page = await lin.open()
+  await settled(page)
+  const long = 'print(1)\n'.repeat(900)
+  const blocks = () => page.evaluate(() => (window.openCodeBot.view === 'blocks' ? window.openCodeBot.workspace.workspace.getTopBlocks(false).length && window.openCodeBot.workspace.workspace.getAllBlocks(false).length : 0))
+  const openLink = async (name, text) => {
+    await page.evaluate((hash) => { location.hash = hash }, `#share=1.${deflateSync(JSON.stringify({ b: 'codebot', m: 'blocks', f: [[name, text]] })).toString('base64url')}.end`)
+    await until(page, () => document.getElementById('modal').open)
+    await page.click('#modal button[value="choice:open"]')
+    await until(page, (name) => window.openCodeBot.openFile?.path === name, name)
+    await page.waitForTimeout(500)
+  }
+  await put(page, { 'mine.py': long }, 'mine.py')
+  check((await blocks()) >= 900, 'their own long program opens as blocks, as it always did')
+  await openLink('theirs.py', long)
+  check((await blocks()) === 0 && (await python(page)) === long, 'the same one from a link opens as Python')
+  await page.evaluate(() => window.openCodeBot._renameEntry('browser', 'theirs.py', 'named.py'))
+  await page.evaluate(() => window.openCodeBot._openRef({ store: 'browser', path: 'my_program.py' }))
+  await page.evaluate(() => window.openCodeBot._openRef({ store: 'browser', path: 'named.py' }, { view: 'blocks' }))
+  check((await blocks()) === 0, 'and again later, under another name')
+  await openLink('small.py', 'print(1)\n')
+  check((await blocks()) >= 1, 'a small one from a link opens as blocks')
+  await page.evaluate(async (long) => {
+    const app = window.openCodeBot
+    app._toggleView()
+    app.workspace.setPythonText((app.pythonEditor.value = long))
+    await app._toggleView()
+  }, long)
+  check((await blocks()) >= 900, 'and is theirs from then on: made long, it still goes to blocks')
+  await lin.context.close()
+}
+
 console.log('A browser with no room left')
 {
   const abe = await person()
