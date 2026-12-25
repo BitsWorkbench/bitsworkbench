@@ -683,7 +683,7 @@ export default {
   'starter.renewedTitle': 'You have a newer starter program',
   'starter.renewedDetail': 'It waits for button 0 before {device} moves. The old one could move as soon as it ran. You had not changed it, so nothing of yours is lost.',
   'takeOff.noBeepTitle': 'The propellers may start without a warning beep',
-  'takeOff.noBeepDetail': 'We found no beep before CodeAIR takes off in this program. Before you press Run, put CodeAIR on the floor with clear space all around, and keep hands and hair away. To add a warning, beep before the take off. Your file has not been changed.',
+  'takeOff.noBeepDetail': 'We found no beep in this program. Before you press Run, put CodeAIR on the floor with clear space all around, and keep hands and hair away. To add a warning, beep before the take off. Your file has not been changed.',
 
   // Learn: quick starts, then a board's other examples (src/examples)
   'btn.learn': 'Learn',
