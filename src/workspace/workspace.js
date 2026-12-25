@@ -6,6 +6,7 @@ import * as Blockly from 'blockly/core'
 import { toolboxFor, cuteTheme, generatePython } from '../blocks/index.js'
 import { HEADER_COMMENT } from '../blocks/generate.js'
 import { t } from '../i18n/index.js'
+import starterWords from '../i18n/starter-words.js'
 import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
 import { docstringUnwritten } from '../blocks/comments.js'
 
@@ -142,16 +143,17 @@ export class BlockWorkspace extends EventTarget {
   /**
    * The canvas holds its board's starter program as it came: nothing of the
    * student's yet. A starter this version retired, kept from an earlier visit,
-   * counts too, so it is replaced as today's would be.
+   * counts too, so it is replaced as today's would be, and so does either one
+   * saved in another language.
    */
   get isStarter() {
     const starters = [STARTER_PROJECTS[this.targetId], ...(RETIRED_STARTERS[this.targetId] ?? [])].filter(Boolean)
     if (this.mode === 'text' || !starters.length) return false
     const mine = generatePython(this.workspace, this.targetId)
-    return starters.some((starter) => {
+    return starters.flatMap((starter) => inEachLanguage(starter.blocks)).some((blocks) => {
       const scratch = new Blockly.Workspace()
       try {
-        Blockly.serialization.workspaces.load(starter.blocks, scratch)
+        Blockly.serialization.workspaces.load(blocks, scratch)
         return generatePython(scratch, this.targetId) === mine
       } finally {
         scratch.dispose()
@@ -605,6 +607,15 @@ const RETIRED_STARTERS = {
     { ...WAS_CODEAIR, blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: airFlight } } }] } } },
     { ...WAS_CODEAIR, blocks: { blocks: airStarter('codeair_button_was', airFlight) } },
   ],
+}
+
+/** A starter's blocks as they are now, then with its words in each language (i18n/starter-words.js). */
+function inEachLanguage(blocks) {
+  const translated = Object.values(starterWords).map((words) => {
+    const word = new Map(Object.entries(words).map(([key, text]) => [t(key), text]))
+    return JSON.parse(JSON.stringify(blocks), (_, value) => word.get(value) ?? value)
+  })
+  return [blocks, ...translated]
 }
 
 export const STARTER_PROJECTS = {
