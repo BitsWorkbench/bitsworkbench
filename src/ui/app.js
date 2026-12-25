@@ -6,7 +6,7 @@ import '../device/loopback-device.js'
 import { SUPPORTED_TARGETS, getTarget } from '../device/targets.js'
 import { FLAVORS, flavorEvents, genericFlavor, setGenericFlavor } from '../device/flavor.js'
 import * as Blockly from 'blockly/core'
-import { BlockWorkspace, STARTER_PROJECTS, fileNameFor } from '../workspace/workspace.js'
+import { BlockWorkspace, STARTER_PROJECTS, fileNameFor, underHeader, blocksWrote, pythonOf } from '../workspace/workspace.js'
 import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '../blocks/index.js'
 import { TerminalPanel } from './terminal.js'
 import { DataPanel } from './data-panel.js'
@@ -61,6 +61,8 @@ const PANELS = 'opencodebot.panels.v1'
  */
 const FIRST_FILE = 'my_program.py'
 const TAB_LOCK = 'opencodebot.editing'
+/** The boards that drive or fly: Python typed for them stays Python (_staysTyped). */
+const TYPED_ONLY = ['codebot', 'codeair']
 /** How many of a board's examples, easiest first, Learn shows as quick starts. */
 const QUICK_STARTS = 2
 /** This build: package.json's version and the commit, filled in by vite.config.js. */
@@ -200,6 +202,7 @@ export class App {
     // After the restore: bringing back the saved project does not close the open file.
     this._bindFiles()
     if (fromFile) this._fileStarted = this._openFromFile(starter)
+    if (restored) this._restoreTyped()
     this._secureUnopened()
     this._showMode()
 
@@ -334,8 +337,9 @@ export class App {
   _adoptConnectedTarget(targetId) {
     if (this.workspace.targetId === targetId) return
     const used = devicesUsed(this.workspace.workspace)
-    const conflicting = [...used].filter((id) => id !== targetId)
+    const typed = this._typedBehind()
     this.workspace.setTarget(targetId)
+    const conflicting = this._typedOnBoard(typed) ? [] : [...used].filter((id) => id !== targetId)
     this.pickedTarget = targetId
     localStorage.setItem(PICKED_DEVICE, targetId)
     this._renderDevicePicker()
@@ -1184,15 +1188,17 @@ export class App {
     // browser), for the student to keep or to swap for another file. Blocks
     // the new board cannot run are named in a toast. (In text mode Run sends
     // the typed Python, so blocks for another board do not matter.)
-    const startFresh = this.workspace.isEmpty || this.workspace.isStarter
+    const typed = this._typedBehind()
+    const startFresh = typed === null && (this.workspace.isEmpty || this.workspace.isStarter)
     const strays =
-      startFresh || this.workspace.mode === 'text'
+      startFresh || this.workspace.mode === 'text' || this._staysTyped(typed ?? '', targetId)
         ? []
         : [...devicesUsed(this.workspace.workspace)].filter((id) => id !== targetId)
 
     this.pickedTarget = targetId
     localStorage.setItem(PICKED_DEVICE, targetId)
     this.workspace.setTarget(targetId)
+    this._typedOnBoard(typed)
     if (startFresh) {
       this.workspace.clear()
       this.workspace.loadProject(STARTER_PROJECTS[targetId] || { blocks: {} })
@@ -1413,7 +1419,7 @@ export class App {
         toast({ kind: 'error', title: t('text.noConverterTitle'), detail: t('library.unavailableDetail') })
         return false
       }
-      if (!result.ok) {
+      if (!result.ok && !result.stays) {
         toast({ kind: 'error', title: t('missionFile.failed', { name: file }) })
         return false
       }
@@ -1547,8 +1553,9 @@ export class App {
       this.pythonEditor.value = python
     } else {
       const result = this.blocksFromPython(python)
-      if (!result.ok) return false
-      this.workspace.replaceBlocks(result.state)
+      if (!result.ok && !result.stays) return false
+      if (result.stays) this._showTyped(python)
+      else this.workspace.replaceBlocks(result.state)
     }
     this._fileChanged?.()
     this._newOpen()
@@ -1569,12 +1576,14 @@ export class App {
   /**
    * Python as blocks for the picked board: { ok, state } or { ok: false, line },
    * or { ok: false, unavailable: true } until the converter is in (loadConverter),
+   * or { ok: false, stays: true } for a program that stays as typed (_staysTyped),
    * or { ok: false, tooMuch: true } for a file from a link with a lot to draw.
    * Anyone can make a link, so its files are held to that until they have been
    * on show as blocks once; then they are the student's own, at any length.
    */
   blocksFromPython(text) {
     const board = this.workspace.targetId
+    if (this._staysTyped(text)) return { ok: false, stays: true }
     if (!this._isFromLink(this.openFile)) return pythonToBlocks(text, board)
     if (text.length > LINKED_LENGTH) return { ok: false, tooMuch: true }
     try {
@@ -1583,6 +1592,63 @@ export class App {
       console.warn('blocks', err)
       return { ok: false, tooMuch: true } // nested deeper than the page can follow
     }
+  }
+
+  /**
+   * Whether typed Python stays Python: any for a board that moves (TYPED_ONLY),
+   * by its imports or the board picked. Its blocks could write a program that
+   * does something else, and those boards drive and fly.
+   */
+  _staysTyped(text, board = this.workspace.targetId) {
+    return !blankProgram(text) && [boardOfPython(text), board].some((id) => TYPED_ONLY.includes(id))
+  }
+
+  /** Typed Python on show as it is, with no blocks behind it, and the student told it stays so. */
+  _showTyped(text) {
+    this._typedBack = null
+    this.workspace.workspace.clear()
+    this.workspace.setMode('text', text)
+    this.pythonEditor.value = text
+    toast({ kind: 'info', title: t('text.staysTyped') })
+  }
+
+  /** The typed Python the blocks on show were made from, while they are untouched and write it differently; else null. */
+  _typedBehind() {
+    const back = this.workspace.mode === 'text' ? null : this._typedBack
+    if (!back || back.python !== this._blocksPython() || blocksWrote(back.text, back.python)) return null
+    return back.text
+  }
+
+  /**
+   * The board changed under blocks made from `typed` (_typedBehind, read before
+   * the change; null for none): for a board that moves the typed program is on
+   * show again (true); for another it is still what the file keeps.
+   */
+  _typedOnBoard(typed) {
+    if (typed === null) return false
+    if (this._staysTyped(typed)) {
+      this._showTyped(typed)
+      return true
+    }
+    this._typedBack = { text: typed, python: this._blocksPython() }
+    return false
+  }
+
+  /**
+   * After a reload the blocks come back alone. Where the open file holds typed
+   * Python they were only made from, that is the program: on show again for a
+   * board that moves, else kept in the file until a block changes. Blocks
+   * changed just before the reload, not yet in the file, are the program.
+   */
+  _restoreTyped() {
+    const f = this.openFile
+    if (this.workspace.mode === 'text' || typeof f?.saved !== 'string' || blankProgram(f.saved)) return
+    const python = this._blocksPython()
+    if (blocksWrote(f.saved, python)) return
+    const layout = this._layoutFor(f, f.saved)
+    if (layout ? pythonOf(layout, this.workspace.targetId) !== python : underHeader(f.saved) !== null) return
+    if (this._staysTyped(f.saved)) this._showTyped(f.saved)
+    else this._typedBack = { text: f.saved, python }
   }
 
   /** The open file is on show as blocks: from a link or not, it is the student's own from here on. */
@@ -1640,6 +1706,17 @@ export class App {
       if (result.tooMuch) {
         toast({ kind: 'info', title: t('text.tooMuchTitle'), detail: t('text.tooMuchDetail') })
         return false
+      }
+      if (result.stays) {
+        // (The program the blocks behind it wrote, under an older header, is still theirs.)
+        const python = this._blocksPython()
+        if (!blocksWrote(typed, python)) {
+          toast({ kind: 'info', title: t('text.staysTyped') })
+          return false
+        }
+        this._typedBack = { text: typed, python }
+        this.workspace.setMode('blocks')
+        return true
       }
       if (!result.ok) {
         this.pythonEditor.showLine(result.line)
@@ -2307,7 +2384,7 @@ export class App {
       ws.setMode('text', text)
       this.pythonEditor.value = text
       this.pythonEditor.focus()
-    } else if (layout && laidOut()) {
+    } else if (layout && laidOut() && (!this._staysTyped(text) || blocksWrote(text, this._blocksPython()))) {
       ws.setMode('blocks')
       this._typedBack = { text, python: this._blocksPython() }
     } else {
@@ -2330,6 +2407,8 @@ export class App {
       }
       if (result.ok) {
         // as blocks
+      } else if (result.stays) {
+        this._showTyped(text)
       } else if (result.tooMuch) {
         this._typedBack = null
         ws.workspace.clear()

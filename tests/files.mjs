@@ -65,7 +65,7 @@ async function fresh(p, folder) {
       await w.write(text)
       await w.close()
     }
-    await put(dir, 'main.py', 'from botcore import *\nleds.user(0xFF)\n')
+    await put(dir, 'main.py', 'from codex import *\nleds.user(0xFF)\n')
     await put(dir, 'my_program.py', 'print("theirs")\n')
     await put(dir, 'notes.txt', 'not Python')
     await put(dir, '.secret', 'hidden')
@@ -132,7 +132,7 @@ check(await page.isVisible('.files-item:has-text("helpers.py")'), 'a folder open
 await page.click('#btn-view')
 await page.click(`${row('folder', 'main.py')} .files-item`)
 await until(() => document.getElementById('file-name').textContent === 'main.py')
-check((await text()) === 'from botcore import *\nleds.user(0xFF)\n', 'opening main.py in the Python view puts it in the editor')
+check((await text()) === 'from codex import *\nleds.user(0xFF)\n', 'opening main.py in the Python view puts it in the editor')
 check((await fileName()) === 'main.py' && !(await dirty()), 'the bar shows main.py, saved')
 await page.click('#python-editor .cm-content')
 await page.keyboard.press('Control+End')
@@ -158,7 +158,7 @@ await until(() => document.getElementById('file-name').textContent === 'main.py'
 const asBlocks = await page.evaluate(() => ({ mode: window.openCodeBot.workspace.mode, n: window.openCodeBot.workspace.workspace.getAllBlocks(false).length }))
 check(asBlocks.mode === 'blocks' && asBlocks.n > 0, `in blocks, main.py opens as blocks (${asBlocks.n})`)
 await page.waitForTimeout(1200)
-check((await readFile('main.py')) === 'from botcore import *\nleds.user(0xFF)\nprint("changed")\nx = 1\n', 'only looked at, the file is not rewritten')
+check((await readFile('main.py')) === 'from codex import *\nleds.user(0xFF)\nprint("changed")\nx = 1\n', 'only looked at, the file is not rewritten')
 
 // ------------------------------------------------------------ new files and folders
 await page.click('#files-panel .files-section[data-store="folder"] .files-head [data-act="new-file"]')

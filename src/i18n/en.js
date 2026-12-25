@@ -265,6 +265,7 @@ export default {
   'text.notParsedTitle': 'Fix the Python first',
   'text.notParsedDetail': 'Line {line} has a mistake, so it cannot become blocks yet. The cursor is on it.',
   'text.noConverterTitle': 'Blocks did not load',
+  'text.staysTyped': 'This program stays in Python for now.',
   'text.tooMuchTitle': 'Too big to show as blocks',
   'text.tooMuchDetail': 'The file is open as Python, just as it is.',
   'text.noConverterDetail': 'Your Python is kept just as it is. Check your connection, then try again.',

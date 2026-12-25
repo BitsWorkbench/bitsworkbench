@@ -11,6 +11,7 @@ import { gzipSync } from 'node:zlib'
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium } from 'playwright'
+import { asBlocks } from './fixtures/as-blocks.mjs'
 
 const BASE = process.env.OCB_URL || 'http://localhost:4173/'
 const URL_ = `${BASE}?device=loopback&board=codebot`
@@ -51,6 +52,7 @@ const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePat
  */
 async function open({ project = null, editor = 'normal', convert = 'normal' } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
+  await context.addInitScript(asBlocks)
   await context.addInitScript((p) => {
     if (sessionStorage.getItem('lazy-parts.set')) return
     sessionStorage.setItem('lazy-parts.set', '1')
@@ -540,6 +542,7 @@ async function dragABlock(page) {
 {
   const RANDOM = /\/assets\/random-[^/?]*\.js(\?.*)?$/
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
+  await context.addInitScript(asBlocks)
   await context.addInitScript(() => {
     if (sessionStorage.getItem('lazy-parts.set')) return
     sessionStorage.setItem('lazy-parts.set', '1')
@@ -605,6 +608,7 @@ async function dragABlock(page) {
 // the service worker from its cache, as the part itself is.
 {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'allow' })
+  await context.addInitScript(asBlocks)
   await context.addInitScript(() => {
     if (sessionStorage.getItem('lazy-parts.set')) return
     sessionStorage.setItem('lazy-parts.set', '1')

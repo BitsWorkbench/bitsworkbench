@@ -259,6 +259,7 @@ export default {
   'text.notParsedTitle': 'Primero corrige el Python',
   'text.notParsedDetail': 'La línea {line} tiene un error, así que todavía no puede convertirse en bloques. El cursor está en ella.',
   'text.noConverterTitle': 'Los bloques no se cargaron',
+  'text.staysTyped': 'Por ahora, este programa se queda en Python.',
   'text.tooMuchTitle': 'Demasiado grande para verlo como bloques',
   'text.tooMuchDetail': 'El archivo está abierto como Python, tal como está.',
   'text.noConverterDetail': 'Tu Python se queda tal como está. Revisa tu conexión y vuelve a intentarlo.',

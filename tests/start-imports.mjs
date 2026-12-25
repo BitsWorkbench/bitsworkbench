@@ -12,6 +12,7 @@
 import { spawn } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import { chromium } from 'playwright'
+import { asBlocks } from './fixtures/as-blocks.mjs'
 
 const BASE = process.env.OCB_URL || 'http://localhost:4173/'
 
@@ -73,6 +74,7 @@ function notNeeded(line, out, body) {
 
 const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePath: process.env.OCB_CHROMIUM } : {})
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+await page.addInitScript(asBlocks)
 page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
 await page.goto(`${BASE}?device=loopback`, { waitUntil: 'networkidle' })
 await page.evaluate(() => {

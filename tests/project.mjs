@@ -195,7 +195,7 @@ for (const [device, waits] of [['codeair', 'buttons.is_pressed(BTN_0)'], ['codeb
     const r = await reopenWith(device, options)
     check(r.now === r.before && !r.told && r.kept, `${device}: the old starter with ${what} is the student's, and stays`)
   }
-  // Opened from Files, in blocks: the file's own text counts, for what is typed there may make no block.
+  // Opened from Files, in blocks: the file's own text counts, and with no blocks kept that write it, it stays Python.
   await pick(device)
   await page.evaluate(() => document.querySelectorAll('.toast button').forEach((b) => b.click()))
   const old = await page.evaluate(({ device, first }) => {
@@ -224,7 +224,7 @@ for (const [device, waits] of [['codeair', 'buttons.is_pressed(BTN_0)'], ['codeb
       document.querySelectorAll('.toast button').forEach((b) => b.click())
       return { told, open: app.openFile.path === path, mode: app.workspace.mode, file: await app.stores.browser.read(path), python: app._currentPython() }
     }, { text, path: `${device}-old-${what.replace(/\W+/g, '-')}.py`, laidOut: text === as010 ? { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: OLD_STARTERS[device] } } }] } } : null })
-    check(r.open && r.mode === 'blocks' && r.told === renewed && (renewed ? r.file === r.python && r.file.includes(waits) : r.file === text), `${device}: an old starter's file ${what} ${renewed ? 'opens as the new one' : 'is left exactly as it is'}`)
+    check(r.open && r.mode === 'text' && r.told === renewed && (renewed ? r.file === r.python && r.file.includes(waits) : r.file === text), `${device}: an old starter's file ${what} ${renewed ? 'opens as the new one' : 'is left exactly as it is'}`)
   }
   // An old project file: a new file beside the open one, judged by the program it shows.
   for (const [what, typed, renewed] of [['in blocks', null, true], ['as Python', old, true], ['as Python with a line typed', `${old}# mine\n`, false]]) {

@@ -37,6 +37,7 @@ const SUITE = [
   ['take-off-notice', 60],
   ['newer-save', 441],
   ['text-mode', 49],
+  ['typed-stays', 23],
   ['lazy-parts', 87],
   ['palette', 5],
   ['palette-size', 17],

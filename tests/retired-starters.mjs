@@ -168,7 +168,7 @@ for (const old of programs) {
   }
 }
 
-// The board really swapped, as USB does it, with the program saved under each on the way: the save writes that board's name on it.
+// The board really swapped, as USB does it, with the program saved under each on the way: its file stays as it was.
 await page.close()
 page = await context.newPage()
 const plugIn = (board, wait) =>
@@ -198,15 +198,12 @@ for (const [i, old] of programs.entries()) {
     await page.waitForTimeout(1200)
     if (way === 'codebot, codex') await plugIn('codex', 1200)
     else await load('codebot')
-    // Not CodeAIR's name on it any more: the page saves it a moment after it opens.
-    let under
-    for (let n = 0; n < 40 && !/# Device: Code(Bot|X)/.test(under); n++) {
-      await page.waitForTimeout(200)
-      under = await page.evaluate((path) => window.openCodeBot.stores.browser.read(path), path)
-    }
+    // The page saves a moment after it opens.
+    await page.waitForTimeout(1500)
+    const under = await page.evaluate((path) => window.openCodeBot.stores.browser.read(path), path)
     await plugIn('codeair', 0)
     const code = await sent()
-    check(/# Device: Code(Bot|X)/.test(under) && /is_pressed[^]*speaker\.beep[^]*take_off/.test(code), `the starter of ${old.from} (${old.lang}), on USB ${way}, then CodeAIR: saved as ${/# Device: .*/.exec(under)?.[0]}, Run sends today's`)
+    check(under === old.python && /is_pressed[^]*speaker\.beep[^]*take_off/.test(code), `the starter of ${old.from} (${old.lang}), on USB ${way}, then CodeAIR: its file as it was till then, Run sends today's`)
     toRun.add(code)
   }
 }

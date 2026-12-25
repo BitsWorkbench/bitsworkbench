@@ -125,7 +125,14 @@ check((await mode()) === 'text', 'text mode survives a reload')
 check(await page.isVisible('#python-editor'), 'after a reload the typed Python is on screen')
 check((await editorText()).includes('typed by hand'), 'the typed code survives a reload')
 
-// Back to blocks (the 🧩 Blocks button) turns the typed Python into blocks
+// Python typed for a CodeBot stays Python, and says so (tests/typed-stays.mjs has every way in)
+await page.click('#btn-view')
+check((await mode()) === 'text' && (await editorText()).includes('typed by hand'), 'Python typed for a CodeBot stays Python')
+check(await page.isVisible('.toast >> text=This program stays in Python for now.'), 'and says so')
+
+// For a CodeX, back to blocks (the 🧩 Blocks button) turns the typed Python into blocks
+await page.evaluate(() => window.openCodeBot._pickTarget('codex'))
+await page.evaluate(() => { window.openCodeBot.pythonEditor.value = "from codex import *\n\nfor i in range(3):\n    print('typed by hand')\n" })
 const typedBefore = await editorText()
 await page.click('#btn-view')
 await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'blocks')

@@ -116,7 +116,7 @@ await page.click('#modal button[value="choice:open"]')
 check(await until(page, () => window.openCodeBot.openFile?.path === 'my_program-2.py'), 'it opens as a new file')
 await settled(page)
 check((await python(page)) === starter, 'the same program')
-check((await page.evaluate(() => window.openCodeBot.view)) === 'blocks' && (await page.evaluate(() => window.openCodeBot.workspace.workspace.getAllBlocks(false).length)) > 3, 'as blocks')
+check((await page.evaluate(() => window.openCodeBot.view)) === 'python', 'as Python, which a program for a CodeBot stays (tests/typed-stays.mjs)')
 const after = await files(page)
 check(Object.entries(beforeOpen).every(([p, text]) => after[p] === text) && Object.keys(after).length === Object.keys(beforeOpen).length + 1, 'every file that was there is as it was')
 check(await until(page, () => window.openCodeBot.device.simulating && window.openCodeBot.device.state === 'ready', null, 40000), 'the simulator is ready')
@@ -231,13 +231,13 @@ await closeDialog(sender)
 // ------------------------------------------------- a link made to do harm
 console.log('Whose program is held to what a link may bring')
 {
-  const lin = await person()
+  const lin = await person({ board: 'codex' })
   page = await lin.open()
   await settled(page)
   const long = 'print(1)\n'.repeat(900)
   const blocks = () => page.evaluate(() => (window.openCodeBot.view === 'blocks' ? window.openCodeBot.workspace.workspace.getTopBlocks(false).length && window.openCodeBot.workspace.workspace.getAllBlocks(false).length : 0))
   const openLink = async (name, text) => {
-    await page.evaluate((hash) => { location.hash = hash }, `#share=1.${deflateSync(JSON.stringify({ b: 'codebot', m: 'blocks', f: [[name, text]] })).toString('base64url')}.end`)
+    await page.evaluate((hash) => { location.hash = hash }, `#share=1.${deflateSync(JSON.stringify({ b: 'codex', m: 'blocks', f: [[name, text]] })).toString('base64url')}.end`)
     await until(page, () => document.getElementById('modal').open)
     await page.click('#modal button[value="choice:open"]')
     await until(page, (name) => window.openCodeBot.openFile?.path === name, name)
@@ -290,7 +290,7 @@ console.log('A browser with no room left')
 }
 
 console.log('A link that is too much for the page')
-for (const [what, text, view = 'blocks', board = 'codebot'] of [
+for (const [what, text, view = 'blocks', board = 'codex'] of [
   ['5,000 lines', 'x = 1\n'.repeat(5000)],
   ['2,000 functions', Array.from({ length: 2000 }, (_, i) => `def f${i}():\n    pass\n`).join('')],
   ['a sum of 9,000 parts', `x = ${'1 + '.repeat(9000)}1\n`],
@@ -361,7 +361,7 @@ await put(sender, { 'work.py': '# Step 1: from the lesson\nimport lights\n', 'li
 const packLink = await share(sender)
 await closeDialog(sender)
 const held = JSON.parse(unpack(packLink))
-check(Object.keys(held).sort().join() === 'b,f,m' && held.m === 'blocks' && held.b === 'codebot', `the link says the board and the view, and has no field for more (${Object.keys(held)})`)
+check(Object.keys(held).sort().join() === 'b,f,m' && held.m === 'python' && held.b === 'codebot', `the link says the board and the view, and has no field for more (${Object.keys(held)})`)
 check(JSON.stringify(held.f) === JSON.stringify([['work.py', await python(sender)], ['lights.py', 'x = 1\n']]), `and holds the code alone, by its file names (${JSON.stringify(held.f)})`)
 const dee = await person()
 page = await dee.open(packLink)

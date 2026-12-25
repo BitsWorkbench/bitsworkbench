@@ -43,6 +43,32 @@ function unheaded(python) {
   return ours ? program.join('\n') : null
 }
 
+/** What follows the header blocks write (the banner, a board's line if one was picked); null with no banner at the top. */
+export function underHeader(python) {
+  const lines = python.replace(/\r\n/g, '\n').split('\n')
+  const from = lines.findIndex((line) => !line.startsWith('# ') || !HEADER_COMMENT(line.slice(2)))
+  return from > 0 && lines[0].startsWith('# Made with ') ? lines.slice(from).join('\n').trim() : null
+}
+
+/** Whether `text` is what the blocks write, `python`: the same, or the same under another header of theirs. */
+export function blocksWrote(text, python) {
+  const program = underHeader(text)
+  return text === python || (program !== null && program === underHeader(python))
+}
+
+/** The Python that saved blocks write for a board; null where they do not load. */
+export function pythonOf(blocks, targetId) {
+  const ws = new Blockly.Workspace()
+  try {
+    Blockly.serialization.workspaces.load(blocks, ws)
+    return generatePython(ws, targetId)
+  } catch {
+    return null
+  } finally {
+    ws.dispose()
+  }
+}
+
 function readStorage(key) {
   try {
     return localStorage.getItem(key)
