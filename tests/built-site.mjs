@@ -27,7 +27,7 @@ const check = (ok, label) => {
  */
 const SHARED = ['nunito.js', 'brand.js', 'starter-words.js', 'preload-helper.js', 'i18n.js', 'targets.js', 'notify.js', 'kinds.js', 'props.js', 'axis-colors.js', 'sim-panel.js', 'nunito.css', 'sim-panel.css', 'registerSW.js']
 const MAY_LOAD = {
-  'index.html': ['main.js', 'app.js', 'rolldown-runtime.js', 'dist.js', 'tree.js', 'blocks.js', 'browser-store.js', 'esc.js', 'pack.js', ...SHARED],
+  'index.html': ['main.js', 'app.js', 'rolldown-runtime.js', 'dist.js', 'tree.js', 'blocks.js', 'settled.js', 'browser-store.js', 'esc.js', 'pack.js', ...SHARED],
   'boards.html': ['boards.js', 'boards.css', ...SHARED],
 }
 /** `assets/app-D6zAr6_P.js` as `app.js`. */
