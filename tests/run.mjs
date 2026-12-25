@@ -31,6 +31,7 @@ const SUITE = [
   ['device', 47],
   ['project', 29],
   ['starter-language', 60],
+  ['retired-starters', 60],
   ['newer-save', 441],
   ['text-mode', 49],
   ['lazy-parts', 87],
