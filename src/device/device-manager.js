@@ -581,22 +581,33 @@ export class DeviceManager extends EventTarget {
     if (!this.isConnected) return false
     // A program still being sent to the raw REPL: stop sending it first, or
     // the rest would arrive at the prompt Stop leaves the board at.
-    if (this._raw) this._raw.cancelled = true
+    const raw = this._raw
+    if (raw) raw.cancelled = true
     this._resting = false
     this._leaveUpload()
     this.repl.cancelPending()
     if (this._sending) await this._sending.catch(() => {})
     this.busy = false
     // A program running from the raw REPL: its end, after Ctrl-C, is Stop's.
-    if (this._raw) this._raw.stopping = true
+    if (raw) raw.stopping = true
     this.filter.suppressDebug(false)
     this.filter.reset()
     this._setState(State.LOADING, t('usb.stopping'))
 
-    const stopped = await this.repl.interrupt({ tries: 5, timeout: 900 })
-    // At the friendly prompt again, the raw REPL's markers are long gone.
-    if (stopped) this._raw = null
+    let stopped = false
+    let superseded = false
+    try {
+      stopped = await this.repl.interrupt({ tries: 5, timeout: 900 })
+    } catch (err) {
+      if (!(err instanceof ReplAborted)) throw err
+      superseded = true
+    }
+    // At the friendly prompt again, the raw REPL's markers are long gone; and
+    // a program the board never took has no output to wait for.
+    if (raw && this._raw === raw && (stopped || raw.phase === 'ok')) this._raw = null
     this._dropGate()
+    // Another Ctrl-C, or the cable: what follows is theirs to say.
+    if (superseded) return false
     if (stopped) {
       this.parkActuators()
       this._setState(State.READY, t('usb.stoppedReady'))

@@ -117,14 +117,18 @@ export class Repl {
     if (this.aborted) throw new ReplAborted()
 
     const payload = submit ? cmd + CTRL_D : cmd
+    // Only its own wait is this call's to end: after a Stop, a newer send's
+    // may be in its place already.
+    let mine
+    const release = () => {
+      if (this._pending === mine) this._pending = null
+    }
     let timer
     const answer = new Promise((resolve, reject) => {
-      this._pending = { expect, buf: '', resolve, reject }
+      this._pending = mine = { expect, buf: '', resolve, reject }
       timer = setTimeout(() => {
-        if (this._pending) {
-          this._pending = null
-          reject(new ReplTimeout(String(expect)))
-        }
+        release()
+        reject(new ReplTimeout(String(expect)))
       }, timeout)
     })
     // Nothing awaits `answer` until the write below settles; absorb an early
@@ -136,7 +140,7 @@ export class Repl {
       return await answer
     } finally {
       clearTimeout(timer)
-      this._pending = null
+      release()
     }
   }
 

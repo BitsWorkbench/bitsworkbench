@@ -37,9 +37,9 @@ const TRICKY = 'OK\r\n>\r\nOK>OK>OK>\r\nraw REPL; CTRL-B to exit\r\n>OK\r\n>> é
 const NOISE = /raw REPL|OK|\x04|(?<![>e])>(?!>> )/
 
 class Board {
-  /** @param {{read: number, prints: string, fullAt: number, silentAt: number, forever: boolean}} opts */
-  constructor(manager, { read = 64, prints = TRICKY, fullAt = -1, silentAt = -1, forever = false } = {}) {
-    Object.assign(this, { manager, read, prints, fullAt, silentAt, forever })
+  /** @param {{read: number, prints: string, fullAt: number, silentAt: number, forever: boolean, lag: number}} opts */
+  constructor(manager, { read = 64, prints = TRICKY, fullAt = -1, silentAt = -1, forever = false, lag = 0 } = {}) {
+    Object.assign(this, { manager, read, prints, fullAt, silentAt, forever, lag })
     this.mode = 'friendly'
     this.line = ''
     this.files = []
@@ -50,8 +50,13 @@ class Board {
     this.onStep = null
   }
 
-  /** Bytes go out in reads of `read`, in order. */
+  /** Bytes go out in reads of `read`, in order, `lag` ms after what they answer. */
   say(text) {
+    if (this.lag) setTimeout(() => this.put(text), this.lag)
+    else this.put(text)
+  }
+
+  put(text) {
     const bytes = new TextEncoder().encode(text)
     for (let i = 0; i < bytes.length; i += this.read) this.out.push(bytes.slice(i, i + this.read))
     this.pump()
@@ -69,6 +74,7 @@ class Board {
   }
 
   receive(data) {
+    if (this.deaf) return
     const text = typeof data === 'string' ? data : new TextDecoder().decode(data)
     for (const ch of text) this.char(ch)
   }
@@ -251,6 +257,76 @@ for (const [what, stop] of [
     }
   }
 }
+
+console.log('Ctrl-C twice, and at the start of an upload')
+// A board that takes a moment to answer, as a real one does. The terminal is
+// judged by typing in it: "Ready" alone says nothing of what it shows.
+const types = async (b) => {
+  await until(() => b.manager.state === 'ready' && !b.manager._gate)
+  await sleep(4 * b.board.lag)
+  b.clear()
+  b.manager.sendRaw('q')
+  await until(() => b.text() === 'q', 500)
+  return b.text() === 'q'
+}
+const UPLOADS = [
+  ['Run on a Firia Labs board', 'codeair', (m) => m.run(LONG)],
+  ['Run on another board', 'generic', (m) => m.run(LONG)],
+  ['a file', 'codeair', (m) => m.writeFile('big.py', LONG)],
+]
+const cancels = []
+for (const lag of [15, 30]) {
+  for (const [what, id, call] of UPLOADS) {
+    for (const apart of [5, 20, 33, 60]) {
+      cancels.push(async () => {
+        const b = await connected({ lag }, id)
+        const sending = call(b.manager)
+        await sleep(3.5 * lag)
+        b.manager.sendRaw('\x03')
+        await sleep(apart)
+        b.manager.sendRaw('\x03')
+        const gaveWay = (await sending) === false
+        check(`${what}, ${lag} ms to answer, pressed ${apart} ms apart: typing shows`, gaveWay && (await types(b)), JSON.stringify(b.text()))
+      })
+    }
+    for (const after of [2, 10, lag + 5]) {
+      cancels.push(async () => {
+        const b = await connected({ lag }, id)
+        await b.manager.writeFile('one.py', 'x = 1\n')
+        const sending = call(b.manager)
+        await sleep(after)
+        b.manager.sendRaw('\x03')
+        const gaveWay = (await sending) === false
+        check(`${what}, ${lag} ms to answer, stopped ${after} ms into a second upload: typing shows`, gaveWay && (await types(b)), JSON.stringify(b.text()))
+      })
+    }
+  }
+}
+await Promise.all(cancels.map((go) => go())) // mostly waiting
+{
+  const b = await connected({ lag: 15 })
+  const sending = b.manager.run(LONG)
+  await sleep(50)
+  const first = b.manager.stop()
+  await sleep(5)
+  const both = await Promise.race([Promise.all([first, b.manager.stop()]), sleep(3000)])
+  check('two Stops both end, and the last one stops the board', both?.[1] === true && (await sending) === false, JSON.stringify(both))
+}
+
+console.log('A board that says nothing to Stop, and speaks later')
+await Promise.all(UPLOADS.map(async ([what, id, call]) => {
+  const b = await connected({ lag: 5 }, id)
+  const sending = call(b.manager)
+  await sleep(25)
+  b.board.deaf = true
+  const stopped = await b.manager.stop()
+  await sending
+  await sleep(1100)
+  b.clear()
+  b.board.say('hello from the board\r\n')
+  await sleep(60)
+  check(`${what}: what it says shows`, stopped === false && b.text() === 'hello from the board\r\n', JSON.stringify(b.text()))
+}))
 
 console.log('Keys pressed during an upload')
 {
