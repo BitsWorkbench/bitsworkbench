@@ -586,7 +586,8 @@ export class App {
       ? { code: this.workspace.pythonText, blockAt: {} }
       : generateWithLines(this.workspace.workspace, this.workspace.targetId)
     // `live` until the run is over (the 'state' listener): its error is shown where it is (_showError).
-    this._ran = { code, blockAt, text: textMode, importsEnd: importsEnd(code), live: true }
+    // Its line endings as the editor has them, which marks a line only while it still holds this program.
+    this._ran = { code: code.replace(/\r\n?/g, '\n'), blockAt, text: textMode, importsEnd: importsEnd(code), live: true }
     // The last run's error (_showError) is lit no longer.
     this.workspace.workspace.highlightBlock?.(null)
     this.pythonEditor.showLine(null)
