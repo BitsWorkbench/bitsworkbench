@@ -19,6 +19,9 @@ adds a line under **Unreleased**.
   never changed, is replaced by the new one when it opens, and a message says
   so. A program with any change in it is left alone, and so is one in a folder
   on the computer or in a class.
+- That now goes for every CodeAIR starter program there has been, in English or
+  Spanish, whichever language it opens in, and for a saved Python file opened on
+  its own. Some older ones still took off as soon as they ran, or with no beeps.
 - A starter program you have not changed is still known as one after you switch
   between English and Spanish, so picking another board opens that board's
   starter.
