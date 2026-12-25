@@ -11,18 +11,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The suite in three parts side by side (tests/run.mjs, balanced by each
-  # test's time on this runner): some 12 minutes each, where the whole took
-  # 35 to 38 and brushed its limit. A hung browser should not hold a runner
-  # for hours.
+  # The suite in four parts side by side (tests/run.mjs, balanced by each
+  # test's time on this runner): some 15 minutes each, where the whole took
+  # an hour. A hung browser should not hold a runner for hours.
   tests:
-    name: tests (${{ matrix.shard }}/3)
+    name: tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     # CodeAIR flight: the build fetches the flight library (sim/flight-library.json)
     # and the tests fly it.
     env:
@@ -57,7 +56,12 @@ jobs:
 
       - run: npm run build
 
-      - run: npm test -- --shard ${{ matrix.shard }}/3
+      # What the deploy asks of its bundle before it publishes, asked here first.
+      - name: Check the bundle is whole
+        if: matrix.shard == 1
+        run: node tests/built-site.mjs
+
+      - run: npm test -- --shard ${{ matrix.shard }}/4
 
       # The budget for a school Chromebook (tests/perf.mjs). A report only: a
       # runner's speed is not a Chromebook's, and it varies from run to run.

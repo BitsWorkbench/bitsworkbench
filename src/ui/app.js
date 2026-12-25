@@ -51,6 +51,7 @@ const TERMINAL_PANEL = 'opencodebot.terminalPanel.v1'
 const DATA_SPLIT = 'opencodebot.dataSplit.v1' // 'on': the terminal and the data side by side, when there is room
 const OPEN_FILE = 'opencodebot.openFile.v1'
 const LAYOUTS = 'opencodebot.layouts.v1'
+const FROM_LINKS = 'opencodebot.fromLinks.v1'
 /** The panels as the student left them: { sim: was the simulator on, sideW / sideH: the side's width, or height on a narrow screen }. */
 const PANELS = 'opencodebot.panels.v1'
 /**
@@ -1568,11 +1569,25 @@ export class App {
   /**
    * Python as blocks for the picked board: { ok, state } or { ok: false, line },
    * or { ok: false, unavailable: true } until the converter is in (loadConverter),
-   * or { ok: false, tooMuch: true } for a file no page could turn into them soon.
+   * or { ok: false, tooMuch: true } for a file from a link with a lot to draw.
+   * Anyone can make a link, so its files are held to that until they have been
+   * on show as blocks once; then they are the student's own, at any length.
    */
   blocksFromPython(text) {
-    if (tooMuchForBlocks(text)) return { ok: false, tooMuch: true }
-    return pythonToBlocks(text, this.workspace.targetId)
+    const board = this.workspace.targetId
+    if (!this._isFromLink(this.openFile)) return pythonToBlocks(text, board)
+    if (text.length > LINKED_LENGTH) return { ok: false, tooMuch: true }
+    try {
+      return pythonToBlocks(text, board, { most: LINKED_COST })
+    } catch (err) {
+      console.warn('blocks', err)
+      return { ok: false, tooMuch: true } // nested deeper than the page can follow
+    }
+  }
+
+  /** The open file is on show as blocks: from a link or not, it is the student's own from here on. */
+  _drawn() {
+    if (this._isFromLink(this.openFile)) this._changeFromLinks((marks) => marks.delete(this._layoutKey(this.openFile)))
   }
 
   /** Bring the converter in (convert/load.js): true once it is, false when it cannot load. */
@@ -1636,8 +1651,18 @@ export class App {
         })
         return false
       }
-      this.workspace.replaceBlocks(result.state)
-      this._typedBack = { text: typed, python: this._blocksPython() }
+      try {
+        this.workspace.replaceBlocks(result.state)
+        this._typedBack = { text: typed, python: this._blocksPython() }
+      } catch (err) {
+        if (!this._isFromLink(this.openFile)) throw err
+        console.warn('blocks', err)
+        this._typedBack = null
+        this.workspace.workspace.clear()
+        toast({ kind: 'info', title: t('text.tooMuchTitle'), detail: t('text.tooMuchDetail') })
+        return false
+      }
+      this._drawn()
     }
     this.workspace.setMode('blocks')
     return true
@@ -2156,18 +2181,24 @@ export class App {
     }
   }
 
-  _setOpenFile(file) {
+  _setOpenFile(file, { remember = true } = {}) {
     this.openFile = file
     if (this._blocked()) return this._refreshFile()
+    if (remember) this._rememberOpenFile()
+    if (file) this.workspace.rename(baseName(file.path).replace(/\.py$/i, ''))
+    this.filesPanel.setCurrent(file)
+    this._refreshFile()
+  }
+
+  /** The next visit begins with the open file. */
+  _rememberOpenFile() {
+    if (this._blocked()) return
     try {
-      if (file) localStorage.setItem(OPEN_FILE, JSON.stringify(file))
+      if (this.openFile) localStorage.setItem(OPEN_FILE, JSON.stringify(this.openFile))
       else localStorage.removeItem(OPEN_FILE)
     } catch {
       // storage blocked: the file is forgotten on reload, nothing worse
     }
-    if (file) this.workspace.rename(baseName(file.path).replace(/\.py$/i, ''))
-    this.filesPanel.setCurrent(file)
-    this._refreshFile()
   }
 
   /** The open file's name in the bar, with a dot while the program differs from it, and a loud button while saving fails. */
@@ -2222,6 +2253,8 @@ export class App {
       return await this._openRefNow(ref, options)
     } finally {
       if (ahead) this._holdSaves--
+      // (Whatever went wrong on the way, the file open is the one the next visit begins with.)
+      this._rememberOpenFile()
     }
   }
 
@@ -2266,7 +2299,8 @@ export class App {
         return false
       }
     }
-    this._setOpenFile({ ...f, saved: text })
+    // Kept for the next visit only once it is on show: one the page could not open must not meet it again.
+    this._setOpenFile({ ...f, saved: text }, { remember: false })
     if ((view ?? this.view) === 'python') {
       // The blocks behind it, for the way back: as it was left, or none yet.
       if (!layout || !laidOut()) ws.workspace.clear()
@@ -2280,13 +2314,14 @@ export class App {
       let result
       try {
         // An empty file needs no converter to be no blocks.
-        result = text.trim() || converterLoaded() ? blocksToShow(text, (python) => this.blocksFromPython(python)) : { ok: true, state: { blocks: { languageVersion: 0, blocks: [] } } }
+        result = text.trim() || converterLoaded() ? this.blocksFromPython(text) : { ok: true, state: { blocks: { languageVersion: 0, blocks: [] } } }
         if (result.ok) {
           ws.setMode('blocks')
           ws.workspace.clear()
           ws.replaceBlocks(result.state)
           ws.workspace.cleanUp()
           this._typedBack = { text, python: this._blocksPython() }
+          this._drawn()
         }
       } catch (err) {
         // The file is the open one by now: its own program is shown, whatever went wrong, never the last one's.
@@ -2313,6 +2348,7 @@ export class App {
         toast({ kind: 'error', title: t('text.notParsedTitle'), detail: t('text.notParsedDetail', { line: result.line }) })
       }
     }
+    this._rememberOpenFile()
     this._newOpen()
     if (!this._renewStarter(text)) this._beforeRun(this._warnTakeOff())
     ws.save()
@@ -2496,6 +2532,7 @@ export class App {
         this._moveLayout(f, { ...f, path })
         this._setOpenFile({ ...f, path })
       }
+      this._moveFromLink(this._refIn(storeKind, from), this._refIn(storeKind, to))
       return null
     })
   }
@@ -2519,6 +2556,7 @@ export class App {
         toast({ kind: 'error', title: t('files.deleteFailed', { name: baseName(path) }), detail: err.message })
         return false
       }
+      this._moveFromLink(this._refIn(storeKind, path), null)
       const f = this.openFile
       const open = f?.store === storeKind && (f.path === path || f.path.startsWith(`${path}/`))
       if (open) {
@@ -2613,7 +2651,54 @@ export class App {
     return kept && kept.python === text ? kept.blocks : null
   }
 
+  _refIn(store, path) {
+    return { store, folder: store === 'browser' ? null : (this.stores[store]?.name ?? null), path }
+  }
+
+  // The files a link brought that have not yet been shown to be quick to draw
+  // as blocks (blocksFromPython), by their layout's key.
+  _fromLinks() {
+    if (this._linkMarks) return this._linkMarks
+    try {
+      return new Set(JSON.parse(localStorage.getItem(FROM_LINKS)) || [])
+    } catch {
+      return new Set()
+    }
+  }
+
+  _isFromLink(f) {
+    return !!f && this._fromLinks().has(this._layoutKey(f))
+  }
+
+  _changeFromLinks(change) {
+    const marks = this._fromLinks()
+    change(marks)
+    try {
+      localStorage.setItem(FROM_LINKS, JSON.stringify([...marks]))
+    } catch {
+      this._linkMarks = marks // storage blocked: for this visit
+    }
+  }
+
+  /** These files come from a link: said before they are written. */
+  markFromLink(refs) {
+    this._changeFromLinks((marks) => refs.forEach((f) => marks.add(this._layoutKey(f))))
+  }
+
+  /** A file, or a folder and all in it, is at `to` now, or (null) gone. */
+  _moveFromLink(from, to, copy = false) {
+    const at = this._layoutKey(from)
+    this._changeFromLinks((marks) => {
+      for (const key of [...marks]) {
+        if (key !== at && !key.startsWith(`${at}/`)) continue
+        if (!copy) marks.delete(key)
+        if (to) marks.add(this._layoutKey(to) + key.slice(at.length))
+      }
+    })
+  }
+
   _moveLayout(from, to, copy = false) {
+    if (this._isFromLink(from)) this._moveFromLink(from, to, copy)
     const all = this._layouts()
     const kept = all[this._layoutKey(from)]
     if (!kept) return
@@ -2724,6 +2809,7 @@ export class App {
   /** Forget the blocks' layouts kept for a class student's files (they hold the student's program). */
   _forgetLayouts(who) {
     this._keepLayouts(Object.fromEntries(Object.entries(this._layouts()).filter(([k]) => !k.startsWith(`class:${who}:`))))
+    this._changeFromLinks((marks) => marks.forEach((k) => k.startsWith(`class:${who}:`) && marks.delete(k)))
   }
 
   /** Draw again what shows the class: My class in Learn, the files panel, the file's bar. */
@@ -3232,22 +3318,9 @@ function blankProgram(text) {
   return text.split('\n').every((line) => !line.trim() || (/^#/.test(line.trim()) && HEADER_COMMENT(line.trim().replace(/^#\s?/, ''))))
 }
 
-/** More blocks than this take many seconds to draw, on a small computer far more. */
-const MOST_BLOCKS = 800
-
-/** Whether a file's Python is too much to turn into blocks, or even to count them: too long, too many lines of code, or a line or a gap no program has. */
-function tooMuchForBlocks(text) {
-  if (text.length > 30_000 || /\s{2000}/.test(text)) return true
-  const lines = text.split('\n')
-  return lines.some((line) => line.length > 2000) || lines.filter((line) => /^\s*[^\s#]/.test(line)).length > 1500
-}
-
-/** A file's Python as blocks (`convert`), or { ok: false, tooMuch: true } for one with too many to show. */
-function blocksToShow(text, convert) {
-  const result = convert(text)
-  if (result.ok && (JSON.stringify(result.state).match(/"type":/g)?.length ?? 0) > MOST_BLOCKS) return { ok: false, tooMuch: true }
-  return result
-}
+/** A file from a link becomes blocks up to this long, and this much to draw (convert/to-blocks.js, costOf): tests/share-dense.mjs measures the slowest that do. */
+const LINKED_LENGTH = 20_000
+const LINKED_COST = 2_500
 
 /** Whether a file is open (remembered from the last visit): the program is saved into it. */
 function hasOpenFile() {

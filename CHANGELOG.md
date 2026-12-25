@@ -19,7 +19,7 @@ adds a line under **Unreleased**.
   Run. The program is in the link itself and is not sent to the site. A project
   too big for a link can be saved to files instead. Any program can be
   shared, whatever mission or class it was made in: the link holds its code,
-  never the lesson.
+  never the lesson. A very long program that arrives by a link opens as Python.
 - Sending a program to a board keeps the terminal clean: the board's own replies
   to the upload ("raw REPL; CTRL-B to exit", "OK>OK>") no longer show. What your
   program prints is untouched, whatever it prints.

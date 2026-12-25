@@ -236,11 +236,13 @@ function keep(app, store, files) {
     try {
       if (!others.length) {
         const path = await app._freePath(store, '', program.name)
+        app.markFromLink([{ store: 'browser', folder: null, path }])
         await store.write((made = path), program.text)
         return { store: store.kind, path }
       }
       const folder = await app._freePath(store, '', program.name.replace(/\.py$/i, '').replace(/\./g, '_'))
       made = folder
+      app.markFromLink(files.map((file) => ({ store: 'browser', folder: null, path: `${folder}/${file.name}` })))
       await store.mkdir(folder)
       for (const file of files) await store.write(`${folder}/${file.name}`, file.text)
       return { store: store.kind, path: `${folder}/${program.name}` }
