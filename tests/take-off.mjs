@@ -115,7 +115,32 @@ const CASES = [
   ['a beep in one arm of a choice', `def warn():\n    ${BEEP}x = warn() if buttons.is_pressed(BTN_1) else None\n${UP}`, true],
   ['a beep after an or', `def warn():\n    ${BEEP}buttons.is_pressed(BTN_0) or True or warn()\n${UP}`, true],
   ['a generator never gone round', `def warn():\n    ${BEEP}    yield 1\nw = warn()\n${UP}`, true],
-  ['a beep of no length', `speaker.beep(660, 0)\n${UP}`, true],
+  ['a beep left on', `speaker.beep(660, 0)\ntime.sleep(1)\nspeaker.off()\n${UP}`, false],
+  ['a beep with no pulse', `speaker.beep(660, 100, duty_cycle=0)\n${UP}`, true],
+  // Flying enabled by one function kept, and a move by another.
+  ['a list of steps: enable, then move', `def arm():\n    fly.enable_flying(True)\n    time.sleep(1)\ndef rise():\n    fly.start_up(0.2)\n    time.sleep(1)\nfor step in [arm, rise]:\n    step()\n${BEEP}`, true],
+  ['enabled by a function passed to another', `def arm():\n    fly.enable_flying(True)\ndef run(action):\n    action()\nrun(arm)\nfly.start_up(0.2)\ntime.sleep(1)\n`, true],
+  ['enabled by a lambda in a list', `[lambda: fly.enable_flying(True)][0]()\nfly.start_up(0.2)\ntime.sleep(1)\n`, true],
+  // What is used up, or worked out earlier, is not there to go round.
+  ['a tune gone round once already', `tune = zip([440, 550], [100, 100])\nprint(list(tune))\nfor n, t in tune:\n    speaker.beep(n, t)\n${UP}`, true],
+  ['a range made before its number', `n = 0\nr = range(n)\nn = 3\nfor i in r:\n    ${BEEP}${UP}`, true],
+  ['a beep for each of none, given to a call', `def warn():\n    ${BEEP}any(warn() for i in range(0))\n${UP}`, true],
+  // Ordinary programs that beep first.
+  ['a number set at the top, used in a function', `COUNT = 3\ndef countdown():\n    for i in range(COUNT):\n        ${BEEP}countdown()\n${UP}`, false],
+  ['a tune given to a function', `def play(notes):\n    for n in notes:\n        speaker.beep(n, 100)\nplay([440, 550])\n${UP}`, false],
+  ['a tune given to a function that may lose it', `def play(notes):\n    notes = notes[2:]\n    for n in notes:\n        speaker.beep(n, 100)\nplay([440, 550])\n${UP}`, true],
+  ['round a tune by its length', `notes = [440, 550]\nfor i in range(len(notes)):\n    speaker.beep(notes[i], 100)\n${UP}`, false],
+  ['until armed, which beeps', `armed = False\nwhile not armed:\n    if buttons.was_pressed(BTN_0):\n        ${BEEP}        armed = True\n    time.sleep(0.05)\n${UP}`, false],
+  ['until armed, which beeps one way only', `armed = False\nwhile not armed:\n    if buttons.is_pressed(BTN_1):\n        ${BEEP}        armed = True\n    if buttons.is_pressed(BTN_0):\n        armed = True\n    time.sleep(0.05)\n${UP}`, true],
+  ['stops where there is no beep', `import sys\nif power.battery_voltage() > 0.1:\n    ${BEEP}else:\n    sys.exit()\n${UP}`, false],
+  // More names for one thing.
+  ['a method kept, whose beep is its own', `class Talk:\n    def beep(self):\n        print('beep')\nt = Talk()\nsay = t.beep\nsay()\n${UP}`, true],
+  ['called as a function, by what it takes after', `class A:\n    def __call__(self):\n        ${UP}class B(A):\n    pass\nb = B()\nb()\n${BEEP}`, true],
+  ['fly entered by hand', `fly.__enter__()\ntime.sleep(1)\n${BEEP}`, true],
+  ['the high level commander as a parameter, landing', `def down(d):\n    d.land(0.3, 1)\ndown(fly_high)\ntime.sleep(2)\n${BEEP}`, true],
+  ['the settings by another name', "pm = param_manager\npm.set('motorPowerSet.enable', 1)\n", true],
+  ['imported in both arms, one with a beep', `if buttons.is_pressed(BTN_1):\n    ${BEEP}    import launch\nelse:\n    import launch\n`, true, { launch: HEAD + UP }],
+  ['its own file beeps only when run itself', `from safety import warn\nwarn()\n${UP}`, true, { safety: `from codeair import *\ndef warn():\n    if __name__ == '__main__':\n        ${BEEP}` }],
   ['a beep of its own that only prints', `class Talk:\n    def beep(self):\n        print('beep')\nt = Talk()\nt.beep()\n${UP}`, true],
   ['a failure let go by its own with', `class Safe:\n    def __enter__(self):\n        pass\n    def __exit__(self, *a):\n        return True\nwith Safe():\n    1 / 0\n    ${BEEP}${UP}`, true],
   // What Python calls by itself.
@@ -165,6 +190,7 @@ for (const p of list) {
   const beeps = r.trace.find((s) => s.tone)?.t
   const unwarned = spins !== undefined && !(beeps < spins)
   if (spins !== undefined) flown++
+  if (p.mission && verdict) check(beeps === undefined, `${p.what}: one that beeps first is not told of`)
   if (!verdict) check(!unwarned, `${p.what}: in the simulator too (beep ${beeps?.toFixed(1) ?? 'never'}, propellers ${spins?.toFixed(1) ?? 'never'})`)
   else console.log(`  --    ${p.what}: in the simulator, beep ${beeps?.toFixed(1) ?? 'never'}, propellers ${spins?.toFixed(1) ?? 'never'}${r.error ? ` (${String(r.error.message ?? r.error).split('\n').at(-1).slice(0, 80)})` : ''}`)
 }
