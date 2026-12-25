@@ -463,6 +463,8 @@ export class App {
   async _run() {
     // Not from a page that could not open the saved program: it would put another program on the board.
     if (this.workspace.unopened && !this._canWrite()) return
+    // Nor an old starter still giving way to today's as the page opens.
+    await this._opening
     // A run is to be watched: the side comes back if it was hidden.
     if (this.sideOpen === false) this._setSideOpen(true)
     const textMode = this.workspace.mode === 'text'
@@ -1858,19 +1860,30 @@ export class App {
    * instead, which takes the lock (the first tab then only shows).
    */
   _claimTab(take = false) {
-    if (!navigator.locks) return this._settleCopies()
+    // An old starter gives way in either tab, and before a Run (_opening): the one that only shows runs programs too.
+    let opened
+    this._opening ??= new Promise((resolve) => (opened = resolve))
+    const renew = () => this._renewOpenStarter().finally(opened)
+    if (!navigator.locks) return renew().then(() => this._settleCopies())
     navigator.locks
       .request(TAB_LOCK, take ? { steal: true } : { ifAvailable: true }, (lock) => {
-        if (!lock) return this._setReadOnly(true)
+        if (!lock) {
+          this._setReadOnly(true)
+          renew()
+          return
+        }
         // Taken from another tab: start again from what that tab saved.
         if (take) location.reload()
         else {
           this._setReadOnly(false)
-          this._settleCopies()
+          renew().then(() => this._settleCopies())
         }
         return new Promise(() => {}) // held while this tab is open
       })
-      .catch(() => this._setReadOnly(true)) // another tab took it
+      .catch(() => {
+        this._setReadOnly(true) // another tab took it
+        opened?.()
+      })
   }
 
   /**
@@ -2042,8 +2055,6 @@ export class App {
    */
   async _settleCopies() {
     const ws = this.workspace
-    if (this._blocked()) return
-    await this._renewOpenStarter()
     if (this._blocked()) return
     if (ws.restoredCopy) {
       ws.save()
@@ -2236,11 +2247,12 @@ export class App {
    * A starter program from before starters waited for button 0, untouched, gives
    * way to today's, and the student is told (workspace renewStarter). Only in
    * this browser's own files: one in a folder on the computer or in a class is
-   * left as it is. `fileText`: what the open file holds, a new one having none.
+   * left as it is. In a tab that only shows, the program on show is replaced and
+   * nothing is written. `fileText`: what the open file holds, a new one having none.
    * True if it was replaced.
    */
   _renewStarter(fileText = null) {
-    if (this._blocked() || (this.openFile && this.openFile.store !== 'browser')) return false
+    if (this.workspace.unopened || (this.openFile && this.openFile.store !== 'browser')) return false
     if (!this.workspace.renewStarter(fileText)) return false
     if (this.workspace.mode === 'text') this.pythonEditor.value = this.workspace.pythonText
     this._typedBack = null
