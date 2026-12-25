@@ -168,7 +168,8 @@ for (const old of programs) {
   }
 }
 
-// The board really swapped, as USB does it, with the program saved under each on the way: the save writes that board's name on it.
+// The board really swapped, as USB does it. Nobody edits the program, so its file stays as it was on the way; and the
+// same with a file an earlier version saved under the other board, which wrote that board's name on it.
 await page.close()
 page = await context.newPage()
 const plugIn = (board, wait) =>
@@ -180,7 +181,8 @@ const plugIn = (board, wait) =>
     await new Promise((resolve) => setTimeout(resolve, wait))
     await app._save(false)
   }, { board, wait })
-for (const [i, old] of programs.entries()) {
+for (const [i, { old, name }] of programs.flatMap((old) => ['', 'CodeBot CB3', 'CodeX handheld'].map((name) => ({ old, name }))).entries()) {
+  const python = name ? old.python.replace(/^# Device: .*$/m, `# Device: ${name}`) : old.python
   for (const way of ['codebot, codex', 'codebot, then the page opened again']) {
     const load = async (board) => {
       await page.goto(`${BASE}?lang=en&device=loopback&board=${board}`, { waitUntil: 'load' })
@@ -189,24 +191,22 @@ for (const [i, old] of programs.entries()) {
     await load('codebot')
     await plugIn('codebot', 100)
     const path = `swap-${i}-${way.length}.py`
-    await page.evaluate(async ({ old, path }) => {
+    await page.evaluate(async ({ python, path }) => {
       const app = window.openCodeBot
       if (app.workspace.mode === 'text') await app._toggleView()
-      await app.stores.browser.write(path, old.python)
+      await app.stores.browser.write(path, python)
       await app._openRef({ store: 'browser', path })
-    }, { old, path })
+    }, { python, path })
     await page.waitForTimeout(1200)
     if (way === 'codebot, codex') await plugIn('codex', 1200)
     else await load('codebot')
-    // Not CodeAIR's name on it any more: the page saves it a moment after it opens.
-    let under
-    for (let n = 0; n < 40 && !/# Device: Code(Bot|X)/.test(under); n++) {
-      await page.waitForTimeout(200)
-      under = await page.evaluate((path) => window.openCodeBot.stores.browser.read(path), path)
-    }
+    await page.waitForTimeout(1200) // time for a save, had there been one
+    const under = await page.evaluate((path) => window.openCodeBot.stores.browser.read(path), path)
     await plugIn('codeair', 0)
     const code = await sent()
-    check(/# Device: Code(Bot|X)/.test(under) && /is_pressed[^]*speaker\.beep[^]*take_off/.test(code), `the starter of ${old.from} (${old.lang}), on USB ${way}, then CodeAIR: saved as ${/# Device: .*/.exec(under)?.[0]}, Run sends today's`)
+    const label = `the starter of ${old.from} (${old.lang})${name && `, saved under ${name}`}, on USB ${way}, then CodeAIR`
+    check(under === python, `${label}: its file was not written on the way`)
+    check(/is_pressed[^]*speaker\.beep[^]*take_off/.test(code), `${label}: Run sends today's`)
     toRun.add(code)
   }
 }
