@@ -330,21 +330,28 @@ console.log('A student who works in a folder')
 
 // ------------------------------------------------- a link made to do harm
 console.log('A link that is too much for the page')
-for (const [what, text] of [
+for (const [what, text, view = 'blocks', board = 'codebot'] of [
   ['5,000 lines', 'x = 1\n'.repeat(5000)],
-  ['3,000 functions', Array.from({ length: 3000 }, (_, i) => `def f${i}():\n    pass\n`).join('')],
+  ['2,000 functions', Array.from({ length: 2000 }, (_, i) => `def f${i}():\n    pass\n`).join('')],
   ['a sum of 9,000 parts', `x = ${'1 + '.repeat(9000)}1\n`],
+  // Slow only to a pattern that reads the text again from each place in it.
+  ['31,000 blank lines', `${'\n'.repeat(31_000)}x = 1\n`],
+  ['31,000 blank lines, in Python', `${'\n'.repeat(31_000)}x = 1\n`, 'python'],
+  ['29,000 blank lines', `${'\n'.repeat(29_000)}x = 1\n`],
+  ['a tuple of 9,000', `x = (${'1,\n'.repeat(9000)})\n`],
+  ['a long gap in a line', `from a import b,${' '.repeat(29_000)}c\n`],
+  ['a name of 60,000 letters', `from ${'a'.repeat(60_000)}\n`, 'python', 'codeair'],
 ]) {
   const eve = await person()
   page = await eve.open()
   await settled(page)
   await put(page, { 'robot.py': 'print("MY OWN WORK")\n' }, 'robot.py')
-  const json = JSON.stringify({ b: 'codebot', m: 'blocks', f: [['evil.py', text]] })
+  const json = JSON.stringify({ b: board, m: view === 'python' ? view : 'blocks', f: [['evil.py', text]] })
   const began = Date.now()
   await page.evaluate((hash) => { location.hash = hash }, `#share=1.${deflateSync(json).toString('base64url')}.end`)
   await until(page, () => document.getElementById('modal').open)
   await page.click('#modal button[value="choice:open"]')
-  const opened = await until(page, () => window.openCodeBot.openFile?.path === 'evil.py' && window.openCodeBot.workspace.mode === 'text', null, 25000)
+  const opened = await until(page, () => window.openCodeBot.openFile?.path === 'evil.py' && window.openCodeBot.workspace.mode === 'text', null, 12000)
   check(opened && (await python(page)) === text, `${what}: it opens as Python, its own program under its own name (${Date.now() - began} ms)`)
   await page.click('#python-editor .cm-content')
   await page.keyboard.press('Control+Home')
@@ -352,10 +359,23 @@ for (const [what, text] of [
   await page.waitForTimeout(2000)
   const all = await files(page)
   check(all['robot.py'] === 'print("MY OWN WORK")\n' && all['evil.py'] === `# mine\n${text}`, `${what}: what is typed goes to it, and the student's own file is as it was`)
+  const again = Date.now()
   await page.reload({ waitUntil: 'networkidle' })
   await page.waitForFunction(() => window.openCodeBot?.openFile?.path === 'evil.py')
   await page.waitForTimeout(1000)
   check((await python(page)) === `# mine\n${text}`, `${what}: and a reload shows the same`)
+  check(Date.now() - again < 15000, `${what}: without a long wait (${Date.now() - again} ms)`)
+  // The switch to blocks, and the marks beside lines with none, do not try either.
+  const slowest = await page.evaluate(async () => {
+    let worst = 0
+    let last = performance.now()
+    const timer = setInterval(() => { worst = Math.max(worst, performance.now() - last); last = performance.now() }, 20)
+    document.getElementById('btn-view').click()
+    await new Promise((resolve) => setTimeout(resolve, 2500))
+    clearInterval(timer)
+    return Math.round(worst)
+  })
+  check(slowest < 3000 && (await page.evaluate(() => window.openCodeBot.workspace.mode)) === 'text', `${what}: Blocks says it is too big, and stays in Python (${slowest} ms)`)
   await eve.context.close()
 }
 await put(sender, { 'uses.py': 'import random, helper\n', 'random.py': 'x = 1\n', 'helper.py': 'y = 1\n' }, 'uses.py')

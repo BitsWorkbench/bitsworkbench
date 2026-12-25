@@ -34,7 +34,7 @@ export const MAX_LINK = 8000
 export const LONG_LINK = 3900
 
 const MAX_READ = 100_000 // a longer link is no link of ours, now or after a larger MAX_LINK
-const MAX_BYTES = 200_000 // unpacked
+const MAX_BYTES = 64_000 // unpacked: a full link holds about 25,000 characters of ordinary Python
 const MAX_FILES = 20
 const PIECE = 1024 // fed to a stream at a time; it can unpack to a thousand times as much
 const MAX_NAME = 200

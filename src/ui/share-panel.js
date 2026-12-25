@@ -40,7 +40,10 @@ async function projectOf(app) {
       return null
     }
   }
-  return { name, view, board, leftOut, files: [{ name: sharedName(name), text }, ...files] }
+  // A name changed for the link must not become that of a file it imports.
+  let own = sharedName(name)
+  while (files.some((x) => x.name.toLowerCase() === own.toLowerCase())) own = own.replace(/\.py$/, '_.py')
+  return { name, view, board, leftOut, files: [{ name: own, text }, ...files] }
 }
 
 export async function sharePanel(app) {

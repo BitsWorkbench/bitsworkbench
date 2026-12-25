@@ -24,7 +24,10 @@
  *   blocks    its block types, for knowing a program uses it before it loads
  *   uses      (with no module to import) the Python that is its blocks', a
  *             regular expression: Python it matches loads the part before it
- *             becomes blocks, and in Python switches the library on
+ *             becomes blocks, and in Python switches the library on. It reads
+ *             whole files, a shared link's too, so it must take time in
+ *             proportion to them: `^[ \t]*`, not `^\s*`, and from the first
+ *             `if` on a line, not from each (tests/slow-text.mjs)
  *   load      its part: () => import('./libraries/<id>.js'), which imports
  *             nothing (so the app's code is not split out of the first visit's
  *             part to share with it) and exports `strings` ({ en, es } tables),
@@ -62,7 +65,7 @@ export const LIBRARIES = [
     boards: [...FIRIA_BOARDS, 'generic'],
     blocks: ['ocb_tuple', 'ocb_unpack', 'ocb_try_except', 'ocb_try_finally', 'ocb_with'],
     // try, with, names set from a tuple, a tuple, and a docstring (`"""`, or a saved block's `data` saying its comment is one).
-    uses: /^\s*(?:try|with)\b|^\s*\w+\s*,[\w\s,]*=(?!=)|(?<![\w)\]])\([^()\n]*,|"""|'''|^docstring$/m,
+    uses: /^[ \t]*(?:try|with)\b|^[ \t]*\w+[ \t]*,[\w \t,]*=(?!=)|(?<![\w)\]])\([^()\n]*,|"""|'''|^docstring$/m,
     load: () => import('./libraries/extras.js'),
   },
   {
@@ -156,7 +159,7 @@ export const LIBRARIES = [
     blocks: ['codex_screen_size', 'codex_display_fill', 'codex_pixels_set_all', 'codex_pixels_fill_bright', 'codex_accel_all', 'codex_light_raw', 'codex_get_pixel'],
     // The screen's size or a colour on it, the screen filled, the pixels from a list or at a brightness worked out,
     // the whole accelerometer, the raw light reading.
-    uses: /\bdisplay\.(?:width|height|get_pixel\s*\(|fill\s*\()|\bpixels\.set\(\s*(?:[[(]|\w+\s*\))|\bpixels\.fill\([^\n]*,\s*(?:brightness\s*=\s*)?[A-Za-z_(]|\baccel\.read\(\)(?!\s*\[)|\blight\.read\(\)/,
+    uses: /\bdisplay\.(?:width|height|get_pixel\s*\(|fill\s*\()|\bpixels\.set\(\s*(?:[[(]|\w+\s*\))|^(?:(?!\bpixels\.fill\().)*\bpixels\.fill\([^\n]*,\s*(?:brightness\s*=\s*)?[A-Za-z_(]|\baccel\.read\(\)(?!\s*\[)|\blight\.read\(\)/m,
     load: () => import('./libraries/codex_extras.js'),
   },
   {
@@ -180,7 +183,7 @@ export const DRAWERS = [
     categories: ['logic', 'math', 'lists'],
     blocks: ['logic_ternary', 'ocb_min_max', 'ocb_abs', 'ocb_int', 'ocb_round_to', 'ocb_floor_div', 'ocb_pi', 'ocb_trig', 'ocb_item_at', 'ocb_set_item_at', 'ocb_list_copy', 'ocb_list_clear'],
     // min( and the rest, math., //, a if b else c, .copy( and .clear(, and items[i].
-    uses: /\b(?:min|max|abs|int|round|math\.\w+)\s*\(|math\.pi|[\w)\]]\s*\/\/|\bif\b.*\belse\b|\.(?:copy|clear)\(|[\w)\]]\[\s*[a-zA-Z_(]/,
+    uses: /\b(?:min|max|abs|int|round|math\.\w+)\s*\(|math\.pi|[\w)\]]\s*\/\/|^(?:(?!\bif\b).)*\bif\b.*\belse\b|\.(?:copy|clear)\(|[\w)\]]\[\s*[a-zA-Z_(]/m,
     load: () => import('./libraries/drawers.js'),
   },
 ]
@@ -235,7 +238,7 @@ export function librariesImportedBy(text, board) {
       continue
     }
     const modules = lib.modules.map((m) => m.replace(/\./g, '\\.')).join('|')
-    const line = new RegExp(`^[ \\t]*(?:import[ \\t]+(?:[\\w.]+[ \\t]*(?:as[ \\t]+\\w+)?[ \\t]*,[ \\t]*)*(?:${modules})\\b|from[ \\t]+(?:${modules})[ \\t]+import\\b)`, 'm')
+    const line = new RegExp(`^[ \\t]*(?:import[ \\t]+(?:[\\w.]+(?:[ \\t]+as[ \\t]+\\w+)?[ \\t]*,[ \\t]*)*(?:${modules})\\b|from[ \\t]+(?:${modules})[ \\t]+import\\b)`, 'm')
     if (line.test(code)) found.push(lib.id)
   }
   return found
@@ -292,7 +295,11 @@ function textOf(text) {
       }
     }
   }
-  walk(kept, '')
+  try {
+    walk(kept, '')
+  } catch {
+    return text // nested too deep to be any project
+  }
   return strings.join('\n')
 }
 
