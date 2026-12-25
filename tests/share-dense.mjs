@@ -10,7 +10,7 @@ import { deflateSync } from 'node:zlib'
 import { chromium } from 'playwright'
 
 const BASE = process.env.OCB_URL || 'http://localhost:4173/'
-const MOST_MS = 6000 // more than a plain program holds it: about 3000 at the worst on a desk computer
+const MOST_MS = 6000 // more than a plain program holds it: about 2000 at the worst on a desk computer
 const PROGRAMS = Number(process.env.DENSE || 14)
 const reachable = async () => { try { return (await fetch(BASE, { signal: AbortSignal.timeout(1500) })).ok } catch { return false } }
 
@@ -59,7 +59,7 @@ const line = (n) => pick([
 const program = (i) => {
   const size = pick([4000, 12_000, 29_000, 55_000])
   const parts = [2, 12, 120, 1000][i % 4]
-  let text = pick(['', 'from botcore import *\n', 'from flight import *\n'])
+  let text = ''
   // Some of one kind of line again and again, which packs small; some all different.
   const same = below(2) ? line(parts) : null
   for (;;) {
@@ -88,7 +88,8 @@ for (const [i, [what, text]] of cases.entries()) {
     new PerformanceObserver((list) => { for (const e of list.getEntries()) window.__held = Math.max(window.__held, e.duration) }).observe({ type: 'longtask', buffered: true })
   })
   const page = await context.newPage()
-  const [board, view] = [pick(['codebot', 'codex', 'codeair', 'generic']), i % 2 ? 'python' : 'blocks']
+  // (The board with no simulator, unless asked: a simulator's own start, seconds in software graphics, would hide a slow program.)
+  const [board, view] = [process.env.BOARD || 'generic', i % 2 ? 'python' : 'blocks']
   const json = JSON.stringify({ b: board, m: view, f: [['dense.py', text]] })
   const link = `${BASE}#share=1.${deflateSync(json).toString('base64url')}.end`
   const took = {}

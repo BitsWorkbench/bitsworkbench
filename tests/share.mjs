@@ -282,8 +282,12 @@ for (const [what, text, view = 'blocks', board = 'codebot'] of [
   await page.click('#python-editor .cm-content')
   await page.keyboard.press('Control+Home')
   await page.keyboard.type('# mine\n')
-  await page.waitForTimeout(2000)
-  const all = await files(page)
+  // (Saved a moment after the typing, or once the simulator has changed to the program's board: seconds, in software graphics.)
+  let all = {}
+  for (let i = 0; i < 40 && !all['evil.py']?.startsWith('# mine\n'); i++) {
+    await page.waitForTimeout(500)
+    all = await files(page)
+  }
   check(all['robot.py'] === 'print("MY OWN WORK")\n' && all['evil.py'] === `# mine\n${text}`, `${what}: what is typed goes to it, and the student's own file is as it was`)
   const again = Date.now()
   await page.reload({ waitUntil: 'networkidle' })
