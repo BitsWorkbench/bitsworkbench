@@ -33,21 +33,35 @@ const MAY_LOAD = {
 /** `assets/app-D6zAr6_P.js` as `app.js`. */
 const plainName = (ref) => ref.replace(/^assets\/(.+)-[\w-]{8}\.(js|css)$/, '$1.$2')
 
-/** The scripts and stylesheets a page loads: under dist/, as their paths there, and any other as it is written. */
+/**
+ * The scripts and stylesheets a page loads: under dist/, as their paths there,
+ * and any other as it is written. Tags are read however they are written; a
+ * script in the page itself is an "inline script", which no page has.
+ */
 function loads(html) {
   const refs = []
-  for (const [tag] of html.matchAll(/<(?:script|link)\b[^>]*>/g)) {
-    if (tag.startsWith('<link') && !/rel="(?:stylesheet|modulepreload)"/.test(tag)) continue
-    const ref = tag.match(/\b(?:src|href)="([^"]+)"/)?.[1]
-    if (!ref) continue
-    refs.push(/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(ref) ? ref : ref.replace(/^\.?\//, '').split(/[?#]/)[0])
+  for (const [, kind, rest] of html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<(script|link)\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi)) {
+    const at = {}
+    for (const [, name, , double, single, bare] of rest.matchAll(/([^\s"'=/]+)(\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)) at[name.toLowerCase()] ??= double ?? single ?? bare ?? ''
+    const script = kind.toLowerCase() === 'script'
+    const rel = (at.rel ?? '').toLowerCase().split(/\s+/)
+    if (!script && !['stylesheet', 'modulepreload', 'preload', 'prefetch'].some((r) => rel.includes(r))) continue
+    const ref = script ? at.src : at.href
+    if (!ref) refs.push(script ? 'inline script' : 'link to nothing')
+    else refs.push(/^(?:[a-z][a-z\d+.-]*:|\/\/|\\)/i.test(ref) ? ref : ref.replace(/^\.?\//, '').split(/[?#]/)[0])
   }
   return refs
 }
 
 const text = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : '')
-/** The built files a script names, to load at once or later: `./flight-Bz-jrrXY.js`. */
-const named = (path) => [...text(path).matchAll(/["'`]\.\/([\w.-]+-[\w-]{8}\.(?:js|css))["'`]/g)].map((m) => join(dirname(path), m[1]))
+/**
+ * The built files a script or a stylesheet names, to load at once or later: an import
+ * (`./flight-Bz-jrrXY.js`), a worker (`worker-rZwMaFsR.js`), a sound, a font.
+ */
+const named = (path) => [...text(path).matchAll(/["'`(](?:\.\/)?([\w.-]+-[\w-]{8}\.(?:js|css|wasm|wav|woff2))["'`)]/g)].map((m) => join(dirname(path), m[1]))
+/** Scripts and stylesheets it asks for from outside. (What the app fetches is the page's own rules' to hold.) */
+const outsideIn = (path) =>
+  [...text(path).matchAll(/(?:\bfrom|\bimport|\bWorker|\bimportScripts)\s*\(?\s*(?:\/\*(?:(?!\*\/)[\s\S])*\*\/\s*)?(?:url\(\s*)?["'`]?((?:https?:)?\/\/[\w[][^"'`\s)]*)/g)].map((m) => m[1])
 
 const mainScript = (html) => html.match(/<script\b[^>]*type="module"[^>]*src="([^"]+)"/)?.[1]
 
@@ -71,18 +85,20 @@ for (const page of Object.keys(MAY_LOAD)) {
     seen.add(path)
   }
 }
-// And what those load in their turn, now or later.
+// And what those load in their turn, now or later. (A script another one loads at once has
+// its own tag in the page, so an extra one is seen above.)
 const missing = []
 const outside = []
 for (const path of seen) {
-  if (path.endsWith('.js')) for (const [, url] of text(path).matchAll(/\b(?:from|import)\s*\(?\s*["'`]((?:https?:)?\/\/[^"'`\s]+)/g)) outside.push(`${url}, in ${path}`)
-  for (const next of path.endsWith('.js') ? named(path) : []) {
+  if (!/\.(?:js|css)$/.test(path)) continue
+  outside.push(...outsideIn(path).map((url) => `${url}, in ${path}`))
+  for (const next of named(path)) {
     if (!size(next)) missing.push(`${next}, for ${path}`)
     seen.add(next)
   }
 }
 check(!missing.length, `the ${seen.size} files the pages load, now or later, are built${missing.length ? ` (missing ${missing.join('; ')})` : ''}`)
-check(!outside.length, `none of them loads a script from outside${outside.length ? ` (${outside.join('; ')})` : ''}`)
+check(!outside.length, `none of them asks for a script or stylesheet from outside${outside.length ? ` (${outside.join('; ')})` : ''}`)
 if (bundle) {
   // The app is in the bundle, or in the one file of its own that the bundle loads.
   const path = join('dist', bundle.replace(/^\.?\//, ''))
@@ -98,20 +114,32 @@ if (url && bundle) {
   let served = ''
   for (let attempt = 1; attempt <= 6; attempt++) {
     try {
-      const res = await fetch(url, { cache: 'no-store' })
+      const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(20_000) })
       served = res.ok ? await res.text() : ''
     } catch { served = '' }
     if (mainScript(served) === bundle) break
     await new Promise((r) => setTimeout(r, 5000))
   }
   check(mainScript(served) === bundle, `${url} serves this build's page (bundle ${mainScript(served)})`)
-  // Every file the page loads is there with it, as it was built: never the page of one version with a file of another.
-  for (const ref of loads(index)) {
-    const asset = new URL(ref, url).href
-    const res = await fetch(asset, { cache: 'no-store' }).catch(() => null)
-    const same = res?.ok && Buffer.from(await res.arrayBuffer()).equals(readFileSync(join('dist', ref)))
-    check(same === true, `${asset} answers with this build's file (${res?.status ?? 'no answer'})`)
+  // Both pages and every file they load, now or later, are there with it, as they were built:
+  // never the page of one version with a file of another.
+  const answers = async (path) => {
+    const asset = new URL(path.replaceAll('\\', '/').replace(/^dist\//, ''), url).href
+    let last = ''
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      try {
+        const res = await fetch(asset, { cache: 'no-store', signal: AbortSignal.timeout(20_000) })
+        if (res.ok && Buffer.from(await res.arrayBuffer()).equals(readFileSync(path))) return true
+        last = `${asset}: ${res.ok ? 'another file' : res.status}`
+      } catch (err) { last = `${asset}: ${err.message}` }
+      await new Promise((r) => setTimeout(r, 3000))
+    }
+    return last
   }
+  const all = [...Object.keys(MAY_LOAD).map((page) => join('dist', page)), ...seen]
+  const wrong = []
+  for (let i = 0; i < all.length; i += 8) wrong.push(...(await Promise.all(all.slice(i, i + 8).map(answers))).filter((a) => a !== true))
+  check(!wrong.length, `${url} answers with this build's file for all ${all.length}${wrong.length ? ` (not ${wrong.join('; ')})` : ''}`)
 }
 
 if (problems.length) {
