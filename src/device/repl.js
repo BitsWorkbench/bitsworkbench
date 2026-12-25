@@ -117,8 +117,10 @@ export class Repl {
     if (this.aborted) throw new ReplAborted()
 
     const payload = submit ? cmd + CTRL_D : cmd
-    // Only its own wait is this call's to end: after a Stop, a newer send's
-    // may be in its place already.
+    // One conversation at a time: a wait this one takes the place of is over
+    // (a Stop that a new Run overtook), and must not try again later.
+    this._pending?.reject(new ReplAborted())
+    // Only its own wait is this call's to end: a newer one may be in its place.
     let mine
     const release = () => {
       if (this._pending === mine) this._pending = null

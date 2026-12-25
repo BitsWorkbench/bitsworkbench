@@ -81,7 +81,11 @@ class Board {
 
   char(ch) {
     if (this.mode === 'running') {
-      if (ch === '\x03') {
+      if (ch === '\x03' && this.fromRaw) {
+        this.fromRaw = false
+        this.mode = 'raw'
+        this.say(`\x04${INTERRUPTED}\r\n\x04>`)
+      } else if (ch === '\x03') {
         this.mode = 'friendly'
         this.say(`${INTERRUPTED}\r\n>>> `)
       }
@@ -120,6 +124,11 @@ class Board {
       this.files.at(-1).text += write[1].replace(/\\x5c/g, '\\').replace(/\\'/g, "'")
     }
     if (opened || write || /^(w=|fd\.close|try:)/.test(line)) return this.say('OK\x04\x04>')
+    if (this.forever) {
+      this.mode = 'running'
+      this.fromRaw = true
+      return this.say(`OK${this.prints}`)
+    }
     this.say(`OK${this.prints}\x04\x04>`) // a program, run from here (the generic board)
   }
 }
@@ -311,6 +320,52 @@ await Promise.all(cancels.map((go) => go())) // mostly waiting
   await sleep(5)
   const both = await Promise.race([Promise.all([first, b.manager.stop()]), sleep(3000)])
   check('two Stops both end, and the last one stops the board', both?.[1] === true && (await sending) === false, JSON.stringify(both))
+}
+
+console.log('Run pressed before the board has answered Stop')
+await Promise.all(
+  [['a Firia Labs board', 'codeair'], ['another board', 'generic']].flatMap(([what, id]) =>
+    [30, 150, 300].flatMap((lag) =>
+      ['a program', 'an upload'].map(async (stopping) => {
+        const b = await connected({ lag, forever: true, prints: 'tick\r\n' }, id)
+        const first = b.manager.run(LONG)
+        if (stopping === 'a program') {
+          await first
+          await until(() => b.text().includes('tick'))
+        } else await sleep(2.5 * lag)
+        const stop = b.manager.stop()
+        await sleep(lag / 2)
+        b.clear()
+        const ran = await b.manager.run('while True: pass\n')
+        const stopped = await Promise.race([stop, sleep(3000).then(() => 'hung')])
+        await sleep(1500) // past the old Stop's next try, and its gate's last moment
+        const name = `${what}, ${lag} ms to answer, stopping ${stopping}`
+        check(`${name}: the new program runs on`, ran === true && b.board.mode === 'running' && b.manager.state === 'running', `${ran} ${b.board.mode} ${b.manager.state}`)
+        check(`${name}: the old Stop is over`, stopped === false, String(stopped))
+        check(`${name}: nothing of the upload shows`, b.text().includes('tick') && !NOISE.test(b.text()), JSON.stringify(b.text()))
+      }),
+    ),
+  ),
+)
+
+console.log('A long upload soon after one stopped as it began')
+{
+  const b = await connected({ lag: 15 })
+  await b.manager.writeFile('one.py', 'x = 1\n')
+  const second = b.manager.run(LONG)
+  await sleep(2)
+  b.manager.sendRaw('\x03')
+  await second
+  await until(() => b.manager.state === 'ready')
+  await sleep(120)
+  b.clear()
+  const keys = setInterval(() => b.manager.busy && b.manager.sendRaw('z'), 50)
+  const longer = LONG.repeat(4)
+  await b.manager.run(longer)
+  clearInterval(keys)
+  await until(() => b.text().endsWith('Code done running.\r\n>>> '))
+  check('nothing of it shows', !NOISE.test(b.text().split('soft reboot')[0]), JSON.stringify(b.text().slice(0, 80)))
+  check('and no key gets into the file', b.board.files.at(-1).text === longer)
 }
 
 console.log('A board that says nothing to Stop, and speaks later')

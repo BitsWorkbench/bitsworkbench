@@ -209,7 +209,7 @@ export class DeviceManager extends EventTarget {
     if (this._sawPrompt || this.busy || !this.isConnected) return
     this._setState(State.RUNNING, t('usb.alreadyRunning'))
     const stopped = await this.stop({ quiet: true }).catch(() => false)
-    if (!stopped && this.isConnected) this._setState(State.RUNNING, t('usb.alreadyRunning'))
+    if (!stopped && this.isConnected && !this.busy) this._setState(State.RUNNING, t('usb.alreadyRunning'))
   }
 
   _onDisconnected() {
@@ -497,7 +497,8 @@ export class DeviceManager extends EventTarget {
    * after an upload that left the board at its prompt: then nothing was.
    */
   async _ownPort() {
-    if (this._resting) this._gate = new UploadGate()
+    // (One that was stopped may have left its gate, with little time to run.)
+    if (this._resting || this._gate) this._gate = new UploadGate()
     this._resting = false
     if (!(await this.repl.interrupt())) throw new DeviceUnresponsive()
     this._gate ??= new UploadGate()
@@ -515,8 +516,7 @@ export class DeviceManager extends EventTarget {
   }
 
   /** An upload that did not finish: its gate opens at the prompt, or soon after if no prompt comes. */
-  _dropGate() {
-    const gate = this._gate
+  _dropGate(gate = this._gate) {
     if (gate) setTimeout(() => { if (this._gate === gate) this._gate = null }, GATE_GRACE_MS)
   }
 
@@ -582,11 +582,15 @@ export class DeviceManager extends EventTarget {
     // A program still being sent to the raw REPL: stop sending it first, or
     // the rest would arrive at the prompt Stop leaves the board at.
     const raw = this._raw
+    // Submitted, and not taken yet: its "OK" is still to come.
+    if (raw?.phase === 'ok' && !this._gate) this._gate = new UploadGate({ inRaw: true })
+    const gate = this._gate
     if (raw) raw.cancelled = true
     this._resting = false
     this._leaveUpload()
     this.repl.cancelPending()
     if (this._sending) await this._sending.catch(() => {})
+    if (!this.isConnected) return false
     this.busy = false
     // A program running from the raw REPL: its end, after Ctrl-C, is Stop's.
     if (raw) raw.stopping = true
@@ -605,8 +609,8 @@ export class DeviceManager extends EventTarget {
     // At the friendly prompt again, the raw REPL's markers are long gone; and
     // a program the board never took has no output to wait for.
     if (raw && this._raw === raw && (stopped || raw.phase === 'ok')) this._raw = null
-    this._dropGate()
-    // Another Ctrl-C, or the cable: what follows is theirs to say.
+    this._dropGate(gate)
+    // Another Ctrl-C, a new Run or the cable: what follows is theirs to say.
     if (superseded) return false
     if (stopped) {
       this.parkActuators()
