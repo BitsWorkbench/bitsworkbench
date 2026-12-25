@@ -317,6 +317,22 @@ check(
 )
 await page.keyboard.press('Escape')
 
+// Share, by keyboard: the panel, and the question a shared link asks.
+await page.focus('#btn-share')
+await page.keyboard.press('Enter')
+await page.waitForSelector('#modal[open] .share-link')
+await audit('Share panel')
+check(await page.evaluate(() => document.activeElement?.value === 'ok'), 'Share opens on its Copy button')
+const sharedLink = await page.inputValue('.share-link')
+await page.keyboard.press('Escape')
+await page.waitForFunction(() => !document.getElementById('modal').open)
+check(await page.evaluate(() => document.activeElement?.id === 'btn-share'), 'Esc closes Share, back to its button')
+await page.evaluate((hash) => { location.hash = hash }, new URL(sharedLink).hash)
+await page.waitForSelector('#modal[open] .share-name')
+await audit('a shared project, asked about')
+await page.keyboard.press('Escape')
+await page.waitForFunction(() => !document.getElementById('modal').open && !location.hash)
+
 // --- Keyboard paths ---------------------------------------------------------
 check(await page.evaluate(() => document.querySelector('h1')?.textContent.trim().length > 0), 'the page has a heading')
 check(

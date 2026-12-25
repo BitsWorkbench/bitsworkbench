@@ -348,6 +348,18 @@ kbd {
 .file-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .file-dirty { flex: 0 0 auto; color: #a3540a; }
 .file-dirty[hidden] { display: none; }
+/* Share, beside the file's name: a plain icon, like the bar's other one. */
+.share-button { position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 34px; color: var(--ink-soft); }
+.share-button:hover { color: var(--ink); }
+/* A finger gets 44px, with nothing moved. */
+@media (pointer: coarse) {
+  .share-button::after { content: ''; position: absolute; inset: -5px -4px; }
+}
+/* Its panel, in the dialog: the link in a box, to copy. */
+.share-link { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 2px solid var(--line-strong); border-radius: var(--r-xs); font: 500 14px/1.3 var(--font-mono); color: var(--ink); background: var(--paper-2); text-overflow: ellipsis; }
+.share-link:focus { outline: 3px solid var(--green-soft); border-color: var(--green-deep); }
+.share-said { min-height: 1.5em; margin: 4px 0 6px; font-weight: 700; color: var(--green-deep); }
+.share-name { overflow-wrap: anywhere; }
 /* A save that failed is loud: the bar turns coral, with the way to fix it. */
 .editor-bar.is-failed { background: var(--coral-soft); border-bottom-color: var(--coral-strong); }
 .editor-bar.is-failed .file-dirty { color: var(--coral-strong); }

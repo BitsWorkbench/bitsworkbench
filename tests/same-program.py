@@ -11,6 +11,9 @@ import sys
 # What the CodeAIR library takes where a program leaves it out: the blocks write it.
 DEFAULTS = {'fly.start_forward': 0.2, 'fly.start_back': 0.2, 'fly.start_left': 0.2, 'fly.start_right': 0.2,
             'fly.start_up': 0.2, 'fly.start_down': 0.2, 'fly.start_turn_left': 72, 'fly.start_turn_right': 72}
+# CodeX's text calls: the names of what they take, and what they take where it is left out.
+TEXT = {'display.draw_text': (['text', 'x', 'y', 'color', 'scale', 'background'], {'color': 'WHITE', 'scale': '1'}),
+        'display.print': (['obj', 'color', 'cursor_x', 'cursor_y', 'scale', 'end', 'background'], {'color': 'WHITE', 'scale': '2'})}
 
 
 class N(ast.NodeTransformer):
@@ -60,6 +63,10 @@ class N(ast.NodeTransformer):
         s.generic_visit(n)
         if isinstance(n.func,ast.Name) and n.func.id in s.imp: n.func=ast.parse(s.imp[n.func.id],mode='eval').body
         if isinstance(n.func,ast.Attribute):
+            if ast.unparse(n.func) in TEXT and all(k.arg for k in n.keywords):
+                names,left=TEXT[ast.unparse(n.func)]
+                given={**dict(zip(names,n.args)),**{k.arg:k.value for k in n.keywords}}
+                n.args=[]; n.keywords=[ast.keyword(k,v) for k,v in sorted(given.items()) if ast.unparse(v)!=left.get(k)]
             if not n.args and not n.keywords and ast.unparse(n.func) in DEFAULTS: n.args=[ast.Constant(DEFAULTS[ast.unparse(n.func)])]
             for a in n.args:
                 if isinstance(a,ast.Constant) and isinstance(a.value,float) and a.value==int(a.value): a.value=int(a.value)

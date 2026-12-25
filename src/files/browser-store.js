@@ -108,9 +108,10 @@ function tx(mode, request) {
         db.close()
         resolve(req.result)
       }
-      t.onerror = () => {
+      // (No room left can abort a transaction whose requests all went well.)
+      t.onerror = t.onabort = () => {
         db.close()
-        reject(t.error)
+        reject(t.error || new Error('not saved'))
       }
     }
   })
