@@ -549,8 +549,14 @@ export class DeviceManager extends EventTarget {
       console.error(err)
       this._showBoardError(err)
       this._leaveUpload()
-      await this.repl.interrupt().catch(() => {})
+      const answered = await this.repl.interrupt().catch(() => null)
       this._dropGate()
+      // (null: Stop or the cable came in meanwhile, and says so itself.)
+      if (answered !== null && this.isConnected) {
+        // What was running was stopped to make room for the file.
+        if (answered) this.parkActuators()
+        this._setState(State.READY, t(answered ? 'usb.stoppedReady' : 'usb.noAnswer'))
+      }
       // CircuitPython's drive is read-only to code while a computer has it mounted.
       const readOnly = /Errno 30|Read-only|EROFS/i.test(err.message || '')
       this._notice('error', t('usb.saveFailedTitle', { file: name }), readOnly ? t('usb.readOnlyDetail') : err.message || t('usb.tryAgain'))

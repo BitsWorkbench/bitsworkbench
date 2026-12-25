@@ -360,7 +360,7 @@ console.log('A long upload soon after one stopped as it began')
   await sleep(120)
   b.clear()
   const keys = setInterval(() => b.manager.busy && b.manager.sendRaw('z'), 50)
-  const longer = LONG.repeat(4)
+  const longer = LONG.repeat(16) // longer to send than the stopped one's gate is kept
   await b.manager.run(longer)
   clearInterval(keys)
   await until(() => b.text().endsWith('Code done running.\r\n>>> '))
@@ -382,6 +382,33 @@ await Promise.all(UPLOADS.map(async ([what, id, call]) => {
   await sleep(60)
   check(`${what}: what it says shows`, stopped === false && b.text() === 'hello from the board\r\n', JSON.stringify(b.text()))
 }))
+
+console.log('A file sent before the board has answered Stop, and it never does')
+{
+  const b = await connected({ forever: true, prints: 'tick\r\n' }, 'codebot')
+  await b.manager.run(LONG)
+  b.board.deaf = true
+  const stop = b.manager.stop()
+  await sleep(50)
+  const saved = await b.manager.writeFile('one.py', 'x = 1\n')
+  await stop
+  check('the file is not saved, and a message says so', saved === false && b.notices.some((n) => n.title === t('usb.saveFailedTitle', { file: 'one.py' })), JSON.stringify(b.notices))
+  check('Run can be pressed again', b.manager.state === 'ready' && !b.manager.busy, b.manager.state)
+  b.board.deaf = false
+  check('and works once the board answers', (await b.manager.run(LONG)) === true && b.board.files.at(-1).text === LONG)
+}
+{
+  const b = await connected({ forever: true, prints: 'tick\r\n', fullAt: 4 }, 'codebot')
+  await b.manager.run('x = 1\n')
+  const before = b.board.writes
+  b.board.fullAt = before
+  const sent = []
+  const { send } = b.manager.link
+  b.manager.link.send = (data) => (sent.push(String(data)), send(data))
+  const saved = await b.manager.writeFile('one.py', LONG)
+  check('a full board: the program it stopped is not called running', saved === false && b.manager.state === 'ready', b.manager.state)
+  check('and its wheels are stopped', sent.some((x) => x.includes('motors')))
+}
 
 console.log('Keys pressed during an upload')
 {

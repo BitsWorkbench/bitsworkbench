@@ -7,6 +7,8 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- If a file cannot be saved to the board while a program is running or being
+  stopped, Run can be pressed again, and a CodeBot's wheels are stopped.
 - Sending a program to a board keeps the terminal clean: the board's own replies
   to the upload ("raw REPL; CTRL-B to exit", "OK>OK>") no longer show. What your
   program prints is untouched, whatever it prints.
