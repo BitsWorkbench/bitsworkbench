@@ -201,6 +201,21 @@ check(told === '1,true,1', `folder, the page opened again: with no file of its o
 await page.evaluate(() => window.openCodeBot._pickTarget('codebot'))
 check((await shown()) === 0, 'another board picked, the words go')
 
+// An old starter in a project file, opened while a folder's file is: its new file goes in the folder, where a starter is not replaced, so it is told of.
+await start()
+await page.evaluate(async () => {
+  await window.openCodeBot._pickTarget('codeair')
+  await window.openCodeBot.stores.folder.pickFolder()
+})
+await open('folder', 'blocks', { 'six/beeps.py': today[0].python })
+const project = await page.evaluate(async ({ blocks }) => {
+  const app = window.openCodeBot
+  await app._importFile(new File([JSON.stringify({ device: 'codeair', blocks })], 'old.json'))
+  await app._opening
+  return app.openFile.store
+}, STARTERS[0])
+check(project === 'folder' && (await shown()) === 1, `an old starter's project file, opened into a folder: told of (${project})`)
+
 // Under another board it cannot fly: told of once CodeAIR is the board.
 await start()
 await open('browser', 'blocks', { 'beeps.py': today[0].python })

@@ -261,6 +261,21 @@ for (const old of programs) {
   const code = await sent()
   check(/is_pressed[^]*speaker\.beep[^]*take_off/.test(code), `the starter of ${old.from} (${old.lang}) as a file, after a program for CodeBot, CodeAIR on USB: Run sends today's`)
 }
+// A board on USB that the editor has no blocks for is not followed.
+{
+  const other = await context.newPage()
+  await other.goto(`${BASE}?lang=en&device=loopback&board=codebot_cb2`, { waitUntil: 'load' })
+  await other.waitForFunction(() => !!window.openCodeBot?.openFile, null, { polling: 200 })
+  const [on, board] = await other.evaluate(async () => {
+    const app = window.openCodeBot
+    app.workspace.setTarget('codebot')
+    await app.device.connect()
+    app._followBoard('print(1)\n')
+    return [app.device.targetId, app.workspace.targetId]
+  })
+  check(on === 'codebot_cb2' && board === 'codebot', `a board on USB with no blocks here (${on}): the page stays on ${board}`)
+  await other.close()
+}
 // A file that names no board is for the one on USB too; and blocks of another board are named, when their project is.
 {
   const [board, words] = await page.evaluate(async () => {

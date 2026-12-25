@@ -2150,7 +2150,8 @@ export class App {
    * Work on another file: this one is saved first; the other opens in the
    * view the student is in (as blocks, the way it was left when its Python is
    * unchanged; else from its Python, which stays Python at a line that does
-   * not parse). A file whose imports name another board switches to it.
+   * not parse). A file whose imports name another board switches to it, and
+   * one that names none to the board on USB (_followBoard).
    */
   async _openRef(ref, options = {}) {
     // The page already names this file as open (the last visit's), but its
@@ -2350,9 +2351,10 @@ export class App {
     await this._useSim({ show: false })
   }
 
-  /** The board on USB, which is the one a Run goes to; null with none, or on the simulator. */
+  /** The board on USB, which is the one a Run goes to; null with none, on the simulator, or for one the editor has no blocks for. */
   _boardOnUsb() {
-    return (this.device.isConnected && !this.device.simulating && this.device.targetId) || null
+    const id = this.device.isConnected && !this.device.simulating && this.device.targetId
+    return id && getTarget(id)?.supported ? id : null
   }
 
   /**
