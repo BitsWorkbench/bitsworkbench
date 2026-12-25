@@ -275,6 +275,7 @@ src/
     targets.js         which boards exist, and their USB ids
     serial-link.js     Web Serial: open, read, write, notice unplugs
     repl.js            the raw REPL: send a command, write a file
+    upload-gate.js     keeps an upload's own talk with the board off the terminal
     console-filter.js  strips the debugger's out-of-band bytes
     device-manager.js  connect → detect → load → run → stop, as events
   blocks/      the blocks and the Python they make
@@ -309,7 +310,8 @@ src/
 
 Running a program interrupts to a prompt, drops into the
 raw REPL, writes `main.py` a kilobyte at a time, then soft-reboots so the board
-runs it. On boards whose firmware halts at a debug prompt, it then says "go".
+runs it. The board's replies to the upload stay off the terminal; an error it
+raises shows there and in a message. On boards whose firmware halts at a debug prompt, it then says "go".
 
 ## Strings and languages
 
