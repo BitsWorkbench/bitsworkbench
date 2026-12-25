@@ -74,7 +74,8 @@ export function importsOf(code) {
  * The companions of the program `code` at `path` in `store`: { files:
  * [{ name, text }], refused: [name] }, the other `.py` files beside it that
  * it imports, and those they import in turn. A file it does not import is
- * neither copied nor named.
+ * neither copied nor named. `missing`: whether it imports a file that may be
+ * there, but the store could not list what it holds (class-store.js, `listed`).
  */
 export async function companionsOf(store, path, code) {
   const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
@@ -102,7 +103,9 @@ export async function companionsOf(store, path, code) {
       for (const name of importsOf(text)) if (!wanted.has(name)) (wanted.add(name), (more = true))
     }
   }
-  return { files, refused }
+  const found = new Set([...files.map((f) => f.name), ...refused].map(module))
+  const missing = store.listed === false && [...wanted].some((name) => !found.has(name) && copyable(`${name}.py`))
+  return { files, refused, missing }
 }
 
 /**
