@@ -8,7 +8,7 @@ import { choose, showModal, toast } from './notify.js'
 import { companionsOf, copyable, importsOf } from '../files/companions.js'
 import { FLAVORS, genericFlavor, setGenericFlavor } from '../device/flavor.js'
 import { SUPPORTED_TARGETS, getTarget } from '../device/targets.js'
-import { LONG_LINK, LinkError, makeLink, readLink } from '../share/link.js'
+import { LONG_LINK, LinkError, makeLink, readLink, sharedName } from '../share/link.js'
 import { download } from './app.js'
 
 const baseName = (path) => path.split('/').pop()
@@ -28,17 +28,19 @@ async function projectOf(app) {
   const view = app.view
   const board = app.workspace.targetId
   let files = []
+  let leftOut = []
   // (A program that imports no file of the student's needs none read.)
   if ([...importsOf(text)].some((module) => copyable(`${module}.py`))) {
     try {
       const found = await companionsOf(await app._storeFor(f, true), f.path, text)
       if (found.missing) return null
       files = found.files
+      leftOut = found.refused
     } catch {
       return null
     }
   }
-  return { name, view, board, files: [{ name: /\.py$/i.test(name) ? name : `${name}.py`, text }, ...files] }
+  return { name, view, board, leftOut, files: [{ name: sharedName(name), text }, ...files] }
 }
 
 export async function sharePanel(app) {
@@ -69,6 +71,7 @@ export async function sharePanel(app) {
     title: t('share.title', { name }),
     bodyHtml: `
       <p>${esc(t('share.body', { name }))}${others ? ` ${esc(t('share.files', { files: others }))}` : ''}</p>
+      ${project.leftOut.length ? `<p>${esc(t('share.leftOut', { files: listOf(project.leftOut) }))}</p>` : ''}
       <input class="share-link" type="text" readonly aria-label="${esc(t('share.label'))}" aria-describedby="share-note">
       <p class="share-said" role="status"></p>
       <p id="share-note">${esc(t('share.note'))}</p>
@@ -181,10 +184,9 @@ function accepted(hash) {
   }
 }
 
-/** The page has one dialog: another's question is answered first. */
+/** Another dialog's question is answered first, whichever it is. */
 async function modalFree() {
-  const dialog = document.getElementById('modal')
-  while (dialog.open) {
+  for (let dialog; (dialog = document.querySelector('dialog[open]')); ) {
     await new Promise((resolve) => dialog.addEventListener('close', resolve, { once: true }))
     await new Promise((resolve) => setTimeout(resolve)) // who asked goes on first
   }

@@ -259,6 +259,8 @@ export default {
   'text.notParsedTitle': 'Primero corrige el Python',
   'text.notParsedDetail': 'La línea {line} tiene un error, así que todavía no puede convertirse en bloques. El cursor está en ella.',
   'text.noConverterTitle': 'Los bloques no se cargaron',
+  'text.tooMuchTitle': 'Demasiado grande para verlo como bloques',
+  'text.tooMuchDetail': 'El archivo está abierto como Python, tal como está.',
   'text.noConverterDetail': 'Tu Python se queda tal como está. Revisa tu conexión y vuelve a intentarlo.',
 
   'help.title': 'Ayuda y atajos',
@@ -275,6 +277,7 @@ export default {
   'share.title': 'Compartir {name}',
   'share.body': 'Envía este enlace a otra persona para darle su propia copia de {name}.',
   'share.files': 'Estos archivos van con él: {files}.',
+  'share.leftOut': 'No va en el enlace: {files}. Ejecutar tampoco usa un archivo con un nombre así.',
   'share.note': 'Cualquiera que tenga el enlace puede ver tu código. Es una copia: los cambios que hagas después no están en él, así que comparte otra vez para enviarlos.',
   'share.label': 'Enlace a tu proyecto',
   'share.copy': 'Copiar enlace',

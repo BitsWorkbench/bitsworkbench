@@ -5,7 +5,7 @@
  * folder) is refused with the right reason, never opened in part.
  */
 import { deflateSync } from 'node:zlib'
-import { makeLink, readLink, isShared, MAX_LINK, VERSION } from '../src/share/link.js'
+import { makeLink, readLink, sharedName, isShared, MAX_LINK, VERSION } from '../src/share/link.js'
 
 let failures = 0
 const check = (name, ok, detail = '') => {
@@ -56,6 +56,14 @@ console.log('Too big')
   check('so is one that packs small but opens huge', (await why(makeLink(BASE, { board: 'codebot', view: 'python', files: [{ name: 'a.py', text: ' '.repeat(300_000) }] }))) === 'big')
 }
 
+console.log('Names')
+for (const [name, as] of [['what now?.py', 'what now_.py'], ['a\u200db.py', 'a_b.py'], ['.hidden.py', 'hidden.py'], [`${'n'.repeat(300)}.py`, `${'n'.repeat(197)}.py`], ['no ending', 'no ending.py'], ['UP.PY', 'UP.py'], ['..', 'program.py'], ['caf\u00e9 (1).py', 'caf\u00e9 (1).py']]) {
+  const got = sharedName(name)
+  const back = await makeLink(BASE, { board: 'codebot', view: 'python', files: [{ name: got, text: 'x = 1\n' }] }).then((l) => readLink(hashOf(l))).catch(String)
+  check(`${JSON.stringify(name).slice(0, 30)} goes as ${as.slice(0, 20)} and opens`, got === as && back.files?.[0].name === as, JSON.stringify(got))
+}
+check('a name no reader takes is never sent', !!(await why(makeLink(BASE, { board: 'codebot', view: 'python', files: [{ name: 'a?.py', text: '' }] }))))
+
 console.log('Links nobody should trust')
 const good = hashOf(await makeLink(BASE, { board: 'codebot', view: 'blocks', files: [{ name: 'a.py', text: program }] }))
 {
@@ -93,7 +101,7 @@ const good = hashOf(await makeLink(BASE, { board: 'codebot', view: 'blocks', fil
     'no name': [['.py', '']],
     'a name that turns text around': [['a\u202eyp.py', '']],
     'a name with a new line': [['a\nb.py', '']],
-    'a very long name': [[`${'a'.repeat(200)}.py`, '']],
+    'a very long name': [[`${'a'.repeat(300)}.py`, '']],
     'an imported file Python cannot import': [['a.py', ''], ['b-c.py', '']],
     'an imported file with markup': [['a.py', ''], ['<img>.py', '']],
     'two files of one name': [['a.py', ''], ['a.py', '']],

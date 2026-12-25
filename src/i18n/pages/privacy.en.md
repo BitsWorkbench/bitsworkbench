@@ -30,8 +30,9 @@ Your programs and settings stay with you:
   programs there. {app} reads and writes only the folder you pick, and only while you let it.
 - **On your board.** When you press Run with a board plugged in, your program is copied to the board
   over the USB cable. It goes from the browser straight to the board.
-- **In a link you share.** When you press Share, {app} makes a link with a copy of your program, its
-  name and the files it uses in the link itself. The link is made in your browser, and nothing is
+- **In a link you share.** When you press Share, {app} makes a link with a copy of your program in
+  the link itself: its code, its name, the files it uses, the board it is for and whether you had it
+  in blocks or Python. The link is made in your browser, and nothing is
   sent to us: a browser does not send that part of a link to the site when it is opened. Whoever has
   the link can see the program, and so can the email or chat service you send it with. We cannot take
   a link back, so do not share a program with personal information in it.

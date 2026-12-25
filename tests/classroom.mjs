@@ -125,6 +125,7 @@ check(!/Ana|Room 12|s-ana|a-1|a-2|Lights, our way/.test(link + JSON.stringify(se
 await page.evaluate(() => document.getElementById('modal').close())
 // A shared program opened here is the student's own file: the class's stays as it was.
 const classWork = work('s-ana', 'robot.py')
+await page.waitForTimeout(300) // the panel is put away
 const other = await makeLink('http://x/', { board: 'codebot', view: 'python', files: [{ name: 'robot.py', text: 'print("from a friend")\n' }] })
 await page.evaluate((hash) => { location.hash = hash }, new URL(other).hash)
 await page.click('#modal button[value="choice:open"]')

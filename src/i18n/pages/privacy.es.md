@@ -35,7 +35,8 @@ Tus programas y tu configuración se quedan contigo:
 - **En tu placa.** Cuando presionas Ejecutar con una placa conectada, tu programa se copia a la placa
   por el cable USB. Va directo del navegador a la placa.
 - **En un enlace que compartes.** Cuando presionas Compartir, {app} crea un enlace que lleva dentro
-  una copia de tu programa, su nombre y los archivos que usa. El enlace se crea en tu navegador, y no
+  una copia de tu programa: su código, su nombre, los archivos que usa, la placa para la que es y si
+  lo tenías en bloques o en Python. El enlace se crea en tu navegador, y no
   se nos envía nada: el navegador no envía esa parte del enlace al sitio cuando se abre. Quien tenga
   el enlace puede ver el programa, y también el servicio de correo o chat con el que lo envías. No
   podemos retirar un enlace, así que no compartas un programa que contenga información personal.

@@ -265,6 +265,8 @@ export default {
   'text.notParsedTitle': 'Fix the Python first',
   'text.notParsedDetail': 'Line {line} has a mistake, so it cannot become blocks yet. The cursor is on it.',
   'text.noConverterTitle': 'Blocks did not load',
+  'text.tooMuchTitle': 'Too big to show as blocks',
+  'text.tooMuchDetail': 'The file is open as Python, just as it is.',
   'text.noConverterDetail': 'Your Python is kept just as it is. Check your connection, then try again.',
 
   'help.title': 'Help & shortcuts',
@@ -283,6 +285,7 @@ export default {
   'share.title': 'Share {name}',
   'share.body': 'Send this link to another person to give them their own copy of {name}.',
   'share.files': 'These files go with it: {files}.',
+  'share.leftOut': 'Not in the link: {files}. Run does not use a file with a name like that either.',
   'share.note': 'Anyone with the link can see your code. It is a copy: changes you make later are not in it, so share again to send them.',
   'share.label': 'Link to your project',
   'share.copy': 'Copy link',

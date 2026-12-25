@@ -36,7 +36,8 @@ export const LONG_LINK = 3900
 const MAX_READ = 100_000 // a longer link is no link of ours, now or after a larger MAX_LINK
 const MAX_BYTES = 200_000 // unpacked
 const MAX_FILES = 20
-const MAX_NAME = 80
+const PIECE = 1024 // fed to a stream at a time; it can unpack to a thousand times as much
+const MAX_NAME = 200
 
 /** Why a link cannot be made or opened, as `code`: 'big', 'damaged', 'newer' or 'browser' (it cannot unpack one). */
 export class LinkError extends Error {
@@ -55,6 +56,11 @@ const BAD_NAME = /[/\\:*?"<>|\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202
 
 /** A program's own file name: a plain .py name, with no folder in it. */
 const programName = (n) => typeof n === 'string' && n.length <= MAX_NAME && /[^.\s].*\.py$/i.test(n) && !/^[.\s]/.test(n) && !BAD_NAME.test(n)
+/** A program's name as a link can hold it: a character it cannot is a `_`. */
+export function sharedName(name) {
+  const stem = name.replace(/\.py$/i, '').replace(new RegExp(BAD_NAME, 'g'), '_').replace(/^[.\s]+/, '').slice(0, MAX_NAME - 3)
+  return `${stem.trim() ? stem : 'program'}.py`
+}
 /** The name of a file it imports: one Python can import. */
 const moduleName = (n) => typeof n === 'string' && n.length <= MAX_NAME && /^[A-Za-z_]\w*\.py$/.test(n)
 
@@ -69,6 +75,8 @@ export async function makeLink(base, { board, flavor, view, files }) {
   const bytes = new TextEncoder().encode(json)
   if (bytes.length > MAX_BYTES || files.length > MAX_FILES) throw new LinkError('big')
   if (typeof CompressionStream !== 'function') throw new LinkError('browser')
+  // Never a link its reader would refuse.
+  checked(JSON.parse(json))
   const packed = await through(new CompressionStream('deflate'), bytes, Infinity)
   const link = `${base}#share=${VERSION}.${toBase64(packed)}.end`
   if (link.length > MAX_LINK) throw new LinkError('big')
@@ -114,9 +122,14 @@ function checked(raw) {
 /** `bytes` through a compression stream, stopped as soon as more than `max` have come out. */
 async function through(stream, bytes, max) {
   const writer = stream.writable.getWriter()
-  // Failures show at the reader; these would only be reported twice.
-  writer.write(bytes).catch(() => {})
-  writer.close().catch(() => {})
+  // A little at a time, each once the last is read: a browser unpacks a piece
+  // whole, before any of it can be counted.
+  const feed = async () => {
+    for (let i = 0; i < bytes.length; i += PIECE) await writer.write(bytes.subarray(i, i + PIECE))
+    await writer.close()
+  }
+  // (Failures show at the reader; these would only be reported twice.)
+  feed().catch(() => {})
   const reader = stream.readable.getReader()
   const parts = []
   let size = 0

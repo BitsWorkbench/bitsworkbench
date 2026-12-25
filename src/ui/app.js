@@ -2271,14 +2271,30 @@ export class App {
       ws.setMode('blocks')
       this._typedBack = { text, python: this._blocksPython() }
     } else {
-      // An empty file needs no converter to be no blocks.
-      const result = text.trim() || converterLoaded() ? this.blocksFromPython(text) : { ok: true, state: { blocks: { languageVersion: 0, blocks: [] } } }
+      let result
+      try {
+        // An empty file needs no converter to be no blocks.
+        result = text.trim() || converterLoaded() ? blocksToShow(text, () => this.blocksFromPython(text)) : { ok: true, state: { blocks: { languageVersion: 0, blocks: [] } } }
+        if (result.ok) {
+          ws.setMode('blocks')
+          ws.workspace.clear()
+          ws.replaceBlocks(result.state)
+          ws.workspace.cleanUp()
+          this._typedBack = { text, python: this._blocksPython() }
+        }
+      } catch (err) {
+        // The file is the open one by now: its own program is shown, whatever went wrong, never the last one's.
+        console.warn('blocks', err)
+        result = { ok: false, tooMuch: true }
+      }
       if (result.ok) {
-        ws.setMode('blocks')
+        // as blocks
+      } else if (result.tooMuch) {
+        this._typedBack = null
         ws.workspace.clear()
-        ws.replaceBlocks(result.state)
-        ws.workspace.cleanUp()
-        this._typedBack = { text, python: this._blocksPython() }
+        ws.setMode('text', text)
+        this.pythonEditor.value = text
+        toast({ kind: 'info', title: t('text.tooMuchTitle'), detail: t('text.tooMuchDetail') })
       } else if (result.unavailable) {
         // No way to blocks (offline): the file opens as its Python, as it is.
         ws.workspace.clear()
@@ -3211,6 +3227,18 @@ function blankProgram(text) {
 }
 
 /** Whether a file is open (remembered from the last visit): the program is saved into it. */
+/** More blocks than this take many seconds to draw, on a small computer minutes; and so much Python, to read. */
+const MOST_BLOCKS = 1500
+const MOST_PYTHON = 60_000
+
+/** A file's Python as blocks (`convert`), or { ok: false, tooMuch: true } for one with too many to show. */
+function blocksToShow(text, convert) {
+  if (text.length > MOST_PYTHON) return { ok: false, tooMuch: true }
+  const result = convert()
+  if (result.ok && (JSON.stringify(result.state).match(/"type":/g)?.length ?? 0) > MOST_BLOCKS) return { ok: false, tooMuch: true }
+  return result
+}
+
 function hasOpenFile() {
   try {
     return !!JSON.parse(localStorage.getItem(OPEN_FILE))

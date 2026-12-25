@@ -7,7 +7,7 @@
  * Run after `npm run build`.
  */
 import fs from 'node:fs'
-import { inflateSync } from 'node:zlib'
+import { deflateSync, inflateSync } from 'node:zlib'
 import { chromium } from 'playwright'
 import { preview } from './fixtures/preview.mjs'
 import { makeLink } from '../src/share/link.js'
@@ -226,6 +226,40 @@ const long = `${Array.from({ length: 110 }, () => `x = "${noise(40)}"`).join('\n
 await put(sender, { 'long.py': long }, 'long.py')
 const longLink = await share(sender)
 check(longLink?.length > 3900 && (await dialog(sender)).includes(en['share.long']), `a long link says some apps cut one (${longLink?.length} characters)`)
+await closeDialog(sender)
+
+// ------------------------------------------------- a link made to do harm
+console.log('A link that is too much for the page')
+for (const [what, text] of [
+  ['5,000 lines', 'x = 1\n'.repeat(5000)],
+  ['3,000 functions', Array.from({ length: 3000 }, (_, i) => `def f${i}():\n    pass\n`).join('')],
+  ['a sum of 9,000 parts', `x = ${'1 + '.repeat(9000)}1\n`],
+]) {
+  const eve = await person()
+  page = await eve.open()
+  await settled(page)
+  await put(page, { 'robot.py': 'print("MY OWN WORK")\n' }, 'robot.py')
+  const json = JSON.stringify({ b: 'codebot', m: 'blocks', f: [['evil.py', text]] })
+  const began = Date.now()
+  await page.evaluate((hash) => { location.hash = hash }, `#share=1.${deflateSync(json).toString('base64url')}.end`)
+  await until(page, () => document.getElementById('modal').open)
+  await page.click('#modal button[value="choice:open"]')
+  const opened = await until(page, () => window.openCodeBot.openFile?.path === 'evil.py' && window.openCodeBot.workspace.mode === 'text', null, 25000)
+  check(opened && (await python(page)) === text, `${what}: it opens as Python, its own program under its own name (${Date.now() - began} ms)`)
+  await page.click('#python-editor .cm-content')
+  await page.keyboard.press('Control+Home')
+  await page.keyboard.type('# mine\n')
+  await page.waitForTimeout(2000)
+  const all = await files(page)
+  check(all['robot.py'] === 'print("MY OWN WORK")\n' && all['evil.py'] === `# mine\n${text}`, `${what}: what is typed goes to it, and the student's own file is as it was`)
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.waitForFunction(() => window.openCodeBot?.openFile?.path === 'evil.py')
+  await page.waitForTimeout(1000)
+  check((await python(page)) === `# mine\n${text}`, `${what}: and a reload shows the same`)
+  await eve.context.close()
+}
+await put(sender, { 'uses.py': 'import random, helper\n', 'random.py': 'x = 1\n', 'helper.py': 'y = 1\n' }, 'uses.py')
+check(!!(await share(sender)) && (await dialog(sender)).includes(en['share.leftOut'].replace('{files}', 'random.py')), 'a file that cannot go in the link is named in the panel')
 await closeDialog(sender)
 
 // ------------------------------------------------------ work done in a mission
