@@ -4,6 +4,7 @@
 // {issues} is where a person reports a problem (src/brand.js).
 // A key ending in Html is HTML. A value of { one, other } is chosen by {count}.
 import { BRAND } from '../brand.js'
+import starterWords from './starter-words.js'
 
 export default {
   'app.name': BRAND.name,
@@ -678,7 +679,7 @@ export default {
   'library.none': 'This board has no libraries yet.',
 
   // Starter programs
-  'starter.hello': 'Hi there!',
+  ...starterWords.en,
   'starter.renewedTitle': 'You have a newer starter program',
   'starter.renewedDetail': 'It waits for button 0 before {device} moves. The old one could move as soon as it ran. You had not changed it, so nothing of yours is lost.',
 
@@ -945,10 +946,8 @@ You just told a machine what to do, and it listened. Keep going!`,
   'example.text.slow': 'Slow',
   'example.text.stop': 'Stop',
   'example.text.ready': 'Get ready…',
-  'example.text.pressToGo': 'Press button 0 to go',
   'example.text.ms': ' ms',
   'example.text.battery': 'Battery volts: ',
-  'example.var.count': 'count',
   'example.var.tilt': 'tilt',
   'example.var.start': 'start',
   'example.var.volts': 'volts',
