@@ -65,7 +65,7 @@ const programs = [...new Map(RETIRED.map((r) => [program(r.python), r])).values(
 check(RETIRED.length === 16 && programs.length === 5, `${RETIRED.length} retired starters, ${programs.length} different programs`)
 const toRun = new Set()
 // The names a file's `# Device:` line can have: each one there is now must be among those it knows.
-const known = fs.readFileSync(new URL('../src/workspace/workspace.js', import.meta.url), 'utf8').match(/const BOARD_NAMES = \[[^\]]*\]/)[0]
+const known = fs.readFileSync(new URL('../src/workspace/workspace.js', import.meta.url), 'utf8').match(/const BOARD_NAMES = \[[^\]]*\]/)?.[0] ?? ''
 const names = [en, es].flatMap((words) => Object.entries(words).filter(([key]) => key.endsWith('.fullName')).map(([, name]) => name))
 check(names.length > 8 && names.every((name) => known.includes(`'${name}'`)), `all ${names.length} names of boards are known on a program`)
 

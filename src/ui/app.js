@@ -2784,12 +2784,18 @@ export class App {
       }
       const files = await mine().catch(() => [])
       if (!flies([code, ...files.map((x) => x.text)].join('\n'))) return
-      await Promise.race([loadConverter(), new Promise((resolve) => setTimeout(resolve, 800))])
-      // Another program meanwhile, or told already: nothing to say of this one.
-      if (opened !== this._opened || opened.told || this.workspace.targetId !== 'codeair') return
-      if (!spinsWithoutBeep(this._currentPython(), files)) return
-      opened.told = true
-      this.takeOffNotice = notice({ kind: 'warn', title: t('takeOff.noBeepTitle'), detail: t('takeOff.noBeepDetail'), actions: [{ label: t('modal.ok') }] })
+      const tell = () => {
+        // Another program meanwhile, or told already: nothing to say of this one.
+        if (opened !== this._opened || opened.told || this.workspace.targetId !== 'codeair') return
+        if (!spinsWithoutBeep(this._currentPython(), files)) return
+        opened.told = true
+        this.takeOffNotice = notice({ kind: 'warn', title: t('takeOff.noBeepTitle'), detail: t('takeOff.noBeepDetail'), actions: [{ label: t('modal.ok') }] })
+      }
+      const parser = loadConverter()
+      await Promise.race([parser, new Promise((resolve) => setTimeout(resolve, 800))])
+      const well = converterLoaded()
+      tell()
+      if (!well) parser.then(tell, () => {}) // by its text so far: judged again once the parser is in, however late
     }
     if (this.workspace.targetId !== 'codeair' || this.workspace.unopened || opened.told) return
     const judged = judge().catch((err) => console.warn('take off', err)) // never in the way of the program

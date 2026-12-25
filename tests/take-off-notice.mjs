@@ -145,12 +145,39 @@ check((await shown()) === 0, 'another program opened, the words of the last one 
 await open('browser', 'python', { 'square.py': square })
 await start('es')
 await page.waitForSelector(NOTICE)
+check((await page.textContent(`${NOTICE} .toast-emoji`)) === '💛', 'with the emoji of a warning')
 check((await page.textContent(`${NOTICE} .toast-title`)).includes('sin un pitido') && (await shown()) === 1, 'the page opened again with it: told of, once, in Spanish')
 await page.route(/to-blocks/, (r) => r.abort())
 await start('en')
 await page.waitForSelector(NOTICE)
 check((await shown()) === 1, 'and with the parser out of reach, by its text')
 await page.unroute(/to-blocks/)
+
+// A parser that comes late: its text has a beep first, but one that may not sound, which is told of once the parser is in.
+{
+  const slow = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' }) // or its cache would have it at once
+  await slow.addInitScript(() => localStorage.setItem('opencodebot.welcome.v1', 'off'))
+  const late = await slow.newPage()
+  let release
+  const held = new Promise((resolve) => (release = resolve))
+  await late.route(/to-blocks/, (r) => held.then(() => r.continue()))
+  await late.goto(`${BASE}?lang=en`, { waitUntil: 'load' })
+  await late.waitForFunction(() => !!window.openCodeBot?.openFile, null, { polling: 200 })
+  await late.evaluate(async () => {
+    const app = window.openCodeBot
+    if (app.workspace.mode !== 'text') await app._toggleView()
+    await app._pickTarget('codeair')
+    await app.stores.browser.write('maybe.py', '# Device: CodeAIR drone\nfrom codeair import *\nfrom flight import *\n\nif buttons.is_pressed(BTN_1):\n    speaker.beep(660, 100)\nfly.take_off(0.4)\n')
+    app._openRef({ store: 'browser', path: 'maybe.py' })
+  })
+  await late.waitForFunction(() => window.openCodeBot.openFile?.path === 'maybe.py', null, { polling: 100 })
+  await late.waitForTimeout(2000)
+  const early = await late.locator(NOTICE).count()
+  release()
+  const came = await late.waitForSelector(NOTICE, { timeout: 20000 }).then(() => true, () => false)
+  check(early === 0 && came, `the parser late: judged again when it is in (${early}, ${came})`)
+  await slow.close()
+}
 
 // Under another board it cannot fly: told of once CodeAIR is the board.
 await start()

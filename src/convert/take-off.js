@@ -6,11 +6,13 @@
  */
 import { converterPart } from './load.js'
 
-/** Anything that can turn the propellers: the flight library refuses every move before one of these. */
-const SPINS = /\b(take_off|enable_flying|motor_test|motorPowerSet|startPropTest|MotionCommander)\b|\bwith\b[^\n]*\bfly\b/
+/** Whatever flies names one of these somewhere, if only to import it: a quick no that is never wrong. */
+const FLIGHT = /fl(y|ight)|crtp|cflib|motor|take_?off/i
+/** Anything that can turn the propellers, as text. */
+const SPINS = /\b(take_?off|enable_flying|motor_test|motorPowerSet|start(Prop|Bat)Test|MotionCommander|go_to|send_\w*setpoint)\b|\bwith\b[^\n]*\bfly\b/
 
-/** Whether a program could turn the propellers at all, for a quick no. */
-export const flies = (source) => SPINS.test(source)
+/** Whether a program could turn the propellers at all. */
+export const flies = (source) => FLIGHT.test(source)
 
 /**
  * `files`: the program's own files that it imports, [{ name, text }]
@@ -21,6 +23,7 @@ export function spinsWithoutBeep(source, files = []) {
   const known = converterPart()?.takesOffUnwarned(source, files)
   if (typeof known === 'boolean') return known
   const all = [...files.map((f) => f.text), source].join('\n').replace(/#.*/g, '')
+  if (!SPINS.test(all.replace(/^.*\bimport\b.*$/gm, ''))) return false
   const beep = all.search(/\.beep\s*\(/)
   return beep < 0 || SPINS.test(all.slice(0, beep).replace(/^.*\bimport\b.*$/gm, ''))
 }
