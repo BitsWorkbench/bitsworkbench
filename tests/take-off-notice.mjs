@@ -135,6 +135,18 @@ for (const view of codes.length ? ['blocks', 'python'] : []) {
   check(quiet === codes.length * 2, `${view}: ${quiet} of ${codes.length * 2} programs of the flight missions not told of`)
 }
 
+// A mission's step still to finish, its imports not written: told of, with what to do, and quiet once safety.py is imported.
+const unfinished = read('../../public/learn/packs/FLY.json').missions.flatMap((m) => (m.flow || []).map((s) => s.code || '')).filter((c) => /take_off/.test(c) && /TODO: Imports/.test(c))
+for (const code of unfinished) {
+  const told = (await open('folder', 'python', { [`u${n}/ceiling.py`]: code, [`u${n}/safety.py`]: safety })).after
+  const words = told && (await page.textContent(`${NOTICE} .toast-detail`))
+  n++
+  const imported = code.replace(/pass +# TODO: Imports/, 'from codeair import *\nfrom flight import *\nfrom safety import button_arm')
+  const then = (await open('folder', 'python', { [`u${n}/ceiling.py`]: imported, [`u${n}/safety.py`]: safety })).after
+  n++
+  check(told === 1 && /safety\.py/.test(words) && imported !== code && then === 0, `a mission's step with its imports still to write: told of, to import safety.py, and not once it does (${told}, ${then})`)
+}
+
 // Once each time it opens: closed, it stays closed through edits, saves and Runs, and comes back with the file.
 const square = old.find((x) => x.example === 'square').python
 await open('browser', 'python', { 'square.py': square })
