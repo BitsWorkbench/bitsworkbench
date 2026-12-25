@@ -25,6 +25,7 @@ import { companionsOf, CopiedFiles, copyable, importsOf } from '../files/compani
 import { createMyBlocksStore } from '../my-blocks/store.js'
 import { installMyBlocks } from '../my-blocks/blocks.js'
 import { FilesPanel } from './files-panel.js'
+import { isShared } from '../share/link.js'
 import { Learn, DEMO_PACK, DEMO_BOARD, comingSoon } from '../learn/learn.js'
 import { packOpens } from '../learn/open-packs.js'
 import { fileOf } from '../learn/journey/journey.js'
@@ -50,6 +51,7 @@ const TERMINAL_PANEL = 'opencodebot.terminalPanel.v1'
 const DATA_SPLIT = 'opencodebot.dataSplit.v1' // 'on': the terminal and the data side by side, when there is room
 const OPEN_FILE = 'opencodebot.openFile.v1'
 const LAYOUTS = 'opencodebot.layouts.v1'
+const FROM_LINKS = 'opencodebot.fromLinks.v1'
 /** The panels as the student left them: { sim: was the simulator on, sideW / sideH: the side's width, or height on a narrow screen }. */
 const PANELS = 'opencodebot.panels.v1'
 /**
@@ -197,7 +199,7 @@ export class App {
     if (!restored && !fromFile) starter()
     // After the restore: bringing back the saved project does not close the open file.
     this._bindFiles()
-    if (fromFile) this._openFromFile(starter)
+    if (fromFile) this._fileStarted = this._openFromFile(starter)
     this._secureUnopened()
     this._showMode()
 
@@ -206,9 +208,12 @@ export class App {
     this._renderLanguages()
     this._refreshDeviceChip()
     this._checkBrowser()
-    // The welcome first; then the demo, or the mission pack the student was in, if any.
-    this._welcome()
-      .then(async (demo) => {
+    // A shared project's link, if the page was opened with one, is asked about in place of the
+    // welcome. Else the welcome first; then the demo, or the mission pack the student was in, if any.
+    this._openShared()
+      .then(async (opened) => {
+        if (opened) return
+        const demo = await this._welcome()
         // A class pack reopens with its student's progress, not the computer's.
         await this._classReady
         if (!demo) return this.learn.restore()
@@ -222,6 +227,9 @@ export class App {
       .catch((err) => console.warn('learn', err))
       // With the welcome answered, and the demo or the mission begun: nothing on USB means the simulator.
       .then(() => this._ensureConnection())
+
+    // A link opened in a tab that is here already only changes the address.
+    window.addEventListener('hashchange', () => this._openShared())
 
     // A board that is already plugged in and paired can just come back.
     this._autoConnecting = this.device.autoConnect().catch(() => false)
@@ -1560,10 +1568,26 @@ export class App {
 
   /**
    * Python as blocks for the picked board: { ok, state } or { ok: false, line },
-   * or { ok: false, unavailable: true } until the converter is in (loadConverter).
+   * or { ok: false, unavailable: true } until the converter is in (loadConverter),
+   * or { ok: false, tooMuch: true } for a file from a link with a lot to draw.
+   * Anyone can make a link, so its files are held to that until they have been
+   * on show as blocks once; then they are the student's own, at any length.
    */
   blocksFromPython(text) {
-    return pythonToBlocks(text, this.workspace.targetId)
+    const board = this.workspace.targetId
+    if (!this._isFromLink(this.openFile)) return pythonToBlocks(text, board)
+    if (text.length > LINKED_LENGTH) return { ok: false, tooMuch: true }
+    try {
+      return pythonToBlocks(text, board, { most: LINKED_COST })
+    } catch (err) {
+      console.warn('blocks', err)
+      return { ok: false, tooMuch: true } // nested deeper than the page can follow
+    }
+  }
+
+  /** The open file is on show as blocks: from a link or not, it is the student's own from here on. */
+  _drawn() {
+    if (this._isFromLink(this.openFile)) this._changeFromLinks((marks) => marks.delete(this._layoutKey(this.openFile)))
   }
 
   /** Bring the converter in (convert/load.js): true once it is, false when it cannot load. */
@@ -1613,6 +1637,10 @@ export class App {
         toast({ kind: 'error', title: t('text.noConverterTitle'), detail: t('text.noConverterDetail') })
         return false
       }
+      if (result.tooMuch) {
+        toast({ kind: 'info', title: t('text.tooMuchTitle'), detail: t('text.tooMuchDetail') })
+        return false
+      }
       if (!result.ok) {
         this.pythonEditor.showLine(result.line)
         this.pythonEditor.focus()
@@ -1623,8 +1651,18 @@ export class App {
         })
         return false
       }
-      this.workspace.replaceBlocks(result.state)
-      this._typedBack = { text: typed, python: this._blocksPython() }
+      try {
+        this.workspace.replaceBlocks(result.state)
+        this._typedBack = { text: typed, python: this._blocksPython() }
+      } catch (err) {
+        if (!this._isFromLink(this.openFile)) throw err
+        console.warn('blocks', err)
+        this._typedBack = null
+        this.workspace.workspace.clear()
+        toast({ kind: 'info', title: t('text.tooMuchTitle'), detail: t('text.tooMuchDetail') })
+        return false
+      }
+      this._drawn()
     }
     this.workspace.setMode('blocks')
     return true
@@ -1698,6 +1736,7 @@ export class App {
       joinClass: () => this.classUi?.join().then((ok) => ok && this._classRefresh()),
     })
     $('btn-files').addEventListener('click', () => this._toggleFiles())
+    $('btn-share').addEventListener('click', () => this._share())
     $('btn-save-again').addEventListener('click', async () => {
       // A class file whose session ended: join again, then save.
       if (this.openFile?.store === 'class' && this.classroom && !this._classStore(this.openFile) && !(await this.classUi.join())) return
@@ -1711,7 +1750,7 @@ export class App {
     })
     $('btn-use-tab').addEventListener('click', () => this._claimTab(true))
     if (!this.openFile) {
-      if (!this.workspace.unopened) this._startFile()
+      if (!this.workspace.unopened) this._fileStarted = this._startFile()
     } else this._setOpenFile(this.openFile)
     this._claimTab()
   }
@@ -1834,7 +1873,6 @@ export class App {
     return costs
   }
 
-  /** Ctrl+S, or the bar's button after a failed save: save now, and say so. */
   /** A copy of a file, to the computer's Downloads: the open one as it is now, saved first. */
   async _downloadEntry(store, path) {
     if (this.openFile?.store === store && this.openFile.path === path) await this._save(true)
@@ -1845,11 +1883,46 @@ export class App {
     }
   }
 
+  /** Ctrl+S, or the bar's button after a failed save: save now, and say so. */
   async _saveNow() {
     if (await this._save(true)) {
       const f = this.openFile
       toast({ kind: 'info', title: t('files.savedTitle'), detail: t('files.savedDetail', { file: f.path, folder: this._placeName(f) }) })
     }
+  }
+
+  /** Share: a panel with a link that holds the program and the files it imports (share-panel.js). */
+  async _share() {
+    try {
+      const { sharePanel } = await import('./share-panel.js')
+      await sharePanel(this)
+    } catch (err) {
+      console.warn('share', err)
+      toast({ kind: 'error', title: t('share.failedTitle'), detail: t('share.failedDetail') })
+    }
+  }
+
+  /**
+   * A shared project, where the address holds one: shown, and opened as a new
+   * copy if the student says so (share-panel.js). True once it is open.
+   * One at a time, and only once the page's own file is on show.
+   */
+  _openShared() {
+    if (!isShared(location.hash)) return Promise.resolve(false)
+    const run = (this._sharing || Promise.resolve()).then(async () => {
+      if (!isShared(location.hash)) return false
+      try {
+        await Promise.allSettled([this._fileStarted, this._tabKnown, this._classReady])
+        const { openShared } = await import('./share-panel.js')
+        return await openShared(this)
+      } catch (err) {
+        console.warn('shared', err)
+        toast({ kind: 'error', title: t('shared.failedTitle'), detail: t('shared.failedDetail') })
+        return false
+      }
+    })
+    this._sharing = run
+    return run
   }
 
   _placeName(f) {
@@ -1875,15 +1948,22 @@ export class App {
    * instead, which takes the lock (the first tab then only shows).
    */
   _claimTab(take = false) {
+    // Settled once it is known whether this tab is the one editing.
+    let known
+    this._tabKnown = new Promise((resolve) => (known = resolve))
     // An old starter gives way in either tab, and before a Run: the one that only shows runs programs too.
     let opened
     this._beforeRun(new Promise((resolve) => (opened = resolve)))
     const renew = () => this._judgeOpen().finally(opened)
-    if (!navigator.locks) return renew().then(() => this._settleCopies())
+    if (!navigator.locks) {
+      known()
+      return renew().then(() => this._settleCopies())
+    }
     navigator.locks
       .request(TAB_LOCK, take ? { steal: true } : { ifAvailable: true }, (lock) => {
         if (!lock) {
           this._setReadOnly(true)
+          known()
           renew()
           return
         }
@@ -1891,12 +1971,14 @@ export class App {
         if (take) location.reload()
         else {
           this._setReadOnly(false)
+          known()
           renew().then(() => this._settleCopies())
         }
         return new Promise(() => {}) // held while this tab is open
       })
       .catch(() => {
         this._setReadOnly(true) // another tab took it
+        known()
         opened()
       })
   }
@@ -2099,18 +2181,24 @@ export class App {
     }
   }
 
-  _setOpenFile(file) {
+  _setOpenFile(file, { remember = true } = {}) {
     this.openFile = file
     if (this._blocked()) return this._refreshFile()
+    if (remember) this._rememberOpenFile()
+    if (file) this.workspace.rename(baseName(file.path).replace(/\.py$/i, ''))
+    this.filesPanel.setCurrent(file)
+    this._refreshFile()
+  }
+
+  /** The next visit begins with the open file. */
+  _rememberOpenFile() {
+    if (this._blocked()) return
     try {
-      if (file) localStorage.setItem(OPEN_FILE, JSON.stringify(file))
+      if (this.openFile) localStorage.setItem(OPEN_FILE, JSON.stringify(this.openFile))
       else localStorage.removeItem(OPEN_FILE)
     } catch {
       // storage blocked: the file is forgotten on reload, nothing worse
     }
-    if (file) this.workspace.rename(baseName(file.path).replace(/\.py$/i, ''))
-    this.filesPanel.setCurrent(file)
-    this._refreshFile()
   }
 
   /** The open file's name in the bar, with a dot while the program differs from it, and a loud button while saving fails. */
@@ -2151,7 +2239,9 @@ export class App {
    * view the student is in (as blocks, the way it was left when its Python is
    * unchanged; else from its Python, which stays Python at a line that does
    * not parse). A file whose imports name another board switches to it, and
-   * one that names none to the board on USB (_followBoard).
+   * one that names none to the board on USB (_followBoard). `view`: open it in
+   * that view instead ('blocks' or 'python'); `board`: the board it is for,
+   * where its imports name none.
    */
   async _openRef(ref, options = {}) {
     // The page already names this file as open (the last visit's), but its
@@ -2163,17 +2253,19 @@ export class App {
       return await this._openRefNow(ref, options)
     } finally {
       if (ahead) this._holdSaves--
+      // (Whatever went wrong on the way, the file open is the one the next visit begins with.)
+      this._rememberOpenFile()
     }
   }
 
-  async _openRefNow(ref, { text, left = false } = {}) {
+  async _openRefNow(ref, { text, left = false, view = null, board = null } = {}) {
     if (!this._canWrite()) return false
     const f = { store: ref.store, folder: ref.store === 'browser' ? null : (this.stores[ref.store]?.name ?? null), path: ref.path }
     // In blocks, the file may become blocks from its Python: the way back comes
     // in before the open file is left, never between leaving it and the swap,
     // where edits made meanwhile would miss its save (offline, it opens as
     // Python). An empty file needs none.
-    if (this.view !== 'python' && !(typeof text === 'string' && !text.trim())) {
+    if ((view ?? this.view) !== 'python' && !(typeof text === 'string' && !text.trim())) {
       await this._converterIn()
       // Left already by the caller: what changed in the open file during the wait is saved to it.
       if (left && this.openFile && (this.openFile.store !== f.store || this.openFile.path !== f.path)) await this._save(false)
@@ -2187,7 +2279,7 @@ export class App {
       toast({ kind: 'error', title: t('files.openFailed', { file: baseName(f.path) }), detail: err.message })
       return false
     }
-    const followed = this._followBoard(text)
+    const followed = this._followBoard(text, board)
     this._typedBack = null
     this._saveFailed = false
     const ws = this.workspace
@@ -2207,8 +2299,9 @@ export class App {
         return false
       }
     }
-    this._setOpenFile({ ...f, saved: text })
-    if (this.view === 'python') {
+    // Kept for the next visit only once it is on show: one the page could not open must not meet it again.
+    this._setOpenFile({ ...f, saved: text }, { remember: false })
+    if ((view ?? this.view) === 'python') {
       // The blocks behind it, for the way back: as it was left, or none yet.
       if (!layout || !laidOut()) ws.workspace.clear()
       ws.setMode('text', text)
@@ -2218,14 +2311,31 @@ export class App {
       ws.setMode('blocks')
       this._typedBack = { text, python: this._blocksPython() }
     } else {
-      // An empty file needs no converter to be no blocks.
-      const result = text.trim() || converterLoaded() ? this.blocksFromPython(text) : { ok: true, state: { blocks: { languageVersion: 0, blocks: [] } } }
+      let result
+      try {
+        // An empty file needs no converter to be no blocks.
+        result = text.trim() || converterLoaded() ? this.blocksFromPython(text) : { ok: true, state: { blocks: { languageVersion: 0, blocks: [] } } }
+        if (result.ok) {
+          ws.setMode('blocks')
+          ws.workspace.clear()
+          ws.replaceBlocks(result.state)
+          ws.workspace.cleanUp()
+          this._typedBack = { text, python: this._blocksPython() }
+          this._drawn()
+        }
+      } catch (err) {
+        // The file is the open one by now: its own program is shown, whatever went wrong, never the last one's.
+        console.warn('blocks', err)
+        result = { ok: false, tooMuch: true }
+      }
       if (result.ok) {
-        ws.setMode('blocks')
+        // as blocks
+      } else if (result.tooMuch) {
+        this._typedBack = null
         ws.workspace.clear()
-        ws.replaceBlocks(result.state)
-        ws.workspace.cleanUp()
-        this._typedBack = { text, python: this._blocksPython() }
+        ws.setMode('text', text)
+        this.pythonEditor.value = text
+        toast({ kind: 'info', title: t('text.tooMuchTitle'), detail: t('text.tooMuchDetail') })
       } else if (result.unavailable) {
         // No way to blocks (offline): the file opens as its Python, as it is.
         ws.workspace.clear()
@@ -2238,6 +2348,7 @@ export class App {
         toast({ kind: 'error', title: t('text.notParsedTitle'), detail: t('text.notParsedDetail', { line: result.line }) })
       }
     }
+    this._rememberOpenFile()
     this._newOpen()
     if (!this._renewStarter(text)) this._beforeRun(this._warnTakeOff())
     ws.save()
@@ -2359,13 +2470,13 @@ export class App {
   }
 
   /**
-   * The board a program's imports name, or the one on USB if they name none, if
+   * The board a program's imports name, or else `said` (a shared project's own), or else the one on USB, if
    * it is not the one picked: switch to it (not while another board is on USB).
    * Returns the board switched to, for the simulator to load once the file is
    * open; else null.
    */
-  _followBoard(text) {
-    const named = boardOfPython(text)
+  _followBoard(text, said = null) {
+    const named = boardOfPython(text) || said
     const usb = this._boardOnUsb()
     const board = named || usb
     if (!board || board === this.workspace.targetId) return null
@@ -2421,6 +2532,7 @@ export class App {
         this._moveLayout(f, { ...f, path })
         this._setOpenFile({ ...f, path })
       }
+      this._moveFromLink(this._refIn(storeKind, from), this._refIn(storeKind, to))
       return null
     })
   }
@@ -2444,6 +2556,7 @@ export class App {
         toast({ kind: 'error', title: t('files.deleteFailed', { name: baseName(path) }), detail: err.message })
         return false
       }
+      this._moveFromLink(this._refIn(storeKind, path), null)
       const f = this.openFile
       const open = f?.store === storeKind && (f.path === path || f.path.startsWith(`${path}/`))
       if (open) {
@@ -2538,7 +2651,54 @@ export class App {
     return kept && kept.python === text ? kept.blocks : null
   }
 
+  _refIn(store, path) {
+    return { store, folder: store === 'browser' ? null : (this.stores[store]?.name ?? null), path }
+  }
+
+  // The files a link brought that have not yet been shown to be quick to draw
+  // as blocks (blocksFromPython), by their layout's key.
+  _fromLinks() {
+    if (this._linkMarks) return this._linkMarks
+    try {
+      return new Set(JSON.parse(localStorage.getItem(FROM_LINKS)) || [])
+    } catch {
+      return new Set()
+    }
+  }
+
+  _isFromLink(f) {
+    return !!f && this._fromLinks().has(this._layoutKey(f))
+  }
+
+  _changeFromLinks(change) {
+    const marks = this._fromLinks()
+    change(marks)
+    try {
+      localStorage.setItem(FROM_LINKS, JSON.stringify([...marks]))
+    } catch {
+      this._linkMarks = marks // storage blocked: for this visit
+    }
+  }
+
+  /** These files come from a link: said before they are written. */
+  markFromLink(refs) {
+    this._changeFromLinks((marks) => refs.forEach((f) => marks.add(this._layoutKey(f))))
+  }
+
+  /** A file, or a folder and all in it, is at `to` now, or (null) gone. */
+  _moveFromLink(from, to, copy = false) {
+    const at = this._layoutKey(from)
+    this._changeFromLinks((marks) => {
+      for (const key of [...marks]) {
+        if (key !== at && !key.startsWith(`${at}/`)) continue
+        if (!copy) marks.delete(key)
+        if (to) marks.add(this._layoutKey(to) + key.slice(at.length))
+      }
+    })
+  }
+
   _moveLayout(from, to, copy = false) {
+    if (this._isFromLink(from)) this._moveFromLink(from, to, copy)
     const all = this._layouts()
     const kept = all[this._layoutKey(from)]
     if (!kept) return
@@ -2649,6 +2809,7 @@ export class App {
   /** Forget the blocks' layouts kept for a class student's files (they hold the student's program). */
   _forgetLayouts(who) {
     this._keepLayouts(Object.fromEntries(Object.entries(this._layouts()).filter(([k]) => !k.startsWith(`class:${who}:`))))
+    this._changeFromLinks((marks) => marks.forEach((k) => k.startsWith(`class:${who}:`) && marks.delete(k)))
   }
 
   /** Draw again what shows the class: My class in Learn, the files panel, the file's bar. */
@@ -3157,6 +3318,10 @@ function blankProgram(text) {
   return text.split('\n').every((line) => !line.trim() || (/^#/.test(line.trim()) && HEADER_COMMENT(line.trim().replace(/^#\s?/, ''))))
 }
 
+/** A file from a link becomes blocks up to this long, and this much to draw (convert/to-blocks.js, costOf): tests/share-dense.mjs measures the slowest that do. */
+const LINKED_LENGTH = 20_000
+const LINKED_COST = 2_500
+
 /** Whether a file is open (remembered from the last visit): the program is saved into it. */
 function hasOpenFile() {
   try {
@@ -3166,7 +3331,7 @@ function hasOpenFile() {
   }
 }
 
-function download(filename, contents, type) {
+export function download(filename, contents, type) {
   const url = URL.createObjectURL(new Blob([contents], { type }))
   const link = document.createElement('a')
   link.href = url

@@ -44,6 +44,28 @@ function partsConvert() {
     .filter(Boolean)
 }
 
+/**
+ * What a program's blocks cost to draw, in ordinary blocks: each block, more
+ * the deeper it sits in others (each one around it is measured again), and
+ * whatever comes in a list (a function's inputs, notes on the canvas, stacks
+ * of blocks), several blocks each. Variables are only names. It stops past `most`.
+ */
+function costOf(state, most) {
+  let cost = 0
+  const left = [[state, 0]]
+  while (left.length && cost <= most) {
+    const [part, depth] = left.pop()
+    const block = typeof part.type === 'string' && !Array.isArray(part)
+    if (block) cost += 1 + depth / 10
+    for (const [key, value] of Object.entries(part)) {
+      if (Array.isArray(value)) cost += value.length * (key === 'variables' ? 1 : 5)
+      // (The block after this one is below it, not in it.)
+      if (value && typeof value === 'object') left.push([value, block && key !== 'next' ? depth + 1 : depth])
+    }
+  }
+  return cost
+}
+
 /** What a part's `convert` is handed, beside the converter itself as `this`. */
 const HELPERS = { statementsOf, codeEnd, lineAt }
 
@@ -51,9 +73,10 @@ const HELPERS = { statementsOf, codeEnd, lineAt }
  * { ok: true, state, targetId }: the blocks, as a Blockly workspace state, and
  * the board they are for. { ok: false, line }: the code does not parse there.
  * `imports`: import lines the code runs under but does not hold, read only
- * for what names mean (`from time import sleep`).
+ * for what names mean (`from time import sleep`). `most`: with more than this
+ * to draw (costOf), { ok: false, tooMuch: true } instead, before anything slow.
  */
-export function pythonToBlocks(source, targetId, { imports = '' } = {}) {
+export function pythonToBlocks(source, targetId, { imports = '', most = Infinity } = {}) {
   const { root, comments } = tree(source)
   if (root.error) return { ok: false, line: root.error.line }
   const board = boardOf(source) || targetId
@@ -130,7 +153,9 @@ export function pythonToBlocks(source, targetId, { imports = '' } = {}) {
   // The header lines the blocks would not write again stay, in order, first.
   // A `from time import sleep` the blocks have no more need of goes: they
   // write `import time` and `time.sleep(...)` themselves (see importedNames).
-  const made = new Set(madeLines(ctx.state(defBlocks, start, foreverBlock), board))
+  const built = ctx.state(defBlocks, start, foreverBlock)
+  if (most < Infinity && costOf(built, most) > most) return { ok: false, tooMuch: true }
+  const made = new Set(madeLines(built, board))
   const greyCode = ctx.greyCode([...defBlocks, ...start, foreverBlock])
   // `from colors import *` goes too where the blocks import CodeX or CodeAIR, which bring the colours.
   const coloursMade = made.has('from codex import *') || made.has('from codeair import *')
@@ -180,7 +205,7 @@ function importedNames(stmts, source) {
   const out = new Map()
   for (const s of stmts) {
     if (s.name !== 'ImportStatement') continue
-    const m = /^from\s+([A-Za-z_][\w.]*)\s+import\s+\(?([^()*]+?)\)?\s*$/s.exec(source.slice(s.from, s.to).replace(/#[^\n]*/g, ''))
+    const m = /^from\s+([A-Za-z_][\w.]*)\s+import\s+\(?([^()*]+)\)?\s*$/s.exec(source.slice(s.from, s.to).replace(/#[^\n]*/g, ''))
     if (!m) continue
     for (const part of m[2].split(',')) {
       const n = /^\s*([A-Za-z_]\w*)(?:\s+as\s+([A-Za-z_]\w*))?\s*$/.exec(part)
