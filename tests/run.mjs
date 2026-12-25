@@ -55,6 +55,7 @@ const TIMED = [
   ['device', 42],
   ['project', 55],
   ['starter-language', 60],
+  ['retired-starters', 60],
   ['newer-save', 433],
   ['text-mode', 70],
   ['lazy-parts', 86],

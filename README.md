@@ -157,6 +157,9 @@ npm run preview  # serve dist/ locally
   joined from the class, packs by ETag, the outbox offline and after a
   lapsed session, and a shared computer keeping nothing of one student for
   the next.
+- **`tests/retired-starters.mjs`**: opens every retired CodeAIR starter program
+  in each language and flies what Run then sends: three beeps, then the
+  propellers.
 - **`tests/examples.mjs`**: opens every starter project from Learn, in
   English and Spanish, checks it is a tidy block program for its board with a
   goal, turns its Python back into blocks without losing a line, and runs its
