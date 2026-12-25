@@ -348,30 +348,12 @@ kbd {
 .file-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .file-dirty { flex: 0 0 auto; color: #a3540a; }
 .file-dirty[hidden] { display: none; }
-/* Share, beside the file's name; its icon alone where the bar is narrow. */
-.share-button {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 36px;
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-pill);
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.share-button:hover { border-color: var(--green-strong); color: var(--green-deep); }
-.blocks-pane { container: editor / inline-size; }
-@container editor (max-width: 520px) {
-  .share-button { padding: 0; }
-  .share-text { display: none; }
+/* Share, beside the file's name: a plain icon, like the bar's other one. */
+.share-button { position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 34px; color: var(--ink-soft); }
+.share-button:hover { color: var(--ink); }
+/* A finger gets 44px, with nothing moved. */
+@media (pointer: coarse) {
+  .share-button::after { content: ''; position: absolute; inset: -5px -4px; }
 }
 /* Its panel, in the dialog: the link in a box, to copy. */
 .share-link { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 2px solid var(--line-strong); border-radius: var(--r-xs); font: 500 14px/1.3 var(--font-mono); color: var(--ink); background: var(--paper-2); text-overflow: ellipsis; }

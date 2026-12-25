@@ -12,8 +12,9 @@ adds a line under **Unreleased**.
   and it opens in their browser as a new copy, in blocks or Python as you had
   it. It never replaces what they have open, and nothing runs until they press
   Run. The program is in the link itself and is not sent to the site. A project
-  too big for a link can be saved to files instead. Class work, and programs
-  made in a class's or an opened mission pack, are not shared this way.
+  too big for a link can be saved to files instead. Any program can be
+  shared, whatever mission or class it was made in: the link holds its code,
+  never the lesson.
 - CodeAIR's starter program and its flying examples no longer take off as soon
   as they run. They wait for button 0, lit blue, then beep three times, a second
   apart, before the propellers turn. They look at the button as it is, so a

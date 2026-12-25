@@ -5,7 +5,6 @@
  * terminal; and which pack was open and whether its drawer was, so a reload
  * comes back to them.
  */
-import { freeToShare } from '../share/held.js'
 import { t } from '../i18n/index.js'
 import { toast, showModal, choose } from '../ui/notify.js'
 import { getTarget } from '../device/targets.js'
@@ -338,7 +337,7 @@ export class Learn {
     try {
       const res = await fetch(new URL('learn/demo/DEMO.json', document.baseURI))
       if (!res.ok) throw new Error(`${res.status}`)
-      pack = await this.library.add(await res.text(), { own: true })
+      pack = await this.library.add(await res.text())
     } catch (err) {
       console.warn('learn: demo', err)
       pack = await this.library.get(DEMO_PACK).catch(() => null)
@@ -600,7 +599,7 @@ export class Learn {
     try {
       const res = await fetch(new URL(`learn/packs/${entry.file}`, document.baseURI))
       if (!res.ok) throw new Error(`${res.status}`)
-      await this.library.add(await res.text(), { own: true })
+      await this.library.add(await res.text())
     } catch (err) {
       console.warn(`learn: ${entry.file}`, err)
       if (!(await this.library.get(entry.id).catch(() => null))) {
@@ -669,14 +668,6 @@ export class Learn {
   /** The id of the pack open now, or null. */
   get packId() {
     return this.isOpen ? (this.tutorial.pack?.id ?? null) : null
-  }
-
-  /** With a pack open: whether work done in its mission on show is free to pass on (share/held.js). True with none open. */
-  get sharable() {
-    if (!this.isOpen || !this.tutorial.pack) return true
-    const { pack, place } = this.tutorial
-    // (A demo kept by an earlier version does not say it is the app's own.)
-    return freeToShare(pack.id === DEMO_PACK ? { ...pack, own: true } : pack, place && pack.missions[place.mission], !!this.library.scopeOf(pack.id))
   }
 
   /** Whether the student has been in a pack before (a place in it, or a goal met). */

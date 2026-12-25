@@ -3,10 +3,11 @@
  * and copies it; another person's browser asks before it opens anything, and
  * opens a copy beside what is there, as blocks or Python as it was sent, for
  * its board, with the files it imports, and runs nothing. A link that is
- * damaged or newer says so. What is not free to pass on is not shared.
+ * damaged or newer says so. Work done in a mission goes as its code alone.
  * Run after `npm run build`.
  */
 import fs from 'node:fs'
+import { inflateSync } from 'node:zlib'
 import { chromium } from 'playwright'
 import { preview } from './fixtures/preview.mjs'
 import { makeLink } from '../src/share/link.js'
@@ -45,6 +46,8 @@ async function person({ board = 'codebot', welcome = false, viewport = { width: 
   }
   return { context, open }
 }
+/** What a link holds, as sent: its JSON. */
+const unpack = (link) => inflateSync(Buffer.from(/#share=1\.([\w-]+)\.end$/.exec(link)[1], 'base64url')).toString()
 const until = (page, fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false)
 const python = (page) => page.evaluate(() => window.openCodeBot._currentPython())
 const openPath = (page) => page.evaluate(() => window.openCodeBot.openFile?.path)
@@ -81,6 +84,8 @@ const ana = await person()
 const sender = await ana.open()
 await settled(sender)
 const starter = await python(sender)
+const look = await sender.evaluate(() => { const b = document.getElementById('btn-share'); const c = getComputedStyle(b); return { words: b.innerText.trim(), title: b.title, name: b.getAttribute('aria-label'), border: c.borderTopWidth === '0px' || /, 0\)$|transparent/.test(c.borderTopColor), back: /, 0\)$|transparent/.test(c.backgroundColor) } })
+check(!look.words && look.border && look.back && look.title === en['share.buttonTitle'] && look.name === look.title, `Share is a plain icon with a tooltip and a name (${JSON.stringify(look)})`)
 await sender.focus('#btn-share')
 await sender.keyboard.press('Enter')
 await until(sender, () => document.getElementById('modal').open)
@@ -223,9 +228,8 @@ const longLink = await share(sender)
 check(longLink?.length > 3900 && (await dialog(sender)).includes(en['share.long']), `a long link says some apps cut one (${longLink?.length} characters)`)
 await closeDialog(sender)
 
-// --------------------------------------------------------- not free to pass on
+// ------------------------------------------------------ work done in a mission
 console.log('Work in a pack from a file')
-await put(sender, { 'work.py': 'print("a")\n' }, 'work.py')
 const pack = JSON.parse(fs.readFileSync('public/learn/packs/CTE.json', 'utf8'))
 pack.id = 'MINE'
 await sender.evaluate(async (text) => {
@@ -235,30 +239,18 @@ await sender.evaluate(async (text) => {
 }, JSON.stringify(pack))
 await sender.waitForTimeout(500)
 await closeDialog(sender)
-check((await share(sender)) === null && (await dialog(sender)).includes(en['share.heldTitle']), 'is not shared, and it says why')
+await put(sender, { 'work.py': '# Step 1: from the lesson\nimport lights\n', 'lights.py': 'x = 1\n' }, 'work.py')
+const packLink = await share(sender)
 await closeDialog(sender)
-await sender.evaluate(() => window.openCodeBot.learn.close())
-check((await share(sender)) === null, 'nor once the pack is closed')
-await closeDialog(sender)
-const held = await openPath(sender)
-await sender.evaluate((path) => window.openCodeBot._renameEntry('browser', path, 'renamed.py'), held)
-check((await share(sender)) === null, 'nor under another name')
-await closeDialog(sender)
-await put(sender, { 'user.py': 'import renamed\n' }, 'user.py')
-check((await share(sender)) === null, 'nor with a program of theirs that imports it')
-await closeDialog(sender)
-await put(sender, { 'free.py': 'print("b")\n' }, 'free.py')
-check(!!(await share(sender)), 'a program of their own is')
-await closeDialog(sender)
-await sender.evaluate(async (text) => {
-  const { learn } = window.openCodeBot
-  await learn.library.add(text, { own: true })
-  await learn.open('MINE')
-}, JSON.stringify(pack))
-await sender.waitForTimeout(500)
-await closeDialog(sender)
-check(!!(await share(sender)), "and so is work in one of the app's own packs")
-await closeDialog(sender)
+const held = JSON.parse(unpack(packLink))
+check(Object.keys(held).sort().join() === 'b,f,m' && held.m === 'blocks' && held.b === 'codebot', `the link says the board and the view, and has no field for more (${Object.keys(held)})`)
+check(JSON.stringify(held.f) === JSON.stringify([['work.py', await python(sender)], ['lights.py', 'x = 1\n']]), `and holds the code alone, by its file names (${JSON.stringify(held.f)})`)
+const dee = await person()
+page = await dee.open(packLink)
+await until(page, () => document.getElementById('modal').open)
+await page.click('#modal button[value="choice:open"]')
+check(await until(page, () => window.openCodeBot.openFile?.path === 'work/work.py'), 'it opens for another person')
+check(await page.evaluate(async () => !window.openCodeBot.learn.isOpen && !(await window.openCodeBot.learn.library.get('MINE').catch(() => null))), 'with no pack, and no lesson open')
 
 await browser.close()
 server?.close()

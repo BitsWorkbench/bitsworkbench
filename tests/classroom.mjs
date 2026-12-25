@@ -12,7 +12,9 @@
  * the next. Run after `npm run build`.
  */
 import assert from 'node:assert/strict'
+import { inflateSync } from 'node:zlib'
 import { chromium } from 'playwright'
+import { makeLink } from '../src/share/link.js'
 import en from '../src/i18n/en.js'
 import { mergeGoals } from '../src/classroom/goals.js'
 import { startClassroom, CODE } from './fixtures/classroom-server.mjs'
@@ -116,8 +118,21 @@ await page.keyboard.type('print("hello class")\n')
 check(await untilNode(() => work('s-ana', 'robot.py')?.includes('hello class')), 'a pause in typing saves to the class')
 await page.click('#btn-share')
 await until(() => document.getElementById('modal').open)
-check(await page.evaluate((words) => !document.querySelector('.share-link') && document.getElementById('modal').innerText.includes(words), en['share.heldClass'].replace('{name}', 'robot.py')), 'a class file is not shared by a link, and Share says why')
+const link = await page.evaluate(() => document.querySelector('.share-link')?.value)
+const sent = JSON.parse(inflateSync(Buffer.from(/#share=1\.([\w-]+)\.end$/.exec(link)[1], 'base64url')).toString())
+check(Object.keys(sent).sort().join() === 'b,f,m' && sent.f.length === 1 && sent.f[0][0] === 'robot.py' && sent.f[0][1].includes('hello class'), 'a class file is shared as its code, by its own name')
+check(!/Ana|Room 12|s-ana|a-1|a-2|Lights, our way/.test(link + JSON.stringify(sent)), 'and nothing in the link says which class or student')
 await page.evaluate(() => document.getElementById('modal').close())
+// A shared program opened here is the student's own file: the class's stays as it was.
+const classWork = work('s-ana', 'robot.py')
+const other = await makeLink('http://x/', { board: 'codebot', view: 'python', files: [{ name: 'robot.py', text: 'print("from a friend")\n' }] })
+await page.evaluate((hash) => { location.hash = hash }, new URL(other).hash)
+await page.click('#modal button[value="choice:open"]')
+check(await until(() => window.openCodeBot.openFile?.store === 'browser' && window.openCodeBot._currentPython().includes('from a friend')), 'a shared robot.py opens in this browser, not in the class')
+await page.waitForTimeout(1500)
+check(work('s-ana', 'robot.py') === classWork, "and the class's robot.py is untouched")
+await page.evaluate(() => window.openCodeBot._openRef({ store: 'class', folder: window.openCodeBot.classroom.who, path: 'robot.py' }))
+await until(() => window.openCodeBot.openFile?.store === 'class')
 const saves = fake.state.calls('save_work').length
 
 await page.click('#btn-conn')

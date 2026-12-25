@@ -25,7 +25,6 @@ import { companionsOf, CopiedFiles, copyable, importsOf } from '../files/compani
 import { createMyBlocksStore } from '../my-blocks/store.js'
 import { installMyBlocks } from '../my-blocks/blocks.js'
 import { FilesPanel } from './files-panel.js'
-import { HeldFiles } from '../share/held.js'
 import { isShared } from '../share/link.js'
 import { Learn, DEMO_PACK, DEMO_BOARD, comingSoon } from '../learn/learn.js'
 import { packOpens } from '../learn/open-packs.js'
@@ -1685,8 +1684,6 @@ export class App {
    */
   _bindFiles() {
     this.stores = createFileStores()
-    /** The files not to share by a link (share/held.js). */
-    this.held = new HeldFiles()
     this.openFile = null
     try {
       const f = JSON.parse(localStorage.getItem(OPEN_FILE)) || null
@@ -1767,7 +1764,6 @@ export class App {
   /** The program changed: save it to its file a moment later. */
   _fileChanged() {
     this._refreshFile()
-    this._holdOpenFile()
     this.learn.programChanged()
     if (this._blocked()) return
     clearTimeout(this._saveTimer)
@@ -1862,11 +1858,6 @@ export class App {
       const f = this.openFile
       toast({ kind: 'info', title: t('files.savedTitle'), detail: t('files.savedDetail', { file: f.path, folder: this._placeName(f) }) })
     }
-  }
-
-  /** The open file's work was done in a mission whose content is not free to pass on: it is not shared (share/held.js). */
-  _holdOpenFile() {
-    if (this.openFile && !this.learn.sharable) this.held.hold(this._guideKey(this.openFile.store, this.openFile.path))
   }
 
   /** Share: a panel with a link that holds the program and the files it imports (share-panel.js). */
@@ -2483,7 +2474,6 @@ export class App {
         this._moveLayout(f, { ...f, path })
         this._setOpenFile({ ...f, path })
       }
-      this.held.moved(this._guideKey(storeKind, from), this._guideKey(storeKind, to))
       return null
     })
   }
@@ -2507,7 +2497,6 @@ export class App {
         toast({ kind: 'error', title: t('files.deleteFailed', { name: baseName(path) }), detail: err.message })
         return false
       }
-      this.held.removed(this._guideKey(storeKind, path))
       const f = this.openFile
       const open = f?.store === storeKind && (f.path === path || f.path.startsWith(`${path}/`))
       if (open) {
@@ -2553,7 +2542,6 @@ export class App {
           try {
             await folder.write(path, text)
             this._moveLayout(f, { store: 'folder', folder: name, path }, true)
-            this.held.moved(this._guideKey('browser', f.path), this._guideKey('folder', path), { copy: true })
             this._setOpenFile({ store: 'folder', folder: name, path, saved: text })
           } catch (err) {
             toast({ kind: 'error', title: t('files.saveFailed', { file: path }), detail: err.message })

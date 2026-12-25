@@ -5,37 +5,39 @@
 import { t, listOf } from '../i18n/index.js'
 import { esc } from '../learn/esc.js'
 import { choose, showModal, toast } from './notify.js'
-import { companionsOf } from '../files/companions.js'
+import { companionsOf, copyable, importsOf } from '../files/companions.js'
 import { FLAVORS, genericFlavor, setGenericFlavor } from '../device/flavor.js'
 import { SUPPORTED_TARGETS, getTarget } from '../device/targets.js'
 import { LONG_LINK, LinkError, makeLink, readLink } from '../share/link.js'
 import { download } from './app.js'
 
 const baseName = (path) => path.split('/').pop()
-const folderOf = (path) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '')
 /** This tab was told to open this link, and reloaded to be the tab that edits. */
 const ACCEPTED = 'opencodebot.sharedOpen'
 
 /**
- * What a link would hold: the program on show and the files it imports, as
- * Run would copy them. Or why not: { why: 'class' | 'pack' | 'unread' }.
+ * What a link holds: the program on show and the files it imports, as Run
+ * would copy them, whatever mission or class they were written in. Only the
+ * code and the files' own names: no folder, and nothing of a mission's lesson
+ * or of a class. Null if a file it may need cannot be read now.
  */
 async function projectOf(app) {
   const f = app.openFile
   const name = baseName(f.path)
-  if (f.store === 'class') return { name, why: 'class' }
-  app._holdOpenFile()
   const text = app._currentPython()
   const view = app.view
   const board = app.workspace.targetId
-  let files
-  try {
-    ;({ files } = await companionsOf(await app._storeFor(f, true), f.path, text))
-  } catch {
-    return { name, why: 'unread' }
+  let files = []
+  // (A program that imports no file of the student's needs none read.)
+  if ([...importsOf(text)].some((module) => copyable(`${module}.py`))) {
+    try {
+      const found = await companionsOf(await app._storeFor(f, true), f.path, text)
+      if (found.missing) return null
+      files = found.files
+    } catch {
+      return null
+    }
   }
-  // One held file holds them all: the program is of no use without it.
-  if ([name, ...files.map((x) => x.name)].some((n) => app.held.has(app._guideKey(f.store, folderOf(f.path) + n)))) return { name, why: 'pack' }
   return { name, view, board, files: [{ name: /\.py$/i.test(name) ? name : `${name}.py`, text }, ...files] }
 }
 
@@ -44,9 +46,8 @@ export async function sharePanel(app) {
   if (app.workspace.unopened) return void app._canWrite()
   if (!app.openFile) return
   const project = await projectOf(app)
-  const { name, why } = project
-  if (why === 'unread') return toast({ kind: 'warn', title: t('share.unreadTitle'), detail: t('share.unreadDetail') })
-  if (why) return showModal({ title: t('share.heldTitle'), bodyHtml: `<p>${esc(t(why === 'class' ? 'share.heldClass' : 'share.heldPack', { name }))}</p>` })
+  if (!project) return toast({ kind: 'warn', title: t('share.unreadTitle'), detail: t(app.openFile.store === 'class' ? 'share.unreadClass' : 'share.unreadDetail') })
+  const { name } = project
 
   const others = listOf(project.files.slice(1).map((x) => x.name))
   let link

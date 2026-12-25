@@ -1,6 +1,5 @@
 /**
- * A project as a link (src/share/link.js) and the files that are not shared
- * (src/share/held.js), with no browser: what goes in comes out; links made by
+ * A project as a link (src/share/link.js), with no browser: what goes in comes out; links made by
  * version 1 open for good; and a link anyone could write (damaged, cut off,
  * newer, one that unpacks to far too much, one with names that climb out of a
  * folder) is refused with the right reason, never opened in part.
@@ -111,29 +110,6 @@ const good = hashOf(await makeLink(BASE, { board: 'codebot', view: 'blocks', fil
 
   const more = await readLink(pack(project([['a.py', '', 'extra']], { b: 7, m: 'nonsense', l: {}, run: true, blocks: { x: 1 } })))
   check('what it does not know is left out', JSON.stringify(more) === JSON.stringify({ board: null, flavor: null, view: 'blocks', files: [{ name: 'a.py', text: '' }] }), JSON.stringify(more))
-}
-
-console.log('Files not shared')
-{
-  const kept = new Map()
-  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) }
-  const { HeldFiles, freeToShare } = await import('../src/share/held.js')
-  const h = new HeldFiles()
-  h.hold('browser:paid/m1.py')
-  h.moved('browser:paid', 'browser:mine')
-  check('a held file stays held in a renamed folder', h.has('browser:mine/m1.py') && !h.has('browser:paid/m1.py'))
-  h.moved('browser:mine/m1.py', 'folder:Docs:m1.py', { copy: true })
-  check('and its copy too, after a reload', new HeldFiles().has('folder:Docs:m1.py') && new HeldFiles().has('browser:mine/m1.py'))
-  h.moved('browser:min', 'browser:x')
-  check('a folder whose name only begins the same is another', h.has('browser:mine/m1.py'))
-  h.removed('browser:mine')
-  check('gone with its folder', !new HeldFiles().has('browser:mine/m1.py'))
-  kept.set('opencodebot.notShared.v1', '{"a":1}')
-  check('storage holding something odd is as none', !new HeldFiles().has('a'))
-  const own = { own: true }
-  check("the app's own missions are free", freeToShare(own, {}, false) && freeToShare(own, null, false))
-  check('a paid one, one from a second file, a class pack or a pack from a file is not',
-    !freeToShare(own, { paid: true }, false) && !freeToShare(own, { second: true }, false) && !freeToShare(own, {}, true) && !freeToShare({}, {}, false))
 }
 
 if (failures) {

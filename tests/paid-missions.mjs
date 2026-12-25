@@ -16,6 +16,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { inflateSync } from 'node:zlib'
 import { chromium } from 'playwright'
 import { readPack, readIndex, readMission, joinPaid, PackError } from '../src/learn/pack.js'
 import { checkBody } from '../src/learn/goals.js'
@@ -171,7 +172,10 @@ check(typed <= 3, `a pause in typing is one check, not one a key: ${typed}`)
 
 await page.click('#btn-share')
 await page.waitForSelector('#modal[open]')
-check(await page.evaluate(() => !document.querySelector('.share-link') && !document.querySelector('#modal').innerText.includes('#share=')), "a paid mission's program gets no link to share")
+const link = await page.evaluate(() => document.querySelector('.share-link')?.value)
+const shared = JSON.parse(inflateSync(Buffer.from(/#share=1\.([\w-]+)\.end$/.exec(link)[1], 'base64url')).toString())
+check(Object.keys(shared).sort().join() === 'b,f,m' && shared.f.length === 1 && shared.f[0].length === 2 && shared.f[0][1].includes(TYPED), "a paid mission's program is shared as its code")
+check(!/TESTP|Objective|Light the|Ana|instructions/.test(JSON.stringify(shared)), 'with nothing of the lesson, the pack, the class or the student')
 await page.evaluate(() => document.getElementById('modal').close())
 await page.click('#python-editor .cm-content')
 await page.keyboard.press('Control+End')
