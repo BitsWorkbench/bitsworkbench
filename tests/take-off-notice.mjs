@@ -172,6 +172,35 @@ await start('es')
 await page.waitForSelector(NOTICE)
 check((await page.textContent(`${NOTICE} .toast-emoji`)) === '💛', 'with the emoji of a warning')
 check((await page.textContent(`${NOTICE} .toast-title`)).includes('sin un pitido') && (await shown()) === 1, 'the page opened again with it: told of, once, in Spanish')
+
+// A folder is not read after a reload until it is allowed again: what it holds is not guessed at.
+const again = async (files) => {
+  await start()
+  await page.evaluate(async () => {
+    await window.openCodeBot._pickTarget('codeair')
+    await window.openCodeBot.stores.folder.pickFolder()
+  })
+  await open('folder', 'python', files)
+  await start()
+  await page.waitForTimeout(2000)
+  const before = await shown()
+  const back = await page.evaluate(async () => {
+    const app = window.openCodeBot
+    const folder = await app._storeFor(app.openFile, true) // as Save, or Allow in the files panel
+    await app._opening
+    return !!folder
+  })
+  return [before, back, await shown()].join()
+}
+let told = await again({ 'three/mine.py': MINE, 'three/safety.py': SAFETY })
+check(told === '0,true,0', `folder, the page opened again: its safety.py beeps, so it is not told of, before the folder is allowed or after (${told})`)
+told = await again({ 'four/mine.py': MINE })
+check(told === '0,true,1', `folder, the page opened again: no safety.py there, told of once the folder is allowed (${told})`)
+told = await again({ 'five/square.py': square })
+check(told === '1,true,1', `folder, the page opened again: with no file of its own imported, told of at once (${told})`)
+await page.evaluate(() => window.openCodeBot._pickTarget('codebot'))
+check((await shown()) === 0, 'another board picked, the words go')
+
 // Under another board it cannot fly: told of once CodeAIR is the board.
 await start()
 await open('browser', 'blocks', { 'beeps.py': today[0].python })

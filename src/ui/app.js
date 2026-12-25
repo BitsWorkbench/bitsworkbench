@@ -21,7 +21,7 @@ import { LazyPythonEditor } from '../editor/lazy-editor.js'
 import { SnippetPalette } from '../editor/palette.js'
 import { pythonToBlocks, loadConverter, converterLoaded, converterLoads } from '../convert/load.js'
 import { createFileStores } from '../files/store.js'
-import { companionsOf, CopiedFiles, copyable, isPython } from '../files/companions.js'
+import { companionsOf, CopiedFiles, copyable, importsOf, isPython } from '../files/companions.js'
 import { programFiles } from '../files/program-files.js'
 import { pdfDialog } from './pdf-dialog.js'
 import { setModules } from '../blocks/modules.js'
@@ -2203,8 +2203,9 @@ export class App {
     const folder = this.stores.folder
     if (!folder) return null
     if (folder.name === f.folder) return folder
-    if (ask && (await folder.remembered()) === f.folder && (await folder.reopen()) === f.folder) return folder
-    return null
+    if (!ask || (await folder.remembered()) !== f.folder || (await folder.reopen()) !== f.folder) return null
+    this._warnUnread()
+    return folder
   }
 
   /** The program changed: save it to its file a moment later. */
@@ -2771,27 +2772,38 @@ export class App {
    * (take-off.js), wherever its file is: said once each time it opens, before
    * a Run, and nothing of it is changed. Its own files that it imports are
    * read too, as Run would copy them; a Run waits a second for them at the
-   * most, since a folder can be slow.
+   * most, since a folder can be slow. While one it imports cannot be read (after
+   * a reload, a folder not allowed again or a class not loaded yet), nothing is
+   * said: it is looked at again once they are back (_warnUnread).
    */
   async _warnTakeOff() {
     const opened = (this._opened ??= { told: false })
     const look = async () => {
       const code = this._currentPython()
       const f = this.openFile
-      const mine = async () => {
-        const store = f && (await this._storeFor(f, false))
-        return store ? (await companionsOf(store, f.path, code)).files : []
+      let files = []
+      let unread = false
+      try {
+        if (f) files = (await companionsOf(await this._storeFor(f, false), f.path, code)).files
+      } catch {
+        unread = [...importsOf(code)].some((name) => copyable(`${name}.py`)) // one may be the student's own
       }
-      const files = await mine().catch(() => [])
       // Another program meanwhile, or told already: nothing to say of this one.
       if (opened !== this._opened || opened.told || this.workspace.targetId !== 'codeair') return
-      if (!fliesWithNoBeep(this._currentPython(), ...files.map((x) => x.text))) return
+      opened.unread = unread
+      if (unread || !fliesWithNoBeep(this._currentPython(), ...files.map((x) => x.text))) return
       opened.told = true
       this.takeOffNotice = notice({ kind: 'warn', title: t('takeOff.noBeepTitle'), detail: t('takeOff.noBeepDetail'), actions: [{ label: t('modal.ok') }] })
     }
+    if (this.workspace.targetId !== 'codeair') this.takeOffNotice?.close()
     if (this.workspace.targetId !== 'codeair' || this.workspace.unopened || opened.told) return
     const looked = look().catch((err) => console.warn('take off', err)) // never in the way of the program
     await Promise.race([looked, new Promise((resolve) => setTimeout(resolve, 1000))])
+  }
+
+  /** The open program's folder or class is back: its take off is looked at again, if its files could not be read. */
+  _warnUnread() {
+    if (this._opened?.unread) this._beforeRun(this._warnTakeOff())
   }
 
   /** The same, for the program this visit began with: judged with its file's own text, and left alone if that cannot be read. True if it was replaced. */
@@ -2974,6 +2986,7 @@ export class App {
     const folder = this.stores.folder
     const name = again ? await folder.reopen() : await folder.pickFolder()
     if (!name) return
+    this._warnUnread()
     const f = this.openFile
     if (f?.store === 'browser') {
       const file = baseName(f.path)
@@ -3211,6 +3224,7 @@ export class App {
     if (this._learnOn && $('learn-drawer').dataset.open === 'true') this._renderLearn(!!$('learn-drawer-body').querySelector('.ex-more')?.open)
     if (!$('files-panel').hidden) this._renderFiles()
     this._refreshFile()
+    this._warnUnread()
   }
 
   /** An assignment from My class: its pack, at its mission, with the student's progress in it. */
