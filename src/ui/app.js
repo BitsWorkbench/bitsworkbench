@@ -344,6 +344,14 @@ export class App {
     } else {
       toast({ kind: 'info', title: t('adopted.connectedTitle', { device }), detail: t('adopted.connectedDetail') })
     }
+    // A starter is judged for the board it is on: one opened under another board is judged now.
+    this._beforeRun(this._renewOpenStarter())
+  }
+
+  /** Work a Run waits for: an old starter still giving way to today's. Resolves as `work` does. */
+  _beforeRun(work) {
+    this._opening = Promise.allSettled([this._opening, work])
+    return work
   }
 
   /**
@@ -463,7 +471,7 @@ export class App {
   async _run() {
     // Not from a page that could not open the saved program: it would put another program on the board.
     if (this.workspace.unopened && !this._canWrite()) return
-    // Nor an old starter still giving way to today's as the page opens.
+    // Nor an old starter still giving way to today's (_beforeRun).
     await this._opening
     // A run is to be watched: the side comes back if it was hidden.
     if (this.sideOpen === false) this._setSideOpen(true)
@@ -1185,6 +1193,7 @@ export class App {
         detail: t('switched.detail', { names: deviceNames(strays) }),
       })
     }
+    if (!startFresh) this._beforeRun(this._renewOpenStarter()) // opened under another board, judged for this one now
     this._renderDevicePicker()
     this._refreshDeviceChip()
     // The simulator loads the new board; with nothing connected it starts, if it can.
@@ -1860,9 +1869,9 @@ export class App {
    * instead, which takes the lock (the first tab then only shows).
    */
   _claimTab(take = false) {
-    // An old starter gives way in either tab, and before a Run (_opening): the one that only shows runs programs too.
+    // An old starter gives way in either tab, and before a Run: the one that only shows runs programs too.
     let opened
-    this._opening ??= new Promise((resolve) => (opened = resolve))
+    this._beforeRun(new Promise((resolve) => (opened = resolve)))
     const renew = () => this._renewOpenStarter().finally(opened)
     if (!navigator.locks) return renew().then(() => this._settleCopies())
     navigator.locks
@@ -1882,7 +1891,7 @@ export class App {
       })
       .catch(() => {
         this._setReadOnly(true) // another tab took it
-        opened?.()
+        opened()
       })
   }
 
@@ -2842,6 +2851,22 @@ export class App {
     return true
   }
 
+  /** A project file's program as a new file, an old starter given way to today's; false if the open file was not left. */
+  async _openProject(project, name) {
+    if (!(await this._openAsNewFile(project, name))) return false
+    if (project.device) {
+      this.pickedTarget = project.device
+      localStorage.setItem(PICKED_DEVICE, project.device)
+    }
+    if (project.mode === 'text' && typeof project.python === 'string') {
+      this.workspace.setMode('text', project.python)
+      this._fileChanged()
+    }
+    // With the project's own Python in place, if it had any: that is what is judged.
+    if (this._renewStarter()) await this._save(true)
+    return true
+  }
+
   /** ⋯ Open a file: a Python file, or a project file from before files were Python, as a new file. */
   async _importFile(file) {
     if (!file) return
@@ -2861,17 +2886,7 @@ export class App {
       } else {
         const project = JSON.parse(text)
         if (!project?.blocks) throw new Error(t('openFailed.notProject'))
-        if (!(await this._openAsNewFile(project, fileNameFor(project.name || file.name.replace(/\.\w+$/, ''), 'py')))) return
-        if (project.device) {
-          this.pickedTarget = project.device
-          localStorage.setItem(PICKED_DEVICE, project.device)
-        }
-        if (project.mode === 'text' && typeof project.python === 'string') {
-          this.workspace.setMode('text', project.python)
-          this._fileChanged()
-        }
-        // With the project's own Python in place, if it had any: that is what is judged.
-        if (this._renewStarter()) await this._save(true)
+        if (!(await this._beforeRun(this._openProject(project, fileNameFor(project.name || file.name.replace(/\.\w+$/, ''), 'py'))))) return
         this._renderDevicePicker()
         this._refreshDeviceChip()
       }
