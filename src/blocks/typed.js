@@ -43,11 +43,14 @@ Blockly.serialization.registry.register(KEY, {
   // Before the blocks: what they write depends on it.
   priority: Blockly.serialization.priorities.VARIABLES + 10,
   save: (ws) => ws.typedProgram ?? null,
+  // (`checked`: the program as it last passed the check, and its blocks: check.js. Other blocks have not been looked at.)
   load: (state, ws) => {
     ws.typedProgram = state
+    ws.checked = null
   },
   clear: (ws) => {
     ws.typedProgram = null
+    ws.checked = null
   },
 })
 
@@ -760,10 +763,13 @@ function globalsOf(block, gen, kept) {
       const typedHere = k && k.n > kept.n && k.n <= kept.def.to
       // (Python typed elsewhere in the program gives the program's variables a value here too; a new piece says what it says.)
       if (/^ocb_python/.test(child.type)) boundBy(child.getFieldValue('CODE')).forEach((name) => (k && !typedHere ? added : here).add(name))
-      else if (typedHere && fields.every((field) => typedName(child, field) === k.v?.[field.name])) {
-        if (!bound.has(k)) bound.set(k, boundBy(pieceOf(k)))
-        bound.get(k).forEach((name) => here.add(renamed.get(name) ?? name))
-      } else fields.forEach((field) => added.add(gen.getVariableName(field.getValue())))
+      else {
+        if (typedHere && !bound.has(k)) bound.set(k, boundBy(pieceOf(k)))
+        const own = new Set([...(typedHere ? bound.get(k) : [])].map((name) => renamed.get(name) ?? name))
+        if (typedHere && fields.every((field) => typedName(child, field) === k.v?.[field.name])) own.forEach((name) => here.add(name))
+        // (Name by name: `x, y = 1, 2` with another variable for `y` gives `x` its value as before.)
+        else fields.map((field) => gen.getVariableName(field.getValue())).forEach((name) => (own.has(name) ? here : added).add(name))
+      }
     }
   }
   walk(block)
@@ -810,6 +816,12 @@ export function asTyped(gen, workspace, fn) {
     if (type === Blockly.Names.NameType.PROCEDURE && defs.has(nameOrId.replace(/ /g, '_'))) return nameOrId.replace(/ /g, '_')
     return getName.call(this, nameOrId, type)
   }
+  // A body with nothing in it but comments is an empty one.
+  const { statementToCode } = gen
+  gen.statementToCode = function (block, name) {
+    const code = statementToCode.call(this, block, name)
+    return code && !/^[ \t]*[^#\s]/m.test(code) ? `${code}${gen.INDENT}pass\n` : code
+  }
   // (Variables first: a function's name gives way to theirs, wherever each is written.)
   for (const variable of vars.getAllVariables()) gen.getVariableName(variable.getId())
   renamed = renamesIn(workspace, gen, program)
@@ -822,6 +834,7 @@ export function asTyped(gen, workspace, fn) {
     renamed = new Map()
     delete db.getName
     delete db.getDistinctName
+    delete gen.statementToCode
     gen.finish('')
     gen.forBlock = forBlock
   }

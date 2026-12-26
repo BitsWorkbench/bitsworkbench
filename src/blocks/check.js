@@ -37,9 +37,9 @@ export function halfTyped(code, isValue) {
 }
 
 /**
- * A program, a piece for each block, in order: { python, blocks: id -> { words, names, def }, error, early, late },
+ * A program, a piece for each block, in order: { python, blocks: id -> { words, names, def }, error, early, late, globals },
  * `def`: the block of the function it is in; `early`: the functions it uses before the line that makes them;
- * `late`: the blocks with a `global` line Python does not take.
+ * `late`: the blocks with a `global` or `nonlocal` line Python does not take; `globals`: function's block -> the names its `global` lines have.
  * `marked` is the program with a line `#@@'<id>'` above each block's statement.
  */
 export function readProgram(marked) {
@@ -91,7 +91,15 @@ export function readProgram(marked) {
   }
   const names = namesIn(python, { owners: true, tree })
   const named = new Map(names.map((n) => [n.from, n]))
-  const late = new Set(names.filter((n) => n.late).map((n) => pieces.findLast(([from, to]) => from <= n.from && n.from < to)?.[2]))
+  const pieceOver = (n) => pieces.findLast(([from, to]) => from <= n.from && n.from < to)
+  const late = new Set(names.filter((n) => n.late).map((n) => pieceOver(n)?.[2]))
+  const globals = new Map()
+  for (const n of names) {
+    if (n.kind !== 'global') continue
+    const def = pieceOver(n)?.[3]
+    if (!globals.has(def)) globals.set(def, new Set())
+    globals.get(def).add(n.name)
+  }
   const top = topNames(names, python)
   const stars = [...python.matchAll(/^from (\S+) import \*/gm)].map(([, module]) => module)
   const own = new Set(pieces.map(([from]) => from))
@@ -113,7 +121,7 @@ export function readProgram(marked) {
   })
   const tops = []
   for (let n = tree.topNode.firstChild; n; n = n.nextSibling) tops.push(python.slice(n.from, n.to))
-  return { python, blocks, error, early: usedEarly(tops), late }
+  return { python, blocks, error, early: usedEarly(tops), late, globals }
 }
 
 /** What each of the program's own names is: name -> its kinds, `var`, `function`, `class` or `import <what>`. */
@@ -181,6 +189,8 @@ export function whatChanged(before, after, { touched, moved, renames, takes, rep
       if (a.kind === 'keyword' || b.kind === 'keyword') continue
       if (a.kind !== b.kind) {
         if (had.get(id)?.some((names) => alike(names, now.names))) break
+        // (A function's own name is not made the program's under the lines that use it.)
+        if (a.kind === 'own' && after.globals.get(now.def)?.has(b.name) && !before.globals.get(was.def)?.has(a.name)) return { why: 'name', name: a.name, id }
         const kinds = (x) => (/^(free|python|from .*)$/.test(x) ? [] : x.split(' + '))
         const lost = kinds(a.kind).filter((k) => !kinds(b.kind).includes(k))
         const got = kinds(b.kind).filter((k) => !kinds(a.kind).includes(k))
@@ -204,22 +214,56 @@ const alike = (was, now) => was.length === now.length && was.every((a, i) => a.k
 // The fields other lines go by: a function's, a state's, a task's, a file's or an error's name.
 const NAMES = /^(NAME|TASK|STATE|CATCH)$/
 
+/** Resolves once Blockly has told of all that was done: it does so a moment later, in the order it was done. (Never, in a page not on show: a second is enough.) */
+class Told extends Blockly.Events.UiBase {
+  type = 'ocb_told'
+}
+function told(ws) {
+  return new Promise((resolve) => {
+    const done = (event) => {
+      if (event && event.type !== 'ocb_told') return
+      clearTimeout(late)
+      ws.removeChangeListener(done)
+      resolve()
+    }
+    const late = setTimeout(done, 1000)
+    ws.addChangeListener(done)
+    Blockly.Events.fire(new Told(ws.id))
+  })
+}
+
+// Blockly tells nothing of an editor left with Escape, whose field says again what it said: the workspace is told when any closes.
+for (let kind = Blockly.FieldTextInput.prototype; kind; kind = Object.getPrototypeOf(kind)) {
+  if (!Object.hasOwn(kind, 'widgetDispose_')) continue
+  const { widgetDispose_ } = kind
+  kind.widgetDispose_ = function () {
+    widgetDispose_.call(this)
+    this.getSourceBlock()?.workspace.typingEnded?.()
+  }
+  break
+}
+
 const MOST = 2000 // ms a check may take: a longer one ends in the Python view
 
 /**
- * Watches a workspace on show. `write(ws, { marked })` is its program, with
- * marks where asked; `follow(event)` does what a rename asks of other lines;
+ * Watches a workspace on show. `write(ws)` is its program with marks, to look
+ * at, and `program(ws)` the program itself; `follow(event)` does what a rename asks of other lines;
  * `undone(why)` tells the student. `changed()` runs once a change has passed.
  * `tooMuch(python)` puts the program on show as Python.
  *
  * `good` is the last program that passed, with a copy of its blocks made then:
  * a change that does not pass ends in that copy, whatever the change was.
+ *
+ * The workspace's `checked` is that program and its blocks, for everyone else
+ * (generate.js generatePython). Nothing reads the canvas itself: what is on it
+ * may be half done, or done and not told of yet.
  */
 export class TypedCheck {
-  constructor(workspace, { write, follow, undone, changed, tooMuch }) {
-    Object.assign(this, { ws: workspace, write, follow, undone, changed, tooMuch })
+  constructor(workspace, { write, program, follow, undone, changed, tooMuch }) {
+    Object.assign(this, { ws: workspace, write, program, follow, undone, changed, tooMuch })
     this.events = []
     this.steps = new WeakMap() // the last event of a step -> its { python, state }
+    workspace.typingEnded = () => this._on && this.good && this.soon()
     const undo = workspace.undo
     workspace.undo = (redo) => {
       try {
@@ -249,7 +293,7 @@ export class TypedCheck {
   }
 
   _read() {
-    return readProgram(this.write(this.ws, { marked: true }))
+    return readProgram(this.write(this.ws))
   }
 
   /** The program as it is now is the one to hold changes to (it was just opened). */
@@ -264,10 +308,36 @@ export class TypedCheck {
 
   _accept(program) {
     const { ws } = this
-    const state = JSON.stringify(Blockly.serialization.workspaces.save(ws))
+    const state = this._keep()
     this.good = { ...program, state, lines: this._lines(), undo: [...ws.getUndoStack()], redo: [...ws.getRedoStack()] }
     this.steps.set(this._step(), { python: program.python, state })
     this.seen.add(markOf(program.python))
+  }
+
+  /** The canvas as it is now is the program everyone reads. */
+  _keep() {
+    const blocks = JSON.stringify(Blockly.serialization.workspaces.save(this.ws))
+    this.ws.checked = { python: this.program(this.ws), blocks }
+    return blocks
+  }
+
+  /** The same blocks may write other Python now (another board picked). */
+  again() {
+    if (this._on && this.good && this.settle()) this._keep()
+  }
+
+  /** Whether all that was done is checked, and nothing is being typed. */
+  get isDone() {
+    if (this.ws.getAllBlocks(false).some((block) => [...block.getFields()].some((field) => field.isBeingEdited_))) return false
+    return !this._on || (!this.events.length && this.program(this.ws) === this.ws.checked?.python)
+  }
+
+  /** Ends what is being typed, and resolves once it and all that was done before is told of and checked. */
+  async finish() {
+    if (this.isDone) return
+    Blockly.WidgetDiv.hide()
+    await told(this.ws)
+    this.settle()
   }
 
   /** A change to the workspace. What it comes to is looked at once all of its events are in, before anything else on the page runs. */
@@ -288,7 +358,7 @@ export class TypedCheck {
     queueMicrotask(() => {
       this.waits = false
       // (What is typed is saved as it is typed: a student can be a long time in one piece of Python.)
-      if (this._typing() === 'value') this.changed()
+      if (this._typing() === 'value' && !this._before()) this._keep(), this.changed()
       else this.settle()
     })
   }
@@ -311,14 +381,19 @@ export class TypedCheck {
     return !field || told || field.valueWhenEditorWasOpened_ === field.getValue() ? null : kind(block, field)
   }
 
+  /** Whether something else was done, and not looked at yet, before what is being typed now. */
+  _before() {
+    return this.events.some((e) => e.type !== Blockly.Events.BLOCK_FIELD_INTERMEDIATE_CHANGE)
+  }
+
   /** Check what has changed since the last good program. False in the middle of a change that is not to be saved yet: a block in the air, a name half typed. */
   settle() {
     if (this._on && this.ws.isDragging?.()) return false
     if (!this.events.length) return true
     if (!this._on) return (this.events = []), this.changed(), true
-    // What is being typed is one change, looked at once typing ends.
+    // What is being typed is one change, looked at once typing ends; what was done before it is looked at now.
     const typing = this._typing()
-    if (typing) return typing === 'value'
+    if (typing === 'name' || (typing && !this._before())) return typing === 'value'
     const events = this.events
     this.events = []
     const from = performance.now()
@@ -330,7 +405,8 @@ export class TypedCheck {
       this._back()
       this.undone(wrong)
     } else if (!known || now.python !== this.good.python || events.some((e) => e.recordUndo)) this._accept(now)
-    if (performance.now() - from > (this.most ?? MOST)) this.tooMuch(this.good.python)
+    else this._keep()
+    if (performance.now() - from > (this.most ?? MOST)) this.tooMuch(this.ws.checked.python)
     else this.changed()
     return true
   }
@@ -341,6 +417,7 @@ export class TypedCheck {
     // (What it had other lines do, not told yet, is no step to undo later.)
     Blockly.Events.clearPendingUndo()
     this._load(state)
+    this._keep()
     this.ws.getUndoStack().splice(0, Infinity, ...undo)
     this.ws.getRedoStack().splice(0, Infinity, ...redo)
   }

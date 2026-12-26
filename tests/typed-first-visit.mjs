@@ -152,6 +152,20 @@ for (const [what, project] of [['the blocks as they were', LEFT.project], ['bloc
   const { program, beside } = await settled(again)
   check(file.includes('33') && program.includes('55') && !beside.length, 'a program made from blocks, with one loose on the canvas, opens as the blocks were left', JSON.stringify({ file, program, beside }))
   await again.context().close()
+  // The page closed half a second after the change: the layout has it, the file does not yet.
+  const newer = file.replace('33', '55')
+  const half = await visitor(file, { project: { ...LEFT.project, blocks: blocks(55) }, layouts: { [`browser::${PATH}`]: { python: newer, blocks: blocks(55), at: 1 } } })
+  await half.goto(`${BASE}?device=loopback`)
+  const got = await settled(half)
+  check(got.program === newer && !got.beside.length, 'and with its last change in the layout and not in the file', JSON.stringify(got))
+  await half.context().close()
+  // The same file with something typed in it is typed Python: it is the program, and the blocks are kept beside it.
+  const typed = file.replace('33', '33.0')
+  const hand = await visitor(typed, { project: { ...LEFT.project, blocks: blocks(55) }, layouts: { [`browser::${PATH}`]: { python: newer, blocks: blocks(55), at: 1 } } })
+  await hand.goto(`${BASE}?device=loopback`)
+  const then = await settled(hand)
+  check(then.file === typed && then.beside.some((text) => text.includes('55')), 'but a file with a value typed by hand is the program', JSON.stringify(then))
+  await hand.context().close()
 }
 
 // fixtures/left-by-earlier.json: what that version left itself, with work changed in blocks (55) since

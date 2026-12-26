@@ -5,6 +5,7 @@
  * one-time setup around them, in the order the firmware needs. (On CodeX,
  * `import radio` genuinely has to come before `from codex import *`.)
  */
+import * as Blockly from 'blockly/core'
 import { pythonGenerator } from 'blockly/python'
 import { resetNeeds, allNeeds, setFlavor } from './context.js'
 import { getTarget } from '../device/targets.js'
@@ -81,8 +82,23 @@ export const HEADER_COMMENT = (text) =>
   /^Device: /.test(text) ||
   text === 'Add some blocks and press Run!'
 
-/** The program: as it was typed while its blocks say so (typed.js), else as the blocks write it. */
+/**
+ * The program, for everything that saves, runs, shows or sends it. A typed one
+ * on show is the last that was checked (blocks/check.js): whoever asks in the
+ * middle of a change, a name half typed or a block in the air, has the program
+ * from before it. To have the change too, ask BlockWorkspace.finish first.
+ */
 export function generatePython(workspace, targetId) {
+  return (typedOf(workspace) && workspace.checked?.python) || writtenPython(workspace, targetId)
+}
+
+/** The blocks of the program generatePython gives, to save beside it. */
+export function savedBlocks(workspace) {
+  return typedOf(workspace) && workspace.checked ? JSON.parse(workspace.checked.blocks) : Blockly.serialization.workspaces.save(workspace)
+}
+
+/** What the canvas writes at this moment, checked or not: as it was typed while its blocks say so (typed.js), else as the blocks write it. */
+export function writtenPython(workspace, targetId) {
   const typed = typedOf(workspace)
   if (!typed) return blocksPython(workspace, targetId)
   const code = blocksPython(workspace, targetId)

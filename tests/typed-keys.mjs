@@ -3,11 +3,14 @@
  * program: typed over, cleared, left with Escape or by a click elsewhere, then
  * undone and done again. Typing is one change and one step of undo, whatever
  * the number of keys; a field set by code sends other events, and does not show
- * that. Run after `npm run build`.
+ * that. And whatever takes the program while a field is open (Run, the switch to
+ * Python, Share, a save) has it whole. Run after `npm run build`.
  */
+import fs from 'node:fs'
 import { chromium } from 'playwright'
 import { preview } from './fixtures/preview.mjs'
 import { canvasTools } from './fixtures/canvas-tools.mjs'
+import { readLink } from '../src/share/link.js'
 
 const BASE = process.env.OCB_URL || 'http://localhost:4173/'
 const reachable = (url) => fetch(url, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false)
@@ -179,22 +182,25 @@ await Promise.all(['codebot', 'codex', 'codeair'].map(async (board) => {
       check(false, `${what}: ${err.message.split('\n')[0]}`)
     }
   }
-  if (board === 'codebot') await middle(page), await inputs(page), await emptied(page)
+  if (board === 'codebot') await middle(page), await taken(page), await inputs(page), await emptied(page), await parts(page)
   await page.context().close()
 }))
+
+/** `text` on show, and `keys` typed over a field that stays open; `text` null: the program there is. */
+async function typeIn(page, text, field, keys) {
+  if (text !== null) await page.evaluate(async (text) => { if (openCodeBot.view !== 'blocks') await openCodeBot._toggleView(); await T.open(text) }, text)
+  const at = await page.evaluate((field) => { const f = T.field(field); T.ws.centerOnBlock(f.getSourceBlock().id); const r = f.getSvgRoot().getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }, field)
+  await page.mouse.click(...at)
+  await page.waitForSelector('.blocklyHtmlInput')
+  await page.keyboard.press('Control+A')
+  await page.keyboard.type(keys)
+}
 
 /** While a field is still open. */
 async function middle(page) {
   console.log('\nIn the middle of typing')
-  const typing = async (text, field, keys) => {
-    await page.evaluate((text) => T.open(text), text)
-    const at = await page.evaluate((field) => { const f = T.field(field); T.ws.centerOnBlock(f.getSourceBlock().id); const r = f.getSvgRoot().getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }, field)
-    await page.mouse.click(...at)
-    await page.waitForSelector('.blocklyHtmlInput')
-    await page.keyboard.press('Control+A')
-    await page.keyboard.type(keys)
-  }
   const file = () => page.evaluate(() => openCodeBot.stores.browser.read(openCodeBot.openFile.path))
+  const typing = (text, field, keys) => typeIn(page, text, field, keys)
   await typing('a, a = 1, 2\nprint(a)\n', ['ocb_python', 'CODE', null], 'a = 7 //')
   await page.waitForTimeout(1500)
   check((await file()) === 'a = 7 //\nprint(a)\n', 'Python being typed is saved as it is typed', await file())
@@ -202,6 +208,11 @@ async function middle(page) {
   await page.keyboard.press('Enter')
   await page.evaluate(() => T.rest())
   check((await undo(page)) === 'a, a = 1, 2\nprint(a)\n', 'and one Undo takes all of it back', await now(page))
+  await typing('x = 5\nprint(x)\n', ['math_number', 'NUM', '5'], '12')
+  const typed = await page.waitForFunction(async () => (await openCodeBot.stores.browser.read(openCodeBot.openFile.path)).includes('12'), null, { timeout: 5000 }).then(() => true, () => false)
+  await page.keyboard.press('Escape')
+  const left = await page.waitForFunction(async () => [T.now(), await openCodeBot.stores.browser.read(openCodeBot.openFile.path)].every((text) => text === 'x = 5\nprint(x)\n'), null, { timeout: 5000 }).then(() => true, () => false)
+  check(typed && left, 'a number saved as it is typed, then left with Escape: the file says again what the block says', JSON.stringify([typed, await now(page), await file()]))
   await typing(FN, ['procedures_defnoreturn', 'NAME', 'go'], 'ru')
   await page.waitForTimeout(1500)
   check((await file()) === FN, 'a name half typed is not saved yet', await file())
@@ -210,6 +221,117 @@ async function middle(page) {
   const saved = await page.waitForFunction(async (want) => (await openCodeBot.stores.browser.read(openCodeBot.openFile.path)).replace(/\n\n+/g, '\n') === want, lines(FN.replaceAll('go()', 'run()')), { timeout: 3000 }).then(() => true, () => false)
   check(saved, 'Ctrl+S in the middle of a name saves it as typed', await file())
 }
+
+/** Whatever takes the program with a field still open, or closed by that very click, has all of a name or none of it. */
+async function taken(page) {
+  console.log('\nTaken in the middle of typing')
+  const NAME = 'def go(n):\n    print(n)\n\ngo(1)\ngo(n=2)\n'
+  const USED = 'x = 3\ndef go(n):\n    print(n)\n    y = 0 < n < 5\n    print(y, x)\n\ngo(1)\n'
+  const CASES = [
+    ["a function's name", NAME, ['procedures_defnoreturn', 'NAME', 'go'], 'run', NAME.replaceAll('go(', 'run(')],
+    ['a name the function uses', USED, ['procedures_defnoreturn', 'input', 'n'], 'x', USED],
+    ['a number', 'x = 5\nprint(x)\n', ['math_number', 'NUM', '5'], '12', 'x = 12\nprint(x)\n'],
+  ]
+  await page.evaluate(() => { const { device } = openCodeBot; T.run = device.run; device.run = async (code) => { T.sent = code } })
+  const file = () => page.evaluate(() => openCodeBot.stores.browser.read(openCodeBot.openFile.path))
+  const view = await page.locator('#btn-view').boundingBox()
+  const WAYS = {
+    'the switch to Python': async () => { await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2); await page.waitForFunction(() => openCodeBot.view === 'python'); return now(page) },
+    'Ctrl+Enter': async () => { await page.keyboard.press('Control+Enter'); await page.waitForFunction(() => T.sent !== null); return page.evaluate(() => T.sent) },
+    Share: async () => {
+      await page.click('#btn-share')
+      const link = await page.waitForSelector('.share-link').then((box) => box.inputValue())
+      await page.keyboard.press('Escape')
+      return (await readLink(link.slice(link.indexOf('#')))).files[0].text
+    },
+    'another file opened': async () => {
+      const path = await page.evaluate(async () => { const { path } = openCodeBot.openFile; await openCodeBot.stores.browser.write('other.py', 'print(0)\n'); await openCodeBot._openRef({ store: 'browser', path: 'other.py' }); return path })
+      return page.evaluate((path) => openCodeBot.stores.browser.read(path), path)
+    },
+  }
+  for (const [way, take] of Object.entries(WAYS)) {
+    for (const [what, text, field, keys, want] of CASES) {
+      try {
+        await page.evaluate(() => { T.sent = null })
+        await typeIn(page, text, field, keys)
+        const got = await take()
+        check(lines(got) === lines(want), `${what}, ${way}`, got)
+        if (way === 'another file opened') continue
+        const both = await page.waitForFunction(async (want) => [T.now(), await openCodeBot.stores.browser.read(openCodeBot.openFile.path)].every((text) => text.replace(/\n\n+/g, '\n') === want), lines(want), { timeout: 5000 }).then(() => true, () => false)
+        check(both, `${what}, ${way}: on show and in the file too`, JSON.stringify([await now(page), await file()]))
+      } catch (err) {
+        check(false, `${what}, ${way}: ${err.message.split('\n')[0]}`)
+      }
+    }
+  }
+  await page.evaluate(() => { openCodeBot.device.run = T.run })
+  // Whoever does not ask for typing to end first has the program from before, never half of a change.
+  await typeIn(page, NAME, ['procedures_defnoreturn', 'NAME', 'go'], 'ru')
+  const seen = await page.evaluate(() => { const ws = openCodeBot.workspace, { python, shown } = ws.toProject(); return [T.now(), openCodeBot._connectedPython(), openCodeBotInternals.generatePython(ws.workspace, 'codebot'), python, JSON.stringify(shown).includes('"ru"') ? 'half' : NAME_OF(shown)]; function NAME_OF(s) { return s.blocks.blocks.find((b) => /^procedures_def/.test(b.type)).fields.NAME } })
+  check(seen.slice(0, 4).every((text) => text === NAME) && seen[4] === 'go', 'a name half typed is in nothing that reads the program', JSON.stringify(seen))
+  await page.reload()
+  await page.waitForFunction(() => !!window.openCodeBot?.openFile)
+  await page.evaluate(canvasTools)
+  check((await now(page)) === NAME && (await file()) === NAME, 'nor after a reload in the middle of it', await now(page))
+  await page.evaluate(() => {
+    T.said = []
+    openCodeBot.workspace.addEventListener('notkept', ({ detail }) => T.said.push(`${detail.why} ${detail.name ?? ''}`))
+    T.field = ([type, name, was]) => T.ws.getAllBlocks(false).filter((b) => b.type === type).map((b) => b.getField(name === 'input' ? b.argData_[0].argId : name)).find((f) => f && (was === null || String(f.getValue()) === was)) ?? null
+  })
+  // A name, and straight on into a number: the name is looked at though the typing goes on.
+  await typeIn(page, `${NAME}print(5)\n`, ['procedures_defnoreturn', 'NAME', 'go'], 'run')
+  await typeIn(page, null, ['math_number', 'NUM', '5'], '12')
+  const on = await page.waitForFunction(async (want) => (await openCodeBot.stores.browser.read(openCodeBot.openFile.path)).replace(/\n\n+/g, '\n') === want, lines(`${NAME.replaceAll('go(', 'run(')}print(12)\n`), { timeout: 4000 }).then(() => true, () => false)
+  check(on, 'a name, then a number still being typed: both are in the file', await file())
+  await page.keyboard.press('Enter')
+  await page.evaluate(() => T.rest())
+}
+
+/** Lines whose parts must not touch other lines, by mouse and keys. */
+async function parts(page) {
+  console.log('\nOne part of a line')
+  const said = () => page.evaluate(() => T.said.splice(0).join())
+  const click = async (find) => { await page.mouse.click(...(await page.evaluate(find))); await page.evaluate(() => T.rest()) }
+  const TWO = 'z = 7\nx = 1\ny = 8\n\ndef f():\n    x, y = 2, 3\n    print(x)\n\nf()\nprint(x)\n'
+  await page.evaluate((text) => T.open(text), TWO)
+  await click(() => { const b = T.find('ocb_unpack'); T.ws.centerOnBlock(b.id); const r = b.getField('VAR1').getSvgRoot().getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })
+  await page.locator('.blocklyDropDownDiv .blocklyMenuItem').filter({ hasText: /^\s*z\s*$/ }).first().click()
+  await page.evaluate(() => T.rest())
+  check((await now(page)) === TWO.replace('    x, y = 2, 3', '    global z\n    x, z = (2, 3)'), "another variable for one name of `x, y = 2, 3`: the other is the function's own still", await now(page))
+  check((await undo(page)) === TWO, 'and one Undo, and it is as typed', await now(page))
+  await click(() => { const b = T.find('ocb_unpack'); T.ws.centerOnBlock(b.id); const r = b.getField('PLUS').getSvgRoot().getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })
+  check((await now(page)) === TWO.replace('    x, y = 2, 3', '    global z2\n    x, y, z2 = (2, 3)'), 'one more name on it: so are both of the others', await now(page))
+  await said()
+  const INNER = 'def f():\n    y = 41\n    def g():\n        nonlocal y\n        y += 1\n    g()\n    print(2)\n\nf()\n'
+  await page.evaluate((text) => T.open(text), INNER)
+  await click(() => { const b = T.find('y = 41'); T.ws.centerOnBlock(b.id); const r = b.pathObject.svgPath.getBoundingClientRect(); return [r.x + 4, r.y + 6] })
+  await page.keyboard.press('Delete')
+  await page.evaluate(() => T.rest())
+  const why = await said()
+  check((await now(page)) === INNER && why, 'the only line that gives a `nonlocal` its name stays, and a message says so', JSON.stringify([await now(page), why]))
+  const ALONE = 'x = 1\nif x:\n    a, a = 1, 2\nprint(x)\n'
+  await page.evaluate((text) => T.open(text), ALONE)
+  await type(page, ['ocb_python', 'CODE', null], '# turn left', 'Enter')
+  check((await now(page)) === ALONE.replace('a, a = 1, 2', '# turn left\n    pass') && !(await said()), 'a comment typed over the only line in a body stays, and the body is an empty one', await now(page))
+  check((await undo(page)) === ALONE, 'and one Undo, and it is as typed', await now(page))
+}
+
+/** The canvas may be half way through a change: only blocks/generate.js generatePython and savedBlocks say what the program is. */
+function door() {
+  console.log('\nOne way to the program')
+  const LOOKS = {
+    'writtenPython|markedPython': ['src/blocks/generate.js', 'src/workspace/workspace.js'],
+    blocksPython: ['src/blocks/generate.js', 'src/convert/keep.js', 'src/convert/to-blocks.js'],
+    workspaceToCode: ['src/blocks/generate.js'],
+    'serialization\\.workspaces\\.save': ['src/blocks/generate.js', 'src/blocks/check.js', 'src/ui/app.js'],
+  }
+  const files = fs.readdirSync('src', { recursive: true }).map((name) => `src/${name.replaceAll('\\', '/')}`).filter((name) => name.endsWith('.js'))
+  for (const [what, may] of Object.entries(LOOKS)) {
+    const does = files.filter((name) => new RegExp(`\\b(${what})\\(`).test(fs.readFileSync(name, 'utf8').replace(/^\s*(\*|\/\/).*$/gm, '')))
+    check(does.length && does.every((name) => may.includes(name)), `${what}: nobody reads the canvas for the program but ${may.join(', ')}`, does.join())
+  }
+}
+door()
 
 await browser.close()
 server?.kill?.()

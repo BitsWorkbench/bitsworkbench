@@ -5,7 +5,7 @@
 import * as Blockly from 'blockly/core'
 import { pythonGenerator } from 'blockly/python'
 import { toolboxFor, cuteTheme, generatePython } from '../blocks/index.js'
-import { HEADER_COMMENT, markedPython } from '../blocks/generate.js'
+import { HEADER_COMMENT, markedPython, savedBlocks, writtenPython } from '../blocks/generate.js'
 import { t } from '../i18n/index.js'
 import starterWords from '../i18n/starter-words.js'
 import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
@@ -167,6 +167,7 @@ export class BlockWorkspace extends EventTarget {
     // A typed program's blocks change only what the student changed: anything else is undone, and the app says why.
     this.check = new TypedCheck(this.workspace, {
       write: (ws) => markedPython(ws, this.targetId, { aside: halfTyped }),
+      program: (ws) => writtenPython(ws, this.targetId),
       follow: (event) => followRename(this.workspace, event, pythonGenerator),
       undone: (detail) => this.dispatchEvent(new CustomEvent('notkept', { detail })),
       changed: () => this.dispatchEvent(new CustomEvent('change')),
@@ -272,12 +273,14 @@ export class BlockWorkspace extends EventTarget {
     if (targetId === this.targetId) return
     this.targetId = targetId
     this._updateToolbox()
+    this.check.again()
     this.dispatchEvent(new CustomEvent('change'))
   }
 
   /** Build the toolbox again for the same board (its flavor changed: device/flavor.js). */
   refreshToolbox() {
     this._updateToolbox()
+    this.check.again()
     this.dispatchEvent(new CustomEvent('change'))
   }
 
@@ -449,7 +452,7 @@ export class BlockWorkspace extends EventTarget {
    * does not know those opens the program as the Python it is.
    */
   toProject() {
-    const blocks = Blockly.serialization.workspaces.save(this.workspace)
+    const blocks = savedBlocks(this.workspace)
     const python = this.mode === 'text' ? this.pythonText : typedOf(this.workspace) ? generatePython(this.workspace, this.targetId) : null
     const shown = this.mode !== 'text' && python !== null
     return {
@@ -495,6 +498,15 @@ export class BlockWorkspace extends EventTarget {
       console.warn('blocks', err)
       return false
     }
+  }
+
+  /**
+   * What the student is typing on a block is typed, and checked: before they do
+   * something with the program (run it, save it, share it, turn it into Python).
+   * Without it they would have the program from before (generate.js).
+   */
+  async finish() {
+    if (this.mode !== 'text') await this.check.finish()
   }
 
   /** Whether the canvas holds a program to save, and not a change half made: then it is saved once that is done. */

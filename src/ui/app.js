@@ -7,7 +7,7 @@ import { SUPPORTED_TARGETS, getTarget } from '../device/targets.js'
 import { FLAVORS, flavorEvents, genericFlavor, setGenericFlavor } from '../device/flavor.js'
 import * as Blockly from 'blockly/core'
 import { BlockWorkspace, STARTER_PROJECTS, fileNameFor } from '../workspace/workspace.js'
-import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '../blocks/index.js'
+import { generatePython, generateWithLines, savedBlocks, devicesUsed, boardOfPython } from '../blocks/index.js'
 import { loading, typedOf, settle } from '../blocks/typed.js'
 import { TerminalPanel } from './terminal.js'
 import { DataPanel } from './data-panel.js'
@@ -495,6 +495,7 @@ export class App {
     if (this.workspace.unopened && !this._canWrite()) return
     // Nor an old starter still giving way to today's (_beforeRun).
     await this._opening
+    await this.workspace.finish()
     // A run is to be watched: the side comes back if it was hidden.
     if (this.sideOpen === false) this._setSideOpen(true)
     const textMode = this.workspace.mode === 'text'
@@ -1176,6 +1177,7 @@ export class App {
   }
 
   async _pickTarget(targetId) {
+    await this.workspace.finish()
     // A simulator on its way finishes loading first, so the swap below sees it.
     if (this._simStarting) await this._simStarting
     // In the simulator another board just takes the place of the one loaded
@@ -1331,7 +1333,7 @@ export class App {
     const tops = ws.getTopBlocks(false)
     const loose = new Set(tops.filter((b) => b.previousConnection || b.outputConnection).map((b) => b.id))
     if (!loose.size || loose.size === tops.length) return this._currentPython()
-    const state = Blockly.serialization.workspaces.save(ws)
+    const state = savedBlocks(ws)
     state.blocks.blocks = state.blocks.blocks.filter((b) => !loose.has(b.id))
     const scratch = new Blockly.Workspace()
     try {
@@ -1388,8 +1390,13 @@ export class App {
     this.workspace.addEventListener('mode', () => this._showMode())
   }
 
-  /** The Python view: the program as Python, there to edit. */
+  /** The Python view: the program as Python, there to edit, once what is being typed on a block is typed. */
   _toText() {
+    if (!this.workspace.check.isDone) return this.workspace.finish().then(() => this.workspace.mode === 'text' || this._converterWaits || this._showText())
+    return this._showText()
+  }
+
+  _showText() {
     // Python that came to blocks and was only looked at comes back exactly
     // as it was typed; once the blocks change, the blocks' Python it is.
     const back = this._typedBack
@@ -1418,6 +1425,7 @@ export class App {
 
   async _missionFileNow({ folder, file, code = null, ours = [], carry = false }) {
     if (!this._canWrite()) return false
+    await this.workspace.finish()
     if (code !== null) await Promise.all([this._librariesFor(code), loadConverter()])
     // A program blocks cannot show (or with no way to blocks, offline) is not loaded in blocks: nothing changes.
     if (code !== null && this.workspace.mode !== 'text') {
@@ -1852,10 +1860,9 @@ export class App {
     if (this._holdSaves || this.workspace.holdsSave) return false
     const f = this.openFile
     if (!f) return true
-    // A name half typed, and the student saves or leaves: it is typed.
-    if (ask && !this.workspace.isSettled()) {
-      Blockly.WidgetDiv.hide()
-      await new Promise((r) => setTimeout(r, 50)) // (Blockly tells of it a moment later)
+    // Half typed, and the student saves or leaves: it is typed.
+    if (ask) {
+      await this.workspace.finish()
       if (this.openFile !== f) return false
     }
     // (A block in the middle of a drag: the program is saved once it is somewhere.)
@@ -1907,6 +1914,7 @@ export class App {
    */
   async reloadCosts() {
     const costs = []
+    await this.workspace.finish()
     const d = this.device
     if (d.isConnected && d.state === State.RUNNING) costs.push(t('update.costRunning'))
     if (d.isConnected && !d.simulating) costs.push(t('update.costBoard', { device: getTarget(d.targetId)?.name ?? t('update.board') }))
@@ -1935,6 +1943,7 @@ export class App {
   /** Share: a panel with a link that holds the program and the files it imports (share-panel.js). */
   async _share() {
     try {
+      await this.workspace.finish()
       const { sharePanel } = await import('./share-panel.js')
       await sharePanel(this)
     } catch (err) {
@@ -2153,7 +2162,7 @@ export class App {
       return false
     }
     const file = this.blocksFromPython(f.saved)
-    if (file.ok && !file.state.typedProgram) return false
+    if (file.ok && (!file.state.typedProgram || this._blocksWrote(f.saved, file.state))) return false
     for (let theirs = null; theirs !== this._blocksPython(); ) {
       // (Changed while it was being kept: kept again.)
       theirs = this._blocksPython()
@@ -2161,6 +2170,13 @@ export class App {
       if (this.openFile?.path !== f.path || ws.mode === 'text') return false
     }
     return true
+  }
+
+  /** Whether blocks wrote a file, all but its blank lines: with a stack loose on the canvas, its blocks are not laid out as those they come back as. */
+  _blocksWrote(python, { typedProgram, ...state }) {
+    const lines = (text) => text.split(/\r?\n/).map((line) => line.trimEnd()).filter(Boolean).join('\n')
+    const made = HEADER_COMMENT(python.split(/\r?\n/, 1)[0].replace(/^#\s?/, '')) ? this._pythonOf(state) : null
+    return made !== null && sameUnderHeader(lines(made), lines(python))
   }
 
   /** The Python a file's kept blocks write once on show (typed.js settle), or null where they do not load. */
@@ -2784,7 +2800,7 @@ export class App {
     const all = this._layouts()
     // (Typed Python's blocks under a name of their own: a version that does not know what they keep makes its own from the file.)
     const typed = typedOf(this.workspace.workspace)
-    all[this._layoutKey(f)] = { [typed ? 'typed' : 'python']: text, blocks: Blockly.serialization.workspaces.save(this.workspace.workspace), at: Date.now() }
+    all[this._layoutKey(f)] = { [typed ? 'typed' : 'python']: text, blocks: savedBlocks(this.workspace.workspace), at: Date.now() }
     this._keepLayouts(all)
   }
 

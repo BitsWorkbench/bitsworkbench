@@ -6,7 +6,7 @@ as a program opens. `tests/typed-programs.mjs` tests opening, and
 `tests/typed-changes.mjs` makes each edit in blocks and in Python's own syntax tree
 and compares the two, and `tests/typed-canvas.mjs` makes any edit the canvas offers
 and looks at the lines it did not touch. `tests/typed-keys.mjs` types in every kind
-of field with real keys.
+of field with real keys, and takes the program in the middle of it.
 
 ## Untouched
 
@@ -30,11 +30,19 @@ Each change on the canvas is checked as it is made, before it is saved or run
 A line may always be given back what it meant before: a line switched off and on
 again, or dragged out and back, is no harm.
 
-Each program that passes is kept with a copy of its blocks. A change that fails
+Each program that passes is kept with a copy of its blocks, and that is the
+program for all that reads it (`generatePython` and `savedBlocks`,
+`src/blocks/generate.js`): what is on the canvas may be half way through a
+change, or changed and not looked at yet. Whatever acts on the program for the
+student asks `BlockWorkspace.finish()` first, so that it has their last change;
+code that does not ask has the program from before it, never half of one.
+
+A change that fails
 ends in that copy, whatever it was, with the same steps to undo, and a message
 says so. What is typed in a field is one change, checked once typing ends, and
 one step to undo. Until then it is saved as it is typed, but for a name other
-lines go by, which waits for its end. An undo that does not bring back the program as it was at that step
+lines go by, which waits for its end. Run, the switch to Python, Share, a save
+and a board or file picked meanwhile end the typing first. An undo that does not bring back the program as it was at that step
 ends in the copy made then. A check that takes longer than two seconds puts the
 program on show as Python, and says that too.
 
@@ -52,6 +60,7 @@ What each kind of change writes:
   writes that one statement as a block from the palette writes it, its other
   values as typed, with brackets where they are needed.
 - **Grey Python** says what the student wrote in it, and nothing is added for it.
+  A body with only comments in it is an empty one: `pass` follows them.
 - **A copy of a function** is a new function. The one it was copied from, and its
   calls, stay as they are.
 - **A block that is moved** takes its words with it.
@@ -115,7 +124,10 @@ written as the palette writes one: `0`, `False`.
 - `motors.enable(True)`, only when a motor block is put into a program that never
   mentions `motors`. A pin's setup, only for a pin the program does not set up.
 - `global x` in a function, when a block put in there, or changed there, gives `x`
-  a value and the function has no `x` of its own.
+  a value and the function has no `x` of its own. It is asked name by name:
+  `x, y = 1, 2` with another variable picked for `y` leaves `x` as it was. A
+  change that would make a function's own name the program's under a line nobody
+  touched is turned down.
 - Nothing else: no `x = None`, and nothing for picking a board.
 
 A block from typed Python that nobody changed never asks for an import. A program
@@ -129,7 +141,7 @@ brings the imports it needs.
 ## The first visit after the update
 
 An earlier version kept only a typed file's blocks, which could say something
-else than the file. A file blocks wrote opens as those blocks, with what was changed
+else than the file. A file blocks wrote, all but its blank lines, opens as those blocks, with what was changed
 since. Where the way from Python to blocks does not load (offline), the blocks
 stay, and the file's own text is kept beside it instead. For any other, the file is the program, as it was last saved, and blocks
 changed since are kept as `<name>-recovered.py`. Nothing else is written until

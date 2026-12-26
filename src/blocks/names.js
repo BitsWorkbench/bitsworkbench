@@ -15,7 +15,8 @@ const kids = (node) => {
 /**
  * [{ name, from, to, kind, inner }]: `kind` is 'use', 'bind', 'import', 'global'
  * or 'keyword' (`callee`: whose); `inner`: a scope inside the piece has it;
- * `late`: a `global` Python does not take, for a name its function has already.
+ * `late`: a `global` or `nonlocal` Python does not take: for a name its function has
+ * already, or a `nonlocal` for one no function around it has.
  * `owners`: also `owner`, the scope that has it (null for the program's own) and `as`, 'function' or 'class' for the name of one.
  * `tree`: the piece as the parser reads it, where it has been already.
  * `shown`: the piece is a function on show as a block, whose names are the blocks' own.
@@ -25,8 +26,8 @@ export function namesIn(code, { shown = false, owners = false, tree = parser.par
   const found = []
   const scope = (kind, up, from = 0) => ({ kind, up, from, own: new Set(), globals: new Set(), nonlocals: new Set() })
   const see = (n, at, kind = 'use', more = {}) => {
-    // (Python stops at a `global` for a name the function has already, as an input or on a line above.)
-    if (kind === 'global' && found.some((one) => one.at === at && one.name === text(n) && one.kind !== 'global')) more = { ...more, late: true }
+    // (Python stops at one of these for a name the function has already, as an input or on a line above.)
+    if ((kind === 'global' || more.nonlocal) && found.some((one) => one.at === at && one.name === text(n) && one.kind !== 'global')) more = { ...more, late: true }
     found.push({ name: text(n), from: n.from, to: n.to, kind, at, ...more })
     if (kind === 'bind' || kind === 'import') at.own.add(text(n))
   }
@@ -102,14 +103,20 @@ export function namesIn(code, { shown = false, owners = false, tree = parser.par
     if (name === 'ScopeStatement') {
       return list.filter((c) => c.name === 'VariableName').forEach((c) => {
         at[list[0].name === 'global' ? 'globals' : 'nonlocals'].add(text(c))
-        see(c, at, list[0].name === 'global' ? 'global' : 'use')
+        see(c, at, list[0].name === 'global' ? 'global' : 'use', list[0].name === 'global' ? {} : { nonlocal: true })
       })
     }
     all(list, at)
   }
   const block = scope('block', null)
   walk(tree.topNode, block)
-  return found.map(({ at, ...one }) => {
+  /** Whether a function around a scope has a name of its own, for a `nonlocal` in it. */
+  const around = (at, name) => {
+    for (let s = at.up; s && s.kind !== 'block' && !s.globals.has(name); s = s.up) if (s.kind === 'function' && s.own.has(name) && !s.nonlocals.has(name)) return true
+    return false
+  }
+  return found.map(({ at, nonlocal, ...one }) => {
+    if (nonlocal && !around(at, one.name)) one.late = true
     let inner = false
     let owner = null
     for (let s = at; s.kind !== 'block'; s = s.up) {

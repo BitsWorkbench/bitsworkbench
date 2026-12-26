@@ -24,7 +24,9 @@ adds a line under **Unreleased**.
   Python that no block can say stays Python, in a grey block. A block you add
   still brings the import it needs. A program already changed is not put back.
   Each change you make in blocks is checked as you make it: one that would change
-  what another line means is undone, and a message says so. Python you are still
+  what another line means is undone, and a message says so. Pressing Run, Share or
+  the switch to Python while you are typing a name takes the whole name, on every
+  line that uses it. Python you are still
   typing in a grey block stays, finished or not. A loop, message or file you
   add from the palette uses a name of its own, never one your program has, and a
   state machine's state or task takes its new name everywhere you use it.

@@ -46,4 +46,4 @@ Blockly.Workspace.prototype.deleteVariableById ??= function (id) {
 
 export { toolboxFor } from './toolbox.js'
 export { cuteTheme } from './theme.js'
-export { generatePython, generateWithLines, highlightPython, devicesUsed, boardOfPython } from './generate.js'
+export { generatePython, generateWithLines, savedBlocks, highlightPython, devicesUsed, boardOfPython } from './generate.js'
