@@ -103,6 +103,8 @@ const AREA = 'def area(w, h):\n    side = w * 2\n    return side + h\n\nprint(ar
 const OWN = 'y = 2\ndef go(n, k):\n    q, k = 15, 16\n    y = 17\n    print(y)\n\ngo(9, 1)\nprint(30)\n'
 const N = 'n = 1\ndef add(n):\n    n = n + 25\n    z = 27\n    print(n)\n\nadd(3)\nprint(n)\n'
 const TOTAL = 'def f():\n    total = 41\n    print(total)\n\nf()\n'
+const LIST = 'k = 4\ndef go(n):\n    a = 15\n    b = 16\n    return [x + a for x in range(n)]\n\nprint(go(3))\nprint(30)\n'
+const KEY = LIST.replace('[x + a for x in range(n)]', 'sorted([2, 1], key=lambda v: v + a)')
 /** [what, the program, each edit and the program after it (null: turned down)] */
 const ROWS = [
   ["an input by a name only the closing return shows too", AREA, [['input', 'h', 'side'], null]],
@@ -124,6 +126,13 @@ const ROWS = [
   ["and picked on another line of the function", N,
     [['input', 'n', 'k'], N.replace('(n):\n    n = n', '(k):\n    k = k').replace('    print(n)', '    print(k)')],
     [['pick', 27, 'n'], N.replace('(n):\n    n = n', '(k):\n    global n\n    k = k').replace('    z = 27\n    print(n)', '    n = 27\n    print(k)')]],
+  // A closing `return` with names of its own is the function's, and no other line of the function has a part in them.
+  ...[['a list built', LIST], ['a lambda', KEY]].flatMap(([what, text]) => [
+    [`${what} in the closing return, and another line gone`, text, [['delete', 16], text.replace('    b = 16\n', '')]],
+    [`${what} in the closing return, and a line put in`, text, [['add', 16, 'b'], text.replace('16\n', '16\n    b = 0\n')]],
+    [`${what} in the closing return, and a line dragged out`, text, [['drag', 16, 30], `${text.replace('    b = 16\n', '')}b = 16\n`]],
+    [`${what} in the closing return, and the input it reads or not renamed`, text, [['input', 'n', 'many'], text.replace('(n):', '(many):').replace('range(n)', 'range(many)')]],
+  ]),
 ]
 console.log('\nThe rule, by its examples')
 {

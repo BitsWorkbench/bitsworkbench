@@ -95,6 +95,16 @@ export function readProgram(marked, inputs = new Map()) {
   const pieceOver = (n) => pieces.findLast(([from, to]) => from <= n.from && n.from < to)
   const late = new Set(names.filter((n) => n.late).map((n) => pieceOver(n)?.[2]))
   const top = topNames(names, python)
+  // Where each scope is: the block it starts in, and which of that block's it is: 1 for the function the block makes, then 2 and on.
+  // (By their order, never by what is before them: that may be other blocks' lines.)
+  const places = new Map()
+  const many = new Map()
+  for (const owner of [...new Set(names.map((n) => n.owner).filter(Boolean))].sort((a, b) => a.from - b.from)) {
+    const over = pieceOver(owner)
+    const id = over?.[2] ?? 'program'
+    if (over && !python.slice(over[0], owner.from).trim()) places.set(owner, { id, at: 1 })
+    else many.set(id, (many.get(id) ?? 1) + 1), places.set(owner, { id, at: many.get(id) })
+  }
   // The inputs of the program's functions, for the calls that give one by its name.
   const calls = new Map()
   for (const { owner, name, kind } of names) if (kind === 'bind' && owner?.inputs.has(name)) {
@@ -114,7 +124,7 @@ export function readProgram(marked, inputs = new Map()) {
       const name = named.get(n.from)
       if (piece && name) {
         piece.words.push('\0')
-        piece.names.push({ name: name.name, binds: name.kind === 'bind' || name.kind === 'import', ...meaning(name, top, open, python, stars, inputs, calls) })
+        piece.names.push({ name: name.name, binds: name.kind === 'bind' || name.kind === 'import', ...meaning(name, top, places, stars, inputs, calls) })
       } else if (piece && n.to > n.from) piece.words.push(python.slice(n.from, n.to))
       if (whole) return false
     },
@@ -151,15 +161,14 @@ function importOf(python, at) {
  * `from <module>` for one an `import *` brings, 'free' where nothing does.
  * `key` tells one binding from another: an input is that input, whatever it is called.
  */
-function meaning({ name, kind, owner, callee, unsure }, top, open, python, stars, inputs, calls) {
+function meaning({ name, kind, owner, callee, unsure }, top, places, stars, inputs, calls) {
   if (unsure) return { kind: 'unsure', key: `u:${name}` }
   // (`n` of `go(n=1)` is that input of `go`; of a function that is not the program's, it is what it says.)
   if (kind === 'keyword') return { kind: 'keyword', key: calls.get(`${callee}(${name})`) ?? name }
   if (owner) {
-    const over = open.findLast(([from]) => from <= owner.from)
-    const at = over ? python.slice(over[0], owner.from).split(/\S+/).length : 0
+    const { id, at } = places.get(owner)
     const n = owner.inputs.get(name)
-    return { kind: 'own', owner: over?.[2] ?? 'program', at, key: `${over?.[2] ?? 'program'}:${at}:${n === undefined ? name : `#${(at === 1 && inputs.get(over?.[2])?.[n]) || n}`}` }
+    return { kind: 'own', owner: id, at, key: `${id}:${at}:${n === undefined ? name : `#${(at === 1 && inputs.get(id)?.[n]) || n}`}` }
   }
   const kinds = top.get(name)
   if (kinds) return { kind: [...kinds].sort().join(' + '), key: name }
