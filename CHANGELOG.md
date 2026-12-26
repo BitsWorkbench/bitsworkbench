@@ -23,6 +23,9 @@ adds a line under **Unreleased**.
   imports, your function order and `sleep(1)` or `1.0` stay as you wrote them.
   Python that no block can say stays Python, in a grey block. A block you add
   still brings the import it needs. A program already changed is not put back.
+  Each change you make in blocks is checked as you make it: one that would change
+  what another line means is undone, and a message says so. Python you are still
+  typing in a grey block stays, finished or not.
 - Sending a program to a board keeps the terminal clean: the board's own replies
   to the upload ("raw REPL; CTRL-B to exit", "OK>OK>") no longer show. What your
   program prints is untouched, whatever it prints.

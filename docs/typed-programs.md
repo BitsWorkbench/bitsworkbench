@@ -4,7 +4,8 @@ What a program that began as typed Python promises once it is on show as
 blocks. `src/blocks/typed.js` keeps the promise, `src/convert/keep.js` checks it
 as a program opens. `tests/typed-programs.mjs` tests opening, and
 `tests/typed-changes.mjs` makes each edit in blocks and in Python's own syntax tree
-and compares the two.
+and compares the two, and `tests/typed-canvas.mjs` makes any edit the canvas offers
+and looks at the lines it did not touch.
 
 ## Untouched
 
@@ -16,6 +17,23 @@ and compares the two.
   a grey block. A program they cannot write at all stays Python.
 
 ## After a change
+
+Each change on the canvas is checked as it is made, before it is saved or run
+(`src/blocks/check.js`). The program is held to what it was just before:
+
+- it is Python still;
+- each line nobody touched has its words;
+- each name on those lines means what it meant: the same variable, function or
+  import. What a deleted or changed line gave a name goes with that line.
+
+A change that fails is undone, and a message says so. An undo that does not
+bring back the program as it was at that step is put right.
+
+Python a student is typing in a grey block may be half done. It stays on the
+canvas, is saved, and Run reports it, as in the Python view. The other lines are
+checked around it.
+
+What each kind of change writes:
 
 - **A line nobody touched** has the words it was typed with, in its place:
   `sleep(1)` stays `sleep(1)`, `1.0` stays `1.0`, a function stays where it was.
@@ -40,6 +58,27 @@ which share their variables. It does not change a class's or a grey function's
 own of that name, an attribute, or a keyword of another function. A name the
 program already uses for something else is not taken, and a name an import brings
 does not change: the variable keeps its name, and a message says why.
+
+A function's input is renamed the same way: in the function's own lines, and in
+the calls that give it by name (`go(n=2)`).
+
+Capitals do not tell two names apart: with `B` in the program, `a` is not
+renamed `b`. A program typed with both keeps both.
+
+## Names the program has already
+
+A new variable or function whose name is something else in the program (an
+import, a class, a function) is written under another: `sleep2`. A block that
+needs a module by a name the program uses brings what it needs by itself:
+`from random import randint` where `random` is a variable.
+
+A repeat does not show its counter. It keeps the one it was typed with until a
+line put in, moved or changed would meet it; then it counts with a name of its
+own (`i2`). A line typed below it that reads what the counter was left at keeps
+it as it is.
+
+A block switched off is left out. In a value's place it is an empty place,
+written as the palette writes one: `0`, `False`.
 
 ## What blocks add
 
@@ -67,6 +106,13 @@ that stopped for want of one still does, until a block that needs it is put in.
 
 In any other program a block is a block like any: it writes its own Python and
 brings the imports it needs.
+
+## The first visit after the update
+
+An earlier version kept only a typed file's blocks, which could say something
+else than the file. The file is then the program, as it was last saved. Blocks
+changed since are kept as `<name>-recovered.py`, and nothing is written over
+either until both are safe.
 
 ## How it is saved
 
