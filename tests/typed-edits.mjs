@@ -227,6 +227,24 @@ console.log('\nMany lines that stay Python')
   check(took < 4000, `a linked file of 190 of them opens at once (${took} ms, as ${view})`)
 }
 
+console.log('\nSaved in the middle of a change')
+{
+  const typed = 'x = 1.0\nprint(x)\nprint(2)\n'
+  await page.evaluate((text) => T.open(text, 'drag.py'), typed)
+  const read = () => page.evaluate(async () => [await app.stores.browser.read('drag.py'), JSON.parse(localStorage.getItem('opencodebot.project.v1')).python])
+  // A real drag, held: the first print taken out and not yet put anywhere.
+  const at = await page.evaluate(() => { const { x, y, height } = T.find('print(x)').getSvgRoot().querySelector('.blocklyPath').getBoundingClientRect(); return [x + 6, y + height / 2] })
+  await page.mouse.move(...at)
+  await page.mouse.down()
+  await page.mouse.move(at[0] + 300, at[1] + 160, { steps: 6 })
+  const held = await page.evaluate(async () => { const held = T.ws.isDragging(); app.workspace.save(); await app._save(false); return held })
+  const during = await read()
+  check(held && during.every((text) => text === typed), 'a block held in the air: what is saved is the program before', JSON.stringify([held, during]))
+  await page.mouse.up()
+  const now = await page.waitForFunction(async () => { const now = T.now(); return now !== 'x = 1.0\nprint(x)\nprint(2)\n' && (await app.stores.browser.read('drag.py')) === now && JSON.parse(localStorage.getItem('opencodebot.project.v1')).python === now }, null, { timeout: 8000 }).then(() => true, () => false)
+  check(now, 'and once it is put down, the new one', JSON.stringify(await read()))
+}
+
 console.log("\nThe browser's storage full")
 {
   const typed = 'x = 1.0\nprint(x)\n'

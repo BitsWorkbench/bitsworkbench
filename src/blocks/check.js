@@ -251,13 +251,14 @@ export class TypedCheck {
     })
   }
 
-  /** Check what has changed since the last good program. True where the program on the canvas is good. */
+  /** Check what has changed since the last good program. True where the program on the canvas is good; false in the middle of a change. */
   settle() {
+    if (this._on && this.ws.isDragging?.()) return false
     if (!this.events.length) return true
     if (!this._on) return (this.events = []), this.changed(), true
-    // A block on its way somewhere, an input's name being typed: not a change yet.
+    // An input's name being typed: not a change yet. (Nor is a block on its way somewhere.)
     const naming = () => Blockly.WidgetDiv.isVisible() && this.ws.getAllBlocks(false).some((b) => b.argData_ && b.inputList.some((i) => i.fieldRow.some((f) => f.preEditVarModel_)))
-    if (this.ws.isDragging?.() || naming()) return false
+    if (naming()) return false
     const events = this.events
     this.events = []
     const now = readProgram(this.write(this.ws, { marked: true }))

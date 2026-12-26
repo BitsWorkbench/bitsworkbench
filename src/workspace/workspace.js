@@ -493,11 +493,20 @@ export class BlockWorkspace extends EventTarget {
     }
   }
 
+  /** Whether the canvas holds a program to save, and not a change half made: then it is saved once that is done. */
+  isSettled() {
+    if (this.mode === 'text' || this.check.settle()) return true
+    clearTimeout(this._again)
+    this._again = setTimeout(() => this.dispatchEvent(new CustomEvent('change')), 500)
+    return false
+  }
+
   save() {
     // Another tab is the one editing: this one must not write over its work.
     if (this.readOnly) return
     // Nor may a version that could not open the saved project (restore).
     if (this.unopened) return
+    if (!this.isSettled()) return
     // Nor before what an earlier version left is safe beside the file (App _fromEarlier).
     if (this.holdsSave) return
     try {

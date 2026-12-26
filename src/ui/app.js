@@ -1846,6 +1846,8 @@ export class App {
     if (this._holdSaves) return false
     const f = this.openFile
     if (!f) return true
+    // (A block in the middle of a drag: the program is saved once it is somewhere.)
+    if (!this.workspace.isSettled()) return false
     const text = this._currentPython()
     this._rememberLayout(f, text)
     if (text === f.saved && !this._saveFailed) return true
