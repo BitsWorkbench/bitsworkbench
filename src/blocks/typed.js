@@ -777,7 +777,7 @@ export function asTyped(gen, workspace, fn) {
   gen.forBlock = new Proxy(forBlock, { get: (all, type) => (typeof all[type] === 'function' ? writer(all[type]) : all[type]) })
   gen.init(workspace)
   const db = gen.nameDB_
-  const { getName } = db
+  const { getName, getDistinctName } = db
   const [names, defs, vars] = [new Set(program.names), new Set(program.defs), workspace.getVariableMap()]
   // Blockly writes one name for `ball` and `BALL`, and another for `list`: the program's names are the student's.
   db.reset()
@@ -785,6 +785,14 @@ export function asTyped(gen, workspace, fn) {
   // What the program has for something else is no name for a variable or a function put in since.
   const taken = new Set(program.taken)
   for (const name of [...names, ...defs, ...taken]) db.dbReverse.add(name)
+  // Nor is a name with a number that nobody chose (`list2` for `list`) one the program uses, whatever gives it there.
+  const inText = usedIn(program.text ?? '')
+  db.getDistinctName = function (name, type) {
+    for (;;) {
+      const free = getDistinctName.call(this, name, type)
+      if (!inText.has(free) || spellings(name).includes(free)) return free
+    }
+  }
   db.getName = function (nameOrId, type) {
     if (type === Blockly.Names.NameType.VARIABLE) {
       const name = vars.getVariableById(nameOrId)?.getName() ?? nameOrId
@@ -804,6 +812,7 @@ export function asTyped(gen, workspace, fn) {
   } finally {
     renamed = new Map()
     delete db.getName
+    delete db.getDistinctName
     gen.finish('')
     gen.forBlock = forBlock
   }

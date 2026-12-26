@@ -310,6 +310,17 @@ console.log('\nBy mouse, from the palette')
   check(out === 'i = 0\nwhile i < 9:\n    for j in range(1, 11):\n        pass\n    i += 1\n    break\nprint(2)\nprint(i)\n', 'a "break" put above another line: that lies loose, and the rest is as it was', out)
 }
 
+console.log('\nA name Python has a word for')
+{
+  // (`list` is written `list2`: not where a line has that name for something else, shown on no block as a variable.)
+  const pick = () => T.find('i = 1').setFieldValue(T.ws.getVariableMap().createVariable('list').getId(), 'VAR')
+  await edit('a variable picked as list, where a line uses a list2 nothing gives a value', pick, 'list3 = 1\nprint(list2)\n', { typed: 'i = 1\nprint(list2)\n' })
+  await edit("the same, where it may be from the student's own file", pick, 'from helper import *\nlist3 = 1\nprint(list2)\n', { typed: 'from helper import *\ni = 1\nprint(list2)\n' })
+  await edit('renamed to list', () => T.ws.getVariableMap().renameVariable(T.variable('i'), 'list'), 'list3 = 1\nprint(list3)\nprint(list2)\n', { typed: 'i = 1\nprint(i)\nprint(list2)\n' })
+  await edit('a function called list', () => T.find('procedures_defnoreturn').setFieldValue('list', 'NAME'), 'def list3():\n    print(1)\nlist3()\nprint(list2)\n', { typed: 'def go():\n    print(1)\n\ngo()\nprint(list2)\n' })
+  await edit('a variable picked by the very name a line lacks is that name', () => T.find('i = 1').setFieldValue(T.ws.getVariableMap().createVariable('speed').getId(), 'VAR'), 'speed = 1\nprint(speed)\n', { typed: 'i = 1\nprint(speed)\n' })
+}
+
 console.log("\nThe browser's storage full")
 {
   const typed = 'x = 1.0\nprint(x)\n'

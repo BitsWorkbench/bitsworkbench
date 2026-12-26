@@ -74,7 +74,9 @@ renamed `b`. A program typed with both keeps both.
 ## Names the program has already
 
 A new variable or function whose name is something else in the program (an
-import, a class, a function) is written under another: `sleep2`. A block that
+import, a class, a function) is written under another: `sleep2`. A name with a
+number like that is never one the program uses already, whatever gives it its
+value there. A block that
 needs a module by a name the program uses brings what it needs by itself:
 `from random import randint` where `random` is a variable.
 
@@ -128,7 +130,9 @@ else than the file. A file blocks wrote opens as those blocks, with what was cha
 since. For any other, the file is the program, as it was last saved, and blocks
 changed since are kept as `<name>-recovered.py`. Nothing else is written until
 that file has been read back; where it cannot be written, the blocks stay the
-program, as the earlier version had them.
+program, as the earlier version had them. All of that is one turn in the queue
+of file operations: a save or a read asked for meanwhile comes after it, in the
+order they were asked for.
 
 ## How it is saved
 
