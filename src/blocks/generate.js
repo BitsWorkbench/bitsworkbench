@@ -12,6 +12,7 @@ import { flavorOf } from '../device/flavor.js'
 import { pinSetupLines } from './pins.js'
 import { notesPython } from './comments.js'
 import { BRAND } from '../brand.js'
+import { typedOf } from './typed.js'
 
 /**
  * A text as a Python string literal. Blockly's own writes a line break as a
@@ -78,7 +79,15 @@ export const HEADER_COMMENT = (text) =>
   /^Device: /.test(text) ||
   text === 'Add some blocks and press Run!'
 
+/** The program: as it was typed while its blocks say so (typed.js), else as the blocks write it. */
 export function generatePython(workspace, targetId) {
+  const code = blocksPython(workspace, targetId)
+  const typed = typedOf(workspace)
+  return typed && code === typed.made ? typed.text : code
+}
+
+/** The Python the blocks write. */
+export function blocksPython(workspace, targetId) {
   resetNeeds()
   setFlavor(flavorOf(targetId))
   // The blocks' Python, then the notes on no block.

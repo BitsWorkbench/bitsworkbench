@@ -9,6 +9,7 @@ import { t } from '../i18n/index.js'
 import starterWords from '../i18n/starter-words.js'
 import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
 import { docstringUnwritten } from '../blocks/comments.js'
+import { typedOf } from '../blocks/typed.js'
 
 const STORAGE_KEY = 'opencodebot.project.v1'
 /**
@@ -372,16 +373,25 @@ export class BlockWorkspace extends EventTarget {
     this.dispatchEvent(new CustomEvent('rename'))
   }
 
-  /** A project is the blocks plus the board they were written for. */
+  /**
+   * A project is the blocks plus the board they were written for. Typed Python
+   * on show as blocks (blocks/typed.js) is saved as its Python, in text mode
+   * with no blocks behind it, and its blocks apart (`shown`): a version that
+   * does not know those opens the program as the Python it is.
+   */
   toProject() {
+    const blocks = Blockly.serialization.workspaces.save(this.workspace)
+    const python = this.mode === 'text' ? this.pythonText : typedOf(this.workspace) ? generatePython(this.workspace, this.targetId) : null
+    const shown = this.mode !== 'text' && python !== null
     return {
       format: 'opencodebot',
       version: 1,
       formatVersion: PROJECT_FORMAT_VERSION,
       name: this.name,
       device: this.targetId,
-      blocks: Blockly.serialization.workspaces.save(this.workspace),
-      ...(this.mode === 'text' ? { mode: 'text', python: this.pythonText } : {}),
+      blocks: shown ? {} : blocks,
+      ...(python !== null ? { mode: 'text', python } : {}),
+      ...(shown ? { shown: blocks } : {}),
     }
   }
 
@@ -392,11 +402,26 @@ export class BlockWorkspace extends EventTarget {
     // Starter programs carry no name; keep whatever the student called it.
     if (project.name) this.name = cleanProjectName(project.name)
     this.dispatchEvent(new CustomEvent('rename'))
-    Blockly.serialization.workspaces.load(project.blocks, this.workspace)
-    this.setMode(project.mode, typeof project.python === 'string' ? project.python : '')
+    if (this._loadShown(project)) this.setMode('blocks')
+    else {
+      Blockly.serialization.workspaces.load(project.blocks, this.workspace)
+      this.setMode(project.mode, typeof project.python === 'string' ? project.python : '')
+    }
     // Another project in place of this one (a file the app had open is no longer it).
     this.dispatchEvent(new CustomEvent('replace'))
     this.dispatchEvent(new CustomEvent('change'))
+  }
+
+  /** The blocks a typed program was on show as (toProject), if they write that program again; else its Python is the program. */
+  _loadShown(project) {
+    if (!project.shown || project.mode !== 'text' || typeof project.python !== 'string') return false
+    try {
+      Blockly.serialization.workspaces.load(project.shown, this.workspace)
+      return !!typedOf(this.workspace) && generatePython(this.workspace, this.targetId) === project.python
+    } catch (err) {
+      console.warn('blocks', err)
+      return false
+    }
   }
 
   save() {

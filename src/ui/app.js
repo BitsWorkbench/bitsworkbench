@@ -8,6 +8,7 @@ import { FLAVORS, flavorEvents, genericFlavor, setGenericFlavor } from '../devic
 import * as Blockly from 'blockly/core'
 import { BlockWorkspace, STARTER_PROJECTS, fileNameFor } from '../workspace/workspace.js'
 import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '../blocks/index.js'
+import { typedOf } from '../blocks/typed.js'
 import { TerminalPanel } from './terminal.js'
 import { DataPanel } from './data-panel.js'
 import { toast, notice, showModal, choose } from './notify.js'
@@ -2642,13 +2643,15 @@ export class App {
   _rememberLayout(f, text) {
     if (this.workspace.mode === 'text' || this.workspace.hasNoBlocks) return
     const all = this._layouts()
-    all[this._layoutKey(f)] = { python: text, blocks: Blockly.serialization.workspaces.save(this.workspace.workspace), at: Date.now() }
+    // (Typed Python's blocks under a name of their own: a version that does not know what they keep makes its own from the file.)
+    const typed = typedOf(this.workspace.workspace)
+    all[this._layoutKey(f)] = { [typed ? 'typed' : 'python']: text, blocks: Blockly.serialization.workspaces.save(this.workspace.workspace), at: Date.now() }
     this._keepLayouts(all)
   }
 
   _layoutFor(f, text) {
     const kept = this._layouts()[this._layoutKey(f)]
-    return kept && kept.python === text ? kept.blocks : null
+    return kept && (kept.python === text || kept.typed === text) ? kept.blocks : null
   }
 
   _refIn(store, path) {

@@ -22,7 +22,7 @@ import { tree, statementsOf, lineAt, unwrap } from './tree.js'
 import { patternsFor } from './patterns.js'
 import { loadedIds, loadedLibrary } from '../blocks/libraries.js'
 import { pythonGenerator } from 'blockly/python'
-import { generatePython, DEVICE_IMPORT, HEADER_COMMENT } from '../blocks/generate.js'
+import { generatePython, blocksPython, DEVICE_IMPORT, HEADER_COMMENT } from '../blocks/generate.js'
 import { BRAND } from '../brand.js'
 import { flavorOf } from '../device/flavor.js'
 import { isPinSetupLine } from '../blocks/pins.js'
@@ -187,9 +187,11 @@ export function pythonToBlocks(source, targetId, { imports = '', most = Infinity
   // A program that never turns its motors on or off keeps it so: the motor blocks would
   // write `motors.enable(True)`, and the robot would drive where the typed program did not.
   ctx.motorsAsTyped = made.has('motors.enable(True)') && !/\bmotors\s*\.\s*enable\b/.test(source)
+  const state = ctx.state(defBlocks, start, foreverBlock)
+  state.typedProgram = { text: source, made: madeOf(state, board) }
   return {
     ok: true,
-    state: ctx.state(defBlocks, start, foreverBlock),
+    state,
     targetId: board,
     pythonLines: ctx.greyLines([...defBlocks, ...start, foreverBlock]),
   }
@@ -465,6 +467,17 @@ function madeLines(state, board) {
     return generatePython(ws, board)
       .split('\n')
       .map((l) => l.trim().replace(/\s+/g, ' '))
+  } finally {
+    ws.dispose()
+  }
+}
+
+/** The Python a workspace state writes. */
+function madeOf(state, board) {
+  const ws = new Blockly.Workspace()
+  try {
+    Blockly.serialization.workspaces.load(state, ws)
+    return blocksPython(ws, board)
   } finally {
     ws.dispose()
   }
