@@ -47,7 +47,15 @@ const check = (ok, label) => {
 async function editInPage({ board, text, seed, edits, only }) {
   const { Blockly } = window.openCodeBotInternals
   const app = window.openCodeBot
-  const rest = () => new Promise((r) => setTimeout(r, 40)) // Blockly's events come a moment later
+  // Blockly tells of an edit a moment later, and Delete All takes its blocks one after another: until nothing more goes or comes.
+  const rest = async () => {
+    const seen = () => `${app.workspace.workspace.getAllBlocks(false).length} ${app.workspace.check.isDone}`
+    await new Promise((r) => setTimeout(r, 40))
+    for (let was = null, k = 0; k < 100 && (was !== seen() || !was.endsWith('true')); k++) {
+      was = seen()
+      await new Promise((r) => setTimeout(r, 15))
+    }
+  }
   // (mulberry32)
   let s = seed >>> 0
   const random = () => {

@@ -428,7 +428,7 @@ const ownLine = (r, start) => r.own.split('\n').find((l) => l.trimStart().starts
   // Comments added in block mode are Python comments: on a block, above its
   // line; on the workspace, after the program. A changed end-of-line comment
   // goes above.
-  const r = await page.evaluate(() => {
+  const r = await page.evaluate(async () => {
     const app = window.openCodeBot
     const { Blockly } = window.openCodeBotInternals
     const ws = app.workspace.workspace
@@ -441,8 +441,10 @@ const ownLine = (r, start) => r.own.split('\n').find((l) => l.trimStart().starts
     const note = new Blockly.comments.RenderedWorkspaceComment(ws)
     note.setText('a note from blocks')
     note.moveTo(new Blockly.utils.Coordinate(40, 2000))
+    await app.workspace.finish()
     const first = app._blocksPython()
     one.setCommentText('one, changed')
+    await app.workspace.finish()
     return { offered, first, second: app._blocksPython() }
   })
   check(r.offered, 'a block offers "Add Comment"')
