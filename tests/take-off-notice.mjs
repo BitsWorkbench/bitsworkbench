@@ -52,6 +52,11 @@ const open = (kind, view, files) =>
     const app = window.openCodeBot
     const store = app.stores[kind]
     for (const [path, text] of Object.entries(files)) await store.write(path, text)
+    if (view === 'blocks' && app.workspace.mode === 'text') { // (from an empty file: the last program may be one that stays Python)
+      await app.stores.browser.write('none.py', '')
+      await app._openRef({ store: 'browser', path: 'none.py' }, { view: 'blocks' })
+      document.querySelectorAll('.toast').forEach((x) => x.remove())
+    }
     if (app.workspace.mode !== (view === 'python' ? 'text' : 'blocks')) await app._toggleView()
     if (view === 'python') await app.pythonEditor.load()
     const path = Object.keys(files)[0]
@@ -95,6 +100,8 @@ const old = EXAMPLES.filter((x) => x.lang === 'en' && x.example !== 'button' && 
 const today = EXAMPLES.filter((x) => x.lang === 'en' && x.from >= '2026-12-22')
 const bare = (python) => python.split('\n').slice(2).join('\n').trim() // without its header
 const starters = new Set(STARTERS.map((s) => bare(s.python)))
+// Saved before Nov 17, with an import the blocks no longer write: only these stay Python in blocks (typed-stays.mjs), and every other one opens as blocks.
+const stays = (python) => /^from colors import \*$/m.test(python)
 let n = 0
 for (const kind of ['folder', 'class', 'browser']) {
   for (const view of ['blocks', 'python']) {
@@ -105,8 +112,7 @@ for (const kind of ['folder', 'class', 'browser']) {
     for (const [what, python] of unwarned) {
       for (const text of [python, windows(python)]) {
         const r = await open(kind, view, { [`old_${n++}.py`]: text })
-        // (In blocks, one its blocks would write differently today stays Python: typed-stays.mjs.)
-        const fine = r.ok && r.before === 1 && r.after === 1 && r.file === text && /take_off/.test(r.sent) && r.runs && (view === 'blocks' || r.view === 'text')
+        const fine = r.ok && r.before === 1 && r.after === 1 && r.file === text && /take_off/.test(r.sent) && r.runs && r.view === (view === 'python' || stays(python) ? 'text' : 'blocks')
         if (fine) right++
         else check(false, `${what} from ${kind}, in ${view}${text === python ? '' : ', Windows line endings'}: ${JSON.stringify({ ...r, sent: r.sent?.length, file: r.file === text })}`)
       }

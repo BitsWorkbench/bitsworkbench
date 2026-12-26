@@ -242,7 +242,9 @@ for (const [size, device, touch] of SIZES) {
           if (chapter !== null && w.code != null) {
             await page.evaluate((py) => {
               const app = window.openCodeBot
+              app._staysTyped = () => false // the converter itself: a student built this program from blocks
               app.workspace.replaceBlocks(app.blocksFromPython(py).state)
+              delete app._staysTyped
               // The step again, on that program: it brings its places into sight as it does on arrival.
               app.learn.journey._go(app.learn.journey.index, { fresh: false })
             }, w.code)

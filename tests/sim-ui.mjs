@@ -1068,9 +1068,11 @@ if (!first.n || !first.block || !second.n || second.n === first.n || !second.blo
   const line2 = await selected()
   await page.evaluate(() => window.openCodeBot.device.stop())
   await page.waitForFunction(() => window.openCodeBot.device.state === 'ready', null, { timeout: 20000 })
-  // back to blocks for what follows (the typed Python becomes blocks)
+  // back to blocks for what follows (the typed Python becomes blocks here, though a CodeBot's stays Python: typed-stays.mjs)
+  await page.evaluate(() => { window.openCodeBot._staysTyped = () => false })
   await page.click('#btn-view')
   await page.waitForFunction(() => window.openCodeBot.workspace.mode === 'blocks', null, { timeout: 15000 })
+  await page.evaluate(() => { delete window.openCodeBot._staysTyped })
   if (!ranTyped || line1 !== 'sleep(2)' || line2 !== "print('typed one')" || !marked1) {
     problems.push(`text mode: ${JSON.stringify({ out: out.slice(-200), line1, line2, marked1 })}`)
   } else console.log('sim-ui: text mode ran the typed Python, and stepped it line by line in the editor')

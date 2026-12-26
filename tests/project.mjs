@@ -205,26 +205,27 @@ for (const [device, waits] of [['codeair', 'buttons.is_pressed(BTN_0)'], ['codeb
     return app._blocksPython()
   }, { device, first: OLD_STARTERS[device] })
   const as010 = old.replace('0b11111111', '0xFF').replace(' as rec:', ':') // as 0.1.0 wrote it
-  for (const [what, text, renewed] of [
-    ['as it was saved', old, true],
-    ['as 0.1.0 saved it', as010, true],
-    ['with pass typed at its end', `${old}pass\n`, false],
-    ['with a device line of their own', old.replace(/# Device: .*/, '# Device: the blue one'), false],
-    ['with a space typed at its end', `${old} `, false],
-    ['with a blank line typed', old.replace(/\n(.+\n)$/, '\n\n$1'), false],
+  // `view`: blocks where they write the program again, else Python (typed-stays.mjs).
+  for (const [what, text, renewed, view] of [
+    ['as it was saved', old, true, 'blocks'],
+    ['as 0.1.0 saved it', as010, true, device === 'codeair' ? 'blocks' : 'text'], // (0xFF is 0b11111111 from its blocks)
+    ['with pass typed at its end', `${old}pass\n`, false, 'text'],
+    ['with a device line of their own', old.replace(/# Device: .*/, '# Device: the blue one'), false, 'blocks'],
+    ['with a space typed at its end', `${old} `, false, 'blocks'],
+    ['with a blank line typed', old.replace(/\n(.+\n)$/, '\n\n$1'), false, 'text'],
   ]) {
     const r = await page.evaluate(async ({ text, path, laidOut }) => {
       const app = window.openCodeBot
       // The blocks it was saved with, kept beside it as the app does.
       if (laidOut) app._keepLayouts({ ...app._layouts(), [app._layoutKey({ store: 'browser', path })]: { python: text, blocks: laidOut } })
       await app.stores.browser.write(path, text)
-      await app._openRef({ store: 'browser', path })
+      await app._openRef({ store: 'browser', path }, { view: 'blocks' })
       await app._save(false)
       const told = !!document.querySelector('.toast-notice[data-kind="info"]')
       document.querySelectorAll('.toast button').forEach((b) => b.click())
       return { told, open: app.openFile.path === path, mode: app.workspace.mode, file: await app.stores.browser.read(path), python: app._currentPython() }
     }, { text, path: `${device}-old-${what.replace(/\W+/g, '-')}.py`, laidOut: text === as010 ? { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: OLD_STARTERS[device] } } }] } } : null })
-    check(r.open && r.told === renewed && (renewed ? r.file === r.python && r.file.includes(waits) : r.file === text), `${device}: an old starter's file ${what} ${renewed ? 'opens as the new one' : 'is left exactly as it is'}`)
+    check(r.open && r.mode === view && r.told === renewed && (renewed ? r.file === r.python && r.file.includes(waits) : r.file === text), `${device}: an old starter's file ${what} ${renewed ? 'opens as the new one' : 'is left exactly as it is'} (${r.mode})`)
   }
   // An old project file: a new file beside the open one, judged by the program it shows.
   for (const [what, typed, renewed] of [['in blocks', null, true], ['as Python', old, true], ['as Python with a line typed', `${old}# mine\n`, false]]) {

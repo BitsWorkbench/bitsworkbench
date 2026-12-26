@@ -432,8 +432,11 @@ for (const lang of LANGS) for (const [size, width, height, touch] of SIZES) {
   await page.waitForSelector('.journey-bubble:not([hidden])')
   await page.waitForTimeout(400)
   check((await at()) === 'DEMO_program', 'Carry on: where they were')
-  // In Python: Start over goes back to the first step.
-  await page.evaluate(() => window.openCodeBot.learn.toPython())
+  // In Python by now, with no program typed for a CodeBot on show: Start over goes back to the first step, in blocks.
+  await page.evaluate(async () => {
+    await window.openCodeBot.stores.browser.write('none.py', '')
+    await window.openCodeBot._openRef({ store: 'browser', path: 'none.py' }, { view: 'python' })
+  })
   await page.waitForTimeout(400)
   await demo()
   check(await asked(), 'asked again')
@@ -442,7 +445,7 @@ for (const lang of LANGS) for (const [size, width, height, touch] of SIZES) {
   // the restart settles in its own time on a slow machine: wait for it, then check
   await page.waitForFunction(() => window.openCodeBot.learn.journey.steps[window.openCodeBot.learn.journey.index]?.id === 'DEMO_look', null, { timeout: 10000 }).catch(() => {})
   const over = await page.evaluate(() => ({ at: window.openCodeBot.learn.journey.steps[window.openCodeBot.learn.journey.index]?.id, mode: window.openCodeBot.workspace.mode, done: window.openCodeBot.learn.journey.done.size }))
-  check(over.at === 'DEMO_look' && over.mode === 'text' && over.done === 0, `Start over: the first step, in Python still, nothing done (${JSON.stringify(over)})`)
+  check(over.at === 'DEMO_look' && over.mode === 'blocks' && over.done === 0, `Start over: the first step, in blocks, nothing done (${JSON.stringify(over)})`)
   await context.close()
 }
 await browser.close()
