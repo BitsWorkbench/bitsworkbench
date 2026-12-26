@@ -174,6 +174,29 @@ await Promise.all(Object.entries(EARLIER).map(async ([name, state]) => {
     await context.close()
   }
 }))
+for (const name of Object.keys(EARLIER).filter((name) => !name.startsWith('blocks'))) {
+  // The converter slow to come, so that the page is asked for things while it settles.
+  const context = await leftBy(EARLIER[name])
+  const page = await context.newPage()
+  await page.route(/to-blocks/, async (route) => { await new Promise((r) => setTimeout(r, 1200)); await route.continue() })
+  await page.goto(`${BASE}?device=loopback`, { waitUntil: 'commit' })
+  await ready(page)
+  const { order, files, held } = await page.evaluate(async () => {
+    const app = window.openCodeBot
+    const { browser } = app.stores
+    const order = []
+    const held = app.workspace.holdsSave
+    const saving = app._save(false).then(() => order.push('save'))
+    const files = await app._inTurn(async () => {
+      order.push('read')
+      return Promise.all((await browser.list('')).filter((f) => f.name.endsWith('.py')).map((f) => browser.read(f.path)))
+    })
+    await saving
+    return { order: order.join(), files, held }
+  })
+  check(held && order === 'save,read' && files.some((text) => text.includes('55')), `${name}: a save and then a read, asked for while it settles, come after it in that order: the newer work is a file by then`, JSON.stringify({ held, order, files }))
+  await context.close()
+}
 {
   const context = await leftBy(EARLIER.blocksLeft)
   const { program, project } = await visit(context, ['never'], 8000)

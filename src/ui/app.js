@@ -211,8 +211,7 @@ export class App {
     this._bindFiles()
     if (fromFile) this._fileStarted = this._openFromFile(starter)
     else if (restored) {
-      this._settling = this._fromEarlier()
-      this._fileStarted = Promise.all([this._fileStarted, this._settling])
+      this._fileStarted = Promise.all([this._fileStarted, this._fromEarlier()])
     }
     this._secureUnopened()
     this._showMode()
@@ -1838,7 +1837,7 @@ export class App {
    */
   _save(ask) {
     clearTimeout(this._saveTimer)
-    return Promise.resolve(this._settling).then(() => this._inTurn(() => this._write(ask)))
+    return this._inTurn(() => this._write(ask))
   }
 
   /** _save's work, for a job already in turn. */
@@ -2101,7 +2100,8 @@ export class App {
    * they may say something else than it does. The file is then the program, as
    * it was last saved, and blocks changed since are kept as a file beside it.
    * Until that is written and read back nothing else is, and where it cannot
-   * be, the blocks stay the program, as that version had them.
+   * be, the blocks stay the program, as that version had them. All of it is one
+   * job in turn: a save, or a file opened, asked for meanwhile comes after it.
    */
   async _fromEarlier() {
     const ws = this.workspace
@@ -2109,6 +2109,12 @@ export class App {
     if (!ws.fromEarlier || ws.mode === 'text' || !f || typeof f.saved !== 'string' || blankProgram(f.saved) || this._blocked()) return
     if (sameUnderHeader(this._blocksPython(), f.saved)) return
     ws.holdsSave = true
+    return this._inTurn(() => this._settleEarlier(f))
+  }
+
+  /** _fromEarlier's work, for a job already in turn. */
+  async _settleEarlier(f) {
+    const ws = this.workspace
     try {
       if (!(await loadConverter().then(() => converterLoaded(), () => false))) return
       // A file blocks wrote: those on show are the same program, worked on since.
@@ -2148,20 +2154,23 @@ export class App {
     }
   }
 
-  /** `python` as a file of its own in this browser, for the student to compare with the open one: true once it is there. */
+  /** `python` as a file of its own in this browser, for the student to compare with the open one: true once it is there. For a job already in turn. */
   async _keepBeside(f, python) {
     const { browser } = this.stores
     const name = fileNameFor(t('unopened.recoveredName', { name: baseName(f.path).replace(/\.py$/i, '') }), 'py')
     const read = (path) => browser.read(path).catch(() => null)
+    let over = false
     const keep = async () => {
       // (There already, from a visit that ended before this was settled.)
       if ((await read(name)) === python) return name
       const path = await this._freePath(browser, '', name)
+      if (over) return null // no longer in turn: the name may be another file's by now
       await browser.write(path, python)
       return (await read(path)) === python ? path : null
     }
     // A write that never answers (storage in trouble) counts as not written.
     const path = await Promise.race([keep().catch(() => null), new Promise((no) => setTimeout(() => no(null), 5000))])
+    over = true
     if (path) toast({ kind: 'info', title: t('files.blocksKeptTitle'), detail: t('files.blocksKeptDetail', { name: baseName(f.path), file: path }) })
     return !!path
   }
