@@ -400,6 +400,11 @@ export class BlockWorkspace extends EventTarget {
     this.dispatchEvent(new CustomEvent('change'))
   }
 
+  /** Nothing on show, and no project kept in this browser. */
+  get untouched() {
+    return this.hasNoBlocks && this.mode !== 'text' && readStorage(STORAGE_KEY) === null
+  }
+
   save() {
     // Another tab is the one editing: this one must not write over its work.
     if (this.readOnly) return

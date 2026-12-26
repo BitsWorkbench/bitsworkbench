@@ -203,7 +203,7 @@ export class App {
     // After the restore: bringing back the saved project does not close the open file.
     this._bindFiles()
     if (fromFile) this._fileStarted = this._openFromFile(starter)
-    else if (restored) this._fileStarted = this._backAsTyped()
+    else if (restored) this._fileStarted = this._beforeRun(this._backAsTyped())
     this._secureUnopened()
     this._showMode()
 
@@ -1392,9 +1392,12 @@ export class App {
 
   /** The open file's own program in place of the blocks on show, whose Python is `theirs` (null: not of this file, or nothing new in them). */
   async _fileFirst(f, theirs) {
-    if (!(await this._openRef(f, { text: f.saved, left: true }).catch(() => false))) {
+    // (A tab that only shows opens nothing: it shows the file's text.)
+    if (this._blocked() || !(await this._openRef(f, { text: f.saved, left: true }).catch(() => false))) {
+      if (this._blocked()) this.workspace.workspace.clear() // (the blocks another tab has kept since are not this text's)
       this.workspace.setMode('text', f.saved)
       this.pythonEditor.value = f.saved
+      this._renewStarter(f.saved)
     }
     // A change made just before the page closed, or while the file could not be written (a folder
     // not allowed again, a class not joined), may be in the blocks alone: those become a file of their own.
@@ -2331,7 +2334,8 @@ export class App {
     }
     // The program kept says which file it is (_projectFile): a new name for it is kept with it.
     const is = this.openFile && this._layoutKey(this.openFile)
-    if (is !== this._keptIs) this.workspace.save()
+    // (Nothing on show and none kept, as on a first visit: a board's starter is still to come.)
+    if (is !== this._keptIs && !this.workspace.untouched) this.workspace.save()
     this._keptIs = is
   }
 
