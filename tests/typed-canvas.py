@@ -19,13 +19,16 @@ import json
 import random
 import re
 import sys
+import warnings
 
 R = random.Random()
+warnings.simplefilter('ignore', SyntaxWarning)
 KNOWN = {
     'math': {'floor', 'sqrt', 'ceil', 'pi', 'fabs', 'log', 'exp', 'sin', 'cos', 'tan', 'trunc', 'e', 'inf', 'asin', 'acos', 'atan', 'atan2', 'degrees', 'radians', 'pow', 'log10', 'isclose', 'fmod'},
     'time': {'sleep', 'time', 'monotonic', 'sleep_ms', 'ticks_ms', 'ticks_diff'},
     'random': {'randint', 'random', 'choice', 'uniform', 'randrange', 'shuffle', 'seed'},
     'config': {'speed', 'limit'},
+    'state_machine': {'StateMachine'},
 }
 
 
@@ -38,6 +41,9 @@ class Program:
         self.last = 1001
         self.names = R.sample(['i', 'a', 'b', 'B', 'speed', 'list', 'tamaño', 'time', 'random', 'sleep2', 'k', 'item'], 4)
         top = []
+        self.board = R.choice(['codebot', 'codex', 'codeair'])
+        # (Its states and tasks are functions with a block of their own.)
+        states = R.choice([['begin'], ['begin', 'land']]) if self.board == 'codeair' and R.random() < 0.7 else []
         self.sleep = R.choice(['sleep', 'time.sleep'])
         if self.sleep == 'time.sleep' and 'time' in self.names:
             self.sleep = 'sleep'
@@ -51,8 +57,20 @@ class Program:
         self.floor = 'floor' if 'from math import floor' in top else 'abs'
         if R.random() < 0.3 and 'speed' not in self.names:
             top.append('from config import speed')
+        if states:
+            top.append('from state_machine import StateMachine')
         self.functions = []
         parts = [f'{name} = {self.n()}' for name in self.names]
+        for name in states:
+            given = 'sm, event_type, event_data, st_time'
+            own = R.choice([[], [], [f'global {self.names[2]}', f'{self.names[2]} = {self.n()}'], [f'{self.names[2]} = {self.n()}']])
+            body = [*own, R.choice([f'if event_type == "enter":\n    {self.statement(2)}', f'print(st_time, {self.n()})', self.statement(1)]), *R.choice([[], [f'sm.next_state({R.choice(states)}, {self.n()})'], [self.statement(1)]])]
+            parts.append(f'def {name}({given}):\n    ' + '\n'.join(body).replace('\n', '\n    '))
+        if states and R.random() < 0.5:
+            parts.append(f'def tick():\n    ' + self.statement(1).replace('\n', '\n    '))
+            self.task = [f'sm.add_task(tick, {self.n()})']
+        else:
+            self.task = []
         for name in R.sample(['go', 'jump', 'floor2'], R.randint(0, 2)):
             given = R.choice(['', 'n', self.names[0], 'n, ' + self.names[1]])
             body = [self.statement(1, given)] + ([self.statement(1, given)] if R.random() < 0.5 else [])
@@ -71,8 +89,9 @@ class Program:
                 parts.append(f'{name}({", ".join(args)})' if args else f'if {self.n()}:\n    {name}()')
         if R.random() < 0.2:
             parts.append(f'while True:\n    print({self.names[0]}, {self.n()})\n    {self.sleep}({self.n()})')
+        if states:
+            parts += ['sm = StateMachine()', *self.task, *(f'if {self.n()}:\n    sm.add_state({name})' for name in states), f'print(sm, {self.n()})']
         self.text = '\n'.join([*top, *parts]) + '\n'
-        self.board = R.choice(['codebot', 'codex'])
 
     def n(self):
         self.last += 4
@@ -85,6 +104,7 @@ class Program:
             lambda: f'print({v}, {self.n()})', lambda: f'print({v} * {self.n()} + {w})', lambda: f'{v} = {w} + {self.n()}', lambda: f'{v} += {self.n()}',
             lambda: f'{self.sleep}({self.n()})', lambda: f'print({self.floor}({v} / {self.n()}))', lambda: f'print("a" + str({v}), {self.n()})',
             lambda: f'[print({v}, {self.n()}) for {w} in range(3)]', lambda: f'{v} = lambda n: n + {w} + {self.n()}', lambda: f'{v} = [{w}, {self.n()}]  # {w}',
+            lambda: f'{v}, {w} = {self.n()}, {self.n()}',
         ]
         if self.randint:
             kinds.append(lambda: f'{v} = {self.randint}(1, {self.n()})')
@@ -93,7 +113,7 @@ class Program:
                 lambda: f'for i in range({self.n()}):\n    print("hi", {self.n()})', lambda: f'for i in range({self.n()}):\n    {inner()}',
                 lambda: f'for i in range({self.n()}):\n    print(i, {self.n()})', lambda: f'for {v} in range({self.n()}):\n    print({v}, {self.n()})\n    {inner()}',
                 lambda: f'if {v} > {self.n()}:\n    {inner()}', lambda: f'if {v} > {self.n()} and {w}:\n    {inner()}\nelif {w} == {self.n()}:\n    {inner()}\nelse:\n    {inner()}',
-                lambda: f'while {v} < {self.n()}:\n    {inner()}\n    {v} += {self.n()}', lambda: f'for {v} in [{self.n()}, {self.n()}]:\n    {inner()}',
+                lambda: f'with open({self.n()}) as {v}:\n    {inner()}', lambda: f'while {v} < {self.n()}:\n    {inner()}\n    {v} += {self.n()}', lambda: f'for {v} in [{self.n()}, {self.n()}]:\n    {inner()}',
             ]
         return R.choice(kinds)()
 
@@ -127,6 +147,7 @@ class Names:
     """Every statement by its number, with what each name in it is."""
 
     def __init__(self, text):
+        compile(text, 'program', 'exec') # (Python that reads as Python may still not run: a `global` of an input.)
         self.tree = ast.parse(text)
         self.lines = {} # number -> [(shape, [(name, what it is)], names it gives a value, loops around it, statement)]
         self.numbers = set()
@@ -351,7 +372,7 @@ def judge(case):
                         chosen = (y in case['chose'] or y in now.params) and a.startswith(('nothing', 'star')) and c.startswith('variable')
                         if not (lost or found or chosen):
                             why = f'{x} was {a} and is {c}, on an untouched line'
-                    elif same.setdefault(a, c) != c or back.setdefault(c, a) != a:
+                    elif len(was.lines[m]) == 1 == len(afters) and (same.setdefault(a, c) != c or back.setdefault(c, a) != a):
                         why = f'{a} and {back.get(c)} have become one, or one has become two'
                     if why:
                         break
@@ -367,6 +388,9 @@ def judge(case):
     for b in blocks:
         shown.setdefault(b['mark'], set()).update(b['shown'])
     # (`sleep2` is how blocks write a variable called sleep, where that name is taken.)
+    # (What a block from the palette comes with is on show, and nobody's choice.)
+    new = {b['mark'] for b in blocks if b['id'] in case.get('given', [])}
+    given = lambda line: line['mark'] in new
     free = lambda name, line: line['mark'] not in shown or any(name == x or re.fullmatch(re.escape(x) + r'\d+', name) for x in shown[line['mark']])
     # Which line it was, by its block: a number may be changed.
     first = {b['id']: b['mark'] for b in case['was']}
@@ -379,7 +403,7 @@ def judge(case):
         untouched = m in old and known['own'] == old[m]['own']
         for line in lines:
             for name, what in line['gives']:
-                if free(name, line) or known['grey']:
+                if not given(line) and free(name, line) or known['grey']:
                     continue
                 # (A line typed to read what the counter is left at has it kept: so it is for them all.)
                 if any(l['mark'] in was.lines and l['in'] != line['in'] and any(n == name for n, _ in l['names']) and not any(n == name for n, _ in l['gives']) for l in now.uses.get(what, [])):
@@ -388,6 +412,9 @@ def judge(case):
                     if use is line:
                         continue
                     if earlier.get(m) and earlier.get(use['mark']) and {earlier[m], earlier[use['mark']]} <= was.lines.keys() and apart(was, earlier[m], earlier[use['mark']]) == apart(now, m, use['mark']):
+                        continue
+                    # (It read what the repeat left before too: moved together, they do as they did.)
+                    if any(l['s'].target.id == n and w == what for l in was.lines.get(earlier.get(m), []) if isinstance(l['s'], ast.For) and isinstance(l['s'].target, ast.Name) for u in was.lines.get(earlier.get(use['mark']), []) if u['in'] != l['in'] for n, w in u['names']):
                         continue
                     use['named'] = what
                     # (A copy has the number of the line it is of: which of them this is, is not known.)
@@ -414,7 +441,7 @@ if __name__ == '__main__':
         while len(out) < int(sys.argv[3]):
             p = Program()
             try:
-                ast.parse(p.text)
+                compile(p.text, 'program', 'exec')
             except SyntaxError:
                 continue
             out.append({'board': p.board, 'text': p.text})

@@ -29,9 +29,10 @@ import { need } from './context.js'
 import { provideDocstrings } from './comments.js'
 import { createPlusField } from '@blockly/block-plus-minus/src/field_plus.js'
 import { createMinusField } from '@blockly/block-plus-minus/src/field_minus.js'
+import { freeName } from './typed.js'
 import { addStrings, t } from '../i18n/index.js'
 import { provideLibraryKit } from './libraries.js'
-provideLibraryKit({ defineBlocks, value, body, Order, addStrings, t, Blockly, need, createPlusField, createMinusField, provideDocstrings })
+provideLibraryKit({ defineBlocks, value, body, Order, addStrings, t, Blockly, need, createPlusField, createMinusField, provideDocstrings, freeName })
 // Blocks saved by an earlier version load as today's.
 import './upgrade.js'
 

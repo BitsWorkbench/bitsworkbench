@@ -79,8 +79,8 @@ if speed > 0x10:
 print(f"{speed}")
 `
 /** One case: `change` in the page (it may be async), then the program must be `want`; undone it is the typed text, and redone `want` again. */
-async function edit(label, change, want, { typed = TYPED, undo = true } = {}) {
-  await page.evaluate(() => app.workspace.targetId === 'codebot' || app._pickTarget('codebot'))
+async function edit(label, change, want, { typed = TYPED, undo = true, board = 'codebot' } = {}) {
+  await page.evaluate((board) => app.workspace.targetId === board || app._pickTarget(board), board)
   await page.evaluate((text) => T.open(text), typed)
   await page.evaluate(() => window.openCodeBotInternals.Blockly.Events.setGroup(true))
   const threw = await page.evaluate(change).then(() => null, (e) => e.message)
@@ -186,11 +186,30 @@ const GREY = 'def drive(cm, way=[+1, +1]):\n    say()\n\ndef say():\n    print(1
 await edit('a function that stays Python and calls one below it: both stay where they are', () => T.find('def say(').getInputTargetBlock('STACK').getInputTargetBlock('TEXT').setFieldValue(2, 'NUM'), GREY.replace('1.0', '2'), { typed: GREY })
 const EARLY = 'def go():\n    hop()\n\nif 0:\n    go()\n\ndef hop():\n    print(2)\n\nprint(1.0)\ngo()\n'
 await edit('a function typed below a line that needs it stays there', () => T.find('print(1.0)').getInputTargetBlock('TEXT').setFieldValue(3, 'NUM'), EARLY.replace('1.0', '3'), { typed: EARLY })
+const STATES = 'from codeair import *\nfrom state_machine import StateMachine\n\ndef begin(sm, event_type, event_data, st_time):\n    for i in range(3):\n        print(event_type)\n    print(1.0)\n\ni = 5\nprint(i)\nsm = StateMachine()\nsm.add_state(begin)\nsm.start()\n'
+await edit("a state machine's state with a repeat in it: only the line changed", () => T.find('print(1.0)').getInputTargetBlock('TEXT').setFieldValue(3, 'NUM'), STATES.replace('1.0', '3'), { typed: STATES, board: 'codeair' })
+await edit("one of a state's inputs given a value by a new block: it stays the state's own", () => T.after(T.make('variables_set', { VAR: T.variable('st_time').getId() }), T.find('print(1.0)')), STATES.replace('(1.0)\n', '(1.0)\n    st_time = 0\n'), { typed: STATES, board: 'codeair' })
+
+const named = (text) => T.ws.getAllBlocks(false).find((b) => b.getFieldValue('NAME') === text)
+await page.evaluate(`T.named = ${named}`)
+await edit('a state given another name: the lines that hand it over go with it', () => T.named('begin').setFieldValue('start', 'NAME'), STATES.replaceAll('begin', 'start'), { typed: STATES, board: 'codeair' })
+await edit("a state given a name of Python's own the program uses: undone", () => T.named('begin').setFieldValue('print', 'NAME'), STATES, { typed: STATES, board: 'codeair' })
+await edit('a state copied: the copy has a name of its own', async () => { T.paste(T.copy(T.named('begin'))) }, STATES.replace('i = 5', 'def begin2(sm, event_type, event_data, st_time):\n    for i in range(3):\n        print(event_type)\n    print(1.0)\n\ni = 5'), { typed: STATES, board: 'codeair' })
+const INPUT = 'x = 1.0\ndef go(n):\n    print(n)\n\ngo(2)\nprint(x)\n'
+await edit("an input given a word of Python's, and a value by a new block: it stays the function's own", () => { const def = T.named('go'); def.setFieldValue('from', def.argData_[0].argId); T.after(T.make('variables_set', { VAR: def.argData_[0].model.getId() }), T.find('print(n)')) }, INPUT.replace('(n):', '(from2):').replace('print(n)\n', 'print(from2)\n    from2 = 0\n'), { typed: INPUT })
+
+console.log("\nNames a block comes with")
+await page.evaluate(() => { T.palette = (category, type) => { const box = T.ws.getToolbox(); const flyout = T.ws.getFlyout(); for (const item of box.getToolboxItems().filter((i) => i.isSelectable() && i.getContents().length)) { box.setSelectedItem(item); const block = flyout.getWorkspace().getTopBlocks(false).find((b) => b.type === type); const made = block?.startDrag(new PointerEvent('pointerdown')); if (made) { made.endDrag(new PointerEvent('pointerup')); box.clearSelection(); return made } } } })
+await edit("a loop from the palette counts with a name of its own", () => T.after(T.palette('', 'controls_for'), T.find('print(i)')), 'i = 1.0\nprint(i)\nfor j in range(1, 11):\n    pass\nprint(i)\n', { typed: 'i = 1.0\nprint(i)\nprint(i)\n' })
+await edit("a message's block from the palette: a variable of its own", () => T.after(T.palette('', 'radio_on_message'), T.find('print(m')), 'import radio\nmessage = 1.0\nprint(message)\nmessage2 = radio.receive()\nif message2 is not None:\n    pass\n', { typed: 'message = 1.0\nprint(message)\n', board: 'codex' })
+await edit('with the name it shows, where the program does not use that', () => T.after(T.palette('', 'controls_for'), T.find('print(x)')), 'x = 1.0\nprint(x)\nfor i in range(1, 11):\n    pass\n', { typed: 'x = 1.0\nprint(x)\n' })
+await edit('one more name in a line that takes a value apart: a new one', () => { const b = T.find('ocb_unpack'); const plus = [...b.getFields()].find((f) => f.name === 'PLUS'); plus.clickHandler(plus) }, 'z = 1.0\nx, y, z2 = (1, 2)\nprint(z)\n', { typed: 'z = 1.0\nx, y = 1, 2\nprint(z)\n' })
 
 console.log('\nThe canvas')
 await edit('stacks dragged about: nothing changes', () => T.ws.getTopBlocks(true).forEach((b, i) => b.moveBy(0, -900 * i)), 'x = 1.0\n\ndef go():\n    print(x)\n\nwhile True:\n    go()\n', { typed: 'x = 1.0\n\ndef go():\n    print(x)\n\nwhile True:\n    go()\n' })
 await edit("a function's docstring, changed as its comment", async () => { T.find('def go(').setCommentText('What it says.') }, 'def go():\n    """What it says."""\n    x, y = 1, 2\n    print(x)\n\ngo()\n', { typed: 'def go():\n    """What it does."""\n    x, y = 1, 2\n    print(x)\n\ngo()\n' })
 await edit("the program's docstring, changed as its comment", () => T.ws.getTopBlocks(true).find((b) => b.type === 'ocb_on_start').setCommentText('Yours.'), '"""Yours."""\nimport time\nx, y = 1, 2\nprint(x)\n', { typed: '"""Mine."""\nimport time\nx, y = 1, 2\nprint(x)\n' })
+await edit('a comment on a value lying loose', () => { T.find('math_number').unplug(); T.find('for ').getInputTargetBlock('DO').dispose(); T.ws.getTopBlocks(true).find((b) => b.type === 'math_number').setCommentText('Later') }, 'x = 0\nfor i in range(3):\n    pass\n# Later\n1.0\n', { typed: 'x = 1.0\nfor i in range(3):\n    print(i)\n' })
 await edit('a comment changed', () => T.find('print(').setCommentText('new words'), '# new words\nprint(1.0)\nprint(2)\n', { typed: '# old words\nprint(1.0)\nprint(2)\n' })
 
 console.log('\nNames the program uses already')
@@ -280,6 +299,33 @@ console.log('\nSaved in the middle of a change')
   await page.mouse.up()
   const now = await page.waitForFunction(async () => { const now = T.now(); return now !== 'x = 1.0\nprint(x)\nprint(2)\n' && (await app.stores.browser.read('drag.py')) === now && JSON.parse(localStorage.getItem('opencodebot.project.v1')).python === now }, null, { timeout: 8000 }).then(() => true, () => false)
   check(now, 'and once it is put down, the new one', JSON.stringify(await read()))
+}
+
+console.log('\nBy mouse, from the palette')
+{
+  const typed = 'i = 0\nwhile i < 9:\n    i += 1\n    print(i)\nprint(2)\n'
+  await page.evaluate((text) => T.open(text, 'mouse.py'), typed)
+  const [from, to] = await page.evaluate(async () => {
+    const box = T.ws.getToolbox()
+    const of = () => T.ws.getFlyout().getWorkspace().getTopBlocks(false).find((b) => b.type === 'controls_for')
+    for (const item of box.getToolboxItems().filter((i) => i.isSelectable() && i.getContents().length)) { box.setSelectedItem(item); if (of()) break }
+    const fly = T.ws.getFlyout().getWorkspace()
+    fly.scrollbar?.setY?.(of().getRelativeToSurfaceXY().y * fly.scale - 40)
+    await T.rest()
+    const corner = (b) => { const { x, y } = b.getSvgRoot().querySelector('.blocklyPath').getBoundingClientRect(); return [x, y] }
+    return [corner(of()), corner(T.find('i += 1'))]
+  })
+  await page.mouse.move(from[0] + 8, from[1] + 12)
+  await page.mouse.down()
+  await page.mouse.move(to[0] + 60, to[1] + 60, { steps: 8 })
+  await page.mouse.move(to[0] + 10, to[1] + 16, { steps: 8 })
+  await page.mouse.up()
+  await page.waitForTimeout(400)
+  const got = await page.evaluate(() => T.now())
+  check(got === 'i = 0\nwhile i < 9:\n    for j in range(1, 11):\n        pass\n    i += 1\n    print(i)\nprint(2)\n', 'a loop dropped at the top of another: it counts with a name of its own, and the lines there follow it', got)
+  await page.evaluate(() => { T.after(T.palette('', 'controls_flow_statements'), T.find('i += 1')); return T.rest() })
+  const out = await page.evaluate(() => T.now())
+  check(out === 'i = 0\nwhile i < 9:\n    for j in range(1, 11):\n        pass\n    i += 1\n    break\nprint(2)\nprint(i)\n', 'a "break" put above another line: that lies loose, and the rest is as it was', out)
 }
 
 console.log("\nThe browser's storage full")

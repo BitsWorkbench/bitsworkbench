@@ -707,7 +707,7 @@ class Context {
     if (Object.keys(inputs).length) block.inputs = inputs
     this.note(block, end ? [s, end] : [s])
     if (doc !== null) this.docOn(block, doc, true)
-    Object.assign(this.made.get(block.id), { def: { end, doc: docstring, globals, to: this.made.size } })
+    Object.assign(this.made.get(block.id), { def: { end, doc: docstring, globals, params: info.params, to: this.made.size } })
     return block
   }
 

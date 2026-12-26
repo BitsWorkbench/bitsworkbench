@@ -173,8 +173,8 @@ export class BlockWorkspace extends EventTarget {
     })
     this.workspace.addChangeListener((event) => {
       if (event.isUiEvent) {
-        // (A drag that ends where it began.)
-        if (event.type === Blockly.Events.BLOCK_DRAG && !event.isStart) this.check.settle()
+        // (Told before what the drop moved.)
+        if (event.type === Blockly.Events.BLOCK_DRAG && !event.isStart) this.check.soon()
         return
       }
       this.check.saw(event)

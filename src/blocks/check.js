@@ -12,8 +12,13 @@
  * stays, and the rest is checked around it.
  */
 import * as Blockly from 'blockly/core'
+import { pythonGenerator } from 'blockly/python'
 import { parser } from '@lezer/python'
 import { namesIn, usedEarly } from './names.js'
+import { isFunction } from './typed.js'
+
+// Python's own names, as Blockly keeps variables off them.
+const PYTHONS = new Set(pythonGenerator.RESERVED_WORDS_.split(','))
 
 const MARK = /^[ \t]*#@@'(.*)'\n/gm
 
@@ -31,8 +36,9 @@ export function halfTyped(code, isValue) {
 }
 
 /**
- * A program, a piece for each block, in order: { python, blocks: id -> { words, names, def }, error, early },
- * `def`: the block of the function it is in; `early`: the functions it uses before the line that makes them.
+ * A program, a piece for each block, in order: { python, blocks: id -> { words, names, def }, error, early, late },
+ * `def`: the block of the function it is in; `early`: the functions it uses before the line that makes them;
+ * `late`: the blocks with a `global` line Python does not take.
  * `marked` is the program with a line `#@@'<id>'` above each block's statement.
  */
 export function readProgram(marked) {
@@ -48,8 +54,8 @@ export function readProgram(marked) {
   const tree = parser.parse(python)
   const starts = new Map()
   const known = new Set()
-  // (Some blocks put the mark of the loop or function they are in before their own line, or after it.)
-  for (const [from, id] of at) if (!known.has(id)) known.add(id), starts.set(from + /^[ \t]*/.exec(python.slice(from))[0].length, id)
+  // (Some blocks put the mark of the loop or function they are in before their own line, or after it; a comment may come between.)
+  for (const [from, id] of at) if (!known.has(id)) known.add(id), starts.set(from + /^(?:[ \t]*#.*\n)*[ \t]*/.exec(python.slice(from))[0].length, id)
   const pieces = [] // [from, to, id], an inner one after the one it is in
   const idAt = new Map()
   let def = [0, null]
@@ -84,6 +90,7 @@ export function readProgram(marked) {
   }
   const names = namesIn(python, { owners: true, tree })
   const named = new Map(names.map((n) => [n.from, n]))
+  const late = new Set(names.filter((n) => n.late).map((n) => pieces.findLast(([from, to]) => from <= n.from && n.from < to)?.[2]))
   const top = topNames(names, python)
   const own = new Set(pieces.map(([from]) => from))
   tree.iterate({
@@ -104,7 +111,7 @@ export function readProgram(marked) {
   })
   const tops = []
   for (let n = tree.topNode.firstChild; n; n = n.nextSibling) tops.push(python.slice(n.from, n.to))
-  return { python, blocks, error, early: usedEarly(tops) }
+  return { python, blocks, error, early: usedEarly(tops), late }
 }
 
 /** What each of the program's own names is: name -> its kinds, `var`, `function`, `class` or `import <what>`. */
@@ -135,7 +142,7 @@ function meaning({ name, kind, owner, callee }, top, open, python) {
     return { kind: 'own', key: `${over?.[2] ?? 'program'}:${over && python.slice(over[0], owner.from).split(/\S+/).length}:${name}` }
   }
   const kinds = top.get(name)
-  return { kind: kinds ? [...kinds].sort().join(' + ') : 'free', key: name }
+  return { kind: kinds ? [...kinds].sort().join(' + ') : PYTHONS.has(name) ? 'python' : 'free', key: name }
 }
 
 /**
@@ -144,10 +151,12 @@ function meaning({ name, kind, owner, callee }, top, open, python) {
  * else. `touched`: ids of the blocks that were changed; `moved`: of those now
  * elsewhere, whose names may be others there; `renames`: a name was changed;
  * `takes`: something was taken away, or set to another variable; `repeats`: blocks
- * whose first name is a counter they do not show, and may change.
+ * whose first name is a counter they do not show, and may change; `typing`: grey blocks
+ * whose Python was changed, which may not run yet.
  */
-export function whatChanged(before, after, { touched, moved, renames, takes, repeats = new Set() }) {
+export function whatChanged(before, after, { touched, moved, renames, takes, repeats = new Set(), typing = new Set() }) {
   if (after.error && !before.error) return { why: 'python' }
+  for (const id of after.late) if (!before.late.has(id) && !typing.has(id)) return { why: 'python' }
   // A function is made before it is needed, and the lines nobody moved stand in their order.
   for (const name of after.early) if (!before.early.has(name) && !renames) return { why: 'name', name }
   // (Which of two functions is made first is no matter: each one's lines are looked at apart.)
@@ -165,11 +174,11 @@ export function whatChanged(before, after, { touched, moved, renames, takes, rep
       if (a.name !== b.name && !renames) return { why: 'name', name: a.name, id }
       if (a.kind === 'keyword' || b.kind === 'keyword') continue
       if (a.kind !== b.kind) {
-        const kinds = (x) => (x === 'free' ? [] : x.split(' + '))
+        const kinds = (x) => (x === 'free' || x === 'python' ? [] : x.split(' + '))
         const lost = kinds(a.kind).filter((k) => !kinds(b.kind).includes(k))
         const got = kinds(b.kind).filter((k) => !kinds(a.kind).includes(k))
         // What a line gave a name goes with the line; what had no meaning may be given one.
-        const fine = a.kind === 'own' ? takes && (b.kind === 'free' || /\bvar\b/.test(b.kind)) : b.kind === 'own' ? false : (!lost.length || takes) && (!got.length || a.kind === 'free')
+        const fine = a.kind === 'own' ? takes && (!kinds(b.kind).length || /\bvar\b/.test(b.kind)) : b.kind === 'own' ? false : (!lost.length || takes) && (!got.length || a.kind === 'free')
         if (!fine) return { why: 'name', name: a.name, id }
         continue
       }
@@ -244,6 +253,11 @@ export class TypedCheck {
     if (!this._on || !this.good) return this.changed()
     if (event.recordUndo) this.follow(event)
     this.events.push(event)
+    this.soon()
+  }
+
+  /** Look at the change once all of its events are in. */
+  soon() {
     if (this.waits) return
     this.waits = true
     queueMicrotask(() => {
@@ -322,6 +336,7 @@ export class TypedCheck {
     const E = Blockly.Events
     const lineOf = (block) => { while (block?.outputConnection && block.getParent()) block = block.getParent(); return block }
     const touched = new Set()
+    const typing = new Set()
     const moved = new Set()
     let [renames, takes] = [false, false]
     const touch = (id) => {
@@ -337,7 +352,9 @@ export class TypedCheck {
       if (e.type === E.BLOCK_CHANGE && !['collapsed', 'inline'].includes(e.element)) {
         touch(e.blockId)
         takes = true
-        if (/^procedures_def/.test(this.ws.getBlockById(e.blockId)?.type)) renames = true
+        const block = this.ws.getBlockById(e.blockId)
+        if (isFunction(block)) renames = true
+        if (/^ocb_python/.test(block?.type)) typing.add(e.blockId)
       }
       if (e.type === E.BLOCK_MOVE) {
         takes = true
@@ -353,6 +370,6 @@ export class TypedCheck {
       if (this.lines.has(id)) takes = true
     }
     const repeats = new Set(this.ws.getBlocksByType('controls_repeat_ext').map((b) => b.id))
-    return { touched, moved, renames, takes, repeats }
+    return { touched, moved, renames, takes, repeats, typing }
   }
 }

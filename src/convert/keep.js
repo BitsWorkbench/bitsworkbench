@@ -263,7 +263,7 @@ function wordsFor(ctx, ws, block, made, own) {
       ...(def.end ? [`${pythonGenerator.INDENT}return `, ...holes.filter((h) => h.part[0] === 'RETURN').flatMap((h) => bracketed(ctx, def.end, h)), '\n'] : []),
     ]
     const docstring = def.doc ? { d: ctx.shielded.slice(def.doc.from, endOf(ctx, def.doc)) } : {}
-    return { ...base, t, def: { g: def.globals.map((s) => ctx.text(s)), to: def.to, in: block.getVars?.() ?? [], ...docstring }, ...(def.doc ? { c: block.getCommentText() } : {}), s: markOf(sigOf(block, names)) }
+    return { ...base, t, def: { g: def.globals.map((s) => ctx.text(s)), to: def.to, in: def.params, ...docstring }, ...(def.doc ? { c: block.getCommentText() } : {}), s: markOf(sigOf(block, names)) }
   }
 
   if (slots.length) bodies.forEach((body, k) => {

@@ -123,6 +123,12 @@ function typedName(block, field) {
   return renamed.has(field.getText()) ? `new ${field.getText()}` : field.getText()
 }
 
+/** The names of a function's inputs now, as Python has them; a hat from a loaded part has those it was typed with. */
+const inputsOf = (def, kept, gen) => (def.argData_ ? def.argData_.map(({ model }) => gen.getVariableName(model.getId())) : kept.in)
+
+/** Whether a block makes a function: "to do something", or a loaded part's own (its name field has `namesFunction`, as those of the blocks that use one). */
+export const isFunction = (block) => /^procedures_def/.test(block?.type) || !!block?.getField('NAME')?.namesFunction
+
 /** The inputs of the function a block is in that have another name since: typed name -> { id, name } of the variable each is now; null for none. */
 function inputsNow(block) {
   const def = block.getRootBlock()
@@ -193,15 +199,18 @@ export function followRename(workspace, event, gen) {
   const { VAR_RENAME, BLOCK_CHANGE } = Blockly.Events
   if (!program || !event.recordUndo) return
   if (event.type === BLOCK_CHANGE && event.element === 'field' && workspace.getBlockById(event.blockId)?.argData_?.some(({ argId }) => argId === event.name)) return followInput(workspace, event, gen)
-  const defs = () => workspace.getAllBlocks(false).filter((b) => /^procedures_def/.test(b.type))
+  if (event.type === Blockly.Events.BLOCK_CREATE) return event.ids?.forEach((id) => ownFunction(workspace.getBlockById(id), event.group))
+  const defs = () => workspace.getAllBlocks(false).filter(isFunction)
+  const changed = event.type === BLOCK_CHANGE && event.element === 'field' && event.name === 'NAME' ? workspace.getBlockById(event.blockId) : null
+  if (isFunction(changed)) ownFunction(changed, event.group)
   // (The name it had in Python: `list2` for a variable called list. Asked by itself: the new name may differ only in its capitals.)
-  const had = (kind, name) => asTyped(gen, workspace, () => gen[kind](name))
+  const had = (kind, name) => (changed && !byBlockly(changed) ? name : asTyped(gen, workspace, () => gen[kind](name)))
   const names = asTyped(gen, workspace, () => {
     if (event.type === VAR_RENAME) return new Map([[event.oldName, gen.getVariableName(event.varId)]])
     // (A copy of a function takes a name of its own: the one it was copied from has the old one still.)
-    const isDef = event.type === BLOCK_CHANGE && event.element === 'field' && event.name === 'NAME' && /^procedures_def/.test(workspace.getBlockById(event.blockId)?.type)
-    if (!isDef || defs().some((b) => b.getFieldValue('NAME') === event.oldValue)) return new Map()
-    return new Map([[event.oldValue, gen.getProcedureName(event.newValue)]])
+    if (!isFunction(changed) || defs().some((b) => b.getFieldValue('NAME') === event.oldValue)) return new Map()
+    const name = changed.getFieldValue('NAME')
+    return new Map([[event.oldValue, byBlockly(changed) ? gen.getProcedureName(name) : name]])
   })
   if (!names.size) return
   for (const [name, now] of [...names]) {
@@ -212,14 +221,86 @@ export function followRename(workspace, event, gen) {
   Blockly.Events.setGroup(event.group)
   try {
     for (const block of workspace.getAllBlocks(false)) {
-      if (!/^ocb_python/.test(block.type)) continue
-      const code = block.getFieldValue('CODE')
-      const now = rename(code, names, program)
-      if (now !== code) block.setFieldValue(now, 'CODE')
+      if (/^ocb_python/.test(block.type)) {
+        const code = block.getFieldValue('CODE')
+        const now = rename(code, names, program)
+        if (now !== code) block.setFieldValue(now, 'CODE')
+      } else if (changed && !isFunction(block)) {
+        for (const field of block.getFields()) if (field.namesFunction && names.has(field.getValue())) field.setValue(names.get(field.getValue()))
+      }
     }
   } finally {
     Blockly.Events.setGroup(group)
   }
+}
+
+/** Blockly names these itself, each another name, and writes their names its own way. */
+const byBlockly = (def) => /^procedures_/.test(def.type)
+
+/** `name`, or failing that `name2`, `name3` ...: the first not in `used`. */
+function firstFree(name, used) {
+  let free = name
+  for (let n = 2; used.has(free); n++) free = `${name}${n}`
+  return free
+}
+
+/** A new or renamed function takes a name no other has: a loaded part's too, which Blockly does not know of. */
+function ownFunction(block, group) {
+  if (!isFunction(block)) return
+  const others = block.workspace.getAllBlocks(false).filter((b) => b !== block && isFunction(b) && !(byBlockly(b) && byBlockly(block)))
+  const name = block.getFieldValue('NAME')
+  const free = firstFree(name, new Set(others.map((b) => b.getFieldValue('NAME'))))
+  if (free === name) return
+  const was = Blockly.Events.getGroup()
+  Blockly.Events.setGroup(group)
+  block.setFieldValue(free, 'NAME')
+  Blockly.Events.setGroup(was)
+}
+
+/** A name for `block` to give a value to, that a typed program does not use yet outside the blocks `mine`: `name` itself where it is free. */
+export function freeName(block, name, mine = []) {
+  const { workspace } = block
+  const program = typedOf(workspace)
+  if (!program) return name
+  const used = usedIn(program.text ?? '')
+  for (const other of [...program.names, ...program.defs, ...(program.taken ?? [])]) used.add(other)
+  for (const other of workspace.getAllBlocks(false)) {
+    if (mine.includes(other)) continue
+    if (/^ocb_python/.test(other.type)) usedIn(other.getFieldValue('CODE')).forEach((one) => used.add(one))
+    if (isFunction(other)) used.add(pythonName(other.getFieldValue('NAME')))
+    for (const field of other.getFields()) if (field instanceof Blockly.FieldVariable) used.add(pythonName(field.getText()))
+    other.getVars?.().forEach((one) => used.add(pythonName(one)))
+  }
+  return firstFree(name, used)
+}
+
+// What gives a value to the names it has in the palette, which nobody chose.
+const GIVES = /^(controls_for(Each)?|radio_on_message|ocb_unpack|ocb_with)$/
+
+/** A block from the palette, put in a typed program: it counts with, or receives in, a name of its own. */
+function ownNames(block) {
+  if (!typedOf(block.workspace)) return
+  const all = block.getDescendants(false)
+  for (const one of all.filter(({ type }) => GIVES.test(type))) {
+    for (const field of [...one.getFields()]) {
+      if (!(field instanceof Blockly.FieldVariable)) {
+        if (field.name === 'NAME' && field.getValue()) field.setValue(freeName(block, field.getValue(), all))
+        continue
+      }
+      const name = field.getText()
+      const free = freeName(block, name, all)
+      if (free === name) continue
+      const [was, now] = [field.getValue(), Blockly.Variables.getOrCreateVariablePackage(block.workspace, null, free, '').getId()]
+      all.forEach((b) => b.renameVarById(was, now))
+    }
+  }
+}
+// Blockly makes it as it is dragged out, or picked with the keyboard.
+const { getTargetBlock } = Blockly.dragging.BlockDragStrategy.prototype
+Blockly.dragging.BlockDragStrategy.prototype.getTargetBlock = function () {
+  const made = getTargetBlock.call(this)
+  if (this.block.isInFlyout && made !== this.block && !made.isInFlyout) ownNames(made)
+  return made
 }
 
 /**
@@ -446,21 +527,21 @@ function isAbove(a, b) {
 }
 
 /** Whose a name is where a block stands: the function typed with one of its own, or null for the program's. */
-function scopeOf(block, name) {
+function scopeOf(block, name, gen) {
   const def = block.getRootBlock()
   const kept = keptOf(def)?.def
   if (!kept || kept.g.some((line) => usedIn(line).has(name))) return null
   const gives = (b) => {
     const k = keptOf(b)
     if (!k || k.o !== undefined) return false
-    return b === def ? def.getVars().map(pythonName).includes(name) : boundBy(/^ocb_python/.test(b.type) ? b.getFieldValue('CODE') : pieceOf(k)).has(name)
+    return b === def ? inputsOf(def, kept, gen).includes(name) : boundBy(/^ocb_python/.test(b.type) ? b.getFieldValue('CODE') : pieceOf(k)).has(name)
   }
   return def.getDescendants(false).some(gives) ? def : null
 }
 
 /** Whether a line would find a repeat's counter where it looks for its own value, or lose its value to it. */
 function sees({ line, sets }, repeat, counter, gen) {
-  if (scopeOf(line, counter) !== scopeOf(repeat, counter)) return false
+  if (scopeOf(line, counter, gen) !== scopeOf(repeat, counter, gen)) return false
   // (A loop around it that counts with the name itself gives it that.)
   const counts = (b) => /^controls_for(Each)?$/.test(b.type) && gen.getVariableName(b.getFieldValue('VAR')) === counter
   if ([line, ...around(line)].some((b) => counts(b) && !around(repeat).includes(b)) && !around(line).includes(repeat)) return false
@@ -656,7 +737,7 @@ function globalsOf(block, gen, kept) {
   const program = typedOf(block.workspace)
   const g = kept.def.g.map((line) => textNow(line, program))
   const added = new Set()
-  const here = new Set((block.getVars?.() ?? []).map(pythonName))
+  const here = new Set(inputsOf(block, kept.def, gen))
   const walk = (b) => {
     for (const child of b.getChildren(false)) {
       walk(child)

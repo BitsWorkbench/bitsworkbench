@@ -72,6 +72,14 @@ import, a class, a function) is written under another: `sleep2`. A block that
 needs a module by a name the program uses brings what it needs by itself:
 `from random import randint` where `random` is a variable.
 
+A block that comes from the palette with a name to give a value to (a loop's
+counter, a message, a file) has another where the program uses that one:
+`message2`. So has a name added to a line that takes a value apart.
+
+A state machine's state or task is a function like any: no two have one name, and
+given another, the blocks and the Python that hand it over go with it. A name the
+program uses for something else, Python's own `print` included, is turned down.
+
 A repeat does not show its counter. It keeps the one it was typed with until a
 line put in, moved or changed would meet it; then it counts with a name of its
 own (`i2`). A line typed below it that reads what the counter was left at keeps

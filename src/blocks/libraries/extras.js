@@ -185,7 +185,7 @@ function bodies(ctx, h, block, inputs) {
 // ------------------------------------------------------------ the blocks
 
 /** Define its blocks, their Python, and how a docstring is written again. */
-export function install({ defineBlocks, value, body, Order, t, Blockly, need, createPlusField, createMinusField, provideDocstrings }) {
+export function install({ defineBlocks, value, body, Order, t, Blockly, need, createPlusField, createMinusField, provideDocstrings, freeName }) {
   /** + and - on a block's first row, for a mutator with `count_`, `min_` and `updateShape_` (as the print block's). */
   const plusMinus = (type, key, min, initial) => ({
     count_: initial,
@@ -235,7 +235,7 @@ export function install({ defineBlocks, value, body, Order, t, Blockly, need, cr
           const k = this.count_++
           if (k) row.appendField(',', `COMMA${k}`)
           // A new name (the student's +) is a variable of its own; a saved block's names come with it.
-          const name = this.isLoading_ ? null : ['x', 'y', 'z'][k] || `item${k}`
+          const name = this.isLoading_ ? null : freeName(this, ['x', 'y', 'z'][k] || `item${k}`)
           const field = new Blockly.FieldVariable(name)
           row.appendField(field, `VAR${k}`)
           if (name) field.setValue(Blockly.Variables.getOrCreateVariablePackage(this.workspace, null, name, '').getId())

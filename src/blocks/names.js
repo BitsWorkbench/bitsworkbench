@@ -14,7 +14,8 @@ const kids = (node) => {
 
 /**
  * [{ name, from, to, kind, inner }]: `kind` is 'use', 'bind', 'import', 'global'
- * or 'keyword' (`callee`: whose); `inner`: a scope inside the piece has it.
+ * or 'keyword' (`callee`: whose); `inner`: a scope inside the piece has it;
+ * `late`: a `global` Python does not take, for a name its function has already.
  * `owners`: also `owner`, the scope that has it (null for the program's own) and `as`, 'function' or 'class' for the name of one.
  * `tree`: the piece as the parser reads it, where it has been already.
  * `shown`: the piece is a function on show as a block, whose names are the blocks' own.
@@ -24,6 +25,8 @@ export function namesIn(code, { shown = false, owners = false, tree = parser.par
   const found = []
   const scope = (kind, up, from = 0) => ({ kind, up, from, own: new Set(), globals: new Set() })
   const see = (n, at, kind = 'use', more = {}) => {
+    // (Python stops at a `global` for a name the function has already, as an input or on a line above.)
+    if (kind === 'global' && found.some((one) => one.at === at && one.name === text(n) && one.kind !== 'global')) more = { ...more, late: true }
     found.push({ name: text(n), from: n.from, to: n.to, kind, at, ...more })
     if (kind === 'bind' || kind === 'import') at.own.add(text(n))
   }

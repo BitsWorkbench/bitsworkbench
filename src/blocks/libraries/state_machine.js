@@ -116,7 +116,10 @@ export function install({ defineBlocks, value, body, Order, t, need, Blockly }) 
   // A function's name, as the hats and the blocks that name them take it: one Python can call.
   Blockly.Extensions.register('codeair_sm_names', function () {
     for (const field of ['NAME', 'TASK', 'STATE']) {
-      this.getField(field)?.setValidator((v) => (NAME.test(v.trim()) ? v.trim() : null))
+      const names = this.getField(field)
+      if (!names) continue
+      names.setValidator((v) => (NAME.test(v.trim()) ? v.trim() : null))
+      names.namesFunction = true
     }
   })
   // A task or a state starts a stack of its own, drawn with a cap as the program's start is.

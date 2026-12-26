@@ -78,7 +78,7 @@ async function editInPage({ board, text, seed, edits, only }) {
     const grey = all.some((x) => /^ocb_python/.test(x.type))
     const texts = all.flatMap((x) => [...x.getFields()].map((f) => String(f.getValue())))
     const numbers = texts.flatMap((v) => v.match(/\b\d{4,}\b/g) ?? []).map(Number).filter((n) => n > 1000).map(mark)
-    const shown = all.flatMap((x) => [...x.getFields()].filter((f) => f.getVariable || f.name === 'NAME').map((f) => f.getText()).concat(x.getVars?.() ?? [], /^ocb_python/.test(x.type) ? (x.getFieldValue('CODE').match(/[^\W\d]\w*/gu) ?? []) : []))
+    const shown = all.flatMap((x) => [...x.getFields()].filter((f) => f.getVariable || f.name === 'NAME' || f.namesFunction).map((f) => f.getText()).concat(x.getVars?.() ?? [], /^ocb_python/.test(x.type) ? (x.getFieldValue('CODE').match(/[^\W\d]\w*/gu) ?? []) : []))
     const over = []
     for (let p = b.getSurroundParent(); p; p = p.getSurroundParent()) over.push(p.id)
     let on = true
@@ -152,7 +152,7 @@ async function editInPage({ board, text, seed, edits, only }) {
         return { what: `${block.type}: ${code} -> ${to}`, unfinished: true }
       } else if (block.type === 'math_number') field.setValue(any([number(), number(), -3, 0.5, 0]))
       else field.setValue(any([pool(), "it's", 'a\nb', '"', '\\', '']))
-      return { what: `${block.type} ${field.name} = ${field.getValue()}` }
+      return { what: `${block.type} ${field.name} = ${field.getValue()}`, rename: /^procedures_def/.test(block.type) }
     },
     variable() {
       const [block, field] = any(all().flatMap((b) => [...b.getFields()].filter((f) => f.getVariable).map((f) => [b, f]))) ?? []
@@ -172,7 +172,7 @@ async function editInPage({ board, text, seed, edits, only }) {
       return { what: `variable ${was} renamed ${answer.value}`, rename: true }
     },
     function() {
-      const def = any(all().filter((b) => /^procedures_def/.test(b.type)))
+      const def = any(all().filter((b) => /^(procedures_def|codeair_sm_(state|task)$)/.test(b.type)))
       if (!def) return null
       const was = def.getFieldValue('NAME')
       const name = pool()
@@ -204,12 +204,20 @@ async function editInPage({ board, text, seed, edits, only }) {
       return { what: `${block.type} (${one ? 'alone' : 'with those below'}) dragged ${joined ? `into ${block.getParent().type}` : 'loose'}`, takes: true }
     },
     palette() {
-      const items = ws.options.languageTree.contents.flatMap((c) => c.contents ?? []).filter((i) => i.kind === 'block' && !/^ocb_(on_start|forever)$/.test(i.type))
-      const { kind, ...state } = JSON.parse(JSON.stringify(any(items)))
-      const block = Blockly.serialization.blocks.append(state, ws, { recordUndo: true })
+      const toolbox = ws.getToolbox()
+      const flyout = ws.getFlyout()
+      const category = any(toolbox.getToolboxItems().filter((i) => i.isSelectable() && i.getContents().length))
+      toolbox.setSelectedItem(category)
+      const shown = flyout.getWorkspace().getTopBlocks(false).filter((b) => !/^ocb_(on_start|forever)$/.test(b.type) && b.isEnabled())
+      const block = shown.length ? any(shown).startDrag(click) : null
+      block?.endDrag(click)
+      toolbox.clearSelection()
+      if (!block) return null
+      // (The blocks for the student's own variables are for those: any other comes with names nobody chose.)
+      const given = category.getContents() === 'VARIABLE' ? [] : block.getDescendants(false).map((b) => b.id)
       for (const b of block.getDescendants(false)) if (b.type === 'math_number') b.setFieldValue(number(), 'NUM')
       const joined = drop(block)
-      return { what: `new ${block.type} ${joined ? `in ${block.getParent().type}` : 'loose'}`, takes: true }
+      return { what: `new ${block.type} ${joined ? `in ${block.getParent().type}` : 'loose'}`, takes: true, given }
     },
     newVariable() {
       const name = pool()
