@@ -192,6 +192,7 @@ export class App {
     // A saved program this version cannot open: kept, nothing written from this page, and the student told what to do.
     this.workspace.addEventListener('unopened', (e) => this._showUnopened(e.detail))
     this.workspace.addEventListener('notkept', ({ detail: { why, name } }) => toast({ kind: 'info', title: t('edit.undoneTitle'), detail: t(why === 'name' ? 'edit.undoneName' : 'edit.undoneProgram', { name }) }))
+    this.workspace.addEventListener('toomuch', () => toast({ kind: 'info', title: t('text.tooMuchTitle'), detail: t('text.tooMuchDetail') }))
     this.workspace.addEventListener('notrenamed', ({ detail: { why, ...names } }) => toast({ kind: 'info', title: t('rename.keptTitle', names), detail: t(`rename.${why}Detail`, names) }))
     this.workspace.addEventListener('startover', () => {
       $('save-unopened').hidden = true
@@ -202,7 +203,6 @@ export class App {
     // (A file open: a kept copy is never brought back over it, workspace restore.)
     const fileOpen = hasOpenFile()
     const restored = this.workspace.restore({ fileOpen })
-    this.workspace.inFile = () => !!this.openFile
     // Nothing saved, but a file open: the program is the file's, never the starter over it.
     const fromFile = !restored && fileOpen && !this.workspace.unopened
     const starter = () => this.pickedTarget && this.workspace.loadProject(STARTER_PROJECTS[this.pickedTarget] || { blocks: {} })
@@ -210,7 +210,10 @@ export class App {
     // After the restore: bringing back the saved project does not close the open file.
     this._bindFiles()
     if (fromFile) this._fileStarted = this._openFromFile(starter)
-    else if (restored) this._fromEarlier()
+    else if (restored) {
+      this._settling = this._fromEarlier()
+      this._fileStarted = Promise.all([this._fileStarted, this._settling])
+    }
     this._secureUnopened()
     this._showMode()
 
@@ -1835,7 +1838,7 @@ export class App {
    */
   _save(ask) {
     clearTimeout(this._saveTimer)
-    return this._inTurn(() => this._write(ask))
+    return Promise.resolve(this._settling).then(() => this._inTurn(() => this._write(ask)))
   }
 
   /** _save's work, for a job already in turn. */
@@ -1843,14 +1846,14 @@ export class App {
     // (Nor from a page that could not open the saved project: its file holds that program, kept.)
     if (this._blocked()) return false
     // The open file's program is still on its way to the screen (_openRef): nothing is written over it.
-    if (this._holdSaves) return false
+    if (this._holdSaves || this.workspace.holdsSave) return false
     const f = this.openFile
     if (!f) return true
     // (A block in the middle of a drag: the program is saved once it is somewhere.)
     if (!this.workspace.isSettled()) return false
     const text = this._currentPython()
     this._rememberLayout(f, text)
-    if (text === f.saved && !this._saveFailed) return true
+    if (text === f.saved && !this._saveFailed) return this.workspace.inFile(), true
     const store = await this._storeFor(f, ask)
     let problem = store ? null : f.store === 'class' ? t('classroom.joinAgainToSave') : t('files.reopenDetail', { folder: f.folder })
     if (store) {
@@ -1867,6 +1870,7 @@ export class App {
     } else {
       this._saveFailed = false
       this._setOpenFile({ ...f, saved: text })
+      this.workspace.inFile()
     }
     this._refreshFile()
     return !problem
@@ -2095,37 +2099,39 @@ export class App {
   /**
    * The first visit after a version that kept only the blocks of a typed file:
    * they may say something else than it does. The file is then the program, as
-   * it was last saved, on show as Python and turned to blocks from there; blocks
-   * the student had changed since are kept as a file beside it. Settled at once,
-   * before anything can be edited.
+   * it was last saved, and blocks changed since are kept as a file beside it.
+   * Until that is written and read back nothing else is, and where it cannot
+   * be, the blocks stay the program, as that version had them.
    */
-  _fromEarlier() {
+  async _fromEarlier() {
     const ws = this.workspace
     const f = this.openFile
     if (!ws.fromEarlier || ws.mode === 'text' || !f || typeof f.saved !== 'string' || blankProgram(f.saved) || this._blocked()) return
-    const theirs = this._blocksPython()
-    if (sameUnderHeader(theirs, f.saved)) return
-    // (Only blocks an earlier version kept say what it knew: this one's own are made from the file.)
-    const kept = this._layouts()[this._layoutKey(f)]
-    const layout = kept?.python === f.saved ? kept.blocks : null
-    // A file blocks wrote: those on show are the same program, worked on since.
-    const wrote = (blocks) => !!blocks && sameUnderHeader(this._pythonOf(blocks) ?? '', f.saved)
-    if (wrote(layout) || wrote(STARTER_PROJECTS[ws.targetId]?.blocks)) return
-    if (!layout || this._pythonOf(layout) !== this._pythonOf(Blockly.serialization.workspaces.save(ws.workspace))) {
-      // The project in this browser is all there is of them until then: closed before, the next visit starts from it again.
-      ws.holdsSave = true
-      this._keepBeside(f, theirs).then((safe) => {
-        if (!safe) ws.keepCopy(ws.openedRaw)
-        ws.holdsSave = false
-        ws.save()
-      })
+    if (sameUnderHeader(this._blocksPython(), f.saved)) return
+    ws.holdsSave = true
+    try {
+      if (!(await loadConverter().then(() => converterLoaded(), () => false))) return
+      // A file blocks wrote: those on show are the same program, worked on since.
+      const file = this.blocksFromPython(f.saved)
+      if (file.ok && !file.state.typedProgram) return
+      // (Only blocks that version kept say what it knew: this one's own are made from the file.)
+      const kept = this._layouts()[this._layoutKey(f)]
+      const layout = kept?.python === f.saved ? this._pythonOf(kept.blocks) : null
+      for (let theirs = null; theirs !== this._blocksPython(); ) {
+        // (Changed while it was being kept: kept again.)
+        theirs = this._blocksPython()
+        if (layout !== this._pythonOf(Blockly.serialization.workspaces.save(ws.workspace)) && !(await this._keepBeside(f, theirs))) return
+        if (this.openFile?.path !== f.path || ws.mode === 'text') return
+      }
+      ws.emptyCanvas()
+      ws.setMode('text', f.saved)
+      await this._toggleView()
+    } catch (err) {
+      console.warn('blocks', err)
+    } finally {
+      ws.holdsSave = false
+      ws.save()
     }
-    ws.emptyCanvas()
-    ws.setMode('text', f.saved)
-    // What was settled, before anything else is written.
-    ws.save()
-    // Typed on before the converter is in, it stays Python (_toggleView).
-    this._fileStarted = Promise.resolve(this._toggleView()).catch((err) => console.warn('blocks', err))
   }
 
   /** The Python a file's kept blocks write once on show (typed.js settle), or null where they do not load. */
@@ -2144,21 +2150,20 @@ export class App {
 
   /** `python` as a file of its own in this browser, for the student to compare with the open one: true once it is there. */
   async _keepBeside(f, python) {
-    try {
-      const path = await this._inTurn(async () => {
-        const name = fileNameFor(t('unopened.recoveredName', { name: baseName(f.path).replace(/\.py$/i, '') }), 'py')
-        // (There already, from a visit that ended before this was settled.)
-        if ((await this.stores.browser.read(name).catch(() => null)) === python) return name
-        const path = await this._freePath(this.stores.browser, '', name)
-        await this.stores.browser.write(path, python)
-        return path
-      })
-      toast({ kind: 'info', title: t('files.blocksKeptTitle'), detail: t('files.blocksKeptDetail', { name: baseName(f.path), file: path }) })
-      return true
-    } catch (err) {
-      console.warn('blocks', err)
-      return false
+    const { browser } = this.stores
+    const name = fileNameFor(t('unopened.recoveredName', { name: baseName(f.path).replace(/\.py$/i, '') }), 'py')
+    const read = (path) => browser.read(path).catch(() => null)
+    const keep = async () => {
+      // (There already, from a visit that ended before this was settled.)
+      if ((await read(name)) === python) return name
+      const path = await this._freePath(browser, '', name)
+      await browser.write(path, python)
+      return (await read(path)) === python ? path : null
     }
+    // A write that never answers (storage in trouble) counts as not written.
+    const path = await Promise.race([keep().catch(() => null), new Promise((no) => setTimeout(() => no(null), 5000))])
+    if (path) toast({ kind: 'info', title: t('files.blocksKeptTitle'), detail: t('files.blocksKeptDetail', { name: baseName(f.path), file: path }) })
+    return !!path
   }
 
   /**

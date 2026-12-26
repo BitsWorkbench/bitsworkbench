@@ -131,30 +131,40 @@ export function namesIn(code, { shown = false, owners = false, tree = parser.par
  */
 export function usedEarly(statements) {
   const made = new Map() // name -> its Python
-  for (const code of statements) {
-    const name = /^def\s+([\p{L}\p{N}_]+)/u.exec(code)?.[1]
-    if (name) made.set(name, code)
-  }
+  const nameOf = (code) => /^def\s+([\p{L}\p{N}_]+)/u.exec(code)?.[1]
+  const names = statements.map(nameOf)
+  names.forEach((name, i) => name && made.set(name, statements[i]))
   const out = new Set()
   const there = new Set()
-  const needs = (code, seen) => {
-    for (const name of made.keys()) {
-      if (seen.has(name) || !code.includes(name) || !usedIn(code).has(name)) continue
-      seen.add(name)
-      if (!there.has(name)) out.add(name)
-      needs(made.get(name), seen)
+  // (What a function needs is looked at once: later there is only more above the line.)
+  const seen = new Set()
+  const needs = (code) => {
+    const left = [code]
+    while (left.length) {
+      for (const name of usedIn(left.pop())) {
+        if (seen.has(name) || !made.has(name)) continue
+        seen.add(name)
+        if (!there.has(name)) out.add(name)
+        left.push(made.get(name))
+      }
     }
   }
-  for (const code of statements) {
-    const name = /^def\s+([\p{L}\p{N}_]+)/u.exec(code)?.[1]
-    if (name) there.add(name)
-    else if (there.size < made.size) needs(code, new Set())
-  }
+  statements.forEach((code, i) => {
+    if (names[i]) there.add(names[i])
+    else if (there.size < made.size) needs(code)
+  })
   return out
 }
 
-/** Every name a program uses for something; `a` of `f(a=1)` is the function's. */
-export const usedIn = (code) => new Set(namesIn(code).filter((n) => n.kind !== 'keyword').map((n) => n.name))
+/** Every name a program uses for something; `a` of `f(a=1)` is the function's. Each piece is read once. */
+const read = new Map()
+export function usedIn(code) {
+  if (!read.has(code)) {
+    if (read.size > 5000) read.clear()
+    read.set(code, new Set(namesIn(code).filter((n) => n.kind !== 'keyword').map((n) => n.name)))
+  }
+  return read.get(code)
+}
 
 /** The names a piece gives a value, that are of the place it stands in. */
 export function boundBy(code) {

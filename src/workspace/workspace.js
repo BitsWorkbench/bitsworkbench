@@ -170,6 +170,10 @@ export class BlockWorkspace extends EventTarget {
       follow: (event) => followRename(this.workspace, event, pythonGenerator),
       undone: (detail) => this.dispatchEvent(new CustomEvent('notkept', { detail })),
       changed: () => this.dispatchEvent(new CustomEvent('change')),
+      tooMuch: (python) => {
+        this.setMode('text', python)
+        this.dispatchEvent(new CustomEvent('toomuch'))
+      },
     })
     this.workspace.addChangeListener((event) => {
       if (event.isUiEvent) {
@@ -511,15 +515,23 @@ export class BlockWorkspace extends EventTarget {
     if (this.holdsSave) return
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.toProject()))
+      this.older = false
     } catch {
-      // Private browsing, or a full quota: not worth interrupting a lesson. But an older program
-      // left there would be put over the open file's on the next visit: the file is the one to open.
-      if (!this.inFile?.()) return
-      try {
-        localStorage.removeItem(STORAGE_KEY)
-      } catch {
-        // storage blocked: nothing is there
-      }
+      // Private browsing, or a full quota: not worth interrupting a lesson.
+      this.older = true
+    }
+  }
+
+  /**
+   * The open file holds the program. An older one left in this browser, where
+   * it could not be saved, would be put over the file's on the next visit: it goes.
+   */
+  inFile() {
+    if (!this.older) return
+    try {
+      localStorage.removeItem(STORAGE_KEY)
+    } catch {
+      // storage blocked: nothing is there
     }
   }
 

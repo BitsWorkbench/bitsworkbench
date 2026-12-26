@@ -262,7 +262,7 @@ export function freeName(block, name, mine = []) {
   const { workspace } = block
   const program = typedOf(workspace)
   if (!program) return name
-  const used = usedIn(program.text ?? '')
+  const used = new Set(usedIn(program.text ?? ''))
   for (const other of [...program.names, ...program.defs, ...(program.taken ?? [])]) used.add(other)
   for (const other of workspace.getAllBlocks(false)) {
     if (mine.includes(other)) continue
@@ -475,7 +475,7 @@ function write(block, gen, kept, own) {
   // (`1, 2` with no brackets is two values anywhere but where it was typed: there, valueAt asks for it.)
   const here = inPlace === block
   inPlace = null
-  if ((!kept.w || here) && isAsTyped(block, kept)) {
+  if ((!kept.w || here) && isAsTyped(block, kept, gen)) {
     const counter = freshCounter(block, gen, kept)
     const pieces = wordsNow(block, gen, kept, typedOf(block.workspace)).map((part, i) => {
       if (typeof part === 'string') return i || !counter ? part : part.replace(/^for\s+\w+/u, `for ${counter}`)
@@ -564,10 +564,12 @@ function asPlaced({ line, block }, repeat) {
 }
 
 /** Whether a block says itself what it said when it was typed, and has something in each place. */
-function isAsTyped(block, kept) {
+function isAsTyped(block, kept, gen) {
   if (!asked.has(block)) {
     const holes = holesOf(kept)
-    asked.set(block, [...holes].every((name) => block.getInputTargetBlock(name)?.isEnabled()) && markOf(sigOf(block, holes)) === kept.s)
+    // (Grey Python with a name changed all through the program is as typed too.)
+    const renamedOnly = () => /^ocb_python/.test(block.type) && block.getFieldValue('CODE') === wordsNow(block, gen, kept, typedOf(block.workspace)).join('')
+    asked.set(block, [...holes].every((name) => block.getInputTargetBlock(name)?.isEnabled()) && (markOf(sigOf(block, holes)) === kept.s || renamedOnly()))
   }
   return asked.get(block)
 }
@@ -583,7 +585,7 @@ function valueAt(block, gen, [name, n, order]) {
   const child = block.getInputTargetBlock(name)
   if (!child) return null
   const kept = keptOf(child)
-  if (kept?.n === n && isAsTyped(child, kept)) {
+  if (kept?.n === n && isAsTyped(child, kept, gen)) {
     inPlace = child
     return [gen.blockToCode(child)].flat()[0] || null
   }
@@ -591,7 +593,7 @@ function valueAt(block, gen, [name, n, order]) {
 }
 
 /** The blocks in a body; `pass` for none, unless the function's `return` follows. */
-const bodyAt = (block, gen, name) => gen.statementToCode(block, name) || (block.getInput('RETURN')?.connection.targetBlock() ? '' : `${gen.INDENT}pass\n`)
+const bodyAt = (block, gen, name) => gen.statementToCode(block, name) || (block.getInputTargetBlock('RETURN')?.isEnabled() ? '' : `${gen.INDENT}pass\n`)
 
 /**
  * A changed block's own Python, as a block from the palette writes it, with the
@@ -608,7 +610,9 @@ function writeOwn(block, gen, kept, own, holes) {
   if (kept.def) {
     code = code.replace(/^( *)global .*\n/m, '')
     const at = code.indexOf('\n') + 1
-    code = code.slice(0, at) + docstringOf(block, gen, kept) + globalsOf(block, gen, kept) + code.slice(at)
+    // (A loaded part's own writes its inputs by the names the part has for them.)
+    const inputs = byBlockly(block) ? null : /\(.*\)/s.exec(wordsNow(block, gen, kept, typedOf(block.workspace))[0])?.[0]
+    code = (inputs ? code.slice(0, at).replace(/\(.*\)/, () => inputs) : code.slice(0, at)) + docstringOf(block, gen, kept) + globalsOf(block, gen, kept) + code.slice(at)
   }
   if (!/^ocb_python/.test(block.type)) code = withImports(code, made, block, gen, kept)
   code = code.replace(/^( *)__s_(\w+?)__\n/gm, (_, indent, name) => bodyAt(block, gen, name))
@@ -715,7 +719,7 @@ function withImports(code, { asked, definitions }, block, gen, kept) {
 let every = null
 function namesOf(workspace) {
   const program = typedOf(workspace)
-  const out = usedIn(program.text ?? '')
+  const out = new Set(usedIn(program.text ?? ''))
   for (const name of [...program.names, ...program.defs, ...renamed.values()]) out.add(name)
   for (const variable of workspace.getVariableMap().getAllVariables()) out.add(pythonName(variable.getName()))
   for (const block of workspace.getAllBlocks(false)) {
@@ -860,27 +864,25 @@ function inOrder(workspace, gen) {
   const next = (i) => pieces.slice(i).find((p) => still.has(p))?.at ?? Infinity
   // Blocks do not show where a function stands: one that a line put in or moved needs is made above that line.
   const early = new Set(typedOf(workspace).early)
-  const nameOf = (def) => /^def\s+([\p{L}\p{N}_]+)/mu.exec(def.code)?.[1]
-  const neededBy = (code) => defs.filter((def) => !early.has(nameOf(def)) && code.includes(nameOf(def)) && usedIn(code).has(nameOf(def)))
+  const nameOf = ({ code }) => /^def\s+([\p{L}\p{N}_]+)/mu.exec(code)?.[1]
   // (A function that stays Python needs what is in it once it is called, not where it stands.)
-  const grey = pieces.filter((piece) => nameOf(piece) && /^(\s*#[^\n]*\n|\s*\n)*def\s/.test(piece.code))
-  const bring = (code, seen = new Set()) => {
-    for (const def of grey) {
-      if (seen.has(def) || !code.includes(nameOf(def)) || !usedIn(code).has(nameOf(def))) continue
-      seen.add(def)
-      bring(def.code, seen)
-    }
-    for (const def of neededBy(code)) {
-      if (seen.has(def)) continue
-      seen.add(def)
-      bring(def.code, seen)
-      // (With those typed above it: functions keep their order.)
-      for (const one of defs.filter((one) => one === def || (one.at < def.at && !early.has(nameOf(one))))) out.push(...defs.splice(defs.indexOf(one), 1))
+  const grey = new Set(pieces.filter((piece) => /^(\s*#[^\n]*\n|\s*\n)*def\s/.test(piece.code)))
+  const made = new Map() // name -> its functions, with what each needs still to be looked at
+  for (const def of [...grey, ...defs]) made.set(nameOf(def), [...(made.get(nameOf(def)) ?? []), def])
+  const bring = (code) => {
+    for (const name of usedIn(code)) {
+      const mine = (made.get(name) ?? []).filter((def) => grey.has(def) || !early.has(name))
+      if (mine.length) made.delete(name)
+      for (const def of mine) {
+        bring(def.code)
+        // (With those typed above it: functions keep their order.)
+        if (defs.includes(def)) for (const one of defs.filter((one) => one === def || (one.at < def.at && !early.has(nameOf(one))))) out.push(...defs.splice(defs.indexOf(one), 1))
+      }
     }
   }
   place(next(0))
   pieces.forEach((piece, i) => {
-    if (defs.length && !grey.includes(piece)) bring(piece.code)
+    if (defs.length && !grey.has(piece)) bring(piece.code)
     out.push(piece)
     if (still.has(piece)) place(next(i + 1))
   })

@@ -15,7 +15,8 @@ import * as Blockly from 'blockly/core'
 import { pythonGenerator } from 'blockly/python'
 import { parser } from '@lezer/python'
 import { namesIn, usedEarly } from './names.js'
-import { isFunction } from './typed.js'
+import { modulesOf } from './generate.js'
+import { isFunction, loading, markOf } from './typed.js'
 
 // Python's own names, as Blockly keeps variables off them.
 const PYTHONS = new Set(pythonGenerator.RESERVED_WORDS_.split(','))
@@ -63,7 +64,7 @@ export function readProgram(marked) {
   tree.iterate({
     enter: (n) => {
       if (n.type.isError) error = true
-      if (!/Statement$|Definition$/.test(n.name)) return
+      if (!/Statement$|StatementGroup$|Definition$/.test(n.name)) return
       let id = starts.get(n.from)
       if (id) starts.delete(n.from)
       else {
@@ -92,6 +93,7 @@ export function readProgram(marked) {
   const named = new Map(names.map((n) => [n.from, n]))
   const late = new Set(names.filter((n) => n.late).map((n) => pieces.findLast(([from, to]) => from <= n.from && n.from < to)?.[2]))
   const top = topNames(names, python)
+  const stars = [...python.matchAll(/^from (\S+) import \*/gm)].map(([, module]) => module)
   const own = new Set(pieces.map(([from]) => from))
   tree.iterate({
     enter: (n) => {
@@ -104,7 +106,7 @@ export function readProgram(marked) {
       const name = named.get(n.from)
       if (piece && name) {
         piece.words.push('\0')
-        piece.names.push({ name: name.name, ...meaning(name, top, open, python) })
+        piece.names.push({ name: name.name, ...meaning(name, top, open, python, stars) })
       } else if (piece && n.to > n.from) piece.words.push(python.slice(n.from, n.to))
       if (whole) return false
     },
@@ -134,15 +136,17 @@ function importOf(python, at) {
   return module ? `${module}.${as ?? own}` : as ?? own
 }
 
-/** { kind, key }: what a name is, and which one of those. A scope is known by the block it is in, and where in it. */
-function meaning({ name, kind, owner, callee }, top, open, python) {
+/** { kind, key }: what a name is, and which one of those; `from <module>` for one an `import *` brings. A scope is known by the block it is in, and where in it. */
+function meaning({ name, kind, owner, callee }, top, open, python, stars) {
   if (kind === 'keyword') return { kind: 'keyword', key: `${callee}(${name})` }
   if (owner) {
     const over = open.findLast(([from]) => from <= owner.from)
     return { kind: 'own', key: `${over?.[2] ?? 'program'}:${over && python.slice(over[0], owner.from).split(/\S+/).length}:${name}` }
   }
   const kinds = top.get(name)
-  return { kind: kinds ? [...kinds].sort().join(' + ') : PYTHONS.has(name) ? 'python' : 'free', key: name }
+  if (kinds) return { kind: [...kinds].sort().join(' + '), key: name }
+  const star = stars.length ? modulesOf(name).find((module) => stars.includes(module)) : null
+  return { kind: star ? `from ${star}` : PYTHONS.has(name) ? 'python' : 'free', key: name }
 }
 
 /**
@@ -152,9 +156,10 @@ function meaning({ name, kind, owner, callee }, top, open, python) {
  * elsewhere, whose names may be others in another function; `renames`: a name was changed;
  * `takes`: something was taken away, or set to another variable; `repeats`: blocks
  * whose first name is a counter they do not show, and may change; `typing`: grey blocks
- * whose Python was changed, which may not run yet.
+ * whose Python was changed, which may not run yet. `had`: what each line's names have been
+ * (id -> lists of names), added to here: they may be that again.
  */
-export function whatChanged(before, after, { touched, moved, renames, takes, repeats = new Set(), typing = new Set() }) {
+export function whatChanged(before, after, { touched, moved, renames, takes, repeats = new Set(), typing = new Set(), had = new Map() }) {
   if (after.error && !before.error) return { why: 'python' }
   for (const id of after.late) if (!before.late.has(id) && !typing.has(id)) return { why: 'python' }
   // A function is made before it is needed, and the lines nobody moved stand in their order.
@@ -175,12 +180,14 @@ export function whatChanged(before, after, { touched, moved, renames, takes, rep
       if (a.name !== b.name && !renames) return { why: 'name', name: a.name, id }
       if (a.kind === 'keyword' || b.kind === 'keyword') continue
       if (a.kind !== b.kind) {
-        const kinds = (x) => (x === 'free' || x === 'python' ? [] : x.split(' + '))
+        if (had.get(id)?.some((names) => alike(names, now.names))) break
+        const kinds = (x) => (/^(free|python|from .*)$/.test(x) ? [] : x.split(' + '))
         const lost = kinds(a.kind).filter((k) => !kinds(b.kind).includes(k))
         const got = kinds(b.kind).filter((k) => !kinds(a.kind).includes(k))
         // What a line gave a name goes with the line; what had no meaning may be given one.
         const fine = a.kind === 'own' ? takes && (!kinds(b.kind).length || /\bvar\b/.test(b.kind)) : b.kind === 'own' ? false : (!lost.length || takes) && (!got.length || a.kind === 'free')
         if (!fine) return { why: 'name', name: a.name, id }
+        if (!had.get(id)?.includes(was.names)) had.set(id, [...(had.get(id) ?? []), was.names])
         continue
       }
       if (!to.has(a.key)) to.set(a.key, b.key)
@@ -191,19 +198,25 @@ export function whatChanged(before, after, { touched, moved, renames, takes, rep
   return null
 }
 
-const STATES = 30 // steps back whose blocks are kept whole, to put right an undo that comes out otherwise
+/** Whether a line's names mean what they meant before, whatever those of a function are called now. */
+const alike = (was, now) => was.length === now.length && was.every((a, i) => a.kind === now[i].kind && (a.kind === 'own' ? a.key.replace(/:[^:]*$/, '') === now[i].key.replace(/:[^:]*$/, '') : a.key === now[i].key))
+
+const MOST = 2000 // ms a check may take: a longer one ends in the Python view
 
 /**
  * Watches a workspace on show. `write(ws, { marked })` is its program, with
  * marks where asked; `follow(event)` does what a rename asks of other lines;
  * `undone(why)` tells the student. `changed()` runs once a change has passed.
+ * `tooMuch(python)` puts the program on show as Python.
+ *
+ * `good` is the last program that passed, with a copy of its blocks made then:
+ * a change that does not pass ends in that copy, whatever the change was.
  */
 export class TypedCheck {
-  constructor(workspace, { write, follow, undone, changed }) {
-    Object.assign(this, { ws: workspace, write, follow, undone, changed })
+  constructor(workspace, { write, follow, undone, changed, tooMuch }) {
+    Object.assign(this, { ws: workspace, write, follow, undone, changed, tooMuch })
     this.events = []
-    this.steps = new WeakMap() // the last event of a step -> { python, state }
-    this.kept = [] // the steps whose state is kept, oldest first
+    this.steps = new WeakMap() // the last event of a step -> its { python, state }
     const undo = workspace.undo
     workspace.undo = (redo) => {
       undo.call(workspace, redo)
@@ -219,31 +232,26 @@ export class TypedCheck {
     return this.ws.getUndoStack().at(-1) ?? this.ws
   }
 
+  _read() {
+    return readProgram(this.write(this.ws, { marked: true }))
+  }
+
   /** The program as it is now is the one to hold changes to (it was just opened). */
   start() {
     this.events = []
     this.good = null
     this.steps = new WeakMap()
-    this.kept = []
-    if (this._on) this._accept(readProgram(this.write(this.ws, { marked: true })))
+    this.seen = new Set() // a mark of each program that has been good
+    this.had = new Map()
+    if (this._on) this._accept(this._read())
   }
 
   _accept(program) {
-    this.good = program
-    this.lines = this._lines()
-    const step = { python: program.python, state: null }
-    this.steps.set(this._step(), step)
-    this.at = step
-    // A long program's blocks are kept a moment later, out of the way of the edit, unless there is another change by then.
-    clearTimeout(this.keeps)
-    const keep = () => {
-      if (this.good !== program || this.events.length || this.ws.isDragging?.()) return
-      step.state = JSON.stringify(Blockly.serialization.workspaces.save(this.ws))
-      this.kept.push(step)
-      if (this.kept.length > STATES) this.kept.shift().state = null
-    }
-    if (program.blocks.size < 100) keep()
-    else this.keeps = setTimeout(keep, 100)
+    const { ws } = this
+    const state = JSON.stringify(Blockly.serialization.workspaces.save(ws))
+    this.good = { ...program, state, lines: this._lines(), undo: [...ws.getUndoStack()], redo: [...ws.getRedoStack()] }
+    this.steps.set(this._step(), { python: program.python, state })
+    this.seen.add(markOf(program.python))
   }
 
   /** A change to the workspace. What it comes to is looked at once all of its events are in, before anything else on the page runs. */
@@ -277,48 +285,44 @@ export class TypedCheck {
     if (naming()) return false
     const events = this.events
     this.events = []
-    const now = readProgram(this.write(this.ws, { marked: true }))
-    const undoing = events.every((e) => !e.recordUndo)
-    const wrong = undoing || !this.good ? null : whatChanged(this.good, now, this._what(events))
-    if (!wrong) {
-      if (undoing) (this.good = now), (this.lines = this._lines())
-      else this._accept(now)
-      this.changed()
-      return true
-    }
-    this._back()
-    this.undone(wrong)
-    this.changed()
+    const from = performance.now()
+    const now = this._read()
+    // (What Undo gives back, or a program there has been already, is good.)
+    const known = events.every((e) => !e.recordUndo) || this.seen.has(markOf(now.python))
+    const wrong = known ? null : whatChanged(this.good, now, { ...this._what(events), had: this.had })
+    if (wrong) {
+      this._back()
+      this.undone(wrong)
+    } else if (!known || now.python !== this.good.python || events.some((e) => e.recordUndo)) this._accept(now)
+    if (performance.now() - from > (this.most ?? MOST)) this.tooMuch(this.good.python)
+    else this.changed()
     return true
   }
 
-  /** The canvas as it was at the last good program: a change Blockly keeps as several steps is undone step by step, and one it does not undo is put back from what was kept. */
+  /** The canvas as it was at the last good program, with the same steps to undo. */
   _back() {
-    const { at } = this
+    const { state, undo, redo } = this.good
     // (What it had other lines do, not told yet, is no step to undo later.)
     Blockly.Events.clearPendingUndo()
-    for (let left = this.ws.getUndoStack().length; left && this.steps.get(this._step()) !== at; left = Math.min(left - 1, this.ws.getUndoStack().length)) this.ws.undo(false)
-    this.ws.getRedoStack().length = 0
-    const now = readProgram(this.write(this.ws, { marked: true }))
-    this.good = now
-    if (now.python !== at.python && at.state) this._putBack(at)
-    this.lines = this._lines()
+    this._load(state)
+    this.ws.getUndoStack().splice(0, Infinity, ...undo)
+    this.ws.getRedoStack().splice(0, Infinity, ...redo)
   }
 
-  _putBack({ state }) {
-    Blockly.serialization.workspaces.load(JSON.parse(state), this.ws, { recordUndo: false })
-    this.good = readProgram(this.write(this.ws, { marked: true }))
+  _load(state) {
+    loading(() => Blockly.serialization.workspaces.load(JSON.parse(state), this.ws, { recordUndo: false }))
   }
 
   /** Once undone, the program is the one it was at that step, or its blocks are put back as they were then. */
   _afterUndo() {
-    const step = this._on || this.good ? this.steps.get(this._step()) : null
+    const step = this._on ? this.steps.get(this._step()) : null
     if (!step) return
-    const now = readProgram(this.write(this.ws, { marked: true }))
-    this.good = now
-    if (now.python !== step.python && step.state) this._putBack(step)
-    this.at = step
-    this.lines = this._lines()
+    let now = this._read()
+    if (now.python !== step.python) {
+      this._load(step.state)
+      now = this._read()
+    }
+    this._accept(now)
   }
 
   /** The value blocks in each statement, and which are switched on. (Blockly takes away a deleted function's calls, or switches them off, by itself.) */
@@ -366,9 +370,9 @@ export class TypedCheck {
       }
     }
     for (const [id, line] of this._lines()) {
-      if (this.lines.get(id) === line) continue
+      if (this.good.lines.get(id) === line) continue
       touched.add(id)
-      if (this.lines.has(id)) takes = true
+      if (this.good.lines.has(id)) takes = true
     }
     const repeats = new Set(this.ws.getBlocksByType('controls_repeat_ext').map((b) => b.id))
     return { touched, moved, renames, takes, repeats, typing }

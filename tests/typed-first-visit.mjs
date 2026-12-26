@@ -145,12 +145,17 @@ async function visit(context, refuse = [], stay = 2500) {
   await page.close()
   return got
 }
+for (const name of ['blocksLeft', 'blocksRefused']) {
+  const context = await leftBy(EARLIER[name])
+  const { program, files } = await visit(context)
+  check(program.includes('55') && files.length === 1, `${name}: a program made from blocks opens as the blocks were left`, JSON.stringify({ program, files }))
+  await context.close()
+}
 await Promise.all(Object.entries(EARLIER).map(async ([name, state]) => {
-  const old = Object.values(state.files).at(-1)
   {
     const context = await leftBy(state)
     const { program, files } = await visit(context)
-    check([program, ...files].some((text) => text.includes('55')) && files.includes(old), `${name}: the newer work and the file as it was are both there`, JSON.stringify({ program, files }))
+    check(files.some((text) => text.includes('55')) && (program.includes('55') || files.includes(program)), `${name}: the newer work is a file, and so is what is on show`, JSON.stringify({ program, files }))
     await context.close()
   }
   for (const refuse of [['files'], ['silently'], ['files', 'storage']]) {

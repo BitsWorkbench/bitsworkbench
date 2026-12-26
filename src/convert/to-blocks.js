@@ -99,9 +99,9 @@ export function pythonToBlocks(typed, targetId, { imports = null, most = Infinit
     if (built) return built
   }
   const refused = new Set()
-  for (let tries = 0; tries < MOST_TRIES; tries++) {
-    // (A linked file is someone else's: it may not keep the page busy.)
-    if (most < Infinity && tries === MOST_TRIES_LINKED) return { ok: false, tooMuch: true }
+  const from = performance.now()
+  // Each try leaves at least one more piece Python.
+  while (performance.now() - from < MOST_TIME) {
     const { ctx, blocks, state, program } = convert(source, read, board, { imports: imports ?? '', refused, part })
     if (most < Infinity && costOf(state, most) > most) return { ok: false, tooMuch: true }
     const { refuse = [], at, python } = keepWords(ctx, state, board, program)
@@ -111,14 +111,12 @@ export function pythonToBlocks(typed, targetId, { imports = null, most = Infinit
       return { ok: true, state, targetId: board, pythonLines: ctx.greyLines(blocks) }
     }
     const nodes = at === undefined ? refuse.map((made) => made.node ?? made.stmts[0]) : [ctx.statementOver({ from: at, to: at })]
-    if (!nodes.map((node) => ctx.refuse(node)).some(Boolean)) break
+    if (!nodes.map((node) => ctx.refuse(node)).some(Boolean)) return { ok: false, differs: true }
   }
-  return { ok: false, differs: true }
+  return most < Infinity ? { ok: false, tooMuch: true } : { ok: false, differs: true }
 }
 
-/** Each try leaves at least one more piece Python. */
-const MOST_TRIES = 200
-const MOST_TRIES_LINKED = 12
+const MOST_TIME = 4000 // ms: past that a program stays Python
 
 /** A piece's blocks, with nothing of the program they came from. */
 function plain(state) {

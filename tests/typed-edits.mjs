@@ -171,6 +171,7 @@ await edit("grey Python dragged into a function: the program's variable stays th
 const named = (text) => T.ws.getAllBlocks(false).find((b) => b.getFieldValue('NAME') === text)
 await page.evaluate(`T.named = ${named}`)
 await edit('a state given another name: the lines that hand it over go with it', () => T.named('begin').setFieldValue('start', 'NAME'), STATES.replaceAll('begin', 'start'), { typed: STATES, board: 'codeair' })
+await edit("a state's input given another name, then the state: both keep theirs", async () => { T.ws.getVariableMap().renameVariable(T.variable('event_type'), 'evt'); await T.rest(); T.named('begin').setFieldValue('start', 'NAME') }, STATES.replaceAll('begin', 'start').replaceAll('event_type', 'evt'), { typed: STATES, board: 'codeair' })
 await edit("a state given a name of Python's own the program uses: undone", () => T.named('begin').setFieldValue('print', 'NAME'), STATES, { typed: STATES, board: 'codeair' })
 await edit('a state copied: the copy has a name of its own', async () => { T.paste(T.copy(T.named('begin'))) }, STATES.replace('i = 5', 'def begin2(sm, event_type, event_data, st_time):\n    for i in range(3):\n        print(event_type)\n    print(1.0)\n\ni = 5'), { typed: STATES, board: 'codeair' })
 const INPUT = 'x = 1.0\ndef go(n):\n    print(n)\n\ngo(2)\nprint(x)\n'
@@ -182,6 +183,9 @@ await edit("a loop from the palette counts with a name of its own", () => T.afte
 await edit("a message's block from the palette: a variable of its own", () => T.after(T.palette('', 'radio_on_message'), T.find('print(m')), 'import radio\nmessage = 1.0\nprint(message)\nmessage2 = radio.receive()\nif message2 is not None:\n    pass\n', { typed: 'message = 1.0\nprint(message)\n', board: 'codex' })
 await edit('with the name it shows, where the program does not use that', () => T.after(T.palette('', 'controls_for'), T.find('print(x)')), 'x = 1.0\nprint(x)\nfor i in range(1, 11):\n    pass\n', { typed: 'x = 1.0\nprint(x)\n' })
 await edit('one more name in a line that takes a value apart: a new one', () => { const b = T.find('ocb_unpack'); const plus = [...b.getFields()].find((f) => f.name === 'PLUS'); plus.clickHandler(plus) }, 'z = 1.0\nx, y, z2 = (1, 2)\nprint(z)\n', { typed: 'z = 1.0\nx, y = 1, 2\nprint(z)\n' })
+
+const DRIVE = 'def go(speed, secs):\n    print(speed)\n    print(secs)\n\ngo(50, 2)\n'
+await edit("the first input taken off a function: its calls keep the other's value", () => { const b = T.named('go'); const minus = [...b.getFields()].find((f) => f.args_ === b.argData_[0].argId); minus.clickHandler(minus) }, 'def go(secs):\n    print(speed)\n    print(secs)\n\ngo(2)\n50\n', { typed: DRIVE })
 
 console.log('\nThe canvas')
 await edit('stacks dragged about: nothing changes', () => T.ws.getTopBlocks(true).forEach((b, i) => b.moveBy(0, -900 * i)), 'x = 1.0\n\ndef go():\n    print(x)\n\nwhile True:\n    go()\n', { typed: 'x = 1.0\n\ndef go():\n    print(x)\n\nwhile True:\n    go()\n' })

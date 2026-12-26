@@ -28,6 +28,8 @@ adds a line under **Unreleased**.
   typing in a grey block stays, finished or not. A loop, message or file you
   add from the palette uses a name of its own, never one your program has, and a
   state machine's state or task takes its new name everywhere you use it.
+- The − on a function's input takes that input's value off the blocks that call
+  the function. Before, it took off their last value, whichever input it was.
 - Sending a program to a board keeps the terminal clean: the board's own replies
   to the upload ("raw REPL; CTRL-B to exit", "OK>OK>") no longer show. What your
   program prints is untouched, whatever it prints.

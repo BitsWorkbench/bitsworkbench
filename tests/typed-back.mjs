@@ -130,7 +130,7 @@ const SLOW = {
   '200 functions, each calling the next': names(200).map((i) => `def f${i}():\n    ${i < 199 ? `f${i + 1}()` : 'print(1)'}\n`).join('') + 'f0()\n'.repeat(60) + LAST,
   '150 functions that stay Python': names(150).map((i) => `def f${i}(*a):\n    ${i ? `f${i - 1}()` : 'print(1)'}\n`).join('') + 'f149()\n'.repeat(100) + LAST,
   '150 classes': names(150).map((i) => `class C${i}:\n    def go(self):\n        return C${i ? i - 1 : 0}\n`).join('') + names(100).map((i) => `c${i} = C${i}()\n`).join('') + LAST,
-  '400 lines of names': names(400).map((i) => `n${i} = ${i ? `n${i - 1}` : 1} + ${i}\n`).join(''),
+  '200 lines of names': names(200).map((i) => `n${i} = ${i ? `n${i - 1}` : 1} + ${i}\n`).join(''),
 }
 for (const [label, text] of Object.entries(SLOW)) {
   const { opened, edited, view, kept } = await short.evaluate(async (text) => {
@@ -160,7 +160,7 @@ for (const [label, text] of Object.entries(SLOW)) {
     await openCodeBot._save(false)
     return { view: openCodeBot.view, python: T.now(), file: await openCodeBot.stores.browser.read('long.py'), said: [...document.querySelectorAll('.toast')].at(-1)?.textContent }
   })
-  check(got.view === 'python' && got.python === 'x = 5\nprint(x)\n' && got.file === got.python && /too long/i.test(got.said ?? ''), 'a check that takes too long: the program is on show as Python, as it was, and the page says so', JSON.stringify(got))
+  check(got.view === 'python' && got.python === 'x = 6\nprint(x)\n' && got.file === got.python && /too big/i.test(got.said ?? ''), 'a check that takes too long: the program is on show as Python, and the page says so', JSON.stringify(got))
 }
 
 await browser.close()

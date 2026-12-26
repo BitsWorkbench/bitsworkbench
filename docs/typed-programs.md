@@ -26,8 +26,14 @@ Each change on the canvas is checked as it is made, before it is saved or run
 - each name on those lines means what it meant: the same variable, function or
   import. What a deleted or changed line gave a name goes with that line.
 
-A change that fails is undone, and a message says so. An undo that does not
-bring back the program as it was at that step is put right.
+A line may always be given back what it meant before: a line switched off and on
+again, or dragged out and back, is no harm.
+
+Each program that passes is kept with a copy of its blocks. A change that fails
+ends in that copy, whatever it was, with the same steps to undo, and a message
+says so. An undo that does not bring back the program as it was at that step
+ends in the copy made then. A check that takes longer than two seconds puts the
+program on show as Python, and says that too.
 
 Python a student is typing in a grey block may be half done. It stays on the
 canvas, is saved, and Run reports it, as in the Python view. The other lines are
@@ -118,9 +124,11 @@ brings the imports it needs.
 ## The first visit after the update
 
 An earlier version kept only a typed file's blocks, which could say something
-else than the file. The file is then the program, as it was last saved. Blocks
-changed since are kept as `<name>-recovered.py`, and nothing is written over
-either until both are safe.
+else than the file. A file blocks wrote opens as those blocks, with what was changed
+since. For any other, the file is the program, as it was last saved, and blocks
+changed since are kept as `<name>-recovered.py`. Nothing else is written until
+that file has been read back; where it cannot be written, the blocks stay the
+program, as the earlier version had them.
 
 ## How it is saved
 

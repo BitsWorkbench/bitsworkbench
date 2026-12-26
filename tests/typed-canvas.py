@@ -91,6 +91,8 @@ class Program:
             parts.append(f'while True:\n    print({self.names[0]}, {self.n()})\n    {self.sleep}({self.n()})')
         if states:
             parts += ['sm = StateMachine()', *self.task, *(f'if {self.n()}:\n    sm.add_state({name})' for name in states), f'print(sm, {self.n()})']
+        if R.random() < 0.04: # (A long program is held to the same.)
+            parts += [f'print({self.n()})' for _ in range(110)]
         self.text = '\n'.join([*top, *parts]) + '\n'
 
     def n(self):
