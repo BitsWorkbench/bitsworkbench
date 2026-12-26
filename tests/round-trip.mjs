@@ -95,22 +95,36 @@ await page.evaluate(() => {
     }
     return JSON.stringify((state.blocks?.blocks || []).map(shape))
   }
+  /** The blocks on the canvas, whatever way a program of them is saved. */
+  window.rtCanvas = () => window.openCodeBotInternals.Blockly.serialization.workspaces.save(app.workspace.workspace)
+  /** The Python these blocks write by themselves, as blocks from the palette do: nothing kept of what was typed. */
+  window.rtOwn = () => {
+    const { typedProgram, ...state } = window.rtCanvas()
+    app.workspace.replaceBlocks(JSON.parse(JSON.stringify(state), (key, value) => {
+      if (key !== 'data' || typeof value !== 'string') return value
+      const { typed, ...data } = JSON.parse(value)
+      return Object.keys(data).length ? JSON.stringify(data) : undefined
+    }))
+    return app._blocksPython()
+  }
   /** Load a state, then send its Python back: { before, after, python, back, line }. */
   window.rtTrip = (state) => {
     app.workspace.loadProject({ blocks: state })
     const python = app._blocksPython()
-    const before = window.rtShape(app.workspace.toProject().blocks)
+    const before = window.rtShape(window.rtCanvas())
     const r = app.blocksFromPython(python)
     if (!r.ok) return { python, line: r.line }
     app.workspace.replaceBlocks(r.state)
-    return { python, before, after: window.rtShape(app.workspace.toProject().blocks), back: app._blocksPython() }
+    return { python, before, after: window.rtShape(window.rtCanvas()), back: app._blocksPython() }
   }
   /** Python straight to blocks: the shape, the Python again, or the line it stopped at. */
   window.rtFrom = (python) => {
     const r = app.blocksFromPython(python)
     if (!r.ok) return { line: r.line }
     app.workspace.replaceBlocks(r.state)
-    return { shape: JSON.parse(window.rtShape(app.workspace.toProject().blocks)), back: app._blocksPython() }
+    const shape = JSON.parse(window.rtShape(window.rtCanvas()))
+    const back = app._blocksPython()
+    return { shape, back, own: window.rtOwn() }
   }
 })
 
@@ -233,10 +247,19 @@ for (const [id, speaks] of [['codebot'], ['codex'], ['codeair'], ['generic', 'mi
 
 // ----------------------------------------------------------- the cases around it
 await board('codebot')
-const from = (python) => page.evaluate((p) => window.rtFrom(p), python)
+const kept = { programs: 0, changed: [] }
+/** Python to blocks: their shape, the program again (`back`, always as typed), and the blocks' own writing (`own`). */
+const from = async (python) => {
+  const r = await page.evaluate((p) => window.rtFrom(p), python)
+  kept.programs++
+  if (!r.line && r.back.trimEnd() !== python.trimEnd()) kept.changed.push(`${JSON.stringify(python)} -> ${JSON.stringify(r.back)}`)
+  return r
+}
 const types = (shape) => JSON.stringify(shape).match(/"type":"\w+"/g).map((s) => s.slice(8, -1))
 /** The line of a program's Python that starts so. */
 const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().startsWith(start))
+/** The same of the line the blocks write by themselves. */
+const ownLine = (r, start) => r.own.split('\n').find((l) => l.trimStart().startsWith(start))
 
 {
   // A student writes a block's line their own way.
@@ -262,7 +285,7 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   ]) {
     const r = await from(`from botcore import *\nleds.user(${typed})\n`)
     const block = r.shape[0].inputs.DO
-    check(block?.type === type && r.back.includes(`leds.user(${back})`), `leds.user(${typed}) is ${type} and comes back as leds.user(${back}) (${block?.type}: ${r.back.match(/leds\.user\(.*\)/)?.[0]})`)
+    check(block?.type === type && r.own.includes(`leds.user(${back})`), `leds.user(${typed}) is ${type} and comes back as leds.user(${back}) (${block?.type}: ${r.own.match(/leds\.user\(.*\)/)?.[0]})`)
   }
   await board('codex')
   const cx = await from('from codex import *\ndisplay.show(pics.HEART)\naudio.mp3("sounds/africa")\n')
@@ -276,7 +299,7 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   const r = await from('from botcore import *\nfrom time import sleep\nleds.user(0xFF)\nsleep(1)\n')
   const wait = r.shape[0].inputs.DO.next
   check(wait?.type === 'ocb_wait', `after from time import sleep, sleep(1) is the wait block (${wait?.type})`)
-  check(!r.back.includes('from time import sleep') && /^import time$/m.test(r.back) && r.back.includes('time.sleep(1)'), 'and the blocks write it as import time and time.sleep(1)')
+  check(!r.own.includes('from time import sleep') && /^import time$/m.test(r.own) && r.own.includes('time.sleep(1)'), 'and the blocks write it as import time and time.sleep(1)')
   const as = await from('from time import sleep as pause\npause(2)\n')
   check(as.shape[0].inputs.DO.type === 'ocb_wait', 'an import under another name works too')
   const kept = await from('from time import sleep\nsleep(1)\nwhile ready():\n    sleep(2)\nelse:\n    pass\n')
@@ -316,10 +339,10 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   check(print.type === 'codex_print', `display.print("Hi") is the print block, in its default white (${print.type})`)
   // The library's default brightness stays left out, as the student wrote it; another is written.
   check(/^pixels\.set\(0, RED\)$/m.test(r.back) && /^pixels\.fill\(WHITE\)$/m.test(r.back), `a brightness left out stays left out (${JSON.stringify(r.back.split('\n').filter((l) => l.startsWith('pixels')))})`)
-  check(r.back.includes('pixels.set(1, GREEN, brightness=70)'), 'and any other is written in full')
-  check(/^display\.print\('Hi'\)$/m.test(r.back), `display.print("Hi") comes back as written: white is the library's own colour (${lineOf(r, 'display.print')})`)
+  check(r.own.includes('pixels.set(1, GREEN, brightness=70)'), 'and any other is written in full')
+  check(/^display\.print\('Hi'\)$/m.test(r.own), `display.print("Hi") comes back as written: white is the library's own colour (${ownLine(r, 'display.print')})`)
   const red = await from('from codex import *\ndisplay.print("Hi", RED)\n')
-  check(/^display\.print\('Hi', RED\)$/m.test(red.back), 'another colour is written')
+  check(/^display\.print\('Hi', RED\)$/m.test(red.own), 'another colour is written')
   const odd = await from('from codex import *\npixels.set(0, RED, glow=3)\n')
   check(!JSON.stringify(odd.shape).includes('codex_pixel_set'), 'an argument the block does not know stays Python')
   const wrong = await from('from codex import *\npixels.fill(brightness=20, RED)\npixels.set(0, RED, brightness=5, brightness=50)\n')
@@ -331,7 +354,7 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   // the blocks write no `from colors import *`, and a file that has it opens clean.
   await board('codex')
   const r = await from('from codex import *\nfrom colors import *\npixels.fill(RED)\n')
-  check(!r.back.includes('from colors import'), `CodeX's blocks write no from colors import * (${JSON.stringify(r.back.split('\n').slice(3, 6))})`)
+  check(!r.own.includes('from colors import'), `CodeX's blocks write no from colors import * (${JSON.stringify(r.own.split('\n').slice(3, 6))})`)
   check(!JSON.stringify(r.shape).includes('ocb_python'), 'and a file with it opens as blocks, not a grey line')
   await board('codebot')
 }
@@ -339,13 +362,13 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   // A line break in a string comes back as one: Blockly's own quoting wrote a
   // backslash and a line break, which Python reads as no break at all.
   const r = await from('print("one\\ntwo")\n')
-  check(r.back.includes("print('one\\ntwo')"), `a "\\n" in a string stays "\\n" (${JSON.stringify(r.back.split('\n').slice(-3).join('\n'))})`)
+  check(r.own.includes("print('one\\ntwo')"), `a "\\n" in a string stays "\\n" (${JSON.stringify(r.own.split('\n').slice(-3).join('\n'))})`)
 }
 {
   // An octal escape is the character it names; a \N{name} escape is not read, so the
   // line keeps its own text rather than a wrong value.
   const octal = await from('print("\\101\\0")\n')
-  check(octal.back.includes("print('A\\x00')") || octal.back.includes("print('A\\0')"), `"\\101" is "A" and "\\0" a NUL (${JSON.stringify(octal.back.split('\n').slice(-2).join('\n'))})`)
+  check(octal.own.includes("print('A\\x00')") || octal.own.includes("print('A\\0')"), `"\\101" is "A" and "\\0" a NUL (${JSON.stringify(octal.own.split('\n').slice(-2).join('\n'))})`)
   const named = await from('print("\\N{BULLET} one")\n')
   check(named.back.includes('print("\\N{BULLET} one")'), `"\\N{BULLET}" stays as written (${JSON.stringify(named.back.split('\n').slice(-2).join('\n'))})`)
 }
@@ -388,7 +411,7 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   check(r.back.includes('# lights on\nleds.user(0b11111111)  # all of them\n'), `and come back where they were, above and at the end of the line${r.back.includes('# all of them') ? '' : ': ' + r.back}`)
   const notes = await page.evaluate(() => window.openCodeBot.workspace.workspace.getTopComments().map((c) => c.getText()))
   check(JSON.stringify(notes) === '["the end"]', `it is a note on the workspace (${JSON.stringify(notes)})`)
-  check(r.back.endsWith('spkr.pitch(440)\n\n# the end\n'), 'written after the program')
+  check(r.own.endsWith('spkr.pitch(440)\n\n# the end\n'), 'written after the program')
 }
 {
   // An end-of-line comment on a block with a body, and on a function.
@@ -405,7 +428,7 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   // Comments added in block mode are Python comments: on a block, above its
   // line; on the workspace, after the program. A changed end-of-line comment
   // goes above.
-  const r = await page.evaluate(() => {
+  const r = await page.evaluate(async () => {
     const app = window.openCodeBot
     const { Blockly } = window.openCodeBotInternals
     const ws = app.workspace.workspace
@@ -418,8 +441,10 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
     const note = new Blockly.comments.RenderedWorkspaceComment(ws)
     note.setText('a note from blocks')
     note.moveTo(new Blockly.utils.Coordinate(40, 2000))
+    await app.workspace.finish()
     const first = app._blocksPython()
     one.setCommentText('one, changed')
+    await app.workspace.finish()
     return { offered, first, second: app._blocksPython() }
   })
   check(r.offered, 'a block offers "Add Comment"')
@@ -545,7 +570,7 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   const t = types(typed.shape)
   check(typed.shape[0].type === 'procedures_defnoreturn' && typed.shape[0].fields.NAME === 'blink twice', `a def is a function block named with spaces ("${typed.shape[0].fields?.NAME}")`)
   check(t.includes('procedures_callnoreturn') && !t.includes('procedures_callreturn'), 'its call is a call block; a call of a def with a default stays Python')
-  check(typed.back.includes('def blink_twice(n):\n    global count, x\n    count = n * 2\n'), 'Blockly adds the global line a function block writes')
+  check(typed.own.includes('def blink_twice(n):\n    global count, x\n    count = n * 2\n'), 'Blockly adds the global line a function block writes')
   check(typed.back.includes('def add(a, b=0):\n    return a + b'), 'a def with a default stays Python, as typed')
   const clash = await from('def shout():\n    pass\nx = 1\ndef x():\n    pass\n')
   check(JSON.stringify(clash.shape).match(/procedures_defnoreturn/g)?.length === 1, 'a function named like a variable stays Python')
@@ -571,7 +596,7 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   const unused = await from('import math\nprint(1)\n')
   check(/^import math$/m.test(unused.back) && !JSON.stringify(unused.shape).includes('ocb_python'), `an import nothing uses yet stays, with no block of its own (${JSON.stringify(types(unused.shape))})`)
   const theirs = await from('import utility\nprint(1)\n')
-  check(theirs.shape[0].inputs.DO.fields?.CODE === 'import utility', "the student's own module, with no grey Python to go with, stays a Python block")
+  check(/^import utility$/m.test(theirs.back) && !JSON.stringify(theirs.shape).includes('ocb_python'), "the student's own module is imported where it was, with no block of its own")
 }
 // ------------------------------------- the missions' own ways of writing a block's line
 // (The Mission Packs' solutions, measured with tools/palette-coverage.) Each line here is a
@@ -631,10 +656,10 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   // the scale by name, and left out where it is the library's own (1 to draw, 2 to print).
   await board('codex')
   let r = await from('from codex import *\ndisplay.draw_text("MUSIC", x=20, y=90, color=WHITE, scale=3)\ndisplay.print(3, scale=6)\ndisplay.print("Hi")\ndisplay.draw_text("HI", 5, 6, RED)\n')
-  check(lineOf(r, 'display.draw_text("MUSIC"') === "display.draw_text('MUSIC', 20, 90, WHITE, scale=3)" || lineOf(r, "display.draw_text('MUSIC'") === "display.draw_text('MUSIC', 20, 90, WHITE, scale=3)", `draw text by keywords comes back by position (${lineOf(r, 'display.draw_text')})`)
-  check(lineOf(r, "display.draw_text('HI'") === "display.draw_text('HI', 5, 6, RED)", `draw text with no scale keeps none, the library's 1 (${lineOf(r, "display.draw_text('HI'")})`)
+  check(ownLine(r, 'display.draw_text("MUSIC"') === "display.draw_text('MUSIC', 20, 90, WHITE, scale=3)" || ownLine(r, "display.draw_text('MUSIC'") === "display.draw_text('MUSIC', 20, 90, WHITE, scale=3)", `draw text by keywords comes back by position (${ownLine(r, 'display.draw_text')})`)
+  check(ownLine(r, "display.draw_text('HI'") === "display.draw_text('HI', 5, 6, RED)", `draw text with no scale keeps none, the library's 1 (${ownLine(r, "display.draw_text('HI'")})`)
   check(lineOf(r, 'display.print(3') === 'display.print(3, scale=6)', `print at scale 6 keeps its scale (${lineOf(r, 'display.print(3')})`)
-  check(lineOf(r, "display.print('Hi'") === "display.print('Hi')", `print at the library's scale writes none (${lineOf(r, "display.print('Hi'")})`)
+  check(ownLine(r, "display.print('Hi'") === "display.print('Hi')", `print at the library's scale writes none (${ownLine(r, "display.print('Hi'")})`)
   const twice = await from('from codex import *\ndisplay.draw_text("A", 1, 2, x=3)\ndisplay.draw_text("B", 1, 2, WHITE, 2, background=RED)\n')
   check(!JSON.stringify(twice.shape).includes('codex_draw_text'), 'an argument given twice, or one the block does not know, stays Python')
 
@@ -648,7 +673,7 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   check(r.shape[0].inputs.DO.next?.next?.inputs?.SIDE?.fields?.PICK === 'LEFT', 'motors.run(LEFT, 30) keeps the wheel dropdown')
   // What the library takes when it is left out is left out again; a program's own LEFT is its variable.
   r = await from('from botcore import *\np = prox.detect(1, 100)\nq = prox.range(4)\nvals = ls.check(1000, False)\nw = ls.check(500, False)\n')
-  check(!greyIn(r) && lineOf(r, 'p = prox') === 'p = prox.detect()' && lineOf(r, 'q = prox') === 'q = prox.range()' && lineOf(r, 'vals = ls') === 'vals = ls.check()' && lineOf(r, 'w = ls') === 'w = ls.check(500)', `the library's own power, samples, threshold and dark line are left out (${JSON.stringify(r.back.split('\n').slice(-5))})`)
+  check(!greyIn(r) && ownLine(r, 'p = prox') === 'p = prox.detect()' && ownLine(r, 'q = prox') === 'q = prox.range()' && ownLine(r, 'vals = ls') === 'vals = ls.check()' && ownLine(r, 'w = ls') === 'w = ls.check(500)', `the library's own power, samples, threshold and dark line are left out (${JSON.stringify(r.own.split('\n').slice(-5))})`)
   r = await from('from botcore import *\nLEFT = 1\nsensed = [3, 4]\nprint(sensed[LEFT])\n')
   check(!JSON.stringify(r.shape).includes('codebot_side_pick'), 'a program that sets LEFT itself indexes by its variable')
   await board('codeair')
@@ -657,7 +682,7 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
 
   // CodeAIR's buttons by number, as a student may write them, are the same blocks, written by name.
   r = await from('from codeair import *\nwhile not buttons.was_pressed(1):\n    pass\n')
-  check(!greyIn(r) && /buttons\.was_pressed\(BTN_1\)/.test(r.back), `buttons.was_pressed(1) is the button block, written with BTN_1 (${lineOf(r, 'while')})`)
+  check(!greyIn(r) && /buttons\.was_pressed\(BTN_1\)/.test(r.own), `buttons.was_pressed(1) is the button block, written with BTN_1 (${ownLine(r, 'while')})`)
   // The flight plan keeps the recorder's name as the program wrote it, or none.
   r = await from('from codeair import *\nfrom flight import *\nwith recorder:\n    fly.land()\n')
   check(types(r.shape).includes('codeair_safe_flight') && !greyIn(r) && /^with recorder:$/m.test(r.back), `with recorder: is the flight plan, still with no name (${lineOf(r, 'with')})`)
@@ -696,14 +721,14 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
 
   // A name the program gives a meaning of its own is never a block's other spelling of it.
   r = await from('from codeair import *\nfrom flight import *\nrec = 5\nwith recorder:\n    fly.land()\nprint(rec)\n')
-  check(body(r) === 'from codeair import *\nfrom flight import *\nrec = None\nrec = 5\nwith recorder:\n    fly.land()\nprint(rec)', `rec = 5, a flight plan with no name, print(rec): comes back as written (${JSON.stringify(body(r))})`)
+  check(body(r) === 'from codeair import *\nfrom flight import *\nrec = 5\nwith recorder:\n    fly.land()\nprint(rec)', `rec = 5, a flight plan with no name, print(rec): comes back as written (${JSON.stringify(body(r))})`)
   r = await from('from codeair import *\nBTN_0 = 1\nprint(buttons.was_pressed(0))\n')
   check(lineOf(r, 'print(') === 'print(buttons.was_pressed(0))', `after BTN_0 = 1, buttons.was_pressed(0) stays button 0 (${lineOf(r, 'print(')})`)
   r = await from('from codeair import *\ndef BTN_1():\n    pass\nprint(buttons.was_pressed(1))\n')
   check(lineOf(r, 'print(') === 'print(buttons.was_pressed(1))', `after def BTN_1, buttons.was_pressed(1) stays button 1 (${lineOf(r, 'print(')})`)
   // Velocity flight with what the library takes when it is left out: its speed and rate, and no turn.
   r = await from('from codeair import *\nfrom flight import *\nfly.start_forward()\nfly.start_turn_right()\nfly.start_linear_motion(0.1, 0, 0, rate_yaw=0)\n')
-  check(!greyIn(r) && lineOf(r, 'fly.start_forward') === 'fly.start_forward(0.2)' && lineOf(r, 'fly.start_turn') === 'fly.start_turn_right(72)' && lineOf(r, 'fly.start_linear') === 'fly.start_linear_motion(0.1, 0, 0)', `start moving and turning left out are the library's speed and rate, and no turn is left out (${JSON.stringify(body(r))})`)
+  check(!greyIn(r) && ownLine(r, 'fly.start_forward') === 'fly.start_forward(0.2)' && ownLine(r, 'fly.start_turn') === 'fly.start_turn_right(72)' && ownLine(r, 'fly.start_linear') === 'fly.start_linear_motion(0.1, 0, 0)', `start moving and turning left out are the library's speed and rate, and no turn is left out (${JSON.stringify(body(r))})`)
   // soundlib's own object is not a variable: soundmaker.stop() stays Python, and no `soundmaker = None` is written over it.
   await board('codex')
   r = await from("from codex import *\nfrom soundlib import *\ntone = soundmaker.get_tone('flute')\ntone.play()\nsoundmaker.stop()\n")
@@ -745,9 +770,9 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   check(lineOf(r, 'motors.run(') === 'motors.run(LEFT, 30)' && /"SIDE":\{"type":"variables_get"/.test(run), `after LEFT = 1, motors.run(LEFT, 30) takes the variable LEFT, not the wheel dropdown (${run.slice(-80)})`)
   await board('codex')
   r = await from('from codex import *\nWHITE = RED\ndisplay.print("x", WHITE)\n')
-  check(lineOf(r, 'display.print(') === "display.print('x', WHITE)", `after WHITE = RED, display.print("x", WHITE) keeps its colour (${lineOf(r, 'display.print(')})`)
+  check(ownLine(r, 'display.print(') === "display.print('x', WHITE)", `after WHITE = RED, display.print("x", WHITE) keeps its colour (${ownLine(r, 'display.print(')})`)
   r = await from('from codex import *\ndisplay.print("x", WHITE)\n')
-  check(lineOf(r, 'display.print(') === "display.print('x')", `display.print("x", WHITE) with the library's own white leaves it out (${lineOf(r, 'display.print(')})`)
+  check(ownLine(r, 'display.print(') === "display.print('x')", `display.print("x", WHITE) with the library's own white leaves it out (${ownLine(r, 'display.print(')})`)
 
   // A robot whose typed program never turns its motors on is not turned on by its blocks.
   await board('codebot')
@@ -890,7 +915,7 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   }
   // Names set from values written apart are set from a tuple of them.
   let r = await from('fwd, up, down = 1, 0.5, 2\n')
-  check(lineOf(r, 'fwd, up, down') === 'fwd, up, down = (1, 0.5, 2)' && !greyIn(r), `a, b, c = 1, 2, 3 is set from a tuple (${lineOf(r, 'fwd, up, down')})`)
+  check(ownLine(r, 'fwd, up, down') === 'fwd, up, down = (1, 0.5, 2)' && !greyIn(r), `a, b, c = 1, 2, 3 is set from a tuple (${ownLine(r, 'fwd, up, down')})`)
   // with: its body stays blocks; what it opens is a value (here Python, with no block).
   r = await from("with open('data.txt') as fp:\n    print(1)\nwith lock:\n    print(2)\n")
   const withs = r.shape[0].inputs.DO
@@ -927,6 +952,8 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   check(JSON.stringify(r.shape).includes('ocb_try_except') && !greyIn(r) && r.back.includes('try:  # careful\n    # set it\n    x = 1  # one\nexcept ValueError:\n    # say so\n    print(1)\n'), `comments on the try line and inside its bodies keep their places, as blocks (${JSON.stringify(r.back?.slice(r.back.indexOf('try:')))})`)
   await board('codebot')
 }
+
+check(!kept.changed.length, `every program above came back word for word as it was typed (${kept.programs} programs${kept.changed.length ? `; not ${kept.changed.join('; ')}` : ''})`)
 
 await browser.close()
 server?.kill()

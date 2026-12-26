@@ -1,0 +1,361 @@
+{
+ "project": {
+  "format": "opencodebot",
+  "version": 1,
+  "formatVersion": 7,
+  "name": "work",
+  "device": "codex",
+  "blocks": {
+   "blocks": {
+    "languageVersion": 0,
+    "blocks": [
+     {
+      "type": "ocb_on_start",
+      "id": "q`6Nb?CwR.HD:Gjj-0fd",
+      "x": 14,
+      "y": 14,
+      "inputs": {
+       "DO": {
+        "block": {
+         "type": "variables_set",
+         "id": "0D-YHCNV_vU!]e3xtLKt",
+         "fields": {
+          "VAR": {
+           "id": "py-var-x"
+          }
+         },
+         "inputs": {
+          "VALUE": {
+           "block": {
+            "type": "math_number",
+            "id": "r8Oci9*dmMK!fQo#WxP%",
+            "fields": {
+             "NUM": 5
+            }
+           }
+          }
+         },
+         "next": {
+          "block": {
+           "type": "controls_if",
+           "id": "ze=y_jTF88:#m5CqG99]",
+           "inputs": {
+            "IF0": {
+             "block": {
+              "type": "logic_compare",
+              "id": "dLC{SF,$uyRmLG63+f89",
+              "fields": {
+               "OP": "LT"
+              },
+              "inputs": {
+               "A": {
+                "shadow": {
+                 "type": "math_number",
+                 "id": "**h`QznQj#l%0a$FvDCh",
+                 "fields": {
+                  "NUM": 1
+                 }
+                }
+               },
+               "B": {
+                "shadow": {
+                 "type": "math_number",
+                 "id": "4H9HZ{yxA#?+5]XaBujx",
+                 "fields": {
+                  "NUM": 10
+                 }
+                }
+               }
+              }
+             }
+            },
+            "DO0": {
+             "block": {
+              "type": "ocb_print",
+              "id": "C!T%n$m[11k5ymoq_wK[",
+              "inputs": {
+               "TEXT": {
+                "shadow": {
+                 "type": "text",
+                 "id": "-78Cp8XI1aP)jPVvG[ZE",
+                 "fields": {
+                  "TEXT": "Hello!"
+                 }
+                },
+                "block": {
+                 "type": "variables_get",
+                 "id": "BT9ob=)IR:O@x/[kYFKe",
+                 "fields": {
+                  "VAR": {
+                   "id": "py-var-x"
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           },
+           "next": {
+            "block": {
+             "type": "ocb_wait",
+             "id": "[M:wKQznTL!0_*si:Z*S",
+             "inputs": {
+              "SECS": {
+               "shadow": {
+                "type": "math_number",
+                "id": "%[gO2Gv/hgKnEfRw:l)U",
+                "fields": {
+                 "NUM": 1
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "type": "logic_compare",
+      "id": "l5-ED%bmlvDl^!EPUO/-",
+      "x": 130,
+      "y": 99,
+      "fields": {
+       "OP": "LT"
+      },
+      "inputs": {
+       "A": {
+        "shadow": {
+         "type": "math_number",
+         "id": "@Z9wlAw0)A3:be2~?24g",
+         "fields": {
+          "NUM": 0
+         }
+        }
+       },
+       "B": {
+        "shadow": {
+         "type": "math_number",
+         "id": "!)3zm9a4(IHF]AAZ:Q$y",
+         "fields": {
+          "NUM": 1
+         }
+        },
+        "block": {
+         "type": "variables_get",
+         "id": "|+FfRJR?/`d(kyq9O%@7",
+         "fields": {
+          "VAR": {
+           "id": "py-var-x"
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "type": "math_number",
+      "id": "4H9HZ{yxA#?+5]XaBujx",
+      "x": 345,
+      "y": 143,
+      "fields": {
+       "NUM": 10
+      }
+     }
+    ]
+   },
+   "variables": [
+    {
+     "name": "x",
+     "id": "py-var-x"
+    }
+   ]
+  }
+ },
+ "layouts": {
+  "browser::work.py": {
+   "python": "# Made with BitsWorkbench 💚 Blocks in, Python out.\n# Device: CodeX handheld\n\nimport time\n\nx = None\n\n\nx = 5\nif 1 < 0:\n    print(x)\ntime.sleep(1)\n\n0 < x\n\n10\n",
+   "blocks": {
+    "blocks": {
+     "languageVersion": 0,
+     "blocks": [
+      {
+       "type": "ocb_on_start",
+       "id": "q`6Nb?CwR.HD:Gjj-0fd",
+       "x": 14,
+       "y": 14,
+       "inputs": {
+        "DO": {
+         "block": {
+          "type": "variables_set",
+          "id": "0D-YHCNV_vU!]e3xtLKt",
+          "fields": {
+           "VAR": {
+            "id": "py-var-x"
+           }
+          },
+          "inputs": {
+           "VALUE": {
+            "block": {
+             "type": "math_number",
+             "id": "r8Oci9*dmMK!fQo#WxP%",
+             "fields": {
+              "NUM": 5
+             }
+            }
+           }
+          },
+          "next": {
+           "block": {
+            "type": "controls_if",
+            "id": "ze=y_jTF88:#m5CqG99]",
+            "inputs": {
+             "IF0": {
+              "block": {
+               "type": "logic_compare",
+               "id": "dLC{SF,$uyRmLG63+f89",
+               "fields": {
+                "OP": "LT"
+               },
+               "inputs": {
+                "A": {
+                 "shadow": {
+                  "type": "math_number",
+                  "id": "**h`QznQj#l%0a$FvDCh",
+                  "fields": {
+                   "NUM": 1
+                  }
+                 }
+                },
+                "B": {
+                 "shadow": {
+                  "type": "math_number",
+                  "id": "4H9HZ{yxA#?+5]XaBujx",
+                  "fields": {
+                   "NUM": 10
+                  }
+                 }
+                }
+               }
+              }
+             },
+             "DO0": {
+              "block": {
+               "type": "ocb_print",
+               "id": "C!T%n$m[11k5ymoq_wK[",
+               "inputs": {
+                "TEXT": {
+                 "shadow": {
+                  "type": "text",
+                  "id": "-78Cp8XI1aP)jPVvG[ZE",
+                  "fields": {
+                   "TEXT": "Hello!"
+                  }
+                 },
+                 "block": {
+                  "type": "variables_get",
+                  "id": "BT9ob=)IR:O@x/[kYFKe",
+                  "fields": {
+                   "VAR": {
+                    "id": "py-var-x"
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            },
+            "next": {
+             "block": {
+              "type": "ocb_wait",
+              "id": "[M:wKQznTL!0_*si:Z*S",
+              "inputs": {
+               "SECS": {
+                "shadow": {
+                 "type": "math_number",
+                 "id": "%[gO2Gv/hgKnEfRw:l)U",
+                 "fields": {
+                  "NUM": 1
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      },
+      {
+       "type": "logic_compare",
+       "id": "l5-ED%bmlvDl^!EPUO/-",
+       "x": 130,
+       "y": 99,
+       "fields": {
+        "OP": "LT"
+       },
+       "inputs": {
+        "A": {
+         "shadow": {
+          "type": "math_number",
+          "id": "@Z9wlAw0)A3:be2~?24g",
+          "fields": {
+           "NUM": 0
+          }
+         }
+        },
+        "B": {
+         "shadow": {
+          "type": "math_number",
+          "id": "!)3zm9a4(IHF]AAZ:Q$y",
+          "fields": {
+           "NUM": 1
+          }
+         },
+         "block": {
+          "type": "variables_get",
+          "id": "|+FfRJR?/`d(kyq9O%@7",
+          "fields": {
+           "VAR": {
+            "id": "py-var-x"
+           }
+          }
+         }
+        }
+       }
+      },
+      {
+       "type": "math_number",
+       "id": "4H9HZ{yxA#?+5]XaBujx",
+       "x": 345,
+       "y": 143,
+       "fields": {
+        "NUM": 10
+       }
+      }
+     ]
+    },
+    "variables": [
+     {
+      "name": "x",
+      "id": "py-var-x"
+     }
+    ]
+   },
+   "at": 1798284190138
+  }
+ },
+ "openFile": {
+  "store": "browser",
+  "folder": null,
+  "path": "work.py",
+  "saved": "# Made with BitsWorkbench 💚 Blocks in, Python out.\n# Device: CodeX handheld\n\nimport time\n\nx = None\n\n\nx = 5\nif 1 < 0:\n    print(x)\ntime.sleep(1)\n\n0 < x\n\n10\n"
+ }
+}

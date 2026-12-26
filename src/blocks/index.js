@@ -29,12 +29,21 @@ import { need } from './context.js'
 import { provideDocstrings } from './comments.js'
 import { createPlusField } from '@blockly/block-plus-minus/src/field_plus.js'
 import { createMinusField } from '@blockly/block-plus-minus/src/field_minus.js'
+import { freeName } from './typed.js'
 import { addStrings, t } from '../i18n/index.js'
 import { provideLibraryKit } from './libraries.js'
-provideLibraryKit({ defineBlocks, value, body, Order, addStrings, t, Blockly, need, createPlusField, createMinusField, provideDocstrings })
+provideLibraryKit({ defineBlocks, value, body, Order, addStrings, t, Blockly, need, createPlusField, createMinusField, provideDocstrings, freeName })
 // Blocks saved by an earlier version load as today's.
 import './upgrade.js'
 
+// The + and − blocks take away what typing an input's name made on the way (`s`, `sp`, `spe` for
+// `speed`) with a call Blockly no longer has: without it the name's editor never closes.
+Blockly.Workspace.prototype.deleteVariableById ??= function (id) {
+  const map = this.getVariableMap()
+  const variable = map.getVariableById(id)
+  if (variable && !Blockly.Variables.getVariableUsesById(this, id).length) map.deleteVariable(variable)
+}
+
 export { toolboxFor } from './toolbox.js'
 export { cuteTheme } from './theme.js'
-export { generatePython, generateWithLines, highlightPython, devicesUsed, boardOfPython } from './generate.js'
+export { generatePython, generateWithLines, savedBlocks, highlightPython, devicesUsed, boardOfPython } from './generate.js'

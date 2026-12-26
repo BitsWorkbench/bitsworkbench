@@ -15,6 +15,25 @@ adds a line under **Unreleased**.
   too big for a link can be saved to files instead. Any program can be
   shared, whatever mission or class it was made in: the link holds its code,
   never the lesson. A very long program that arrives by a link opens as Python.
+- Python you typed stays your Python when you look at it as blocks. Before, some
+  programs came back from blocks saying something else (`if 0 < x < 10` lost its
+  test, a `continue` in a forever loop became `pass`), or gained an import that
+  made a program run that used to stop. Now the file, and what Run sends, stay
+  exactly as you typed them, and changing one block changes only that line: your
+  imports, your function order and `sleep(1)` or `1.0` stay as you wrote them.
+  Python that no block can say stays Python, in a grey block. A block you add
+  still brings the import it needs. A program already changed is not put back.
+  Each change you make in blocks is checked as you make it: one that would change
+  what another line means is undone, and a message says so. Pressing Run, Share or
+  the switch to Python while you are typing a name takes the whole name, on every
+  line that uses it. Python you are still
+  typing in a grey block stays, finished or not. A loop, message or file you
+  add from the palette uses a name of its own, never one your program has, and a
+  state machine's state or task takes its new name everywhere you use it.
+- A function's input can be given a name of more than one letter again: typing
+  one used to leave the editor stuck until the page was reloaded.
+- The − on a function's input takes that input's value off the blocks that call
+  the function. Before, it took off their last value, whichever input it was.
 - Sending a program to a board keeps the terminal clean: the board's own replies
   to the upload ("raw REPL; CTRL-B to exit", "OK>OK>") no longer show. What your
   program prints is untouched, whatever it prints.

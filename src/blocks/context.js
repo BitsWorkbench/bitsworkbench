@@ -36,3 +36,15 @@ export function hasNeed(key) {
 export function allNeeds() {
   return needs
 }
+
+/** What `fn` asks for, and nothing of it heard: { made, asked }. */
+export function asking(fn) {
+  const heard = needs
+  needs = new Set()
+  try {
+    const made = fn()
+    return { made, asked: needs }
+  } finally {
+    needs = heard
+  }
+}
