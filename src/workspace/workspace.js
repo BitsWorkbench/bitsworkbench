@@ -455,7 +455,7 @@ export class BlockWorkspace extends EventTarget {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.toProject()))
     } catch {
-      // Private browsing, or a full quota — not worth interrupting a lesson. But an older program
+      // Private browsing, or a full quota: not worth interrupting a lesson. But an older program
       // left there would be put over the open file's on the next visit: the file is the one to open.
       if (!this.inFile?.()) return
       try {
