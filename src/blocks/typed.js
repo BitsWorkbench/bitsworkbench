@@ -16,7 +16,7 @@
  *   s   what it was when it was made (sigOf): changed, it writes its own Python (writeOwn)
  *   b   blank lines above it; at: a top-level statement's place in the program
  *   v   the variables its fields named
- *   def a function's { f: its name, g: its `global` lines, l: names of its own, to: the last number in it, d: its docstring }
+ *   def a function's { g: its `global` lines, to: the last number in it, d: its docstring }
  *   c   the comment its words already say (a docstring)
  *
  * And the workspace keeps a record (`typedProgram`), saved with the blocks:
@@ -29,7 +29,9 @@
  */
 import * as Blockly from 'blockly/core'
 import { parser } from '@lezer/python'
-import { allNeeds, need } from './context.js'
+import { asking, need, allNeeds } from './context.js'
+import { importLines, modulesOf } from './generate.js'
+import { boundBy, namesIn, usedIn } from './names.js'
 
 const KEY = 'typedProgram'
 
@@ -85,34 +87,23 @@ export function keptOf(block) {
 
 export const holesOf = (kept) => new Set(kept.t.filter(Array.isArray).map(([name]) => name))
 
-/** A variable field's name; the typed one, for a variable the student has renamed since everywhere. */
+/** A variable field's name; the typed one, for a variable the student has renamed since. */
 function typedName(block, field) {
   const typed = keptOf(block)?.v?.[field.name]
-  return typed && renamed.get(typed)?.[1] === field.getText() ? typed : field.getText()
+  if (typed && field.getValue() === VARIABLE + typed) return typed
+  // (A new variable may have the name a renamed one was typed with.)
+  return renamed.has(field.getText()) ? `new ${field.getText()}` : field.getText()
 }
 
-/** The names of the program being written that the student has changed since: typed -> [as Python writes it, as the blocks show it]. */
+/** The variables of the program being written that the student has renamed since: typed name -> the name Python has for it. */
 let renamed = new Map()
 
 function renamesIn(workspace, gen, program) {
-  const out = new Map()
   const vars = workspace.getVariableMap()
-  const gone = new Set()
+  const out = new Map()
   for (const name of program.names) {
-    const id = VARIABLE + name
-    const variable = vars.getVariableById(id)
-    if (!variable) gone.add(name)
-    else if (variable.getName() !== name) out.set(name, [gen.getVariableName(id), variable.getName()])
-  }
-  for (const block of workspace.getAllBlocks(false)) {
-    const kept = keptOf(block)
-    // Renamed to another's name, the two are one variable now: the blocks say which.
-    for (const [field, name] of Object.entries(kept?.v ?? {})) {
-      const now = gone.has(name) && block.getField(field)
-      if (now && now.getText() !== name) out.set(name, [gen.getVariableName(now.getValue()), now.getText()])
-    }
-    const name = kept?.def?.f && /^procedures_/.test(block.type) ? gen.getProcedureName(block.getFieldValue('NAME')) : null
-    if (name && name !== kept.def.f) out.set(kept.def.f, [name, name])
+    const variable = vars.getVariableById(VARIABLE + name)
+    if (variable && variable.getName() !== name) out.set(name, gen.getVariableName(variable.getId()))
   }
   return out
 }
@@ -120,61 +111,54 @@ function renamesIn(workspace, gen, program) {
 /** The id of a typed variable is this and its name (convert/to-blocks.js). */
 export const VARIABLE = 'py-var-'
 
-/** Python with these names (a Map: old -> new) changed, wherever it means them: in an f-string too, never in text, an attribute or another function's keyword. */
-export function rename(code, names, program) {
+/**
+ * Python with these names (a Map: old -> new) changed where they are the
+ * program's: not one a class, a lambda or a function in this Python has for
+ * itself, not an attribute, and not another function's keyword.
+ */
+function rename(code, names, program, shown = false) {
   if (!names.size || ![...names.keys()].some((name) => code.includes(name))) return code
-  const at = []
-  const tree = parser.parse(code)
-  tree.iterate({
-    enter: (n) => {
-      if (n.name !== 'VariableName') return
-      const to = names.get(code.slice(n.from, n.to))
-      if (to === undefined) return
-      const node = n.node
-      if (node.parent?.name === 'ArgList' && node.nextSibling?.name === 'AssignOp') {
-        const callee = node.parent.prevSibling
-        const called = callee && code.slice(callee.from, callee.to)
-        if (!program.defs.includes(called) && !program.names.includes(called)) return
-      }
-      at.push([n.from, n.to, to])
-    },
-  })
-  for (const [from, to, text] of at.reverse()) code = code.slice(0, from) + text + code.slice(to)
+  const at = namesIn(code, { shown }).filter((n) => names.has(n.name) && !n.inner && n.kind !== 'import' && (n.kind !== 'keyword' || program.defs.includes(n.callee)))
+  for (const { from, to, name } of at.reverse()) code = code.slice(0, from) + names.get(name) + code.slice(to)
   return code
 }
+
+/** A block's words as one piece of Python, a name in each hole; `partOf` finds the holes again. */
+const pieceOf = (kept) => kept.t.map((part, i) => (typeof part === 'string' ? part : part.s || part.g ? `    __hole${i}__\n` : `__hole${i}__`)).join('')
 
 /** A block's words with the names that were changed since. */
 function wordsNow(kept, program) {
   if (!renamed.size) return kept.t
-  const now = new Map([...renamed].map(([name, [to]]) => [name, to]))
-  const code = kept.t.map((part, i) => (typeof part === 'string' ? part : part.s ? `${'    '}__hole${i}__\n` : `__hole${i}__`)).join('')
-  return rename(code, now, program)
+  return rename(pieceOf(kept), renamed, program, !!kept.def)
     .split(/((?: {4})?__hole\d+__\n?)/)
-    .map((text) => {
+    .flatMap((text) => {
       const hole = /^( {4})?__hole(\d+)__(\n?)$/.exec(text)
-      if (!hole) return text
+      if (!hole) return [text]
       const part = kept.t[Number(hole[2])]
-      return part.s ? part : hole[3] ? [part, hole[3]] : [part]
+      return part.s || part.g || !hole[3] ? [part] : [part, hole[3]]
     })
-    .flatMap((x) => (Array.isArray(x) ? x : [x]))
 }
 
 /** Python in the program's words as they are now: its own lines that no block holds. */
-const textNow = (text, program) => rename(text, new Map([...renamed].map(([name, [to]]) => [name, to])), program)
+const textNow = (text, program) => rename(text, renamed, program)
 
 /**
- * A variable was renamed (a Blockly event): the grey Python that means it says
- * so too, as the blocks do, in the same step of undo.
+ * A variable or a function was renamed (a Blockly event): the grey Python that
+ * means it says so too, as the blocks do, in the same step of undo.
  */
 export function followRename(workspace, event, gen) {
   const program = typedOf(workspace)
-  const { VAR_RENAME, VAR_DELETE } = Blockly.Events
-  if (!program || !event.recordUndo || (event.type !== VAR_RENAME && event.type !== VAR_DELETE)) return
+  const { VAR_RENAME, BLOCK_CHANGE } = Blockly.Events
+  if (!program || !event.recordUndo) return
+  const defs = () => workspace.getAllBlocks(false).filter((b) => /^procedures_def/.test(b.type))
   const names = asTyped(gen, workspace, () => {
-    if (event.type === VAR_RENAME) return new Map([[event.oldName, gen.getVariableName(event.varId)]])
-    const to = event.varId?.startsWith(VARIABLE) ? renamed.get(event.varId.slice(VARIABLE.length)) : null
-    return new Map(to ? [[event.varName, to[0]]] : [])
+    if (event.type === VAR_RENAME) return new Map([[pythonName(event.oldName), gen.getVariableName(event.varId)]])
+    // (A copy of a function takes a name of its own: the one it was copied from has the old one still.)
+    const isDef = event.type === BLOCK_CHANGE && event.element === 'field' && event.name === 'NAME' && /^procedures_def/.test(workspace.getBlockById(event.blockId)?.type)
+    if (!isDef || defs().some((b) => b.getFieldValue('NAME') === event.oldValue)) return new Map()
+    return new Map([[pythonName(event.oldValue), gen.getProcedureName(event.newValue)]])
   })
+  if (!names.size) return
   const group = Blockly.Events.getGroup()
   Blockly.Events.setGroup(event.group)
   try {
@@ -187,6 +171,23 @@ export function followRename(workspace, event, gen) {
   } finally {
     Blockly.Events.setGroup(group)
   }
+}
+
+/** A name on a block as Python has it. */
+const pythonName = (name) => name.trim().replace(/\W/g, '_')
+
+/**
+ * Why a typed program's variable cannot take a name, or null: 'taken', the
+ * program uses that name for something else, and two things would be one;
+ * 'imported', the name it has is an import's.
+ */
+export function whyNotRename(workspace, from, to, python) {
+  if (!typedOf(workspace)) return null
+  const [was, now] = [pythonName(from), pythonName(to)]
+  if (was === now) return null
+  const star = [...python.matchAll(/^from (\S+) import \*/gm)].some(([, module]) => modulesOf(was).includes(module))
+  if (star || namesIn(python).some((n) => n.name === was && n.kind === 'import' && !n.inner)) return 'imported'
+  return usedIn(python).has(now) ? 'taken' : null
 }
 
 /** What a block says itself: its fields, its shape, and the blocks in inputs that are no holes in its words. */
@@ -237,8 +238,8 @@ export const unshield = (code) => code.replaceAll(LINE_END, '\n')
 
 /**
  * The Python a block writes itself, with placeholders for these inputs and for
- * its bodies: { code, order, orders, definitions }. Nothing it asks for (an
- * import, a setup line) is heard.
+ * its bodies: { code, order, orders, definitions, asked }, `asked` what it needs
+ * (an import, a setup line).
  */
 export function ownWords(block, gen, own, holes) {
   const orders = {}
@@ -251,14 +252,7 @@ export function ownWords(block, gen, own, holes) {
   }
   mine.statementToCode = (b, name) => (b === block ? `${gen.INDENT}__s_${name}__\n` : gen.statementToCode(b, name))
   mine.scrub_ = (b, code) => code
-  const heard = allNeeds()
-  const before = new Set(heard)
-  let made
-  try {
-    made = own.call(mine, block, mine)
-  } finally {
-    for (const key of [...heard]) if (!before.has(key)) heard.delete(key)
-  }
+  let { made, asked } = asking(() => own.call(mine, block, mine))
   const definitions = { ...mine.definitions_ }
   // A function writes itself among the definitions.
   if (made === null) {
@@ -267,7 +261,7 @@ export function ownWords(block, gen, own, holes) {
     delete definitions[key]
   }
   const [code, order = null] = Array.isArray(made) ? made : [made]
-  return { code, order, orders, definitions }
+  return { code, order, orders, definitions, asked }
 }
 
 /** The generator of a block (`own`), for a workspace that shows a typed program. */
@@ -281,11 +275,10 @@ function writer(own) {
 }
 
 function write(block, gen, kept, own) {
-  const holes = holesOf(kept)
   // (`1, 2` with no brackets is two values anywhere but where it was typed: there, valueAt asks for it.)
   const here = inPlace === block
   inPlace = null
-  if ((!kept.w || here) && markOf(sigOf(block, holes)) === kept.s) {
+  if ((!kept.w || here) && isAsTyped(block, kept)) {
     const pieces = wordsNow(kept, typedOf(block.workspace)).map((part) => {
       if (typeof part === 'string') return part
       if (Array.isArray(part)) return valueAt(block, gen, part)
@@ -293,17 +286,24 @@ function write(block, gen, kept, own) {
     })
     if (!pieces.includes(null)) return kept.o === undefined ? pieces.join('') : [pieces.join(''), kept.o]
   }
-  return writeOwn(block, gen, kept, own, holes)
+  return writeOwn(block, gen, kept, own, holesOf(kept))
+}
+
+/** Whether a block says itself what it said when it was typed, and has something in each place. */
+function isAsTyped(block, kept) {
+  const holes = holesOf(kept)
+  return markOf(sigOf(block, holes)) === kept.s && [...holes].every((name) => block.getInputTargetBlock(name)?.isEnabled())
 }
 
 /** The value being written in the very hole it was typed in. */
 let inPlace = null
 
-/** The value in a hole: as it was typed there, else in the brackets it needs. Null for none. */
+/** The value in a hole: unchanged where it was typed, as it was; else in the brackets it needs. Null for none. */
 function valueAt(block, gen, [name, n, order]) {
   const child = block.getInputTargetBlock(name)
   if (!child) return null
-  if (keptOf(child)?.n === n) {
+  const kept = keptOf(child)
+  if (kept?.n === n && isAsTyped(child, kept)) {
     inPlace = child
     return [gen.blockToCode(child)].flat()[0] || null
   }
@@ -314,80 +314,144 @@ function valueAt(block, gen, [name, n, order]) {
 const bodyAt = (block, gen, name) => gen.statementToCode(block, name) || (block.getInput('RETURN')?.connection.targetBlock() ? '' : `${gen.INDENT}pass\n`)
 
 /**
- * A changed block's own Python, in the program's words: a name the program
- * imports by name stays so, and the values and bodies in it are as they were.
+ * A changed block's own Python, as a block from the palette writes it, with the
+ * values and bodies in it as they were. Grey Python is what the student wrote.
  */
 function writeOwn(block, gen, kept, own, holes) {
-  const program = typedOf(block.workspace)
-  const made = ownWords(block, gen, own, holes)
-  for (const [key, text] of Object.entries(made.definitions)) if (!/^(from\s+\S+\s+)?import\s/.test(text) && key !== 'variables') gen.definitions_[key] = text
+  // What was typed apart from this block, or put in since, asks for what it needs itself.
+  const apart = new Set(holes)
+  for (const { name, connection, type } of block.inputList) if (type === Blockly.inputs.inputTypes.VALUE && connection.targetBlock()?.getDescendants(false).some(keptOf)) apart.add(name)
+  const made = ownWords(block, gen, own, apart)
+  // (A helper function some blocks write, with the imports it runs with.)
+  if (Object.entries(made.definitions).some(([key, text]) => key !== 'variables' && !isImport(text))) Object.assign(gen.definitions_, { ...made.definitions, variables: gen.definitions_.variables })
   let code = shield(made.code)
   if (kept.def) {
     code = code.replace(/^( *)global .*\n/m, '')
     const at = code.indexOf('\n') + 1
     code = code.slice(0, at) + docstringOf(block, gen, kept) + globalsOf(block, gen, kept) + code.slice(at)
   }
-  code = respelled(code, kept, program)
+  if (!/^ocb_python/.test(block.type)) code = withImports(code, made, block, gen, kept)
   code = code.replace(/^( *)__s_(\w+?)__\n/gm, (_, indent, name) => bodyAt(block, gen, name))
   code = code.replace(/__v_(\w+?)__/g, (_, name) => gen.valueToCode(block, name, made.orders[name]))
   return made.order === null ? code : [code, made.order]
 }
 
-const dotted = (code) => code.replace(/\s+/g, '')
+const isImport = (text) => /^(from\s+\S+\s+)?import\s/.test(text)
 
-/** Names as the program imports them: `time.sleep` is its `sleep`; a new one (GREEN for RED) is imported as the old one was. */
-function respelled(code, kept, program) {
-  const typed = kept.t.filter((part) => typeof part === 'string').join(' ')
-  const words = new Set(typed.match(/(?<![\w.])[A-Za-z_]\w*/g))
-  const byFull = new Map(Object.entries(program.alias).filter(([name]) => words.has(name)).map(([name, full]) => [full, name]))
-  const modules = new Set([...byFull.keys()].map((full) => full.slice(0, full.lastIndexOf('.'))))
-  const names = [] // [from, to, text]
-  parser.parse(code).iterate({
-    enter: (n) => {
-      if (n.name === 'String' || n.name === 'FormatString') return false
-      const text = code.slice(n.from, n.to)
-      if (n.name === 'MemberExpression') {
-        const full = dotted(text)
-        if (byFull.has(full)) return names.push([n.from, n.to, byFull.get(full)]), false
-        const dot = full.lastIndexOf('.')
-        if (modules.has(full.slice(0, dot)) && /^\w+$/.test(full.slice(dot + 1)) && !words.has(full.split('.')[0])) {
-          const name = full.slice(dot + 1)
-          if (!program.names.includes(name)) return need(`narrow:${full.slice(0, dot)}:${name}`), names.push([n.from, n.to, name]), false
-          need(`narrow-module:${full.slice(0, dot)}`)
-        }
-      }
-      if (n.name === 'VariableName' && !words.has(text) && !text.startsWith('__') && !program.narrow[text] && !program.names.includes(text)) {
-        const from = [...words].find((w) => program.narrow[w] && !new RegExp(`\\b${w}\\b`).test(code))
-        if (from) need(`narrow:${program.narrow[from]}:${text}`)
-      }
-    },
-  })
-  for (const [from, to, text] of names.sort((a, b) => b[0] - a[0])) code = code.slice(0, from) + text + code.slice(to)
-  return code
+/** The names a program's own top brings: { stars, modules, names: 'time.sleep' -> 'sleep' }. */
+function broughtBy(program) {
+  const [stars, modules, names] = [[], new Set(), new Map()]
+  for (const line of program.has) {
+    const [, module, name, as] = /^from (\S+) import (\S+)(?: as (\S+))?$/.exec(line) ?? []
+    if (name === '*') stars.push(module)
+    else if (module) names.set(`${module}.${name}`, as ?? name)
+    else if (/^import \w+$/.test(line)) modules.add(line.slice(7))
+  }
+  return { stars, modules, names }
 }
 
 /**
- * A function's `global` lines as typed, and one more for a variable a block put
- * in later gives a value: blocks share their variables, but a name the function
- * had as its own stays its own.
+ * A changed block's Python with each name from a module found in the program: as
+ * the program imports it, or by an import of just that name, which gives no
+ * other line of the program a meaning. (`import time` only where nothing else
+ * is called `time`; a name that is taken comes in under another.)
+ */
+function withImports(code, { asked, definitions }, block, gen, kept) {
+  const program = typedOf(block.workspace)
+  // A pin's setup is a line of the program's own.
+  if ([...asked].some((key) => /^(pin_|adc)/.test(key))) need(...asked)
+  const lines = [...importLines(asked), ...Object.values(definitions).filter(isImport)].flatMap(importsIn)
+  const asks = broughtBy({ has: lines })
+  const top = broughtBy(program)
+  const typed = usedIn(pieceOf(kept))
+  const mine = (name) => program.names.includes(name) || program.defs.includes(name)
+  const covered = (name) => modulesOf(name).some((module) => top.stars.includes(module))
+  // A block that already names what nothing at the top brings (no import at all, or one further down) is left to that.
+  const lacks = [...typed].some((name) => modulesOf(name).length && !mine(name) && !covered(name) && ![...top.names.values()].includes(name) && !program.narrow[name])
+  const taken = () => (used ??= namesOf(block.workspace))
+  const bring = (module, name) => {
+    let as = name
+    while (taken().has(as)) as = as === name ? `${module}_${name}` : `${as}_`
+    need(`narrow:${module}:${name}${as === name ? '' : ` as ${as}`}`)
+    return as
+  }
+  /** What the program calls it, if it does. */
+  const known = (full) => {
+    const late = Object.keys(program.alias).find((name) => program.alias[name] === full && typed.has(name))
+    const name = late ?? top.names.get(full)
+    return name && !mine(name) ? name : null
+  }
+  const at = []
+  const own = boundBy(code)
+  for (const field of block.getDescendants(false).flatMap((b) => b.inputList).flatMap((input) => input.fieldRow)) if (field instanceof Blockly.FieldVariable) own.add(gen.getVariableName(field.getValue()))
+  const from = new Set([...asks.stars, ...top.stars, ...[...top.names.keys()].map((full) => full.slice(0, full.lastIndexOf('.')))])
+  parser.parse(code).iterate({
+    enter: (n) => {
+      if (n.name === 'String') return false
+      const text = code.slice(n.from, n.to)
+      if (n.name === 'MemberExpression') {
+        const [module, name] = text.split('.')
+        if (!asks.modules.has(module) || !/^\w+$/.test(name ?? '')) return
+        const as = known(text)
+        if (as) at.push([n.from, n.to, as])
+        else if ((top.modules.has(module) && !mine(module)) || typed.has(module)) return false
+        else if (!taken().has(module)) need(`narrow-module:${module}`)
+        else at.push([n.from, n.to, bring(module, name)])
+        return false
+      }
+      if (n.name !== 'VariableName' || typed.has(text) || own.has(text)) return
+      if (n.node.parent?.name === 'ArgList' && n.node.nextSibling?.name === 'AssignOp') return
+      const modules = [...asks.names].filter(([, as]) => as === text).map(([full]) => full.slice(0, full.lastIndexOf('.')))
+      // (A colour or a wheel by itself asks for nothing: the block around it does.)
+      modules.push(...modulesOf(text).sort((a, b) => from.has(b) - from.has(a)))
+      if (!modules.length) return
+      const as = modules.map((module) => known(`${module}.${text}`)).find(Boolean)
+      if (as) at.push([n.from, n.to, as])
+      else if (!lacks && !(covered(text) && !mine(text))) at.push([n.from, n.to, bring(modules[0], text)])
+    },
+  })
+  for (const [from, to, text] of at.reverse()) code = code.slice(0, from) + text + code.slice(to)
+  return code
+}
+
+/** Every name the program uses for something, as typed and as it is now. */
+let used = null
+function namesOf(workspace) {
+  const program = typedOf(workspace)
+  const out = usedIn(program.text ?? '')
+  for (const name of [...program.names, ...program.defs, ...renamed.values()]) out.add(name)
+  for (const variable of workspace.getVariableMap().getAllVariables()) out.add(pythonName(variable.getName()))
+  for (const block of workspace.getAllBlocks(false)) {
+    if (/^ocb_python/.test(block.type)) usedIn(block.getFieldValue('CODE')).forEach((name) => out.add(name))
+    if (/^procedures_def/.test(block.type)) out.add(pythonName(block.getFieldValue('NAME')))
+  }
+  return out
+}
+
+const bound = new WeakMap() // what a block keeps -> the names its words give a value
+
+/**
+ * A function's `global` lines as typed, and one more for each variable a block
+ * gives a value to that was put in or changed since: blocks share their
+ * variables. A name the function still has as its own stays its own.
  */
 function globalsOf(block, gen, kept) {
   if (!kept.def) return ''
   const program = typedOf(block.workspace)
-  const { to } = kept.def
-  const [g, l] = [kept.def.g.map((line) => textNow(line, program)), kept.def.l.map((name) => renamed.get(name)?.[0] ?? name)]
+  const g = kept.def.g.map((line) => textNow(line, program))
   const added = new Set()
-  const here = new Set([...l, ...(block.getVars?.() ?? []).map(String)])
+  const here = new Set((block.getVars?.() ?? []).map(pythonName))
   const walk = (b) => {
     for (const child of b.getChildren(false)) {
-      const k = keptOf(child)
-      const typedHere = k && k.n > kept.n && k.n <= to
-      if (!typedHere && !child.outputConnection) {
-        for (const input of child.inputList) {
-          for (const field of input.fieldRow) if (field instanceof Blockly.FieldVariable) added.add(gen.getVariableName(field.getValue()))
-        }
-      }
       walk(child)
+      if (child.outputConnection) continue
+      const k = keptOf(child)
+      const fields = child.inputList.flatMap((input) => input.fieldRow).filter((field) => field instanceof Blockly.FieldVariable)
+      if (/^ocb_python/.test(child.type)) boundBy(child.getFieldValue('CODE')).forEach((name) => here.add(name))
+      else if (k && k.n > kept.n && k.n <= kept.def.to && fields.every((field) => typedName(child, field) === k.v?.[field.name])) {
+        if (!bound.has(k)) bound.set(k, boundBy(pieceOf(k)))
+        bound.get(k).forEach((name) => here.add(renamed.get(name) ?? name))
+      } else fields.forEach((field) => added.add(gen.getVariableName(field.getValue())))
     }
   }
   walk(block)
@@ -425,6 +489,7 @@ export function asTyped(gen, workspace, fn) {
     return getName.call(this, nameOrId, type)
   }
   renamed = renamesIn(workspace, gen, program)
+  used = null
   try {
     return fn(program)
   } finally {
@@ -433,6 +498,22 @@ export function asTyped(gen, workspace, fn) {
     gen.finish('')
     gen.forBlock = forBlock
   }
+}
+
+/** The statements that have not moved: the most that still stand in the order they were typed. */
+function inPlaceStill(pieces) {
+  const ends = [] // the last of the best run of each length
+  const before = new Map()
+  for (const piece of pieces) {
+    if (piece.at === undefined) continue
+    let k = ends.length
+    while (k && ends[k - 1].at >= piece.at) k--
+    before.set(piece, ends[k - 1])
+    ends[k] = piece
+  }
+  const still = new Set()
+  for (let piece = ends.at(-1); piece; piece = before.get(piece)) still.add(piece)
+  return still
 }
 
 /**
@@ -459,11 +540,15 @@ function inOrder(workspace, gen) {
     if (code) (kept?.def ? defs : pieces).push({ at: kept?.at, code, loose: !kept })
   }
   defs.sort((a, b) => a.at - b.at)
+  // (Right after it: a statement moved to just below may call the function.)
+  const still = inPlaceStill(pieces)
   const out = []
+  const place = (before) => { while (defs.length && defs[0].at < before) out.push(defs.shift()) }
+  const next = (i) => pieces.slice(i).find((p) => still.has(p))?.at ?? Infinity
+  place(next(0))
   pieces.forEach((piece, i) => {
-    const next = pieces.slice(i).find((p) => p.at !== undefined)?.at ?? Infinity
-    while (defs.length && defs[0].at < next) out.push(defs.shift())
     out.push(piece)
+    if (still.has(piece)) place(next(i + 1))
   })
   return [...out, ...defs].map(({ code, loose }, i) => (loose && i ? `\n${code}` : code)).join('')
 }
@@ -483,7 +568,6 @@ export function typedPython(workspace, gen, { header, notes }) {
   return asTyped(gen, workspace, (program) => {
     const body = inOrder(workspace, gen)
     const { variables, ...definitions } = gen.definitions_
-    const isImport = (text) => /^(from\s+\S+\s+)?import\s/.test(text)
     const needs = allNeeds()
     const { imports, setup } = header(needs, program)
     const wanted = [...imports, ...Object.values(definitions).filter(isImport)]

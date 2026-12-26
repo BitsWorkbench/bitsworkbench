@@ -135,7 +135,19 @@ const renamed = TYPED.replaceAll('speed', 'velocity')
 await edit('a variable, wherever the program means it', () => T.ws.getVariableMap().renameVariable(T.variable('speed'), 'velocity'), renamed)
 await edit('a variable, in typed and new blocks', () => { const b = T.make('variables_set', { VAR: T.variable('speed').getId() }); T.after(b, T.find('sleep(')); T.ws.getVariableMap().renameVariable(T.variable('speed'), 'velocity') }, swap('sleep(0.50)\n', 'sleep(0.50)\nvelocity = 0\n', renamed))
 await edit('a variable to a name with a space', () => T.ws.getVariableMap().renameVariable(T.variable('speed'), 'top speed'), TYPED.replaceAll('speed', 'top_speed'))
-await edit("a variable to another's name: they are one", () => T.ws.getVariableMap().renameVariable(T.variable('a'), 'b'), 'b = 1.0\nb = 2\nprint(f"{b} a", b)\nfor i in range(b):\n    print(i)\n', { typed: 'a = 1.0\nb = 2\nprint(f"{a} a", b)\nfor i in range(a):\n    print(i)\n' })
+const kept = () => [...document.querySelectorAll('.toast')].map((n) => n.textContent).join(' ')
+for (const [label, from, to, typed, says] of [
+  ["a variable to another's name: neither changes, and the student is told", 'a', 'b', 'a = 1.0\nb = 2\nprint(f"{a} a", b)\n', "Your Python already uses 'b'. Try another name."],
+  ['a variable an import brings: the same', 'limit', 'most', 'from config import limit\nlimit = limit + 1\nprint(limit)\n', 'The name comes from an import'],
+]) {
+  await edit(label, `T.ws.getVariableMap().renameVariable(T.variable('${from}'), '${to}')`, typed, { typed })
+  const said = await page.evaluate(kept)
+  check(said.includes(`'${from}' keeps its name`) && said.includes(says), `${label}: the message`, said)
+}
+await edit("a variable, not a class's own of that name nor another function's keyword", () => T.ws.getVariableMap().renameVariable(T.variable('speed'), 'velocity'),
+  'class A:\n    speed = 1\n    def go(self, speed):\n        print(self.speed, speed, top)\n\nvelocity = 3\nA().go(speed=4)\nprint(velocity)\n', { typed: 'class A:\n    speed = 1\n    def go(self, speed):\n        print(self.speed, speed, top)\n\nspeed = 3\nA().go(speed=4)\nprint(speed)\n' })
+await edit('a variable, then a new one with the name it had', () => { T.ws.getVariableMap().renameVariable(T.variable('a'), 'c'); T.find('b = ').getInputTargetBlock('VALUE').getInputTargetBlock('A').setFieldValue(T.ws.getVariableMap().createVariable('a').getId(), 'VAR') },
+  'c = 1\nb = a + 2\nprint(c, b)\n', { typed: 'a = 1\nb = a + 2\nprint(a, b)\n' })
 await edit('a variable that is also a keyword of a call', () => T.ws.getVariableMap().renameVariable(T.variable('end'), 'stop'), 'stop = 1\nprint(stop, end="")\ntotal = [stop for q in range(3)]\n', { typed: 'end = 1\nprint(end, end="")\ntotal = [end for q in range(3)]\n' })
 await edit('a function, in its calls and in the Python that names it', () => T.find('def go(').setFieldValue('run', 'NAME'), 'def run(n):\n    print(n)\n\nrun(1.0)\nlater = [run]\nrun(n=2)\n', { typed: 'def go(n):\n    print(n)\n\ngo(1.0)\nlater = [go]\ngo(n=2)\n' })
 
@@ -148,7 +160,23 @@ await edit("everything on show: the program's own top stays", () => T.ws.getTopB
 
 console.log("\nA block's own choice")
 await edit('a colour imported by name', () => { const c = T.ws.getAllBlocks(false).find((b) => b.type === 'ocb_color' || b.getField('COLOR')); c.setFieldValue('GREEN', 'COLOR') }, 'from colors import GREEN\nfrom codex import pixels\nfrom colors import RED\npixels.set(0, GREEN)\npixels.set(1, RED)\n', { typed: 'from codex import pixels\nfrom colors import RED\npixels.set(0, RED)\npixels.set(1, RED)\n' })
-await edit('rounding, imported by name', () => T.ws.getAllBlocks(false).find((b) => b.type === 'math_round').setFieldValue('ROUNDUP', 'OP'), 'from math import ceil\nfrom math import floor\nx = 2.5\nprint(ceil(x))\n', { typed: 'from math import floor\nx = 2.5\nprint(floor(x))\n' })
+await edit('rounding, imported by name', () => T.ws.getAllBlocks(false).find((b) => b.type === 'math_round').setFieldValue('ROUNDUP', 'OP'), 'import math\nfrom math import floor\nx = 2.5\nprint(math.ceil(x))\n', { typed: 'from math import floor\nx = 2.5\nprint(floor(x))\n' })
+await edit("a colour the program has a variable of the same name for", () => T.ws.getAllBlocks(false).find((b) => b.getField('COLOR')).setFieldValue('GREEN', 'COLOR'),
+  'from codex import GREEN as codex_GREEN\nfrom codex import display, RED\nGREEN = 3\ndisplay.print(GREEN, codex_GREEN)\n', { typed: 'from codex import display, RED\nGREEN = 3\ndisplay.print(GREEN, RED)\n' })
+const op = (type, k, value) => `T.ws.getAllBlocks(true).filter((b) => b.type === '${type}')[${k}].setFieldValue('${value}', 'OP')`
+await edit('an operator in another: the brackets it needs', op('math_arithmetic', 1, 'ADD'), 'x = 2\ny = (x + 3) * 4\n', { typed: 'x = 2\ny = x * 3 * 4\n' })
+await edit('and changed to or in another', op('logic_operation', 1, 'OR'), 'a = b = True\nprint((a or b) and a)\n', { typed: 'a = b = True\nprint(a and b and a)\n' })
+await edit('a number to a negative one, under a power', () => T.find('x = ').getInputTargetBlock('VALUE').getInputTargetBlock('A').setFieldValue(-3, 'NUM'), 'x = (-3) ** 2\nprint(x)\n', { typed: 'x = 2 ** 2\nprint(x)\n' })
+await edit('grey Python edited: no import for what it says', () => T.find('ocb_python').setFieldValue('[print(i) for i in range(3)]', 'CODE'), 'from time import sleep\n[print(i) for i in range(3)]\nprint(1)\n', { typed: 'from time import sleep\n[sleep(0.1) for i in range(3)]\nprint(1)\n' })
+await edit('another variable picked in a function', () => T.find('count += 1').setFieldValue(T.variable('score').getId(), 'VAR'), 'score = 0\n\ndef f():\n    global score\n    count = 1\n    score += 1\n    print(count)\n\nf()\nprint(score)\n', { typed: 'score = 0\n\ndef f():\n    count = 1\n    count += 1\n    print(count)\n\nf()\nprint(score)\n' })
+
+console.log('\nFunctions')
+const GO = 'def go(n):\n    print(n)\n\ngo(1)\nlater = [go]\n'
+await edit('a copy is a new function', () => T.paste(T.copy(T.find('def go('))), 'def go(n):\n    print(n)\ndef go2(n):\n    print(n)\ngo(1)\nlater = [go]\n', { typed: GO })
+await edit('the copy changed: the first one is as it was', async () => { const two = T.paste(T.copy(T.find('def go('))); await T.rest(); two.getInputTargetBlock('STACK').getInputTargetBlock('TEXT').dispose(); two.setFieldValue('other', 'NAME') },
+  "def go(n):\n    print(n)\ndef other(n):\n    print('Hello!')\ngo(1)\nlater = [go]\n", { typed: GO })
+await edit('a statement moved past a function that takes over a name: what comes before it means what it did', () => T.first(T.find('print(3)')),
+  'from time import sleep\nprint(3)\nsleep(1)\ndef sleep(n):\n    print(n)\nsleep(2)\n', { typed: 'from time import sleep\nsleep(1)\n\ndef sleep(n):\n    print(n)\n\nsleep(2)\nprint(3)\n' })
 await edit('a wheel, in a program with no import: none is added', () => T.ws.getAllBlocks(false).find((b) => b.type === 'codebot_side_pick').setFieldValue('RIGHT', 'PICK'), 'motors.enable(True)\nmotors.run(RIGHT, 50)\n', { typed: 'motors.enable(True)\nmotors.run(LEFT, 50)\n' })
 
 console.log('\nThe canvas')

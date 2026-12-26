@@ -12,6 +12,7 @@ import { flavorOf } from '../device/flavor.js'
 import { pinSetupLines } from './pins.js'
 import { notesPython } from './comments.js'
 import { BRAND } from '../brand.js'
+import { COLOR_CHOICES } from './basics.js'
 import { typedOf, typedPython, markOf } from './typed.js'
 import { linesIn } from './words.js'
 
@@ -168,6 +169,21 @@ export function importLines(needs) {
   if (needs.has('time')) lines.push('import time')
   return lines
 }
+
+const COLOURS = new Set(COLOR_CHOICES.map(([, name]) => name))
+
+/** The names blocks write that a module brings with its `import *`. */
+const BROUGHT = {
+  colors: (name) => COLOURS.has(name),
+  flight: (name) => /^(fly|get_data|RANGERS|STATE_EST_\w+|ATTITUDE|GYRO|ACCEL|MAG|FLOW|BAROMETER)$/.test(name),
+  soundlib: (name) => name === 'soundmaker',
+  botcore: (name) => /^(accel|buttons|enc|leds|ls|motors|prox|spkr|system|LEFT|RIGHT|BTN_[01])$/.test(name),
+  codex: (name) => /^(accel|audio|buttons|display|exp|leds|light|pics|pixels|power|tft|BTN_[ABDLRU]|LED_[AB])$/.test(name) || COLOURS.has(name),
+  codeair: (name) => /^(buttons|camera|leds|pipe|pixels|recorder|sdcard|speaker|system|BTN_[01])$/.test(name) || COLOURS.has(name),
+}
+
+/** The modules that bring a name blocks write, the one it is of first; none for any other name. */
+export const modulesOf = (name) => Object.keys(BROUGHT).filter((module) => BROUGHT[module](name))
 
 /** The one-time setup lines a set of needs calls for, after the imports. */
 export function setupLines(needs) {

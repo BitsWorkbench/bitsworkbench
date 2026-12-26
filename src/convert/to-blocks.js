@@ -397,22 +397,6 @@ function assignedNames(node, names = new Set()) {
   return names
 }
 
-/** Every name a function gives a meaning of its own, however it does. */
-function boundIn(s, names = new Set()) {
-  for (const n of [...assignedNames(s), ...definedNames(s)]) names.add(n)
-  const walk = (node) => {
-    // `with x as y`, `except E as e`, `for a, b in`, `import m`, `(n := 1)`, `del x`: any name in one of these.
-    if (/^(WithStatement|TryStatement|ForStatement|ImportStatement|DeleteStatement|NamedExpression|AssignStatement)$/.test(node.name)) for (const c of node.children) if (c.name !== 'Body') bound(c)
-    node.children.forEach(walk)
-  }
-  const bound = (n) => {
-    if (n.name === 'VariableName') names.add(n.text)
-    if (/^(TupleExpression|ArrayExpression)$/.test(n.name)) n.children.forEach(bound)
-  }
-  walk(s)
-  return names
-}
-
 /** Names a `def` or `class` anywhere in the program defines. */
 function definedNames(node, names = new Set()) {
   if ((node.name === 'FunctionDefinition' || node.name === 'ClassDefinition') && node.children[1]?.name === 'VariableName') {
@@ -705,7 +689,7 @@ class Context {
     if (Object.keys(inputs).length) block.inputs = inputs
     this.note(block, end ? [s, end] : [s])
     if (doc !== null) this.docOn(block, doc, true)
-    Object.assign(this.made.get(block.id), { def: { end, doc: docstring, globals, locals: [...boundIn(s)], to: this.made.size } })
+    Object.assign(this.made.get(block.id), { def: { end, doc: docstring, globals, to: this.made.size } })
     return block
   }
 

@@ -72,6 +72,7 @@ const SUITE = [
   ['start-imports', 8],
   ['typed-programs', 40],
   ['typed-edits', 30],
+  ['typed-changes', 120],
   ['generic-ui', 4],
   ['my-blocks', 4],
   ['value-prompt', 32],

@@ -10,7 +10,7 @@ import { t } from '../i18n/index.js'
 import starterWords from '../i18n/starter-words.js'
 import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
 import { docstringUnwritten } from '../blocks/comments.js'
-import { typedOf, followRename } from '../blocks/typed.js'
+import { typedOf, followRename, whyNotRename } from '../blocks/typed.js'
 
 const STORAGE_KEY = 'opencodebot.project.v1'
 /**
@@ -130,6 +130,33 @@ export class BlockWorkspace extends EventTarget {
       zoom: { controls: true, wheel: true, startScale: 0.85, minScale: 0.4, maxScale: 2, scaleSpeed: 1.1 },
       move: { scrollbars: true, drag: true, wheel: true },
     })
+
+    // A typed program's variable takes no name its Python has for something else: the app says so.
+    const variables = this.workspace.getVariableMap()
+    const rename = variables.renameVariable
+    variables.renameVariable = (variable, name) => {
+      const from = variable.getName()
+      if (from === name || !typedOf(this.workspace)) return rename.call(variables, variable, name)
+      const why = Blockly.Events.getRecordUndo() ? whyNotRename(this.workspace, from, name, generatePython(this.workspace, this.targetId)) : null
+      if (why) {
+        this.dispatchEvent(new CustomEvent('notrenamed', { detail: { why, from, name } }))
+        return variable
+      }
+      // Another of that name (one nothing uses, or one a function's input made as it was undone) gives way
+      // to this one: left there, Blockly would keep that and drop this, which the blocks were typed with.
+      const other = variables.getVariable(name, variable.getType())
+      if (other && other !== variable) {
+        // (A function and its calls keep their inputs' variables in lists of their own.)
+        const mine = (model) => (model.getId() === other.getId() ? variable : model)
+        for (const block of this.workspace.getAllBlocks(false)) {
+          if (block.argData_) for (const input of block.argData_) input.model = mine(input.model)
+          else if (block.argumentVarModels_) block.argumentVarModels_ = block.argumentVarModels_.map(mine)
+          else block.renameVarById(other.getId(), variable.getId())
+        }
+        variables.deleteVariable(other)
+      }
+      return rename.call(variables, variable, name)
+    }
 
     this.workspace.addChangeListener((event) => {
       if (event.isUiEvent) return
