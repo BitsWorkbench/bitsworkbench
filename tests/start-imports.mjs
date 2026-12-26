@@ -109,7 +109,9 @@ for (const file of files) {
     }
     return list.map(([where, code]) => {
       const r = app.blocksFromPython(code)
-      if (!r.ok) return { where, failed: r.line }
+      // (One that leaves its imports to the student stays Python until they are there: its blocks would write them.)
+      if (r.differs && !/^(from|import) /m.test(code)) return { where, leftOut: true }
+      if (!r.ok) return { where, failed: r.line ?? 'none' }
       app.workspace.replaceBlocks(r.state)
       const out = app._blocksPython()
       const again = app.blocksFromPython(out)
@@ -118,6 +120,7 @@ for (const file of files) {
     })
   }, programs(pack))
   for (const r of results) {
+    if (r.leftOut) continue
     count++
     if (!check(r.failed === undefined, `${r.where}: opens as blocks (stopped at line ${r.failed})`)) continue
     const header = r.code.split('\n').filter((l) => IMPORT.test(l))

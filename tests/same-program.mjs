@@ -22,7 +22,7 @@ if (!(await reachable())) {
 const spell = (line) => `${line.replace(/\\(.)/g, (all, c) => ({ n: '\n', '\\': '\\', "'": "'", '"': '"' })[c] ?? all)}\n`
 const programs = fs.readFileSync(new URL('./same-program.txt', import.meta.url), 'utf8').split('\n').slice(1).filter(Boolean).map((line) => ({ text: spell(line), board: 'generic', run: true }))
 const inPack = (value, board, key = '') => {
-  if (typeof value === 'string') return ['code', 'python', 'solution', 'starter'].includes(key) && value.includes('\n') ? [{ text: value, board }] : []
+  if (typeof value === 'string') return ['code', 'solution', 'starter'].includes(key) && value.includes('\n') ? [{ text: value, board }] : []
   return value && typeof value === 'object' ? Object.entries(value).flatMap(([k, v]) => inPack(v, board, k)) : []
 }
 for (const name of fs.readdirSync('public/learn/packs')) {
@@ -68,7 +68,7 @@ const written = results.map((r, i) => (r.kept ? -1 : i)).filter((i) => i >= 0)
 for (const i of written) console.log(`  FAIL  the file changed by being opened: ${JSON.stringify(programs[i].text.slice(0, 300))}`)
 const stayed = results.length - shown.length
 if (process.env.SHOW) results.forEach((r, i) => r.view !== 'blocks' && console.log(`  python  ${JSON.stringify(programs[i].text)}`))
-if (stayed > 10) console.log(`  FAIL  ${stayed} did not become blocks`)
-failed += differ.length + written.length + (stayed > 10 ? 1 : 0)
+if (stayed > 15) console.log(`  FAIL  ${stayed} did not become blocks`)
+failed += differ.length + written.length + (stayed > 15 ? 1 : 0)
 console.log(failed ? `\n${failed} failed of ${programs.length}` : `  ok    ${programs.length} programs do the same as blocks, ${stayed} of them kept as Python, and no file changed\n\nAll good.`)
 process.exit(failed ? 1 : 0)

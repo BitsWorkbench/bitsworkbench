@@ -22,7 +22,8 @@ adds a line under **Unreleased**.
   typed file just by looking at it as blocks or by reloading the page. Now a file
   stays exactly as it was typed until you change a block, and any Python that no
   block says exactly stays Python: a Python block, or the whole program if need
-  be. A program already changed is not put back.
+  be. A program that stops with an error, for want of an import or of a value
+  for a variable, still does. A program already changed is not put back.
 - Sending a program to a board keeps the terminal clean: the board's own replies
   to the upload ("raw REPL; CTRL-B to exit", "OK>OK>") no longer show. What your
   program prints is untouched, whatever it prints.

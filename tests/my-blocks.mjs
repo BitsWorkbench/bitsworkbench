@@ -98,7 +98,7 @@ async function menu(blockId, text, inFlyout = false) {
 const greyId = await page.evaluate(() => {
   const app = window.openCodeBot
   app.workspace.workspace.getToolbox().setSelectedItem(null)
-  app.workspace.replaceBlocks(app.blocksFromPython('try:\n    leds.user(0xFF)\nexcept OSError:\n    pass\n').state)
+  app.workspace.replaceBlocks(app.blocksFromPython('from botcore import *\ntry:\n    leds.user(0xFF)\nexcept OSError:\n    pass\n').state)
   return app.workspace.workspace.getAllBlocks(false).find((b) => b.type === 'ocb_python').id
 })
 await menu(greyId, 'Save to My blocks')

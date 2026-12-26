@@ -166,7 +166,10 @@ defineBlocks([
       output: null,
       style: 'lights_blocks',
     },
-    python: (block) => [block.getFieldValue('COLOR'), Order.ATOMIC],
+    python: (block) => {
+      need('colors')
+      return [block.getFieldValue('COLOR'), Order.ATOMIC]
+    },
   },
 
   {

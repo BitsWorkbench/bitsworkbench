@@ -48,13 +48,25 @@ const takesAnyKind = (name, names) => ANY_KIND.test(name) && !names.own?.has(nam
 const negative = (n) => n.name === 'UnaryExpression' && text(n.children[0]) === '-' && n.children[1]?.name === 'Number'
 const anyKind = (n) => (n.name === 'Number' ? number(n) : `-${number(n.children[1])}`).replace(/(int|float) /, '')
 
-/** Whether joining this to text with `+` stops the program: a number for sure. (The blocks would write `str(...)`, and it would go on.) */
-function neverText(n, names) {
-  if (['Number', 'Boolean', 'None', 'ArrayExpression', 'TupleExpression', 'DictionaryExpression', 'SetExpression'].includes(n.name)) return true
-  if (n.name === 'VariableName') return !!names.numbers?.has(n.text)
-  if (n.name === 'CallExpression') return ['int', 'len', 'float', 'round', 'abs'].some((f) => isCall(n, f)) && !names.own?.has(n.children[0].text)
-  if (n.name === 'UnaryExpression') return true
-  return n.name === 'BinaryExpression' && (['-', '/', '//', '**'].includes(text(n.children[1])) || (['+', '*'].includes(text(n.children[1])) && neverText(n.children[0], names) && neverText(n.children[2], names)))
+const TEXT_CALLS = ['str', 'input', 'chr', 'hex', 'bin', 'oct', 'repr']
+const TEXT_METHODS = new Set(['upper', 'lower', 'strip', 'lstrip', 'rstrip', 'replace', 'format', 'join', 'title', 'capitalize', 'center', 'ljust', 'rjust', 'zfill', 'swapcase'])
+
+/** Whether a value is text for sure. Joining anything else to text with `+` may stop the program; the blocks would write `str(...)`, and it would go on. */
+export function surelyText(n, names) {
+  if (isText(n)) return !/^[rR]?[bB]/.test(n.text ?? '')
+  const [a, op, b] = n.children
+  if (n.name === 'VariableName') return !!names.texts.has(n.text)
+  if (n.name === 'CallExpression') {
+    if (TEXT_CALLS.some((f) => isCall(n, f))) return !names.own?.has(a.text)
+    return a.name === 'MemberExpression' && TEXT_METHODS.has(text(a.children[2])) && text(a.children[1]) === '.' && surelyText(a.children[0], names)
+  }
+  if (n.name === 'MemberExpression') return text(op) === '[' && surelyText(a, names)
+  if (n.name === 'ParenthesizedExpression') return surelyText(op, names)
+  if (n.name === 'ConditionalExpression') return surelyText(a, names) && surelyText(n.children.at(-1), names)
+  if (n.name !== 'BinaryExpression') return false
+  if (text(op) === '+') return surelyText(a, names) && surelyText(b, names)
+  if (text(op) === '*') return surelyText(a, names) || surelyText(b, names)
+  return text(op) === '%' && surelyText(a, names)
 }
 
 /** A piece of a program as a text that is the same for two that do the same. `names`: what a name stands for. */
@@ -79,7 +91,7 @@ export function canon(node, names = (n) => n) {
     if (op === '+') {
       const parts = sum(node)
       // Joining text: the blocks write `str(x)` for each part that is not text already.
-      if (parts.some((p) => isText(p) || only(p, 'str'))) return `join(${parts.map((p) => (names.numbers && !only(p, 'str') && neverText(p, names) ? `not text ${go(p)}` : go(only(p, 'str') ?? p))).join(', ')})`
+      if (parts.some((p) => isText(p) || only(p, 'str'))) return `join(${parts.map((p) => (names.texts && !only(p, 'str') && !surelyText(p, names) ? `not text ${go(p)}` : go(only(p, 'str') ?? p))).join(', ')})`
     }
   }
   if (node.name === 'MemberExpression' && text(node.children[1]) === '.') return `${go(node.children[0])}.${text(node.children[2])}`
@@ -119,13 +131,13 @@ const defName = (s) => (s.name === 'FunctionDefinition' ? s.children[1]?.text : 
  * otherwise. `skip(statement, made)`: a statement of either side to pass over, one the
  * blocks write or leave out themselves. `alias`: the student's name -> `module.name`.
  */
-export function differences(source, made, { skip, alias = new Map(), own = new Set(), numbers = new Set(), used, matched = new Set(), spelled = new Map() }) {
+export function differences(source, made, { skip, alias = new Map(), own = new Set(), texts = new Set(), used, matched = new Set(), spelled = new Map() }) {
   const out = new Set()
   // A name Python or a block has a use for is written another way by the blocks (`sum`, `sum2`):
   // the same everywhere, or not the same program.
   const renamed = new Map()
-  const theirs = Object.assign((n) => alias.get(n) ?? renamed.get(n) ?? n, { own, spelled, renamed, numbers })
-  const ours = Object.assign((n) => alias.get(n) ?? n, { own, numbers })
+  const theirs = Object.assign((n) => alias.get(n) ?? renamed.get(n) ?? n, { own, spelled, renamed, texts })
+  const ours = Object.assign((n) => alias.get(n) ?? n, { own, texts })
   const sawNames = (a, b) => {
     if (a.name === 'VariableName' && b.name === 'VariableName' && !alias.has(a.text) && own.has(a.text) && /^\w+\d+$/.test(b.text) && b.text.startsWith(a.text) && !own.has(b.text)) renamed.set(a.text, b.text)
     if (a.children.length === b.children.length) a.children.forEach((c, k) => sawNames(c, b.children[k]))

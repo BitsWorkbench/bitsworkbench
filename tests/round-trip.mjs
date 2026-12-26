@@ -303,7 +303,8 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   }
   for (const [what, src] of Object.entries(shadows)) {
     const s = await from(src)
-    check(!/\btime\.sleep\(/.test(s.back) && !JSON.stringify(s.shape).includes('ocb_wait'), `${what}: sleep stays as written`)
+    // (No shape: it opens as its Python, whole.)
+    check(!s.shape || (!/\btime\.sleep\(/.test(s.back) && !JSON.stringify(s.shape).includes('ocb_wait')), `${what}: sleep stays as written`)
   }
 }
 {
@@ -369,7 +370,7 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
 }
 {
   // Python with no block: a whole statement, and a piece of one.
-  const r = await from('while ready():\n    leds.user(0xFF)\nelse:\n    pass\nprint(f"{1 + 1} wheels")\n')
+  const r = await from('from botcore import *\nwhile ready():\n    leds.user(0xFF)\nelse:\n    pass\nprint(f"{1 + 1} wheels")\n')
   const first = r.shape[0].inputs.DO
   check(first.type === 'ocb_python' && first.fields.CODE === 'while ready():\n    leds.user(0xFF)\nelse:\n    pass', 'a statement with no block is a Python block holding its exact text, all its lines')
   const print = first.next
