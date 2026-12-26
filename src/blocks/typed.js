@@ -28,6 +28,7 @@
  *   has        the imports those bring; alias, narrow: names imported by name (sleep: 'time.sleep'; RED: 'colors')
  *   names, defs  its variables and functions, always spelled as typed; motors, pins: whether it sets those up itself
  *   taken      names that are something else in it (an import, a class, a grey function's own): no variable or function put in since is written so;
+ *   early      functions it uses before the line that makes them
  *              modules: those of them that are a module by its own name wherever they are imported
  */
 import * as Blockly from 'blockly/core'
@@ -713,8 +714,16 @@ function inOrder(workspace, gen) {
       continue
     }
     const kept = keptOf(top)
+    if (top.previousConnection) {
+      // A stack on no hat: one by one too, so that a function that stood among them does still.
+      for (let b = top; b; b = b.getNextBlock()) {
+        const code = gen.blockToCode(b, true)
+        if (code) pieces.push({ at: keptOf(b)?.at, code, loose: b === top && !kept })
+      }
+      continue
+    }
     let code = gen.blockToCode(top)
-    if (Array.isArray(code)) code = gen.scrubNakedValue(code[0])
+    if (Array.isArray(code)) code = (gen.STATEMENT_PREFIX ? gen.injectId(gen.STATEMENT_PREFIX, top) : '') + gen.scrubNakedValue(code[0])
     if (code) (kept?.def ? defs : pieces).push({ at: kept?.at, code, loose: !kept })
   }
   defs.sort((a, b) => a.at - b.at)
@@ -723,8 +732,21 @@ function inOrder(workspace, gen) {
   const out = []
   const place = (before) => { while (defs.length && defs[0].at < before) out.push(defs.shift()) }
   const next = (i) => pieces.slice(i).find((p) => still.has(p))?.at ?? Infinity
+  // Blocks do not show where a function stands: one that a line put in or moved needs is made above that line.
+  const early = new Set(typedOf(workspace).early)
+  const nameOf = (def) => /^def\s+([\p{L}\p{N}_]+)/mu.exec(def.code)?.[1]
+  const neededBy = (code) => defs.filter((def) => !early.has(nameOf(def)) && code.includes(nameOf(def)) && usedIn(code).has(nameOf(def)))
+  const bring = (code, seen = new Set()) => {
+    for (const def of neededBy(code)) {
+      if (seen.has(def)) continue
+      seen.add(def)
+      bring(def.code, seen)
+      if (defs.includes(def)) out.push(...defs.splice(defs.indexOf(def), 1))
+    }
+  }
   place(next(0))
   pieces.forEach((piece, i) => {
+    if (defs.length) bring(piece.code)
     out.push(piece)
     if (still.has(piece)) place(next(i + 1))
   })

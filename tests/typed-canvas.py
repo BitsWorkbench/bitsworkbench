@@ -151,6 +151,26 @@ class Names:
         self.uses = {}
         self.walk(self.tree.body, [], ())
 
+    def early(self):
+        """The functions used before the line that makes them, through the functions called too."""
+        made = {s.name: s for s in self.tree.body if isinstance(s, ast.FunctionDef)}
+        there, out = set(), set()
+
+        def needs(s, seen):
+            for n in ast.walk(s):
+                if isinstance(n, ast.Name) and n.id in made and n.id not in seen:
+                    seen.add(n.id)
+                    if n.id not in there:
+                        out.add(n.id)
+                    needs(made[n.id], seen)
+
+        for s in self.tree.body:
+            if isinstance(s, ast.FunctionDef):
+                there.add(s.name)
+            else:
+                needs(s, set())
+        return out
+
     @staticmethod
     def own(scope):
         names, globals_ = set(), set()
@@ -288,6 +308,14 @@ def judge(case):
         if m in was.numbers and m not in now.numbers:
             return f'the line with {m} is on the canvas and not in the program'
 
+    # 2. A function is made before the lines that need it, and the lines that stayed where they were are in their order.
+    more = now.early() - was.early()
+    if more and not case.get('rename'):
+        return f'{sorted(more)[0]} is used before the line that makes it'
+    stayed = [b['mark'] for b in blocks if b['on'] and b['mark'] in old and b['own'] == old[b['mark']]['own'] and b['place'] == old[b['mark']]['place'] and len(was.lines.get(b['mark'], [])) == 1 == len(now.lines.get(b['mark'], []))]
+    if not case['takes'] and sorted(stayed, key=lambda m: was.lines[m][0]['s'].lineno) != sorted(stayed, key=lambda m: now.lines[m][0]['s'].lineno):
+        return 'lines nobody moved are in another order'
+
     renames = case.get('rename')
     # An input taken off a function: its name there is the program's again, and a call that still gives it is the student's to change.
     fewer = case['kind'] == 'button' and renames
@@ -304,10 +332,10 @@ def judge(case):
         # (A copy has the same number: either will do for either.)
         for before, after in [(x, y) for x in was.lines[m] for y in afters]:
             why = None
-            # 2. The words it had.
+            # 3. The words it had.
             if words(after['shape']) != words(before['shape']) or len(after['names']) != len(before['names']):
                 why = f"untouched words changed: {ast.unparse(before['s']).splitlines()[0]} -> {ast.unparse(after['s']).splitlines()[0]}"
-            # 3. Each name what it was. (A line moved among others may find other names there: that is the student's move.)
+            # 4. Each name what it was. (A line moved among others may find other names there: that is the student's move.)
             elif b['place'] == old[m]['place']:
                 for (x, a), (y, c) in zip(before['names'], after['names']):
                     kind = lambda what: re.sub(r' \S+$', '', what) if what.startswith(('variable', 'own of')) else what
@@ -333,7 +361,7 @@ def judge(case):
         if whys and all(whys):
             return whys[0]
 
-    # 4. A name nobody chose: a repeat's counter, a module a block needs, a name a function brings.
+    # 5. A name nobody chose: a repeat's counter, a module a block needs, a name a function brings.
     mentioned = {n for lines in was.lines.values() for line in lines for n, _ in line['names']}
     shown = {}
     for b in blocks:

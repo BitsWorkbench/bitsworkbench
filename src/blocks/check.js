@@ -13,7 +13,7 @@
  */
 import * as Blockly from 'blockly/core'
 import { parser } from '@lezer/python'
-import { namesIn } from './names.js'
+import { namesIn, usedEarly } from './names.js'
 
 const MARK = /^[ \t]*#@@'(.*)'\n/gm
 
@@ -31,7 +31,8 @@ export function halfTyped(code, isValue) {
 }
 
 /**
- * A program, a piece for each block: { python, blocks: id -> { words, names }, error }.
+ * A program, a piece for each block, in order: { python, blocks: id -> { words, names }, error, early },
+ * `early`: the functions it uses before the line that makes them.
  * `marked` is the program with a line `#@@'<id>'` above each block's statement.
  */
 export function readProgram(marked) {
@@ -45,16 +46,29 @@ export function readProgram(marked) {
   }
   python += marked.slice(last)
   const tree = parser.parse(python)
-  const starts = new Map(at.map(([from, id]) => [from + /^[ \t]*/.exec(python.slice(from))[0].length, id]))
+  const starts = new Map()
+  const known = new Set()
+  // (Some blocks put the mark of the loop or function they are in before their own line, or after it.)
+  for (const [from, id] of at) if (!known.has(id)) known.add(id), starts.set(from + /^[ \t]*/.exec(python.slice(from))[0].length, id)
   const pieces = [] // [from, to, id], an inner one after the one it is in
+  const idAt = new Map()
   let error = false
   tree.iterate({
     enter: (n) => {
       if (n.type.isError) error = true
-      if (/Statement$|Definition$/.test(n.name) && starts.has(n.from)) {
-        pieces.push([n.from, n.to, starts.get(n.from)])
-        starts.delete(n.from)
+      if (!/Statement$|Definition$/.test(n.name)) return
+      let id = starts.get(n.from)
+      if (id) starts.delete(n.from)
+      else {
+        // One more line of the block above: some write several. (A function's own last line is the function's.)
+        if (n.name === 'ReturnStatement') return
+        let before = n.node.prevSibling
+        while (before?.name === 'Comment') before = before.prevSibling
+        id = before && idAt.get(before.from)
       }
+      if (!id) return
+      pieces.push([n.from, n.to, id])
+      idAt.set(n.from, id)
     },
   })
   const blocks = new Map()
@@ -86,7 +100,9 @@ export function readProgram(marked) {
       if (whole) return false
     },
   })
-  return { python, blocks, error }
+  const tops = []
+  for (let n = tree.topNode.firstChild; n; n = n.nextSibling) tops.push(python.slice(n.from, n.to))
+  return { python, blocks, error, early: usedEarly(tops) }
 }
 
 /** What each of the program's own names is: name -> its kinds, `var`, `function`, `class` or `import <what>`. */
@@ -130,6 +146,10 @@ function meaning({ name, kind, owner, callee }, top, open, python) {
  */
 export function whatChanged(before, after, { touched, moved, renames, takes, repeats = new Set() }) {
   if (after.error && !before.error) return { why: 'python' }
+  // A function is made before it is needed, and the lines nobody moved stand in their order.
+  for (const name of after.early) if (!before.early.has(name) && !renames) return { why: 'name', name }
+  const stay = (one, other) => [...one.blocks.keys()].filter((id) => other.blocks.has(id) && !touched.has(id) && !moved.has(id)).join(' ')
+  if (stay(before, after) !== stay(after, before)) return { why: 'words' }
   const to = new Map()
   const from = new Map()
   for (const [id, was] of before.blocks) {
@@ -200,18 +220,23 @@ export class TypedCheck {
     this.lines = this._lines()
     const step = { python: program.python, state: null }
     this.steps.set(this._step(), step)
-    // Its blocks are kept a moment later, out of the way of the edit, unless there is another change by then.
+    // A long program's blocks are kept a moment later, out of the way of the edit, unless there is another change by then.
     clearTimeout(this.keeps)
-    this.keeps = setTimeout(() => {
+    const keep = () => {
       if (this.good !== program || this.events.length || this.ws.isDragging?.()) return
       step.state = JSON.stringify(Blockly.serialization.workspaces.save(this.ws))
       this.kept.push(step)
       if (this.kept.length > STATES) this.kept.shift().state = null
-    }, 100)
+    }
+    if (program.blocks.size < 100) keep()
+    else this.keeps = setTimeout(keep, 100)
   }
 
   /** A change to the workspace. What it comes to is looked at once all of its events are in, before anything else on the page runs. */
   saw(event) {
+    // A collapsed block's label follows what is in it, and is no step of its own: undone, it would only be written again.
+    const label = event.type === Blockly.Events.BLOCK_CHANGE && event.element === 'field' && event.name === Blockly.constants.COLLAPSED_FIELD_NAME
+    if (label && this.ws.getUndoStack().at(-1) === event) this.ws.getUndoStack().pop()
     if (!this._on || !this.good) return this.changed()
     if (event.recordUndo) this.follow(event)
     this.events.push(event)

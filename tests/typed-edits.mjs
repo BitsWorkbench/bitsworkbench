@@ -179,6 +179,12 @@ await edit('a statement moved past a function that takes over a name: what comes
   'from time import sleep\nprint(3)\nsleep(1)\ndef sleep(n):\n    print(n)\nsleep(2)\n', { typed: 'from time import sleep\nsleep(1)\n\ndef sleep(n):\n    print(n)\n\nsleep(2)\nprint(3)\n' })
 await edit('a wheel, in a program with no import: none is added', () => T.ws.getAllBlocks(false).find((b) => b.type === 'codebot_side_pick').setFieldValue('RIGHT', 'PICK'), 'motors.enable(True)\nmotors.run(RIGHT, 50)\n', { typed: 'motors.enable(True)\nmotors.run(LEFT, 50)\n' })
 
+const LATER = 'x = 1\nprint(x)\n\ndef hop():\n    print(2)\n\ndef go():\n    hop()\n\ngo()\nprint(3)\n'
+await edit('a call moved above its function: the function, and the one it calls, are made first', () => T.first(T.find('go()')), '\ndef hop():\n    print(2)\ndef go():\n    hop()\ngo()\nx = 1\nprint(x)\nprint(3)\n', { typed: LATER })
+await edit('a block with nothing after it put in: what stood below stays in order', () => { const at = T.find('x = 1'); const below = at.getNextBlock(); at.nextConnection.disconnect(); at.nextConnection.connect(T.make('controls_flow_statements').previousConnection); below.moveBy(300, 0) }, LATER, { typed: LATER })
+const EARLY = 'def go():\n    hop()\n\nif 0:\n    go()\n\ndef hop():\n    print(2)\n\nprint(1.0)\ngo()\n'
+await edit('a function typed below a line that needs it stays there', () => T.find('print(1.0)').getInputTargetBlock('TEXT').setFieldValue(3, 'NUM'), EARLY.replace('1.0', '3'), { typed: EARLY })
+
 console.log('\nThe canvas')
 await edit('stacks dragged about: nothing changes', () => T.ws.getTopBlocks(true).forEach((b, i) => b.moveBy(0, -900 * i)), 'x = 1.0\n\ndef go():\n    print(x)\n\nwhile True:\n    go()\n', { typed: 'x = 1.0\n\ndef go():\n    print(x)\n\nwhile True:\n    go()\n' })
 await edit("a function's docstring, changed as its comment", async () => { T.find('def go(').setCommentText('What it says.') }, 'def go():\n    """What it says."""\n    x, y = 1, 2\n    print(x)\n\ngo()\n', { typed: 'def go():\n    """What it does."""\n    x, y = 1, 2\n    print(x)\n\ngo()\n' })

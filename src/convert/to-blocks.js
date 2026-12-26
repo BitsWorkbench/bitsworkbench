@@ -24,7 +24,7 @@ import { loadedIds, loadedLibrary } from '../blocks/libraries.js'
 import { pythonGenerator } from 'blockly/python'
 import { blocksPython, DEVICE_IMPORT, HEADER_COMMENT } from '../blocks/generate.js'
 import { importsIn, markOf, onOneLine, shield, unshield, VARIABLE } from '../blocks/typed.js'
-import { namesIn } from '../blocks/names.js'
+import { namesIn, usedEarly } from '../blocks/names.js'
 import { everyBlock, isChained, keepWords } from './keep.js'
 import { flavorOf } from '../device/flavor.js'
 import { isPinSetupLine } from '../blocks/pins.js'
@@ -239,6 +239,7 @@ function convert(source, { root, comments }, board, { imports = '', refused = ne
     narrow,
     names: [...ctx.own],
     defs: [...ctx.functions.keys()],
+    early: [...usedEarly(statementsOf(root).map((s) => ctx.text(s)))],
     ...modulesIn(source),
     taken: [...new Set(namesIn(source).filter((n) => n.kind === 'import' || (n.kind === 'bind' && !ctx.assigned.has(n.name))).map((n) => n.name))],
     motors: /\bmotors\b/.test(source),

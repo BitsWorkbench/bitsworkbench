@@ -7,7 +7,7 @@
  * the palette. New names are mostly ones the program uses already. After each
  * edit typed-canvas.py holds the program against the one before it. Run after
  * `npm run build`. SEED and COUNT try others; SHOW prints more of what fails;
- * ONLY=<edit> makes only those.
+ * ONLY=<edit> makes only those; ONE=<n> prints every step of one program.
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { chromium } from 'playwright'
@@ -249,7 +249,7 @@ async function editInPage({ board, text, seed, edits, only }) {
   }
 
   const refused = []
-  const heard = ({ detail }) => refused.push(`${detail.why}${detail.name ? ` ${detail.name}` : ''}`)
+  const heard = ({ detail }) => refused.push(`${detail.why}${detail.name ? ` ${detail.name}` : ''}${detail.id ? ` (${ws.getBlockById(detail.id)?.type})` : ''}`)
   app.workspace.addEventListener('notkept', heard)
   const out = []
   let before = { python: text, blocks: describe() }
@@ -299,6 +299,13 @@ async function open() {
 }
 const pages = await Promise.all(Array.from({ length: PAGES }, open))
 const programs = python(['make', SEED, COUNT])
+if (process.env.ONE) {
+  const n = Number(process.env.ONE)
+  const { steps, undone } = await pages[0].evaluate(editInPage, { ...programs[n], seed: Number(SEED) * 100003 + n, edits: EDITS, only: ONLY })
+  console.log(programs[n].text, ...steps.map((s) => `\n--- ${s.what ?? s.threw} ${s.refused ? `(undone: ${s.refused})` : ''}\n${s.after}`), '\n--- undone\n', undone)
+  await browser.close()
+  process.exit(0)
+}
 const cases = []
 const threw = []
 const notUndone = []

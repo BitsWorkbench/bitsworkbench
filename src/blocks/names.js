@@ -122,6 +122,34 @@ export function namesIn(code, { shown = false, owners = false, tree = parser.par
   })
 }
 
+/**
+ * The functions a program uses before the line that makes them, itself or through
+ * another function it calls. `statements`: the Python of each at its top, in order.
+ */
+export function usedEarly(statements) {
+  const made = new Map() // name -> its Python
+  for (const code of statements) {
+    const name = /^def\s+([\p{L}\p{N}_]+)/u.exec(code)?.[1]
+    if (name) made.set(name, code)
+  }
+  const out = new Set()
+  const there = new Set()
+  const needs = (code, seen) => {
+    for (const name of made.keys()) {
+      if (seen.has(name) || !code.includes(name) || !usedIn(code).has(name)) continue
+      seen.add(name)
+      if (!there.has(name)) out.add(name)
+      needs(made.get(name), seen)
+    }
+  }
+  for (const code of statements) {
+    const name = /^def\s+([\p{L}\p{N}_]+)/u.exec(code)?.[1]
+    if (name) there.add(name)
+    else if (there.size < made.size) needs(code, new Set())
+  }
+  return out
+}
+
 /** Every name a program uses for something; `a` of `f(a=1)` is the function's. */
 export const usedIn = (code) => new Set(namesIn(code).filter((n) => n.kind !== 'keyword').map((n) => n.name))
 
