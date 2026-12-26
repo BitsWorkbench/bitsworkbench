@@ -24,6 +24,7 @@ import { loadedIds, loadedLibrary } from '../blocks/libraries.js'
 import { pythonGenerator } from 'blockly/python'
 import { blocksPython, DEVICE_IMPORT, HEADER_COMMENT } from '../blocks/generate.js'
 import { importsIn, markOf, onOneLine, shield, unshield, VARIABLE } from '../blocks/typed.js'
+import { namesIn } from '../blocks/names.js'
 import { everyBlock, isChained, keepWords } from './keep.js'
 import { flavorOf } from '../device/flavor.js'
 import { isPinSetupLine } from '../blocks/pins.js'
@@ -99,6 +100,8 @@ export function pythonToBlocks(typed, targetId, { imports = null, most = Infinit
   }
   const refused = new Set()
   for (let tries = 0; tries < MOST_TRIES; tries++) {
+    // (A linked file is someone else's: it may not keep the page busy.)
+    if (most < Infinity && tries === MOST_TRIES_LINKED) return { ok: false, tooMuch: true }
     const { ctx, blocks, state, program } = convert(source, read, board, { imports: imports ?? '', refused, part })
     if (most < Infinity && costOf(state, most) > most) return { ok: false, tooMuch: true }
     const { refuse = [], at, python } = keepWords(ctx, state, board, program)
@@ -115,6 +118,7 @@ export function pythonToBlocks(typed, targetId, { imports = null, most = Infinit
 
 /** Each try leaves at least one more piece Python. */
 const MOST_TRIES = 200
+const MOST_TRIES_LINKED = 12
 
 /** A piece's blocks, with nothing of the program they came from. */
 function plain(state) {
@@ -235,6 +239,7 @@ function convert(source, { root, comments }, board, { imports = '', refused = ne
     narrow,
     names: [...ctx.own],
     defs: [...ctx.functions.keys()],
+    taken: [...new Set(namesIn(source).filter((n) => n.kind === 'import' || (n.kind === 'bind' && !ctx.assigned.has(n.name))).map((n) => n.name))],
     motors: /\bmotors\b/.test(source),
     pins: [...new Set(source.match(/\b(?:pin|adc)_\w+(?= = )/g))],
     ...(part ? { part } : {}),

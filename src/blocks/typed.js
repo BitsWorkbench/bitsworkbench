@@ -26,6 +26,7 @@
  *   top        its own first lines (docstring, imports, `x = None`), which no block shows; doc: a docstring in them
  *   has        the imports those bring; alias, narrow: names imported by name (sleep: 'time.sleep'; RED: 'colors')
  *   names, defs  its variables and functions, always spelled as typed; motors, pins: whether it sets those up itself
+ *   taken      names that are something else in it (an import, a class, a grey function's own): no variable or function put in since is written so
  */
 import * as Blockly from 'blockly/core'
 import { parser } from '@lezer/python'
@@ -173,8 +174,11 @@ export function followRename(workspace, event, gen) {
   }
 }
 
-/** A name on a block as Python has it. */
-const pythonName = (name) => name.trim().replace(/\W/g, '_')
+/** A name on a block as Python has it. (Letters are of any language, as in Python.) */
+const pythonName = (name) => name.trim().replace(/[^\p{L}\p{N}_]/gu, '_')
+
+/** The ways a name can be written: as it is, and as blocks write one with an accent. */
+const spellings = (name) => [pythonName(name), encodeURI(name.trim().replace(/ /g, '_')).replace(/\W/g, '_')]
 
 /**
  * Why a typed program's variable cannot take a name, or null: 'taken', the
@@ -183,11 +187,13 @@ const pythonName = (name) => name.trim().replace(/\W/g, '_')
  */
 export function whyNotRename(workspace, from, to, python) {
   if (!typedOf(workspace)) return null
-  const [was, now] = [pythonName(from), pythonName(to)]
-  if (was === now) return null
+  const was = pythonName(from)
+  if (was === pythonName(to)) return null
   const star = [...python.matchAll(/^from (\S+) import \*/gm)].some(([, module]) => modulesOf(was).includes(module))
   if (star || namesIn(python).some((n) => n.name === was && n.kind === 'import' && !n.inner)) return 'imported'
-  return usedIn(python).has(now) ? 'taken' : null
+  // (Blocks take `b` and `B` for one name, so here they are.)
+  const used = new Set([...usedIn(python)].filter((name) => !spellings(from).includes(name)).map((name) => name.toLowerCase()))
+  return spellings(to).some((name) => used.has(name.toLowerCase())) ? 'taken' : null
 }
 
 /** What a block says itself: its fields, its shape, and the blocks in inputs that are no holes in its words. */
@@ -248,7 +254,8 @@ export function ownWords(block, gen, own, holes) {
   mine.valueToCode = (b, name, order) => {
     if (b !== block || !holes.has(name)) return gen.valueToCode(b, name, order)
     orders[name] = order
-    return b.getInputTargetBlock(name) ? `__v_${name}__` : ''
+    // (A block switched off is an empty place.)
+    return b.getInputTargetBlock(name)?.isEnabled() ? `__v_${name}__` : ''
   }
   mine.statementToCode = (b, name) => (b === block ? `${gen.INDENT}__s_${name}__\n` : gen.statementToCode(b, name))
   mine.scrub_ = (b, code) => code
@@ -479,11 +486,13 @@ export function asTyped(gen, workspace, fn) {
   // Blockly writes one name for `ball` and `BALL`, and another for `list`: the program's names are the student's.
   db.reset()
   db.setVariableMap(vars)
-  for (const name of [...names, ...defs]) db.dbReverse.add(name)
+  // What the program has for something else is no name for a variable or a function put in since.
+  const taken = new Set(program.taken)
+  for (const name of [...names, ...defs, ...taken]) db.dbReverse.add(name)
   db.getName = function (nameOrId, type) {
     if (type === Blockly.Names.NameType.VARIABLE) {
       const name = vars.getVariableById(nameOrId)?.getName() ?? nameOrId
-      if (names.has(name)) return name
+      if (names.has(name) && (!taken.has(name) || nameOrId === VARIABLE + name)) return name
     }
     if (type === Blockly.Names.NameType.PROCEDURE && defs.has(nameOrId.replace(/ /g, '_'))) return nameOrId.replace(/ /g, '_')
     return getName.call(this, nameOrId, type)

@@ -123,7 +123,8 @@ export function keepWords(ctx, state, board, program) {
       // A block that does not fit where it would go.
       const id = err?.childState?.id ?? err?.childBlock?.id ?? err?.state?.id
       if (!ctx.made.has(id)) throw err
-      return { refuse: [ctx.made.get(id)] }
+      // It is seldom the only one: each is found now, not in a try of its own.
+      return { refuse: [...new Set([id, ...misfits(state)])].filter((one) => ctx.made.has(one)).map((one) => ctx.made.get(one)) }
     }
     settle(ws)
     for (const { id, over } of placesIn(state)) {
@@ -172,6 +173,38 @@ export function everyBlock(state, see) {
     walk(b.next?.block)
   }
   ;(state.blocks?.blocks || []).forEach(walk)
+}
+
+/** The blocks of a state that do not fit in the input they are given to: each kind of pair is tried once, by itself. */
+function misfits(state) {
+  const ws = new Blockly.Workspace()
+  const fits = new Map()
+  const out = []
+  const bare = ({ type, extraState, fields }) => ({ type, ...(extraState ? { extraState } : {}), ...(fields ? { fields } : {}) })
+  const alone = ({ type, extraState }) => ({ type, ...(extraState ? { extraState } : {}) })
+  try {
+    everyBlock(state, (b) => {
+      for (const [name, input] of Object.entries(b.inputs || {})) {
+        for (const child of [input.block, input.shadow]) {
+          if (!child) continue
+          const pair = JSON.stringify([alone(b), name, alone(child)])
+          if (!fits.has(pair)) {
+            let ok = true
+            try {
+              Blockly.serialization.blocks.append({ ...bare(b), inputs: { [name]: { block: bare(child) } } }, ws)
+            } catch {
+              ok = false
+            }
+            fits.set(pair, ok)
+          }
+          if (!fits.get(pair)) out.push(child.id)
+        }
+      }
+    })
+  } finally {
+    ws.dispose()
+  }
+  return out
 }
 
 /** Each block of a state with the block it hangs from. */

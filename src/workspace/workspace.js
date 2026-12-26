@@ -144,7 +144,7 @@ export class BlockWorkspace extends EventTarget {
       }
       // Another of that name (one nothing uses, or one a function's input made as it was undone) gives way
       // to this one: left there, Blockly would keep that and drop this, which the blocks were typed with.
-      const other = variables.getVariable(name, variable.getType())
+      const other = variables.getAllVariables().find((v) => v.getName() === name)
       if (other && other !== variable) {
         // (A function and its calls keep their inputs' variables in lists of their own.)
         const mine = (model) => (model.getId() === other.getId() ? variable : model)
@@ -155,7 +155,12 @@ export class BlockWorkspace extends EventTarget {
         }
         variables.deleteVariable(other)
       }
-      return rename.call(variables, variable, name)
+      // Blockly takes `b` and `B` for one name and would make them one variable: a typed program can have both.
+      if (!variables.getAllVariables().some((v) => v !== variable && v.getName().toLowerCase() === name.toLowerCase())) return rename.call(variables, variable, name)
+      Blockly.Events.fire(new (Blockly.Events.get(Blockly.Events.VAR_RENAME))(variable, name))
+      variable.setName(name)
+      for (const block of this.workspace.getAllBlocks(false)) block.updateVarName(variable)
+      return variable
     }
 
     this.workspace.addChangeListener((event) => {
