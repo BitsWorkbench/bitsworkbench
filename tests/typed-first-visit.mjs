@@ -105,6 +105,77 @@ console.log("\nThe student's own work")
   await page.context().close()
 }
 
+// fixtures/left-by-earlier.json: what that version left itself, with work changed in blocks (55) since
+// the file was last written (33): the page left half a second after the change (`Left`), or the
+// browser refusing to write the file (`Refused`); a program made from blocks, and a typed one.
+console.log('\nWork newer than its file, as the earlier version left it')
+const EARLIER = JSON.parse(fs.readFileSync(new URL('./fixtures/left-by-earlier.json', import.meta.url), 'utf8'))
+/** What stops a page writing: its files, or everything it keeps. */
+const REFUSE = {
+  files: () => {
+    const { put } = IDBObjectStore.prototype
+    IDBObjectStore.prototype.put = function (...a) { const r = put.apply(this, a); this.transaction.abort(); return r }
+  },
+  silently: () => { IDBObjectStore.prototype.put = function () { return this.count() } },
+  never: () => { const { put } = IDBObjectStore.prototype; IDBObjectStore.prototype.put = function (...a) { return a[0]?.path?.includes('recovered') ? {} : put.apply(this, a) } },
+  storage: () => { Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError') } },
+}
+async function leftBy({ kept, files }) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
+  const first = await context.newPage()
+  await first.goto(`${BASE}?device=loopback`)
+  await ready(first)
+  await first.evaluate(async (files) => { for (const [path, text] of Object.entries(files)) await window.openCodeBot.stores.browser.write(path, text) }, files)
+  await first.goto(`${BASE}favicon.ico`).catch(() => {})
+  await first.evaluate((kept) => { localStorage.clear(); localStorage.setItem('opencodebot.welcome.v1', 'off'); for (const [key, value] of Object.entries(kept)) localStorage.setItem(key, value) }, kept)
+  await first.close()
+  return context
+}
+async function visit(context, refuse = [], stay = 2500) {
+  const page = await context.newPage()
+  for (const what of refuse) await page.addInitScript(REFUSE[what])
+  await page.goto(`${BASE}?device=loopback`, { waitUntil: 'commit' })
+  await ready(page)
+  await page.waitForTimeout(stay)
+  const got = await page.evaluate(async () => {
+    const { browser } = window.openCodeBot.stores
+    const files = await Promise.all((await browser.list('')).filter((f) => f.name.endsWith('.py')).map(async (f) => browser.read(f.path)))
+    return { program: window.openCodeBot._currentPython(), project: localStorage.getItem('opencodebot.project.v1') ?? '', files }
+  })
+  await page.close()
+  return got
+}
+await Promise.all(Object.entries(EARLIER).map(async ([name, state]) => {
+  const old = Object.values(state.files).at(-1)
+  {
+    const context = await leftBy(state)
+    const { program, files } = await visit(context)
+    check([program, ...files].some((text) => text.includes('55')) && files.includes(old), `${name}: the newer work and the file as it was are both there`, JSON.stringify({ program, files }))
+    await context.close()
+  }
+  for (const refuse of [['files'], ['silently'], ['files', 'storage']]) {
+    const context = await leftBy(state)
+    const during = await visit(context, refuse)
+    check(during.program.includes('55') && during.project.includes('55'), `${name}, ${refuse.join(' and ')} refused: the newer work is on show and still saved, as the earlier version has it`, JSON.stringify(during))
+    const after = await visit(context)
+    check([after.program, ...after.files].some((text) => text.includes('55')), `${name}, ${refuse.join(' and ')} refused: there at the next visit too`, JSON.stringify(after))
+    await context.close()
+  }
+  for (const stay of [0, 80, 250]) {
+    const context = await leftBy(state)
+    await visit(context, [], stay)
+    const { program, files } = await visit(context)
+    check([program, ...files].some((text) => text.includes('55')), `${name}, left ${stay} ms after the page is there: the newer work is kept`, JSON.stringify({ program, files }))
+    await context.close()
+  }
+}))
+{
+  const context = await leftBy(EARLIER.blocksLeft)
+  const { program, project } = await visit(context, ['never'], 8000)
+  check(program.includes('55') && project.includes('55'), 'a browser that never answers a write: as the earlier version has it', JSON.stringify({ program, project }))
+  await context.close()
+}
+
 await browser.close()
 server?.kill?.()
 console.log(problems.length ? `\n${problems.length} problem(s)` : '\nall good')
