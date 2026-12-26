@@ -31,8 +31,8 @@ export function halfTyped(code, isValue) {
 }
 
 /**
- * A program, a piece for each block, in order: { python, blocks: id -> { words, names }, error, early },
- * `early`: the functions it uses before the line that makes them.
+ * A program, a piece for each block, in order: { python, blocks: id -> { words, names, def }, error, early },
+ * `def`: the block of the function it is in; `early`: the functions it uses before the line that makes them.
  * `marked` is the program with a line `#@@'<id>'` above each block's statement.
  */
 export function readProgram(marked) {
@@ -52,6 +52,7 @@ export function readProgram(marked) {
   for (const [from, id] of at) if (!known.has(id)) known.add(id), starts.set(from + /^[ \t]*/.exec(python.slice(from))[0].length, id)
   const pieces = [] // [from, to, id], an inner one after the one it is in
   const idAt = new Map()
+  let def = [0, null]
   let error = false
   tree.iterate({
     enter: (n) => {
@@ -67,12 +68,13 @@ export function readProgram(marked) {
         id = before && idAt.get(before.from)
       }
       if (!id) return
-      pieces.push([n.from, n.to, id])
+      if (n.name === 'FunctionDefinition' && n.node.parent.name === 'Script') def = [n.to, id]
+      pieces.push([n.from, n.to, id, n.from < def[0] ? def[1] : null])
       idAt.set(n.from, id)
     },
   })
   const blocks = new Map()
-  for (const [, , id] of pieces) blocks.set(id, { words: [], names: [] })
+  for (const [, , id, def] of pieces) if (!blocks.has(id)) blocks.set(id, { words: [], names: [], def })
   let next = 0
   const open = []
   const pieceAt = (from) => {
@@ -148,7 +150,8 @@ export function whatChanged(before, after, { touched, moved, renames, takes, rep
   if (after.error && !before.error) return { why: 'python' }
   // A function is made before it is needed, and the lines nobody moved stand in their order.
   for (const name of after.early) if (!before.early.has(name) && !renames) return { why: 'name', name }
-  const stay = (one, other) => [...one.blocks.keys()].filter((id) => other.blocks.has(id) && !touched.has(id) && !moved.has(id)).join(' ')
+  // (Which of two functions is made first is no matter: each one's lines are looked at apart.)
+  const stay = (one, other) => [...one.blocks].map(([id, { def }]) => [def ?? '', id]).filter(([def, id]) => def !== id).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, id]) => id).filter((id) => other.blocks.has(id) && !touched.has(id) && !moved.has(id)).join(' ')
   if (stay(before, after) !== stay(after, before)) return { why: 'words' }
   const to = new Map()
   const from = new Map()

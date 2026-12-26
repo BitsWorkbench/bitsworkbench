@@ -51,6 +51,14 @@ Blockly.serialization.registry.register(KEY, {
   },
 })
 
+// Blockly takes `b` and `B` for one variable, and an input given the name of one would rename the other wherever
+// it is. A name is found by its own spelling first, and in a typed program by nothing else.
+const { getVariable } = Blockly.VariableMap.prototype
+Blockly.VariableMap.prototype.getVariable = function (name, type = '') {
+  const same = this.getVariablesOfType(type).find((variable) => variable.getName() === name)
+  return same ?? (this.workspace?.typedProgram ? null : getVariable.call(this, name, type))
+}
+
 /** What the workspace keeps of the typed program its blocks came from, or null for one built from blocks. */
 export function typedOf(workspace) {
   return workspace.typedProgram ?? null
@@ -393,7 +401,7 @@ function freshCounter(block, gen, kept) {
   const counter = /^for\s+([\p{L}\p{N}_]+)/u.exec(kept.t[0])?.[1]
   if (!counter) return null
   used ??= usersOf(block.workspace, gen)
-  const meets = (used.get(counter) ?? []).filter((user) => user.line !== block && sees(user, block))
+  const meets = (used.get(counter) ?? []).filter((user) => user.line !== block && sees(user, block, counter, gen))
   return meets.length && !meets.some((user) => !user.sets && asPlaced(user, block)) ? gen.nameDB_.getDistinctName(counter, Blockly.Names.NameType.VARIABLE) : null
 }
 
@@ -422,7 +430,10 @@ function isAbove(a, b) {
 }
 
 /** Whether a line would find a repeat's counter where it looks for its own value, or lose its value to it. */
-function sees({ line, sets }, repeat) {
+function sees({ line, sets }, repeat, counter, gen) {
+  // (A loop around it that counts with the name itself gives it that.)
+  const counts = (b) => /^controls_for(Each)?$/.test(b.type) && gen.getVariableName(b.getFieldValue('VAR')) === counter
+  if ([line, ...around(line)].some((b) => counts(b) && !around(repeat).includes(b)) && !around(line).includes(repeat)) return false
   if (line.getRootBlock() !== repeat.getRootBlock()) return true
   const loops = around(repeat).filter(isLoop)
   const over = around(line)
@@ -665,6 +676,8 @@ export function asTyped(gen, workspace, fn) {
     if (type === Blockly.Names.NameType.PROCEDURE && defs.has(nameOrId.replace(/ /g, '_'))) return nameOrId.replace(/ /g, '_')
     return getName.call(this, nameOrId, type)
   }
+  // (Variables first: a function's name gives way to theirs, wherever each is written.)
+  for (const variable of vars.getAllVariables()) gen.getVariableName(variable.getId())
   renamed = renamesIn(workspace, gen, program)
   used = null
   every = null

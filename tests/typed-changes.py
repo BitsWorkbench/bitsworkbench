@@ -386,6 +386,13 @@ class Two(ast.NodeTransformer):
         return out
 
 
+class Signs(ast.NodeTransformer):
+    """A number below nought as `-3` written out: `ast.unparse` gives a constant -3 no brackets under a power."""
+
+    def visit_Constant(self, node):
+        return ast.UnaryOp(ast.USub(), ast.Constant(-node.value)) if type(node.value) in (int, float) and node.value < 0 else node
+
+
 def places(tree):
     """[number, the nodes it is in, innermost first, the function it is in]"""
     out = []
@@ -640,7 +647,7 @@ def make(seed, count):
             if step.get('makes'):
                 new = [*new, step['makes']]
             steps.append(step)
-            wants.append(ast.unparse(tree))
+            wants.append(ast.unparse(Signs().visit(copy.deepcopy(tree))))
         out.append({'board': p.board, 'text': p.text, 'steps': steps, 'wants': wants})
     return out
 

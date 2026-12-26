@@ -312,7 +312,7 @@ def judge(case):
     more = now.early() - was.early()
     if more and not case.get('rename'):
         return f'{sorted(more)[0]} is used before the line that makes it'
-    stayed = [b['mark'] for b in blocks if b['on'] and b['mark'] in old and b['own'] == old[b['mark']]['own'] and b['place'] == old[b['mark']]['place'] and len(was.lines.get(b['mark'], [])) == 1 == len(now.lines.get(b['mark'], []))]
+    stayed = [b['mark'] for b in blocks if b['on'] and b['mark'] in old and b['own'] == old[b['mark']]['own'] and b['place'] == old[b['mark']]['place'] and len(was.lines.get(b['mark'], [])) == 1 == len(now.lines.get(b['mark'], [])) and not isinstance(was.lines[b['mark']][0]['s'], ast.FunctionDef)]
     if not case['takes'] and sorted(stayed, key=lambda m: was.lines[m][0]['s'].lineno) != sorted(stayed, key=lambda m: now.lines[m][0]['s'].lineno):
         return 'lines nobody moved are in another order'
 
@@ -339,7 +339,7 @@ def judge(case):
             elif b['place'] == old[m]['place']:
                 for (x, a), (y, c) in zip(before['names'], after['names']):
                     kind = lambda what: re.sub(r' \S+$', '', what) if what.startswith(('variable', 'own of')) else what
-                    if b['type'] == 'controls_repeat_ext' and isinstance(before['s'], ast.For) and x == before['s'].target.id and re.fullmatch(re.escape(x) + r'\d+', y):
+                    if b['type'] == 'controls_repeat_ext' and isinstance(before['s'], ast.For) and x == before['s'].target.id and re.fullmatch(re.escape(x) + r'\d*', y):
                         continue # a counter nobody sees, by another name
                     if x != y and not renames:
                         why = f'{x} is written {y} on an untouched line'

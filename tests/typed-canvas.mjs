@@ -301,6 +301,17 @@ const pages = await Promise.all(Array.from({ length: PAGES }, open))
 const programs = python(['make', SEED, COUNT])
 if (process.env.ONE) {
   const n = Number(process.env.ONE)
+  pages[0].on('console', (m) => m.text().startsWith('undo') && console.log(m.text()))
+  await pages[0].evaluate(() => {
+    const { check } = window.openCodeBot.workspace
+    const after = check._afterUndo
+    check._afterUndo = function () {
+      const step = this.steps.get(this._step())
+      const was = this.write(this.ws, { marked: true }).replace(/^\s*#@@.*\n/gm, '')
+      after.call(this)
+      console.log(`undo: ${step ? (step.state ? 'step and blocks known' : 'no blocks') : 'STEP UNKNOWN'}, came back ${step?.python === was ? 'right' : `wrong\n${was}\nwanted\n${step?.python}`}, now ${this.good?.python === step?.python ? 'right' : 'wrong'}`)
+    }
+  })
   const { steps, undone } = await pages[0].evaluate(editInPage, { ...programs[n], seed: Number(SEED) * 100003 + n, edits: EDITS, only: ONLY })
   console.log(programs[n].text, ...steps.map((s) => `\n--- ${s.what ?? s.threw} ${s.refused ? `(undone: ${s.refused})` : ''}\n${s.after}`), '\n--- undone\n', undone)
   await browser.close()

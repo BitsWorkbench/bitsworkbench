@@ -202,6 +202,8 @@ await edit("a variable renamed as another but for its capitals: it keeps its nam
 await edit('two variables that differ in their capitals, one renamed', () => T.ws.getVariableMap().renameVariable(T.variable('b'), 'c'), 'c = 1\nB = 2\nprint(c, B)\n', { typed: 'b = 1\nB = 2\nprint(b, B)\n' })
 const GIVEN = 'n = 5\n\ndef go(n):\n    print(n, 1)\n\ngo(n=2)\nlater = [go(n=3) for q in range(2)]\nprint(n)\n'
 await edit("a function's input renamed, in the calls that name it", () => { const def = T.find('def go('); [...def.getFields()].find((f) => f.EDITABLE && !f.getVariable && f.name !== 'NAME').setValue('m') }, GIVEN.replace('go(n):\n    print(n,', 'go(m):\n    print(m,').replaceAll('go(n=', 'go(m='), { typed: GIVEN })
+const BOTH = 'B = 1\nn = 2\n\ndef go(n):\n    print(n, B)\n\ngo(n)\nprint(B)\n'
+await edit("a function's input given another's name but for its capitals: that one stays", () => { const def = T.find('def go('); [...def.getFields()].find((f) => f.EDITABLE && !f.getVariable && f.name !== 'NAME').setValue('b') }, BOTH.replace('go(n):\n    print(n,', 'go(b):\n    print(b,'), { typed: BOTH })
 await edit('a random number where the program has a variable called random', () => { const pick = T.make('math_random_int'); for (const [name, n] of [['FROM', 1], ['TO', 6]]) pick.getInput(name).connection.connect(T.make('math_number', { NUM: n }).outputConnection); const at = T.find('x = ').getInput('VALUE').connection; at.targetBlock().dispose(); at.connect(pick.outputConnection) },
   'from random import randint\nrandom = 10\nx = randint(1, 6)\nprint(random, x)\n', { typed: 'random = 10\nx = 1\nprint(random, x)\n' })
 
