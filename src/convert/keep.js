@@ -7,9 +7,8 @@
 import * as Blockly from 'blockly/core'
 import { pythonGenerator, Order } from 'blockly/python'
 import { tree, statementsOf, unwrap } from './tree.js'
-import { asTyped, holesOf, markOf, onOneLine, ownWords, shield, sigOf } from '../blocks/typed.js'
+import { asTyped, holesOf, markOf, onOneLine, ownWords, settle, shield, sigOf } from '../blocks/typed.js'
 import { blocksPython } from '../blocks/generate.js'
-import { settle } from '../blocks/settle.js'
 import { firstDifference } from '../blocks/words.js'
 
 /** A token's text. (The parser gives `*` and `**` a node inside their own.) */

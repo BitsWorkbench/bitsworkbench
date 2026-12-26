@@ -8,8 +8,7 @@ import { FLAVORS, flavorEvents, genericFlavor, setGenericFlavor } from '../devic
 import * as Blockly from 'blockly/core'
 import { BlockWorkspace, STARTER_PROJECTS, fileNameFor } from '../workspace/workspace.js'
 import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '../blocks/index.js'
-import { typedOf } from '../blocks/typed.js'
-import { settle } from '../blocks/settle.js'
+import { typedOf, settle } from '../blocks/typed.js'
 import { TerminalPanel } from './terminal.js'
 import { DataPanel } from './data-panel.js'
 import { toast, notice, showModal, choose } from './notify.js'
@@ -2113,7 +2112,7 @@ export class App {
     this._fileStarted = Promise.resolve(this._toggleView()).catch((err) => console.warn('blocks', err))
   }
 
-  /** The Python a file's kept blocks write once on show (settle.js), or null where they do not load. */
+  /** The Python a file's kept blocks write once on show (typed.js settle), or null where they do not load. */
   _pythonOf(state) {
     const ws = new Blockly.Workspace()
     try {
