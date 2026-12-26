@@ -223,6 +223,7 @@ export class TypedCheck {
     this.lines = this._lines()
     const step = { python: program.python, state: null }
     this.steps.set(this._step(), step)
+    this.at = step
     // A long program's blocks are kept a moment later, out of the way of the edit, unless there is another change by then.
     clearTimeout(this.keeps)
     const keep = () => {
@@ -270,11 +271,28 @@ export class TypedCheck {
       this.changed()
       return true
     }
-    this.ws.undo(false)
-    this.ws.getRedoStack().length = 0
+    this._back()
     this.undone(wrong)
     this.changed()
     return true
+  }
+
+  /** The canvas as it was at the last good program: a change Blockly keeps as several steps is undone step by step, and one it does not undo is put back from what was kept. */
+  _back() {
+    const { at } = this
+    // (What it had other lines do, not told yet, is no step to undo later.)
+    Blockly.Events.clearPendingUndo()
+    for (let left = this.ws.getUndoStack().length; left && this.steps.get(this._step()) !== at; left = Math.min(left - 1, this.ws.getUndoStack().length)) this.ws.undo(false)
+    this.ws.getRedoStack().length = 0
+    const now = readProgram(this.write(this.ws, { marked: true }))
+    this.good = now
+    if (now.python !== at.python && at.state) this._putBack(at)
+    this.lines = this._lines()
+  }
+
+  _putBack({ state }) {
+    Blockly.serialization.workspaces.load(JSON.parse(state), this.ws, { recordUndo: false })
+    this.good = readProgram(this.write(this.ws, { marked: true }))
   }
 
   /** Once undone, the program is the one it was at that step, or its blocks are put back as they were then. */
@@ -283,10 +301,8 @@ export class TypedCheck {
     if (!step) return
     const now = readProgram(this.write(this.ws, { marked: true }))
     this.good = now
-    if (now.python !== step.python && step.state) {
-      Blockly.serialization.workspaces.load(JSON.parse(step.state), this.ws, { recordUndo: false })
-      this.good = readProgram(this.write(this.ws, { marked: true }))
-    }
+    if (now.python !== step.python && step.state) this._putBack(step)
+    this.at = step
     this.lines = this._lines()
   }
 

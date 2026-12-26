@@ -8,7 +8,7 @@ import { FLAVORS, flavorEvents, genericFlavor, setGenericFlavor } from '../devic
 import * as Blockly from 'blockly/core'
 import { BlockWorkspace, STARTER_PROJECTS, fileNameFor } from '../workspace/workspace.js'
 import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '../blocks/index.js'
-import { typedOf, settle } from '../blocks/typed.js'
+import { loading, typedOf, settle } from '../blocks/typed.js'
 import { TerminalPanel } from './terminal.js'
 import { DataPanel } from './data-panel.js'
 import { toast, notice, showModal, choose } from './notify.js'
@@ -1333,7 +1333,7 @@ export class App {
     state.blocks.blocks = state.blocks.blocks.filter((b) => !loose.has(b.id))
     const scratch = new Blockly.Workspace()
     try {
-      Blockly.serialization.workspaces.load(state, scratch, { recordUndo: false })
+      loading(() => Blockly.serialization.workspaces.load(state, scratch, { recordUndo: false }))
       return generatePython(scratch, this.workspace.targetId)
     } catch {
       return this._currentPython()
@@ -2132,7 +2132,7 @@ export class App {
   _pythonOf(state) {
     const ws = new Blockly.Workspace()
     try {
-      Blockly.serialization.workspaces.load(state, ws)
+      loading(() => Blockly.serialization.workspaces.load(state, ws))
       settle(ws)
       return generatePython(ws, this.workspace.targetId)
     } catch {
@@ -2387,9 +2387,12 @@ export class App {
     // The blocks as the file was left; on a layout that will not load, none: never a half-loaded canvas under an open file.
     const laidOut = () => {
       try {
-        Blockly.serialization.workspaces.load(layout, ws.workspace)
+        loading(() => Blockly.serialization.workspaces.load(layout, ws.workspace))
         // (Blocks an earlier version kept for a typed file may say something else than it does.)
-        if (sameUnderHeader(this._blocksPython(), text)) return true
+        if (sameUnderHeader(this._blocksPython(), text)) {
+          ws.check.start()
+          return true
+        }
       } catch (err) {
         console.warn('layout', err)
       }
@@ -2402,7 +2405,6 @@ export class App {
     if ((view ?? this.view) === 'python') {
       // The blocks behind it, for the way back: as it was left, or none yet.
       if (!layout || !laidOut()) ws.emptyCanvas()
-      else ws.check.start()
       ws.setMode('text', text)
       this.pythonEditor.value = text
       this.pythonEditor.focus()

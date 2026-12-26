@@ -381,6 +381,9 @@ def judge(case):
             for name, what in line['gives']:
                 if free(name, line) or known['grey']:
                     continue
+                # (A line typed to read what the counter is left at has it kept: so it is for them all.)
+                if any(l['mark'] in was.lines and l['in'] != line['in'] and any(n == name for n, _ in l['names']) and not any(n == name for n, _ in l['gives']) for l in now.uses.get(what, [])):
+                    continue
                 for use in now.uses.get(what, []):
                     if use is line:
                         continue

@@ -226,7 +226,42 @@ console.log('\nMany lines that stay Python')
     await app._openRef({ store: 'browser', path }, { view: 'blocks' })
     return [Math.round(performance.now() - at), app.view]
   })
+  await page.evaluate(() => T.open('x = 1.0\nprint(len(3))\nprint(x)\n'))
+  const undone = await page.evaluate(async () => { T.find('x = ').getInputTargetBlock('VALUE').setFieldValue(5, 'NUM'); await T.rest(); const made = [T.ws.getUndoStack().length, T.now()]; T.ws.undo(false); await T.rest(); return [...made, T.now()] })
+  check(undone.join('|') === '1|x = 5\nprint(len(3))\nprint(x)\n|x = 1.0\nprint(len(3))\nprint(x)\n', 'after a program with one, a change can be undone', JSON.stringify(undone))
   check(took < 4000, `a linked file of 190 of them opens at once (${took} ms, as ${view})`)
+}
+
+console.log('\nA change that is undone')
+{
+  const typed = 'x = 1.0\n\ndef go(n):\n    print(x, n)\n\ngo(2)\n'
+  await page.evaluate((text) => T.open(text), typed)
+  // One change in two steps of undo: a number, then an input that takes a name the function uses.
+  const [python, steps, said] = await page.evaluate(async () => {
+    const { Events } = window.openCodeBotInternals.Blockly
+    const before = T.ws.getUndoStack().length
+    Events.setGroup(true); T.find('go(2)').getInputTargetBlock('ARG0').setFieldValue(3, 'NUM')
+    Events.setGroup(true); [...T.find('def go(').getFields()].find((f) => f.EDITABLE && !f.getVariable && f.name !== 'NAME').setValue('x')
+    Events.setGroup(false)
+    for (let i = 0; i < 50 && ![...document.querySelectorAll('.toast')].some((n) => n.textContent.includes('That change was undone')); i++) await T.rest()
+    for (let i = 0; i < 3; i++) await T.rest()
+    return [T.now(), T.ws.getUndoStack().length - before, [...document.querySelectorAll('.toast')].map((n) => n.textContent).join(' ')]
+  })
+  check(python === typed && !steps && said.includes('That change was undone'), 'made in several steps, all of it is undone, and the student is told', JSON.stringify([python, steps, said]))
+  // Another file, laid out as it was left, then changed: held to itself.
+  await page.evaluate(async () => { await T.open('y = 1.0\nprint(y)\n', 'one.py'); T.find('y = ').getInputTargetBlock('VALUE').setFieldValue(5, 'NUM'); await T.rest(); await app._save(false); await T.open('z = 1.0\n', 'two.py') })
+  const again = await page.evaluate(async () => {
+    await app._openRef({ store: 'browser', path: 'one.py' }, { view: 'blocks' })
+    await T.rest()
+    const good = app.workspace.check.good?.python
+    T.find('y = ').getInputTargetBlock('VALUE').setFieldValue(6, 'NUM')
+    await T.rest()
+    const made = T.now()
+    T.ws.undo(false)
+    await T.rest()
+    return [good, made, T.now()]
+  })
+  check(again.join() === ['y = 5\nprint(y)\n', 'y = 6\nprint(y)\n', 'y = 5\nprint(y)\n'].join(), 'a file opened again as it was left is held to its own program', JSON.stringify(again))
 }
 
 console.log('\nSaved in the middle of a change')

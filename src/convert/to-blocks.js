@@ -23,7 +23,7 @@ import { patternsFor } from './patterns.js'
 import { loadedIds, loadedLibrary } from '../blocks/libraries.js'
 import { pythonGenerator } from 'blockly/python'
 import { blocksPython, DEVICE_IMPORT, HEADER_COMMENT } from '../blocks/generate.js'
-import { importsIn, markOf, onOneLine, shield, unshield, VARIABLE } from '../blocks/typed.js'
+import { importsIn, loading, markOf, onOneLine, shield, unshield, VARIABLE } from '../blocks/typed.js'
 import { namesIn, usedEarly } from '../blocks/names.js'
 import { everyBlock, isChained, keepWords } from './keep.js'
 import { flavorOf } from '../device/flavor.js'
@@ -138,7 +138,7 @@ function asBuilt(typed, source, read, board, most) {
   everyBlock(state, (b) => delete b.id)
   const ws = new Blockly.Workspace()
   try {
-    Blockly.serialization.workspaces.load(state, ws)
+    loading(() => Blockly.serialization.workspaces.load(state, ws))
     if (under(blocksPython(ws, board)) !== under(source)) return null
   } catch {
     return null

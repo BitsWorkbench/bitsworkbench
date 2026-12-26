@@ -214,6 +214,9 @@ def judge(case):
                             value = one.value.args[0]
         hole = ast.parse(case['hole'])
         want = Fill(value).visit(hole)
+        # (A function the value needs is made above it.)
+        for tree in (want, b):
+            tree.body.sort(key=lambda s: s.name if isinstance(s, ast.FunctionDef) else '')
         return None if code(Flat().visit(want)) == code(Flat().visit(b)) else 'not the value that was put there'
     if kind == 'number':
         was = ast.literal_eval(case['was'])

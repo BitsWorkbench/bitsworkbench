@@ -7,7 +7,7 @@
 import * as Blockly from 'blockly/core'
 import { pythonGenerator, Order } from 'blockly/python'
 import { tree, statementsOf, unwrap } from './tree.js'
-import { asTyped, holesOf, markOf, onOneLine, ownWords, settle, shield, sigOf } from '../blocks/typed.js'
+import { asTyped, holesOf, loading, markOf, onOneLine, ownWords, settle, shield, sigOf } from '../blocks/typed.js'
 import { blocksPython } from '../blocks/generate.js'
 import { firstDifference } from '../blocks/words.js'
 
@@ -118,7 +118,7 @@ export function keepWords(ctx, state, board, program) {
   state.blocks.blocks.forEach((b, i) => (b.id ??= `hat${i}`))
   try {
     try {
-      Blockly.serialization.workspaces.load(state, ws)
+      loading(() => Blockly.serialization.workspaces.load(state, ws))
     } catch (err) {
       // A block that does not fit where it would go.
       const id = err?.childState?.id ?? err?.childBlock?.id ?? err?.state?.id
@@ -191,7 +191,7 @@ function misfits(state) {
           if (!fits.has(pair)) {
             let ok = true
             try {
-              Blockly.serialization.blocks.append({ ...bare(b), inputs: { [name]: { block: bare(child) } } }, ws)
+              loading(() => Blockly.serialization.blocks.append({ ...bare(b), inputs: { [name]: { block: bare(child) } } }, ws))
             } catch {
               ok = false
             }

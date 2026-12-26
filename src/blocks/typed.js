@@ -59,6 +59,22 @@ Blockly.VariableMap.prototype.getVariable = function (name, type = '') {
   return same ?? (this.workspace?.typedProgram ? null : getVariable.call(this, name, type))
 }
 
+/**
+ * `fn`, which loads blocks and may fail: Blockly stops at a block that does not
+ * fit with what it had set for the whole page left as it was then, and nothing
+ * done after that could be undone.
+ */
+export function loading(fn) {
+  const undo = Blockly.Events.getRecordUndo()
+  const group = Blockly.Events.getGroup()
+  try {
+    return fn()
+  } finally {
+    Blockly.Events.setRecordUndo(undo)
+    Blockly.Events.setGroup(group)
+  }
+}
+
 /** What the workspace keeps of the typed program its blocks came from, or null for one built from blocks. */
 export function typedOf(workspace) {
   return workspace.typedProgram ?? null
@@ -429,8 +445,22 @@ function isAbove(a, b) {
   return order.indexOf(a) < order.indexOf(b)
 }
 
+/** Whose a name is where a block stands: the function typed with one of its own, or null for the program's. */
+function scopeOf(block, name) {
+  const def = block.getRootBlock()
+  const kept = keptOf(def)?.def
+  if (!kept || kept.g.some((line) => usedIn(line).has(name))) return null
+  const gives = (b) => {
+    const k = keptOf(b)
+    if (!k || k.o !== undefined) return false
+    return b === def ? def.getVars().map(pythonName).includes(name) : boundBy(/^ocb_python/.test(b.type) ? b.getFieldValue('CODE') : pieceOf(k)).has(name)
+  }
+  return def.getDescendants(false).some(gives) ? def : null
+}
+
 /** Whether a line would find a repeat's counter where it looks for its own value, or lose its value to it. */
 function sees({ line, sets }, repeat, counter, gen) {
+  if (scopeOf(line, counter) !== scopeOf(repeat, counter)) return false
   // (A loop around it that counts with the name itself gives it that.)
   const counts = (b) => /^controls_for(Each)?$/.test(b.type) && gen.getVariableName(b.getFieldValue('VAR')) === counter
   if ([line, ...around(line)].some((b) => counts(b) && !around(repeat).includes(b)) && !around(line).includes(repeat)) return false
@@ -761,7 +791,8 @@ function inOrder(workspace, gen) {
       if (seen.has(def)) continue
       seen.add(def)
       bring(def.code, seen)
-      if (defs.includes(def)) out.push(...defs.splice(defs.indexOf(def), 1))
+      // (With those typed above it: functions keep their order.)
+      for (const one of defs.filter((one) => one === def || (one.at < def.at && !early.has(nameOf(one))))) out.push(...defs.splice(defs.indexOf(one), 1))
     }
   }
   place(next(0))

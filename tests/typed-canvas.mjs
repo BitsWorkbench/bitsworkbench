@@ -125,7 +125,7 @@ async function editInPage({ board, text, seed, edits, only }) {
       const own = []
       block.customContextMenu?.(own)
       const what = menu([...Blockly.ContextMenuRegistry.registry.getContextMenuOptions({ block, focusedNode: block }, click), ...own], { block, focusedNode: block })
-      return what && { what: `${what} on ${block.type}, "${answer.value}"`, takes: /Delete/.test(what) }
+      return what && { what: `${what} on ${block.type}, "${answer.value}"`, takes: /Delete|Disable/.test(what) }
     },
     canvas() {
       answer.value = pool()

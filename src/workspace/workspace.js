@@ -11,7 +11,7 @@ import starterWords from '../i18n/starter-words.js'
 import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
 import { docstringUnwritten } from '../blocks/comments.js'
 import { TypedCheck, halfTyped } from '../blocks/check.js'
-import { typedOf, followRename, whyNotRename } from '../blocks/typed.js'
+import { loading, typedOf, followRename, whyNotRename } from '../blocks/typed.js'
 
 const STORAGE_KEY = 'opencodebot.project.v1'
 /**
@@ -471,7 +471,7 @@ export class BlockWorkspace extends EventTarget {
     this.dispatchEvent(new CustomEvent('rename'))
     if (this._loadShown(project)) this.setMode('blocks')
     else {
-      Blockly.serialization.workspaces.load(project.blocks, this.workspace)
+      loading(() => Blockly.serialization.workspaces.load(project.blocks, this.workspace))
       this.setMode(project.mode, typeof project.python === 'string' ? project.python : '')
     }
     this.workspace.clearUndo()
@@ -485,7 +485,7 @@ export class BlockWorkspace extends EventTarget {
   _loadShown(project) {
     if (!project.shown || project.mode !== 'text' || typeof project.python !== 'string') return false
     try {
-      Blockly.serialization.workspaces.load(project.shown, this.workspace)
+      loading(() => Blockly.serialization.workspaces.load(project.shown, this.workspace))
       return !!typedOf(this.workspace) && generatePython(this.workspace, this.targetId) === project.python
     } catch (err) {
       console.warn('blocks', err)
@@ -637,7 +637,7 @@ export class BlockWorkspace extends EventTarget {
       const project = JSON.parse(raw)
       // A newer format may hold what this version would drop: the copy waits for a version that knows it.
       if (Number(project.formatVersion) > PROJECT_FORMAT_VERSION) return null
-      Blockly.serialization.workspaces.load(project.blocks, ws)
+      loading(() => Blockly.serialization.workspaces.load(project.blocks, ws))
       const device = project.device || this.targetId
       const python = project.mode === 'text' && typeof project.python === 'string' ? project.python : generatePython(ws, device)
       return { python, name: cleanProjectName(project.name), device }
