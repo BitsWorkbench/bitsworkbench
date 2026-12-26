@@ -499,16 +499,21 @@ export class TypedCheck {
    * and of the change, from what was there before the first, once its editor closes.
    */
   _typing() {
+    return this._typed()?.kind ?? null
+  }
+
+  /** The field that is typed in so far, and which kind of the two: { field, kind }, or null. */
+  _typed() {
     if (!this._on) return null
     const kind = (block, { name }) => (NAMES.test(name) || block.argData_?.some(({ argId }) => argId === name) ? 'name' : 'value')
-    for (const block of this.ws.getAllBlocks(false)) for (const field of block.getFields()) if (field.isBeingEdited_ && field.valueWhenEditorWasOpened_ !== field.getValue()) return kind(block, field)
+    for (const block of this.ws.getAllBlocks(false)) for (const field of block.getFields()) if (field.isBeingEdited_ && field.valueWhenEditorWasOpened_ !== field.getValue()) return { field, kind: kind(block, field) }
     // (Closed, and the change not told of yet.)
     const last = this.events.findLast((e) => e.type === Blockly.Events.BLOCK_FIELD_INTERMEDIATE_CHANGE)
     if (!last) return null
     const block = this.ws.getBlockById(last.blockId)
     const field = block?.getField(last.name)
     const told = this.events.slice(this.events.indexOf(last)).some((e) => e.type === Blockly.Events.BLOCK_CHANGE && e.blockId === last.blockId && e.name === last.name)
-    return !field || told || field.valueWhenEditorWasOpened_ === field.getValue() ? null : kind(block, field)
+    return !field || told || field.valueWhenEditorWasOpened_ === field.getValue() ? null : { field, kind: kind(block, field) }
   }
 
   /** Whether something else was done, and not looked at yet, before what is being typed now. */
@@ -522,11 +527,42 @@ export class TypedCheck {
     if (!this.events.length) return true
     if (!this._on) return (this.events = []), this.changed(), true
     // What is being typed is one change, looked at once typing ends; what was done before it is looked at now.
-    const typing = this._typing()
-    if (typing === 'name' || (typing && !this._before())) return typing === 'value'
+    const typed = this._typed()
+    if (typed?.kind === 'name' || (typed && !this._before())) return typed.kind === 'value'
+    const from = performance.now()
+    if (typed) this._setAside(typed.field, () => this._judge())
+    else this._judge()
+    if (performance.now() - from > (this.most ?? MOST)) this.tooMuch(this.ws.checked.python)
+    else this.changed()
+    return true
+  }
+
+  /**
+   * Does `judge` with a field that is typed in as it was before the first key,
+   * so that what was done before is looked at by itself. What was typed so far is
+   * then saved, as each key is, and looked at once typing ends.
+   */
+  _setAside(field, judge) {
+    const [block, now] = [field.getSourceBlock(), field.getValue()]
+    const isTyping = (e) => e.type === Blockly.Events.BLOCK_FIELD_INTERMEDIATE_CHANGE && e.blockId === block.id && e.name === field.name
+    const keys = this.events.filter(isTyping)
+    this.events = this.events.filter((e) => !isTyping(e))
+    field.value_ = field.valueWhenEditorWasOpened_
+    try {
+      judge()
+    } finally {
+      field.value_ = now
+    }
+    // (Turned down, the canvas was loaded again, and the field with it.)
+    if (this.ws.getBlockById(block.id) !== block) return
+    this.events = keys
+    this._keep()
+  }
+
+  /** Holds what the events tell of to the last good program: it is the good one then, or is undone. */
+  _judge() {
     const events = this.events
     this.events = []
-    const from = performance.now()
     const now = this._read()
     // (What Undo gives back, or a program there has been already, is good.)
     const known = events.every((e) => !e.recordUndo) || this.seen.has(markOf(now.python))
@@ -536,9 +572,6 @@ export class TypedCheck {
       this.undone(wrong)
     } else if (!known || now.python !== this.good.python || events.some((e) => e.recordUndo)) this._accept(now)
     else this._keep()
-    if (performance.now() - from > (this.most ?? MOST)) this.tooMuch(this.ws.checked.python)
-    else this.changed()
-    return true
   }
 
   /** The canvas as it was at the last good program, with the same steps to undo. */
