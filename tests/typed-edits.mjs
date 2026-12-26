@@ -185,6 +185,40 @@ await edit("a function's docstring, changed as its comment", async () => { T.fin
 await edit("the program's docstring, changed as its comment", () => T.ws.getTopBlocks(true).find((b) => b.type === 'ocb_on_start').setCommentText('Yours.'), '"""Yours."""\nimport time\nx, y = 1, 2\nprint(x)\n', { typed: '"""Mine."""\nimport time\nx, y = 1, 2\nprint(x)\n' })
 await edit('a comment changed', () => T.find('print(').setCommentText('new words'), '# new words\nprint(1.0)\nprint(2)\n', { typed: '# old words\nprint(1.0)\nprint(2)\n' })
 
+console.log('\nNames the program uses already')
+const LOOPS = 'for i in range(5):\n    print(i)\nfor i in range(3):\n    print("hi")\n'
+await edit('a repeat put in a loop that counts with the same name: a counter of its own', () => { const into = T.find('controls_for').getInput('DO').connection; const was = into.targetBlock(); const repeat = T.find('controls_repeat_ext'); repeat.unplug(true); was.unplug(); into.connect(repeat.previousConnection); repeat.nextConnection.connect(was.previousConnection) },
+  'for i in range(5):\n    for i2 in range(3):\n        print("hi")\n    print(i)\n', { typed: LOOPS })
+const SLEEPS = 'from time import sleep\n\ndef go():\n    sleep(1)\n\nx = 1\ngo()\nsleep(2)\n'
+await edit("a function given an import's name: it is written under another", () => T.find('def go(').setFieldValue('sleep', 'NAME'), 'from time import sleep\ndef sleep2():\n    sleep(1)\nx = 1\nsleep2()\nsleep(2)\n', { typed: SLEEPS })
+await edit("a new variable with an import's name: the same", () => T.find('x = 1').setFieldValue(T.ws.getVariableMap().createVariable('sleep').getId(), 'VAR'), SLEEPS.replace('x = 1', 'sleep2 = 1'), { typed: SLEEPS })
+await edit("a variable renamed as another but for its capitals: it keeps its name", () => T.ws.getVariableMap().renameVariable(T.variable('a'), 'b'), 'a = 1\nB = 2\nprint(a, B)\n', { typed: 'a = 1\nB = 2\nprint(a, B)\n' })
+await edit('two variables that differ in their capitals, one renamed', () => T.ws.getVariableMap().renameVariable(T.variable('b'), 'c'), 'c = 1\nB = 2\nprint(c, B)\n', { typed: 'b = 1\nB = 2\nprint(b, B)\n' })
+const GIVEN = 'n = 5\n\ndef go(n):\n    print(n, 1)\n\ngo(n=2)\nlater = [go(n=3) for q in range(2)]\nprint(n)\n'
+await edit("a function's input renamed, in the calls that name it", () => { const def = T.find('def go('); [...def.getFields()].find((f) => f.EDITABLE && !f.getVariable && f.name !== 'NAME').setValue('m') }, GIVEN.replace('go(n):\n    print(n,', 'go(m):\n    print(m,').replaceAll('go(n=', 'go(m='), { typed: GIVEN })
+await edit('a random number where the program has a variable called random', () => { const pick = T.make('math_random_int'); for (const [name, n] of [['FROM', 1], ['TO', 6]]) pick.getInput(name).connection.connect(T.make('math_number', { NUM: n }).outputConnection); const at = T.find('x = ').getInput('VALUE').connection; at.targetBlock().dispose(); at.connect(pick.outputConnection) },
+  'from random import randint\nrandom = 10\nx = randint(1, 6)\nprint(random, x)\n', { typed: 'random = 10\nx = 1\nprint(random, x)\n' })
+
+console.log('\nSwitched off')
+const off = (what, k = 0) => `T.ws.getAllBlocks(true).filter((b) => b.type === '${what}')[${k}].setDisabledReason(true, 'MANUALLY_DISABLED')`
+const SUM = 'x = 1 + 2 * 3\nif x > 2:\n    print(x)\n'
+await edit('a value: an empty place, as the palette writes one', off('math_arithmetic', 1), SUM.replace('2 * 3', '0'), { typed: SUM })
+await edit('a condition: the same', off('logic_compare'), SUM.replace('x > 2', 'False'), { typed: SUM })
+await edit('a statement: it is left out', off('ocb_print'), SUM.replace('print(x)', 'pass'), { typed: SUM })
+
+console.log('\nMany lines that stay Python')
+{
+  const [took, view] = await page.evaluate(async () => {
+    const path = 'many.py'
+    await app.stores.browser.write(path, 'x = [1]\n' + 'if len(x):\n    print(x)\n'.repeat(190))
+    app.markFromLink([{ store: 'browser', folder: null, path }])
+    const at = performance.now()
+    await app._openRef({ store: 'browser', path }, { view: 'blocks' })
+    return [Math.round(performance.now() - at), app.view]
+  })
+  check(took < 4000, `a linked file of 190 of them opens at once (${took} ms, as ${view})`)
+}
+
 console.log("\nThe browser's storage full")
 {
   const typed = 'x = 1.0\nprint(x)\n'
