@@ -255,8 +255,21 @@ export class BlockWorkspace extends EventTarget {
     this.dispatchEvent(new CustomEvent('toolbox'))
   }
 
+  /** No blocks, nothing kept of the program they were (blocks/typed.js), and nothing of it to undo to. */
+  emptyCanvas() {
+    const undo = Blockly.Events.getRecordUndo()
+    Blockly.Events.setRecordUndo(false)
+    try {
+      this.workspace.clear()
+    } finally {
+      Blockly.Events.setRecordUndo(undo)
+    }
+    this.workspace.typedProgram = null
+    this.workspace.clearUndo()
+  }
+
   clear() {
-    this.workspace.clear()
+    this.emptyCanvas()
     this.setMode('blocks')
     this.dispatchEvent(new CustomEvent('replace'))
     this.dispatchEvent(new CustomEvent('change'))
@@ -270,6 +283,8 @@ export class BlockWorkspace extends EventTarget {
     const before = this._places()
     Blockly.serialization.workspaces.load(state, this.workspace)
     this._keepPlaces(before, state)
+    // (What was undone to would be the blocks of another program.)
+    this.workspace.clearUndo()
     this.showProgram()
     this.dispatchEvent(new CustomEvent('change'))
   }
@@ -389,6 +404,8 @@ export class BlockWorkspace extends EventTarget {
       formatVersion: PROJECT_FORMAT_VERSION,
       name: this.name,
       device: this.targetId,
+      // (Saved by a version that knows typed programs: App _fromEarlier.)
+      knowsTyped: true,
       blocks: shown ? {} : blocks,
       ...(python !== null ? { mode: 'text', python } : {}),
       ...(shown ? { shown: blocks } : {}),
@@ -407,6 +424,7 @@ export class BlockWorkspace extends EventTarget {
       Blockly.serialization.workspaces.load(project.blocks, this.workspace)
       this.setMode(project.mode, typeof project.python === 'string' ? project.python : '')
     }
+    this.workspace.clearUndo()
     // Another project in place of this one (a file the app had open is no longer it).
     this.dispatchEvent(new CustomEvent('replace'))
     this.dispatchEvent(new CustomEvent('change'))
@@ -454,12 +472,13 @@ export class BlockWorkspace extends EventTarget {
       const why = this.tryLoad(raw)
       // (Its text as it was: a copy of it, kept by an older visit, can go.)
       if (!why) this.openedRaw = raw
+      if (!why) this.fromEarlier = !JSON.parse(raw).knowsTyped
       if (!why) return true
       // `unopenedRaw`: the text kept; `copyKept`: whether a copy of it is stored for sure.
       this.unopenedRaw = raw
       this.copyKept = this.keepCopy(raw)
       this.unopened = why
-      this.workspace.clear()
+      this.emptyCanvas()
       this.dispatchEvent(new CustomEvent('unopened', { detail: why }))
       return false
     }

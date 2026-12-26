@@ -105,7 +105,9 @@ export const convert = {
       if (!names || names.some((c) => c.name !== 'VariableName') || new Set(names.map((c) => c.text)).size !== names.length) return null
       const values = items(kids.slice(op + 1))
       if (!values?.length || !this.pats.shadows.ocb_unpack) return null
-      const value = values.length === 1 ? this.value(values[0]) : tupleOf(this, values)
+      // (Several values: a tuple with no brackets, whose words are its own: blocks/typed.js.)
+      const bare = { name: 'TupleExpression', bare: true, from: kids[op].to + /^\s*/.exec(this.source.slice(kids[op].to))[0].length, to: s.from + this.source.slice(s.from, s.to).trimEnd().length, children: values }
+      const value = values.length === 1 ? this.value(values[0]) : this.tag(tupleOf(this, values), { node: bare })
       const fields = Object.fromEntries(names.map((c, k) => [`VAR${k}`, { id: this.variable(c.text) }]))
       return { type: 'ocb_unpack', extraState: { count: names.length }, fields, inputs: { VALUE: { block: value } } }
     },

@@ -22,8 +22,9 @@ import { tree, statementsOf, lineAt, unwrap } from './tree.js'
 import { patternsFor } from './patterns.js'
 import { loadedIds, loadedLibrary } from '../blocks/libraries.js'
 import { pythonGenerator } from 'blockly/python'
-import { generatePython, blocksPython, DEVICE_IMPORT, HEADER_COMMENT } from '../blocks/generate.js'
-import { BRAND } from '../brand.js'
+import { blocksPython, DEVICE_IMPORT, HEADER_COMMENT } from '../blocks/generate.js'
+import { importsIn, markOf, shield, unshield } from '../blocks/typed.js'
+import { everyBlock, isChained, keepWords } from './keep.js'
 import { flavorOf } from '../device/flavor.js'
 import { isPinSetupLine } from '../blocks/pins.js'
 import { endOfLineData } from '../blocks/comments.js'
@@ -72,15 +73,81 @@ const HELPERS = { statementsOf, codeEnd, lineAt }
 /**
  * { ok: true, state, targetId }: the blocks, as a Blockly workspace state, and
  * the board they are for. { ok: false, line }: the code does not parse there.
+ * { ok: false, differs: true }: blocks cannot say this program.
  * `imports`: import lines the code runs under but does not hold, read only
- * for what names mean (`from time import sleep`). `most`: with more than this
- * to draw (costOf), { ok: false, tooMuch: true } instead, before anything slow.
+ * for what names mean (`from time import sleep`); the code is then a piece of a
+ * program, for the palette, and its blocks are blocks like any. `most`: with more
+ * than this to draw (costOf), { ok: false, tooMuch: true } instead, before anything slow.
+ *
+ * Each block keeps the words it was typed with (keep.js). What would come back
+ * as anything else stays Python, then what it is in, until the program is the
+ * same word for word.
  */
-export function pythonToBlocks(source, targetId, { imports = '', most = Infinity } = {}) {
-  const { root, comments } = tree(source)
-  if (root.error) return { ok: false, line: root.error.line }
+export function pythonToBlocks(typed, targetId, { imports = null, most = Infinity } = {}) {
+  const source = typed.replace(/\r\n?/g, '\n')
+  const read = tree(source)
+  if (read.root.error) return { ok: false, line: read.root.error.line }
   const board = boardOf(source) || targetId
+  const part = imports !== null
+  if (!part && HEADER_COMMENT(read.comments[0]?.text ?? '')) {
+    const built = asBuilt(typed, source, read, board, most)
+    if (built) return built
+  }
+  const refused = new Set()
+  for (let tries = 0; tries < MOST_TRIES; tries++) {
+    const { ctx, blocks, state, program } = convert(source, read, board, { imports: imports ?? '', refused, part })
+    if (most < Infinity && costOf(state, most) > most) return { ok: false, tooMuch: true }
+    const { refuse = [], at, python } = keepWords(ctx, state, board, program)
+    if (at === undefined && !refuse.length) {
+      if (part) plain(state)
+      else if (ctx.made.size || program.top.trim()) state.typedProgram = { ...program, text: typed, made: markOf(python) }
+      return { ok: true, state, targetId: board, pythonLines: ctx.greyLines(blocks) }
+    }
+    const nodes = at === undefined ? refuse.map((made) => made.node ?? made.stmts[0]) : [ctx.statementOver({ from: at, to: at })]
+    if (!nodes.map((node) => ctx.refuse(node)).some(Boolean)) break
+  }
+  return { ok: false, differs: true }
+}
+
+/** Each try leaves at least one more piece Python. */
+const MOST_TRIES = 200
+
+/** A piece's blocks, with nothing of the program they came from. */
+function plain(state) {
+  everyBlock(state, (b) => {
+    delete b.id
+    const { typed, ...data } = JSON.parse(b.data || '{}')
+    if (Object.keys(data).length) b.data = JSON.stringify(data)
+    else delete b.data
+  })
+}
+
+/** A file the blocks wrote, header and all: its blocks, if they write it again; else null (it was typed in since). */
+function asBuilt(typed, source, read, board, most) {
+  const { ctx, blocks, state } = convert(source, read, board, { built: true })
+  if (most < Infinity && costOf(state, most) > most) return { ok: false, tooMuch: true }
+  const under = (text) => text.replace(/^(#[^\n]*\n)+/, '').trim()
+  everyBlock(state, (b) => delete b.id)
+  const ws = new Blockly.Workspace()
+  try {
+    Blockly.serialization.workspaces.load(state, ws)
+    if (under(blocksPython(ws, board)) !== under(source)) return null
+  } catch {
+    return null
+  } finally {
+    ws.dispose()
+  }
+  return { ok: true, state, targetId: board, pythonLines: ctx.greyLines(blocks) }
+}
+
+/** One go at the program: its blocks, with what is `refused` left as Python. */
+function convert(source, { root, comments }, board, { imports = '', refused = new Set(), part = false, built = false }) {
   const ctx = new Context(source, patterns(board), partsConvert())
+  ctx.refused = refused
+  ctx.allComments = comments
+  ctx.shielded = shield(source)
+  ctx.root = root
+  ctx.eachStatement(statementsOf(root))
   ctx.assigned = assignedNames(root)
   // Names the program gives a meaning of its own: a block never spells them its own way.
   ctx.own = new Set([...ctx.assigned, ...definedNames(root)])
@@ -89,112 +156,88 @@ export function pythonToBlocks(source, targetId, { imports = '', most = Infinity
   // chunk, whose imports go at the top of the student's program).
   const outside = imports ? tree(imports).root : null
   ctx.imported = new Map([...(outside && !outside.error ? importedNames(statementsOf(outside), imports) : []), ...importedNames(statementsOf(root), source)])
+  const narrow = Object.fromEntries([...ctx.imported].map(([name, full]) => [name, full.slice(0, full.lastIndexOf('.'))]))
   // (The outside imports count too: the same name imported twice is not one meaning.)
   const extra = outside && !outside.error ? [{ ...outside, src: imports }] : []
   for (const [name, full] of [...ctx.imported]) if (!aliasHolds(root, source, name, full, extra)) ctx.imported.delete(name)
 
   let top = statementsOf(root)
-  // A docstring opening the program is the comment of its "on start", when a loaded part reads docstrings (`convert.docstring`).
-  ctx.moduleDoc = top.length && !comments.some((c) => c.from < top[0].from && !HEADER_COMMENT(c.text)) ? ctx.docstring(top[0]) : null
-  if (ctx.moduleDoc !== null) top = top.slice(1)
-  // The header the blocks make: pulled out now, put back below if the
-  // blocks do not make it again.
-  const header = []
-  const atTop = new Set() // the header lines before any code: the program's own top
-  let seenCode = false
-  top = top.filter((s) => {
-    const text = ctx.text(s)
-    const isHeader =
-      s.name === 'ImportStatement' ||
-      (!seenCode && (text === 'motors.enable(True)' || /^[A-Za-z_]\w* = None$/.test(text) || isPinSetupLine(text)))
-    // (A docstring opening the program is not code: the imports after it are still at its top.)
-    const docstring = !seenCode && s.name === 'ExpressionStatement' && /^[rRuU]?("""|'''|"|')[^]*\1$/.test(text)
-    if (isHeader) header.push(s)
-    else if (!docstring) seenCode = true
-    if (isHeader && !seenCode) atTop.add(s)
-    return !isHeader
-  })
+  // The program's own top: its docstring, its imports and the lines that set it up, before anything it does.
+  const isImport = (s) => s.name === 'ImportStatement'
+  const isDocstring = (s) => s === top[0] && s.name === 'ExpressionStatement' && /^[rRuU]?("""|'''|"|')[^]*\1$/.test(ctx.text(s))
+  const isSetup = (s) => ctx.text(s) === 'motors.enable(True)' || /^[A-Za-z_]\w* = None$/.test(ctx.text(s)) || isPinSetupLine(ctx.text(s))
+  const run = (fits) => {
+    const end = top.findIndex((s) => !fits(s))
+    return top.slice(0, end < 0 ? top.length : end)
+  }
+  let header = part ? [] : run((s) => isDocstring(s) || isImport(s) || isSetup(s))
+  // (A program of nothing else: only what no block could say is its top.)
+  if (!built && header.length === top.length) header = run((s) => isDocstring(s) || isImport(s))
+  const docstring = header[0] && isDocstring(header[0]) ? header[0] : null
+  ctx.moduleDoc = docstring && !comments.some((c) => c.from < docstring.from && !HEADER_COMMENT(c.text)) ? ctx.docstring(docstring) : null
+  if (built) header = top.filter((s, i) => isImport(s) || header.includes(s))
+  top = top.filter((s) => !header.includes(s))
+  // Up to the end of its last line, and of the comments the blocks once wrote above.
+  const lineEnd = (at) => (source.indexOf('\n', at) + 1 || source.length)
+  const banner = comments.filter((c) => c.ownLine && HEADER_COMMENT(c.text) && (!top[0] || c.from < top[0].from))
+  const headerEnd = built || part ? 0 : Math.max(0, ...header.slice(-1).map((s) => lineEnd(s.from + source.slice(s.from, s.to).trimEnd().length)), ...banner.map((c) => lineEnd(c.from)))
   // A CircuitPython pin the setup claims (`pin_LED = digitalio.DigitalInOut(board.LED)`) is the Pins blocks', not a variable.
   for (const s of header) {
     const m = /^((?:pin|adc)_\w+) = /.exec(ctx.text(s))
     if (m && isPinSetupLine(ctx.text(s))) ctx.assigned.delete(m[1])
   }
 
-  // Functions the blocks can hold come out of the program, as Blockly puts
-  // every function before the rest; any other `def` stays where it is.
-  ctx.functions = functionsOf(top, ctx.assigned)
-  const defs = top.filter((s) => ctx.functions.has(functionName(s)))
+  // Functions the blocks can hold come out of the program, each to a stack of
+  // its own that knows its place; any other `def` stays where it is.
+  ctx.functions = functionsOf(top.filter((s) => !ctx.isRefused(s)), ctx.assigned, built)
+  const defs = top.filter((s) => ctx.functions.has(functionName(s)) && !ctx.isRefused(s))
+  ctx.after = new Set(top.filter((s, i) => i && defs.includes(top[i - 1])))
+  for (const s of top) ctx.places.add(s)
   top = top.filter((s) => !defs.includes(s))
 
   let forever = null
   const last = top[top.length - 1]
-  if (last && isForever(last)) {
+  if (last && isForever(last) && !ctx.isRefused(last)) {
     forever = last
     top = top.slice(0, -1)
   }
 
-  const first = [...defs, ...top][0]
-  const ours = comments.filter((c) => !(c.ownLine && HEADER_COMMENT(c.text) && (!first || c.from < first.from)))
   // Comments with no code after them are notes on the workspace, one for
   // each run of lines.
-  const end = codeEnd(statementsOf(root))
+  const ours = comments.filter((c) => (built ? !banner.includes(c) : c.from >= headerEnd))
+  const end = Math.max(headerEnd, codeEnd(statementsOf(root)))
   const loose = ours.filter((c) => c.ownLine && c.from >= end)
   ctx.loose = runs(loose)
   ctx.anchor(ours.filter((c) => !loose.includes(c)), [
     ...defs,
     ...top,
     ...(forever ? [forever] : []),
-  ])
+  ].sort((a, b) => a.from - b.from))
 
   const defBlocks = defs.map((s) => ctx.defBlock(s))
   const start = ctx.statements(top)
   const foreverBlock = forever ? ctx.foreverBlock(forever) : null
+  const blocks = [...defBlocks, ...start, foreverBlock].filter(Boolean)
+  // (A program of imports alone still has blocks to add to.)
+  const state = ctx.state(defBlocks, start, foreverBlock, !built && !blocks.length && !!header.length)
 
-  // The header lines the blocks would not write again stay, in order, first.
-  // A `from time import sleep` the blocks have no more need of goes: they
-  // write `import time` and `time.sleep(...)` themselves (see importedNames).
-  const built = ctx.state(defBlocks, start, foreverBlock)
-  if (most < Infinity && costOf(built, most) > most) return { ok: false, tooMuch: true }
-  const made = new Set(madeLines(built, board))
-  const greyCode = ctx.greyCode([...defBlocks, ...start, foreverBlock])
-  // `from colors import *` goes too where the blocks import CodeX or CodeAIR, which bring the colours.
-  const coloursMade = made.has('from codex import *') || made.has('from codeair import *')
-  // An import at the top that nothing uses yet (`import radio`, written before the code
-  // that needs it) is still the student's: the blocks keep it and write it again.
-  const stated = []
-  const kept = header.filter((s) => {
-    const line = ctx.text(s).replace(/\s+/g, ' ')
-    if (made.has(line) || absorbed(ctx.text(s), made, greyCode) || (coloursMade && line === 'from colors import *')) return false
-    if (!(atTop.has(s) && unneeded(line, made, greyCode))) return true
-    // (The board's own `from codex import *` is the blocks' to write: alone, it is no blocks.)
-    if (s.name === 'ImportStatement' && !covered(line, made) && !Object.values(DEVICE_IMPORT).includes(line.trim())) stated.push(line.trim())
-    return false
-  })
-  // An import at the top the grey Python runs with goes with it, in each grey block's `data`,
-  // and is written in the header again (blocks/basics.js); never a grey block of its own. Only
-  // with no grey Python at all (`import utility` and blocks) does such a line stay a grey block,
-  // and an import further down, among the code, stays where the student put it.
-  const greys = greyBlocks([...defBlocks, ...start, foreverBlock])
-  const carried = greys.length
-    ? kept.filter((s) => atTop.has(s) && (s.name === 'ImportStatement' || ctx.text(s) === 'motors.enable(True)'))
-    : []
-  if (carried.length) {
-    const lines = carried.map((s) => ctx.text(s).replace(/\s+/g, ' ').trim())
-    for (const b of greys) b.data = JSON.stringify({ ...JSON.parse(b.data || '{}'), header: lines })
+  const lines = header.filter(isImport).map((s) => ctx.text(s))
+  const topText = source.slice(0, headerEnd)
+  const program = {
+    id: markOf(source),
+    top: topText,
+    ...(docstring && headerEnd ? { doc: [docstring.from, docstring.from + ctx.text(docstring).length] } : {}),
+    has: lines.flatMap(importsIn),
+    alias: Object.fromEntries(ctx.imported),
+    narrow,
+    names: [...ctx.own],
+    defs: [...ctx.functions.keys()],
+    motors: /\bmotors\b/.test(source),
+    pins: [...new Set(source.match(/\b(?:pin|adc)_\w+(?= = )/g))],
+    ...(part ? { part } : {}),
   }
-  start.unshift(...kept.filter((s) => !carried.includes(s)).map((s) => ctx.grey(s)))
-  ctx.stated = stated
-  // A program that never turns its motors on or off keeps it so: the motor blocks would
-  // write `motors.enable(True)`, and the robot would drive where the typed program did not.
-  ctx.motorsAsTyped = made.has('motors.enable(True)') && !/\bmotors\s*\.\s*enable\b/.test(source)
-  const state = ctx.state(defBlocks, start, foreverBlock)
-  state.typedProgram = { text: source, made: madeOf(state, board) }
-  return {
-    ok: true,
-    state,
-    targetId: board,
-    pythonLines: ctx.greyLines([...defBlocks, ...start, foreverBlock]),
-  }
+  if (ctx.moduleDoc !== null && !built) for (const b of state.blocks.blocks) if (b.type === 'ocb_on_start') b.data = JSON.stringify({ ...JSON.parse(b.data || '{}'), typed: { p: program.id, n: 0, t: [], c: ctx.moduleDoc } })
+  return { ctx, blocks, state, program }
 }
 
 /**
@@ -267,78 +310,6 @@ function targetsModule(s, module) {
   return targets.some(holds)
 }
 
-/**
- * A `from M import a, b` line the blocks have taken over: they import M
- * themselves (`import M` is among the lines they make), and no Python left
- * grey uses a or b, so nothing needs the line any more.
- */
-function absorbed(line, made, greyCode) {
-  const m = /^from\s+([A-Za-z_][\w.]*)\s+import\s+\(?([^()*]+?)\)?$/s.exec(line.replace(/\s+/g, ' ').trim())
-  if (!m || !made.has(`import ${m[1]}`)) return false
-  const names = m[2].split(',').map((p) => p.trim().split(/\s+as\s+/).pop())
-  return names.every((n) => /^[A-Za-z_]\w*$/.test(n) && !new RegExp(`\\b${n}\\b`).test(greyCode))
-}
-
-/**
- * Modules the blocks import themselves, whenever they need one: importing one
- * does nothing else a program can see, so a line of them no Python left grey
- * uses can go. (A student's own module, `import utility`, is not one: no block
- * writes it, and it stays.)
- */
-const BLOCK_MODULES = new Set([
-  'codex', 'botcore', 'codeair', 'colors', 'flight', 'songplayer', 'radio',
-  'time', 'random', 'math', 'machine', 'board', 'digitalio', 'analogio',
-])
-
-/**
- * A header line nothing needs once the blocks are made: an import of a module
- * the blocks write themselves that no Python left grey uses (a program of
- * nothing but `from codex import *` is no blocks at all, and the blocks bring
- * the import back as soon as one needs it); `from botcore import leds` where
- * the blocks import all of botcore; `motors.enable(True)` where no grey Python
- * drives the motors.
- */
-function unneeded(line, made, greyCode) {
-  if (line === 'motors.enable(True)') return !/\bmotors\b/.test(greyCode)
-  const uses = (name) => new RegExp(`\\b${name}\\b`).test(greyCode)
-  const star = /^from ([A-Za-z_]\w*) import \*$/.exec(line)
-  if (star) return BLOCK_MODULES.has(star[1]) && !greyCode.trim()
-  const plain = /^import ([A-Za-z_]\w*(?:, ?[A-Za-z_]\w*)*)$/.exec(line)
-  if (plain) return plain[1].split(',').map((n) => n.trim()).every((n) => BLOCK_MODULES.has(n) && !uses(n))
-  const from = /^from ([A-Za-z_]\w*) import \(?([^()*]+?)\)?$/.exec(line)
-  if (!from || !BLOCK_MODULES.has(from[1])) return false
-  const parts = from[2].split(',').map((p) => p.trim()).filter(Boolean)
-  if (!parts.every((p) => /^[A-Za-z_]\w*(?: as [A-Za-z_]\w*)?$/.test(p))) return false
-  // The whole device module is imported already: its names come with it, under their own names.
-  const whole = `from ${from[1]} import *`
-  if (Object.values(DEVICE_IMPORT).includes(whole) && made.has(whole) && parts.every((p) => !p.includes(' as '))) return true
-  return parts.every((p) => !uses(p.split(' as ').pop()))
-}
-
-/**
- * An import whose names the blocks' own imports bring already: `from botcore
- * import leds` where the blocks import all of botcore. Nothing is lost leaving
- * it out.
- */
-function covered(line, made) {
-  const from = /^from ([A-Za-z_]\w*) import (?!\*)/.exec(line)
-  // (`from botcore import leds as L` names something the star import does not: it stays.)
-  return !!from && !/\bas\b/.test(line.slice(from[0].length)) && made.has(`from ${from[1]} import *`)
-}
-
-/** Every grey Python block among these blocks and the blocks in them. */
-function greyBlocks(blocks) {
-  const out = []
-  const walk = (b) => {
-    if (!b) return
-    if (b.type === 'ocb_python' || b.type === 'ocb_python_value') out.push(b)
-    for (const input of Object.values(b.inputs || {})) walk(input.block)
-    walk(b.next?.block)
-  }
-  blocks.forEach(walk)
-  return out
-}
-
 /** Where the last statement's code ends (a body's last statement, in turn). */
 function codeEnd(stmts) {
   const s = stmts.at(-1)
@@ -373,7 +344,7 @@ function functionName(s) {
  * renames a function that would clash with a variable, another function or
  * a word Python keeps.
  */
-function functionsOf(top, variables) {
+function functionsOf(top, variables, built) {
   const defs = top.filter((s) => functionName(s))
   const count = {}
   for (const s of defs) count[functionName(s)] = (count[functionName(s)] || 0) + 1
@@ -388,9 +359,10 @@ function functionsOf(top, variables) {
     if (inner.some((c) => c.name !== 'VariableName')) continue
     const params = inner.map((c) => c.text)
     if (new Set(params).size !== params.length) continue
-    if (params.some((p) => names.getName(p, Blockly.Names.NameType.DEVELOPER_VARIABLE) !== p)) continue
+    if (built && params.some((p) => names.getName(p, Blockly.Names.NameType.DEVELOPER_VARIABLE) !== p)) continue
     const name = py.replace(/(?<=[A-Za-z0-9])_(?=[A-Za-z0-9])/g, ' ')
-    if (names.getName(name, Blockly.Names.NameType.PROCEDURE) !== py) continue
+    // (A typed program's names are written as typed: typed.js asTyped. Two that Blockly takes for one, or a variable's, are not told apart.)
+    if (built ? names.getName(name, Blockly.Names.NameType.PROCEDURE) !== py : name.replace(/ /g, '_') !== py || variables.has(py) || Object.keys(count).some((other) => other !== py && other.toLowerCase() === py.toLowerCase())) continue
     const end = statementsOf(body).at(-1)
     const returns = end?.name === 'ReturnStatement' && end.children.length === 2
     out.set(py, { name, params, returns })
@@ -419,6 +391,22 @@ function assignedNames(node, names = new Set()) {
   // A function's parameters are variables too, as Blockly has them.
   if (node.name === 'ParamList') for (const c of node.children) if (c.name === 'VariableName') names.add(c.text)
   for (const c of node.children || []) assignedNames(c, names)
+  return names
+}
+
+/** Every name a function gives a meaning of its own, however it does. */
+function boundIn(s, names = new Set()) {
+  for (const n of [...assignedNames(s), ...definedNames(s)]) names.add(n)
+  const walk = (node) => {
+    // `with x as y`, `except E as e`, `for a, b in`, `import m`, `(n := 1)`, `del x`: any name in one of these.
+    if (/^(WithStatement|TryStatement|ForStatement|ImportStatement|DeleteStatement|NamedExpression|AssignStatement)$/.test(node.name)) for (const c of node.children) if (c.name !== 'Body') bound(c)
+    node.children.forEach(walk)
+  }
+  const bound = (n) => {
+    if (n.name === 'VariableName') names.add(n.text)
+    if (/^(TupleExpression|ArrayExpression)$/.test(n.name)) n.children.forEach(bound)
+  }
+  walk(s)
   return names
 }
 
@@ -459,29 +447,8 @@ function hasOwnBreak(node) {
   return false
 }
 
-/** The lines of Python a workspace state makes, spaces collapsed. */
-function madeLines(state, board) {
-  const ws = new Blockly.Workspace()
-  try {
-    Blockly.serialization.workspaces.load(state, ws)
-    return generatePython(ws, board)
-      .split('\n')
-      .map((l) => l.trim().replace(/\s+/g, ' '))
-  } finally {
-    ws.dispose()
-  }
-}
-
-/** The Python a workspace state writes. */
-function madeOf(state, board) {
-  const ws = new Blockly.Workspace()
-  try {
-    Blockly.serialization.workspaces.load(state, ws)
-    return blocksPython(ws, board)
-  } finally {
-    ws.dispose()
-  }
-}
+/** A place in the program, and what stands there. */
+const keyOf = (node) => `${node.name}:${node.from}:${node.to}`
 
 class Context {
   constructor(source, pats, parts = []) {
@@ -497,7 +464,53 @@ class Context {
     this.fn = null // the function whose body is being made into blocks
     this.loose = [] // comments with no code after them: workspace notes
     this.greyAt = new WeakMap() // a grey Python block -> the code it holds
+    this.made = new Map() // a block's id -> what it was made of: { n, node | stmts, ... } (keep.js)
+    this.refused = new Set() // places that must stay Python (refuse)
+    this.places = new Set() // the program's own statements, whose order counts
+    this.after = new Set() // those right after a function that has a stack of its own
+    this.first = new Set() // the first statement of each body
+    this.stmts = [] // every statement, each before those in it
+    this.decode = decode
   }
+
+  /** Every statement in these, and in their bodies. */
+  eachStatement(stmts, inBody = false) {
+    stmts.forEach((s, k) => {
+      if (inBody && !k) this.first.add(s)
+      this.stmts.push(s)
+      for (const c of s.children) if (c.name === 'Body') this.eachStatement(statementsOf(c), true)
+    })
+  }
+
+  /** The innermost statement around a place, other than `less`. */
+  statementOver({ from, to }, less = null) {
+    return this.stmts.filter((s) => s !== less && s.from <= from && s.to >= to).at(-1) ?? null
+  }
+
+  /** Leave this Python; what it is in, if it is already. False when nothing is left to refuse. */
+  refuse(node) {
+    for (let at = node; at; at = this.statementOver(at, at)) {
+      const key = keyOf(at)
+      if (this.refused.has(key)) continue
+      this.refused.add(key)
+      return true
+    }
+    return false
+  }
+
+  isRefused(node) {
+    return this.refused.has(keyOf(node))
+  }
+
+  /** Number a block, and keep what it was made of. */
+  tag(block, made) {
+    const n = this.made.size + 1
+    block.id = `py${n}`
+    this.made.set(block.id, { n, ...this.extras.get(block), ...made })
+    return block
+  }
+
+  extras = new WeakMap() // a block -> what its pattern says of it: { matched, again, tail }
 
   text(node) {
     return this.source.slice(node.from, node.to).trim()
@@ -565,6 +578,7 @@ class Context {
     if (!own) return null
     const block = { type: 'ocb_todo', fields: { TEXT: own.text.replace(/^TODO:\s*/, '') } }
     this.note(block, [s], own.text)
+    this.extras.set(block, { tail: own })
     return block
   }
 
@@ -580,10 +594,10 @@ class Context {
       // CodeTrek chunk cut from inside a loop, stays Python: a block cannot hold them.
       if (hit?.block && ENDS_STACK.has(hit.block.type) && i + hit.count < stmts.length) hit = null
       if (hit) {
-        if (hit.block) blocks.push(hit.block)
+        if (hit.block) blocks.push(this.tag(hit.block, { stmts: stmts.slice(i, i + hit.count) }))
         i += hit.count
       } else {
-        blocks.push(this.grey(stmts[i]))
+        blocks.push(this.tag(this.grey(stmts[i]), { stmts: [stmts[i]] }))
         i++
       }
     }
@@ -597,11 +611,12 @@ class Context {
 
   statementAt(stmts, i) {
     const s = stmts[i]
+    if (this.isRefused(s)) return null
     // `pass  # TODO: ...` is a step left for the student: the "to do" block.
     const todo = s.name === 'PassStatement' && this.todoAt(s)
     if (todo) return { block: todo, count: 1 }
     // `pass` holds a place only Python needs; an empty slot is the block's.
-    if (s.name === 'PassStatement' && !this.notes.has(s)) return { block: null, count: 1 }
+    if (s.name === 'PassStatement' && !this.notes.has(s) && stmts.length === 1 && this.first.has(s)) return { block: null, count: 1 }
     const byHand = HAND[s.name]?.call(this, s) || this.byPart('statements', s)
     if (byHand) {
       if (!byHand.icons) this.note(byHand, [s])
@@ -609,7 +624,8 @@ class Context {
     }
     for (const p of this.pats.statements) {
       const n = p.stmts.length
-      if (i + n > stmts.length) continue
+      // (Nor over a function, which has its own place between them.)
+      if (i + n > stmts.length || stmts.slice(i + 1, i + n).some((x) => this.after.has(x))) continue
       // A block that writes its own comment (a note's name) is known by it.
       if (p.comment !== null && !this.endComment(stmts[i + n - 1], p.comment)) continue
       const binds = newBinds()
@@ -617,6 +633,8 @@ class Context {
       const block = this.build(p, binds)
       if (!block) continue
       this.note(block, stmts.slice(i, i + n), p.comment)
+      const tail = p.comment !== null ? this.notes.get(stmts[i + n - 1]).find((c) => !c.ownLine && c.text === p.comment) : null
+      this.extras.set(block, { matched: true, again: binds.again, ...(tail ? { tail } : {}) })
       return { block, count: n }
     }
     const used = this.valueStatement(s)
@@ -645,7 +663,7 @@ class Context {
     const chain = this.chain(statementsOf(body))
     if (chain) block.inputs = { DO: { block: chain } }
     this.note(block, [s])
-    return block
+    return this.tag(block, { stmts: [s] })
   }
 
   /**
@@ -657,15 +675,20 @@ class Context {
     const py = functionName(s)
     const info = this.functions.get(py)
     let body = statementsOf(s.children[3])
-    body = body.filter((st) => !(this.isGlobal(st) && !this.notes.has(st)))
+    const block = {}
+    this.tag(block, { stmts: [s] }) // (its blocks are numbered after it)
     const end = info.returns ? body.pop() : null
     // A docstring is the function's comment, where it has no other, when a loaded part reads docstrings.
-    const doc = this.notes.has(s) || (end && this.notes.has(end)) || !body.length ? null : this.docstring(body[0])
+    const doc = this.notes.has(s) || (end && this.notes.has(end)) || !body.length || this.isRefused(body[0]) ? null : this.docstring(body[0])
+    const docstring = doc !== null ? body[0] : null
     if (doc !== null) body = body.slice(1)
+    // Its first `global` lines are its own to keep (keep.js); one further down stays where it is.
+    const globals = []
+    while (body.length && this.isGlobal(body[0]) && !this.notes.has(body[0])) globals.push(body.shift())
     // A loaded part may hold this function as a hat of its own (a state machine's state or task:
     // `convert.defs`), its body in the same STACK slot; else it is "to do something".
     const hat = this.byPart('defs', s)
-    const block = hat || { type: info.returns ? 'procedures_defreturn' : 'procedures_defnoreturn', fields: { NAME: info.name } }
+    Object.assign(block, hat || { type: info.returns ? 'procedures_defreturn' : 'procedures_defnoreturn', fields: { NAME: info.name } })
     if (hat) for (const p of info.params) this.variable(p)
     else if (info.params.length) block.extraState = { params: info.params.map((p) => ({ name: p, id: this.variable(p) })) }
     this.fn = info
@@ -677,6 +700,7 @@ class Context {
     if (Object.keys(inputs).length) block.inputs = inputs
     this.note(block, end ? [s, end] : [s])
     if (doc !== null) this.docOn(block, doc, true)
+    Object.assign(this.made.get(block.id), { def: { end, doc: docstring, globals, locals: [...boundIn(s)], to: this.made.size } })
     return block
   }
 
@@ -750,43 +774,40 @@ class Context {
     return [...lines].sort((a, b) => a - b)
   }
 
-  /** All the Python these blocks keep as grey Python blocks, as one text. */
-  greyCode(blocks) {
-    const parts = []
-    const walk = (b) => {
-      if (!b) return
-      const node = this.greyAt.get(b)
-      if (node) parts.push(this.source.slice(node.from, node.to))
-      for (const input of Object.values(b.inputs || {})) {
-        walk(input.block)
-        walk(input.shadow)
-      }
-      walk(b.next?.block)
-    }
-    blocks.forEach(walk)
-    return parts.join('\n')
-  }
-
   /** A statement with no block: a grey Python block holding its text. */
   grey(s) {
     const lineStart = this.source.lastIndexOf('\n', s.from - 1) + 1
     const indent = s.from - lineStart
     const text = this.source
       .slice(s.from, s.to)
-      .replace(/\s+$/, '')
-      .split('\n')
-      .map((l, k) => (k === 0 ? l : l.replace(new RegExp(`^ {0,${indent}}`), '')))
-      .join('\n')
-    const block = { type: 'ocb_python', fields: { CODE: text } }
+      .trimEnd()
+    // (A line inside a string is the string's: never moved.)
+    const code = unshield(shield(text).replace(new RegExp(`\\n[ \\t]{0,${indent}}`, 'g'), '\n'))
+    const block = { type: 'ocb_python', fields: { CODE: code } }
     this.greyAt.set(block, s)
+    // The comments in it are its own text already.
+    const end = s.from + text.length
+    const notes = this.notes.get(s)
+    if (notes) this.notes.set(s, notes.filter((c) => c.from < s.from || c.from >= end))
     this.note(block, [s])
     return block
   }
 
   // -------------------------------------------------------------- values
 
+  /** A value's block, numbered. */
   value(u, check) {
     u = unwrap(u)
+    return this.tag(this.isRefused(u) || isChained(u) ? this.greyValue(u) : this.valueBlock(u, check), { node: u })
+  }
+
+  greyValue(u) {
+    const grey = { type: 'ocb_python_value', fields: { CODE: this.text(u) } }
+    this.greyAt.set(grey, u)
+    return grey
+  }
+
+  valueBlock(u, check) {
     // A name the program gives a value is its variable, even one a block writes too:
     // after `WHITE = RED`, the WHITE in `display.print("x", WHITE)` is the student's.
     if (u.name === 'VariableName' && this.assigned.has(u.text)) {
@@ -805,7 +826,10 @@ class Context {
       if (!match(p.expr, u, binds, p, this)) continue
       if (!fits(p.output.check, check)) continue
       const block = this.build(p, binds)
-      if (block) return block
+      if (block) {
+        this.extras.set(block, { matched: true, again: binds.again })
+        return block
+      }
     }
     if (byHand === null) {
       byHand = HAND_VALUE[u.name]?.call(this, u)
@@ -822,9 +846,7 @@ class Context {
     // the RIGHT in CodeBot's `sensed[RIGHT]` is the wheel dropdown's right.
     const named = this.namedPick(u)
     if (named) return named
-    const grey = { type: 'ocb_python_value', fields: { CODE: this.text(u) } }
-    this.greyAt.set(grey, u)
-    return grey
+    return this.greyValue(u)
   }
 
   /** The block a pattern matched, with its fields and inputs filled in. */
@@ -881,12 +903,12 @@ class Context {
   picked(u, toolboxInput) {
     const type = toolboxInput?.shadow?.type
     // A name the program gives a meaning of its own is its variable, not the dropdown's choice.
-    if (unwrap(u).name === 'VariableName' && this.own?.has(unwrap(u).text)) return null
+    if (this.isRefused(unwrap(u)) || (unwrap(u).name === 'VariableName' && this.own?.has(unwrap(u).text))) return null
     for (const p of this.pats.pickers?.[type] || []) {
       const binds = newBinds()
       if (!match(p.expr, unwrap(u), binds, p, this)) continue
       const block = this.build(p, binds)
-      if (block) return { shadow: block }
+      if (block) return { shadow: this.tag(block, { node: unwrap(u), matched: true }) }
     }
     return null
   }
@@ -955,7 +977,7 @@ class Context {
    * bottom as in the Python, and the variables. (Blockly writes functions in
    * the order they stand on the canvas.)
    */
-  state(defs, start, forever) {
+  state(defs, start, forever, empty = false) {
     const blocks = []
     let y = 40
     const place = (block, rows) => {
@@ -964,21 +986,12 @@ class Context {
     }
     for (const d of defs) place(copy(d), JSON.stringify(d).split('"type"').length)
     const first = link(start.map(copy))
-    // The imports the program states that no block writes (pythonToBlocks) go with
-    // "on start", or failing that "forever", which write them in the header again.
-    // So does a program's keeping its motors as it typed them (motorsAsTyped, pythonToBlocks).
-    // With nothing else to hold them (a program of imports only), an empty "on start" does.
-    const stated = this.stated?.length ? this.stated : null
-    const kept = { ...(stated ? { header: stated } : {}), ...(this.motorsAsTyped ? { motorsAsTyped: true } : {}) }
-    const keeps = Object.keys(kept).length > 0
     let hat = null
     const doc = this.moduleDoc ?? null
     if (first) hat = { type: 'ocb_on_start', inputs: { DO: { block: first } } }
-    else if ((keeps && !forever) || doc !== null) hat = { type: 'ocb_on_start' }
+    else if (empty || doc !== null) hat = { type: 'ocb_on_start' }
     if (doc !== null) this.docOn(hat, doc, 'module')
     const last = forever ? copy(forever) : null
-    const holder = hat || last
-    if (keeps && holder) holder.data = JSON.stringify({ ...JSON.parse(holder.data || '{}'), ...kept })
     if (hat) place(hat, start.length)
     if (last) place(last, 1)
     const state = { blocks: { languageVersion: 0, blocks } }
@@ -1300,7 +1313,7 @@ function fits(output, input) {
   return output.some((t) => input.includes(t))
 }
 
-const newBinds = () => ({ values: {}, stmts: {}, fields: {} })
+const newBinds = () => ({ values: {}, stmts: {}, fields: {}, again: {} })
 
 // --------------------------------------------------------------- matching
 
@@ -1309,7 +1322,11 @@ function match(p, u, binds, pat, ctx) {
   const slot = /^__v_(\w+)__$/.exec(p.name === 'VariableName' ? p.text : '')
   if (slot) {
     const name = slot[1]
-    if (name in binds.values) return same(binds.values[name], u)
+    if (name in binds.values) {
+      if (!same(binds.values[name], u)) return false
+      ;(binds.again[name] ??= []).push(u)
+      return true
+    }
     binds.values[name] = u
     return true
   }

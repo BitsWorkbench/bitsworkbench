@@ -8,6 +8,7 @@
  */
 import * as Blockly from 'blockly/core'
 import { pythonGenerator } from 'blockly/python'
+import { blanksAbove, saidAlready } from './typed.js'
 
 /** The `data` a block keeps for a comment that ends its first line. */
 export function endOfLineData(text) {
@@ -64,7 +65,8 @@ export function docstringUnwritten(block) {
 pythonGenerator.scrub_ = function (block, code, thisOnly = false) {
   let above = ''
   if (!block.outputConnection || !block.outputConnection.targetConnection) {
-    const comment = block.getCommentText()
+    let comment = block.getCommentText()
+    if (comment && saidAlready(block, comment)) comment = null
     const doc = comment && dataOf(block)?.docstring
     const written = doc && docstring ? docstring(block, comment, code, doc, this) : null
     if (written !== null) code = written
@@ -87,6 +89,7 @@ pythonGenerator.scrub_ = function (block, code, thisOnly = false) {
     }
   }
   const next = block.nextConnection && block.nextConnection.targetBlock()
+  if (!block.outputConnection) above = blanksAbove(block) + above
   return above + code + (thisOnly ? '' : this.blockToCode(next))
 }
 

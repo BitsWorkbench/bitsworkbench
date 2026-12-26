@@ -9,6 +9,7 @@ import * as Blockly from 'blockly/core'
 import { BlockWorkspace, STARTER_PROJECTS, fileNameFor } from '../workspace/workspace.js'
 import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '../blocks/index.js'
 import { typedOf } from '../blocks/typed.js'
+import { settle } from '../blocks/settle.js'
 import { TerminalPanel } from './terminal.js'
 import { DataPanel } from './data-panel.js'
 import { toast, notice, showModal, choose } from './notify.js'
@@ -80,6 +81,12 @@ const sameProgram = (a, b) => {
   const generated = (l) => l === BANNER || l.startsWith('# Device: ')
   const plain = (py) => py.split('\n').map((l) => l.trimEnd()).filter((l) => l && !generated(l)).join('\n')
   return plain(a) === plain(b)
+}
+
+/** Whether two programs are the same text, under whatever header the blocks wrote (a banner, a board's name in either language). */
+const sameUnderHeader = (a, b) => {
+  const under = (py) => py.replace(/\r\n/g, '\n').replace(/^(# (Made with|Device: )[^\n]*\n+)+/, '').trimEnd()
+  return a === b || under(a) === under(b)
 }
 
 const $ = (id) => document.getElementById(id)
@@ -201,6 +208,7 @@ export class App {
     // After the restore: bringing back the saved project does not close the open file.
     this._bindFiles()
     if (fromFile) this._fileStarted = this._openFromFile(starter)
+    else if (restored) this._fromEarlier()
     this._secureUnopened()
     this._showMode()
 
@@ -1414,7 +1422,7 @@ export class App {
         toast({ kind: 'error', title: t('text.noConverterTitle'), detail: t('library.unavailableDetail') })
         return false
       }
-      if (!result.ok) {
+      if (!result.ok && !result.differs) { // (one that differs opens as its Python)
         toast({ kind: 'error', title: t('missionFile.failed', { name: file }) })
         return false
       }
@@ -1548,8 +1556,9 @@ export class App {
       this.pythonEditor.value = python
     } else {
       const result = this.blocksFromPython(python)
-      if (!result.ok) return false
-      this.workspace.replaceBlocks(result.state)
+      if (!result.ok && !result.differs) return false
+      if (result.differs) this._showPython(python)
+      else this.workspace.replaceBlocks(result.state)
     }
     this._fileChanged?.()
     this._newOpen()
@@ -1569,6 +1578,7 @@ export class App {
 
   /**
    * Python as blocks for the picked board: { ok, state } or { ok: false, line },
+   * or { ok: false, differs: true } for a program blocks cannot say,
    * or { ok: false, unavailable: true } until the converter is in (loadConverter),
    * or { ok: false, tooMuch: true } for a file from a link with a lot to draw.
    * Anyone can make a link, so its files are held to that until they have been
@@ -1584,6 +1594,15 @@ export class App {
       console.warn('blocks', err)
       return { ok: false, tooMuch: true } // nested deeper than the page can follow
     }
+  }
+
+  /** A program no blocks say, on show as the Python it is. */
+  _showPython(text) {
+    this._typedBack = null
+    this.workspace.emptyCanvas()
+    this.workspace.setMode('text', text)
+    this.pythonEditor.value = text
+    toast({ kind: 'info', title: t('text.differsTitle'), detail: t('text.differsDetail') })
   }
 
   /** The open file is on show as blocks: from a link or not, it is the student's own from here on. */
@@ -1638,6 +1657,10 @@ export class App {
         toast({ kind: 'error', title: t('text.noConverterTitle'), detail: t('text.noConverterDetail') })
         return false
       }
+      if (result.differs) {
+        toast({ kind: 'info', title: t('text.differsTitle'), detail: t('text.differsDetail') })
+        return false
+      }
       if (result.tooMuch) {
         toast({ kind: 'info', title: t('text.tooMuchTitle'), detail: t('text.tooMuchDetail') })
         return false
@@ -1659,7 +1682,7 @@ export class App {
         if (!this._isFromLink(this.openFile)) throw err
         console.warn('blocks', err)
         this._typedBack = null
-        this.workspace.workspace.clear()
+        this.workspace.emptyCanvas()
         toast({ kind: 'info', title: t('text.tooMuchTitle'), detail: t('text.tooMuchDetail') })
         return false
       }
@@ -2066,6 +2089,58 @@ export class App {
   }
 
   /**
+   * The first visit after a version that kept only the blocks of a typed file:
+   * they may say something else than it does. The file is then the program, as
+   * it was last saved, on show as Python and turned to blocks from there; blocks
+   * the student had changed since are kept as a file beside it. Settled at once,
+   * before anything can be edited.
+   */
+  _fromEarlier() {
+    const ws = this.workspace
+    const f = this.openFile
+    if (!ws.fromEarlier || ws.mode === 'text' || !f || typeof f.saved !== 'string' || blankProgram(f.saved) || this._blocked()) return
+    const theirs = this._blocksPython()
+    if (sameUnderHeader(theirs, f.saved)) return
+    const layout = this._layoutFor(f, f.saved)
+    // A file blocks wrote: those on show are the same program, worked on since.
+    const wrote = (blocks) => !!blocks && sameUnderHeader(this._pythonOf(blocks) ?? '', f.saved)
+    if (wrote(layout) || wrote(STARTER_PROJECTS[ws.targetId]?.blocks)) return
+    if (!layout || this._pythonOf(layout) !== this._pythonOf(Blockly.serialization.workspaces.save(ws.workspace))) this._keepBeside(f, theirs)
+    ws.emptyCanvas()
+    ws.setMode('text', f.saved)
+    // Typed on before the converter is in, it stays Python (_toggleView).
+    this._fileStarted = Promise.resolve(this._toggleView()).catch((err) => console.warn('blocks', err))
+  }
+
+  /** The Python a file's kept blocks write once on show (settle.js), or null where they do not load. */
+  _pythonOf(state) {
+    const ws = new Blockly.Workspace()
+    try {
+      Blockly.serialization.workspaces.load(state, ws)
+      settle(ws)
+      return generatePython(ws, this.workspace.targetId)
+    } catch {
+      return null
+    } finally {
+      ws.dispose()
+    }
+  }
+
+  /** `python` as a file of its own in this browser, for the student to compare with the open one. */
+  async _keepBeside(f, python) {
+    try {
+      const path = await this._inTurn(async () => {
+        const path = await this._freePath(this.stores.browser, '', fileNameFor(t('unopened.recoveredName', { name: baseName(f.path).replace(/\.py$/i, '') }), 'py'))
+        await this.stores.browser.write(path, python)
+        return path
+      })
+      toast({ kind: 'info', title: t('files.blocksKeptTitle'), detail: t('files.blocksKeptDetail', { name: baseName(f.path), file: path }) })
+    } catch (err) {
+      console.warn('blocks', err)
+    }
+  }
+
+  /**
    * The card over the program: a title, words, its actions (one, two, or a
    * single one or none), and, given `text`, that text in a box to copy by hand.
    */
@@ -2292,19 +2367,20 @@ export class App {
     const laidOut = () => {
       try {
         Blockly.serialization.workspaces.load(layout, ws.workspace)
-        return true
+        // (Blocks an earlier version kept for a typed file may say something else than it does.)
+        if (sameUnderHeader(this._blocksPython(), text)) return true
       } catch (err) {
         console.warn('layout', err)
-        ws.workspace.clear()
-        layout = null
-        return false
       }
+      ws.emptyCanvas()
+      layout = null
+      return false
     }
     // Kept for the next visit only once it is on show: one the page could not open must not meet it again.
     this._setOpenFile({ ...f, saved: text }, { remember: false })
     if ((view ?? this.view) === 'python') {
       // The blocks behind it, for the way back: as it was left, or none yet.
-      if (!layout || !laidOut()) ws.workspace.clear()
+      if (!layout || !laidOut()) ws.emptyCanvas()
       ws.setMode('text', text)
       this.pythonEditor.value = text
       this.pythonEditor.focus()
@@ -2318,7 +2394,7 @@ export class App {
         result = text.trim() || converterLoaded() ? this.blocksFromPython(text) : { ok: true, state: { blocks: { languageVersion: 0, blocks: [] } } }
         if (result.ok) {
           ws.setMode('blocks')
-          ws.workspace.clear()
+          ws.emptyCanvas()
           ws.replaceBlocks(result.state)
           ws.workspace.cleanUp()
           this._typedBack = { text, python: this._blocksPython() }
@@ -2331,15 +2407,17 @@ export class App {
       }
       if (result.ok) {
         // as blocks
+      } else if (result.differs) {
+        this._showPython(text)
       } else if (result.tooMuch) {
         this._typedBack = null
-        ws.workspace.clear()
+        ws.emptyCanvas()
         ws.setMode('text', text)
         this.pythonEditor.value = text
         toast({ kind: 'info', title: t('text.tooMuchTitle'), detail: t('text.tooMuchDetail') })
       } else if (result.unavailable) {
         // No way to blocks (offline): the file opens as its Python, as it is.
-        ws.workspace.clear()
+        ws.emptyCanvas()
         ws.setMode('text', text)
         this.pythonEditor.value = text
         toast({ kind: 'info', title: t('text.noConverterTitle'), detail: t('files.openedAsPython') })

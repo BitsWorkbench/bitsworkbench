@@ -12,7 +12,8 @@ import { flavorOf } from '../device/flavor.js'
 import { pinSetupLines } from './pins.js'
 import { notesPython } from './comments.js'
 import { BRAND } from '../brand.js'
-import { typedOf } from './typed.js'
+import { typedOf, typedPython, markOf } from './typed.js'
+import { linesIn } from './words.js'
 
 /**
  * A text as a Python string literal. Blockly's own writes a line break as a
@@ -81,15 +82,17 @@ export const HEADER_COMMENT = (text) =>
 
 /** The program: as it was typed while its blocks say so (typed.js), else as the blocks write it. */
 export function generatePython(workspace, targetId) {
-  const code = blocksPython(workspace, targetId)
   const typed = typedOf(workspace)
-  return typed && code === typed.made ? typed.text : code
+  if (!typed) return blocksPython(workspace, targetId)
+  const code = blocksPython(workspace, targetId)
+  return markOf(code) === typed.made ? typed.text : code
 }
 
 /** The Python the blocks write. */
 export function blocksPython(workspace, targetId) {
   resetNeeds()
   setFlavor(flavorOf(targetId))
+  if (typedOf(workspace)) return typedPython(workspace, pythonGenerator, { header: addedTo, notes: notesPython(workspace) })
   // The blocks' Python, then the notes on no block.
   const program = [pythonGenerator.workspaceToCode(workspace).trim(), notesPython(workspace)].filter(Boolean).join('\n\n')
   const needs = allNeeds()
@@ -125,6 +128,19 @@ export function blocksPython(workspace, targetId) {
     .filter(Boolean)
     .join('\n\n')
     .concat('\n')
+}
+
+/**
+ * What blocks put into a typed program ask for at its top. Its motors and its
+ * pins are its own where it has any: only a program with none gets their setup.
+ */
+function addedTo(needs, program) {
+  for (const key of [...needs]) if (key.startsWith('line:') && NEED_FOR_LINE[key.slice(5)]) needs.add(NEED_FOR_LINE[key.slice(5)])
+  const extra = [...needs].filter((key) => key.startsWith('line:') && !NEED_FOR_LINE[key.slice(5)]).map((key) => key.slice(5))
+  // (CodeX's and CodeAIR's own modules bring the colours, the program's imports of them too.)
+  const colours = ['from codex import *', 'from codeair import *', 'from colors import *'].some((line) => program.has.includes(line))
+  const setup = setupLines(needs).filter((line) => (line.startsWith('motors.') ? !program.motors : !program.pins.includes(/^\w+/.exec(line)[0])))
+  return { imports: [...importLines(needs).filter((line) => !(colours && line === 'from colors import *')), ...extra], setup }
 }
 
 /** The import lines a set of needs calls for, in the order the firmware needs. */
@@ -169,12 +185,13 @@ export function setupLines(needs) {
  */
 export function generateWithLines(workspace, targetId) {
   const code = generatePython(workspace, targetId)
+  const made = typedOf(workspace) ? blocksPython(workspace, targetId) : code
   const blockAt = []
   const saved = pythonGenerator.STATEMENT_PREFIX
   pythonGenerator.STATEMENT_PREFIX = '#@@%1\n'
   let marked
   try {
-    marked = generatePython(workspace, targetId)
+    marked = blocksPython(workspace, targetId)
   } finally {
     pythonGenerator.STATEMENT_PREFIX = saved
   }
@@ -189,7 +206,13 @@ export function generateWithLines(workspace, targetId) {
     // belongs to the block before it.
     else if (blockAt[out.length - 1]) blockAt[out.length] = blockAt[out.length - 1]
   }
-  return out.join('\n') === code ? { code, blockAt } : { code, blockAt: [] }
+  if (out.join('\n') !== made) return { code, blockAt: [] }
+  if (made === code) return { code, blockAt }
+  // The program as it was typed: its statements are the blocks', on lines of its own.
+  const typedAt = []
+  for (const [line, typed] of linesIn(code, made)) if (blockAt[line]) typedAt[typed] = blockAt[line]
+  for (let n = 2; n <= code.split('\n').length; n++) typedAt[n] ??= typedAt[n - 1]
+  return { code, blockAt: typedAt }
 }
 
 /** Devices whose blocks appear in a workspace, by block-type prefix (the Pins blocks are the MicroPython / CircuitPython board's). */
