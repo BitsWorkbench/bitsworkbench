@@ -73,6 +73,8 @@ const SUITE = [
   ['typed-programs', 40],
   ['typed-edits', 30],
   ['typed-changes', 120],
+  ['typed-canvas', 120],
+  ['typed-first-visit', 60],
   ['generic-ui', 4],
   ['my-blocks', 4],
   ['value-prompt', 32],

@@ -66,7 +66,7 @@ export function readProgram(marked) {
     while (open.length && open.at(-1)[1] <= from) open.pop()
     return open.at(-1)
   }
-  const names = namesIn(python, { owners: true })
+  const names = namesIn(python, { owners: true, tree })
   const named = new Map(names.map((n) => [n.from, n]))
   const top = topNames(names, python)
   const own = new Set(pieces.map(([from]) => from))
@@ -198,10 +198,16 @@ export class TypedCheck {
   _accept(program) {
     this.good = program
     this.lines = this._lines()
-    const step = { python: program.python, state: JSON.stringify(Blockly.serialization.workspaces.save(this.ws)) }
+    const step = { python: program.python, state: null }
     this.steps.set(this._step(), step)
-    this.kept.push(step)
-    if (this.kept.length > STATES) this.kept.shift().state = null
+    // Its blocks are kept a moment later, out of the way of the edit, unless there is another change by then.
+    clearTimeout(this.keeps)
+    this.keeps = setTimeout(() => {
+      if (this.good !== program || this.events.length || this.ws.isDragging?.()) return
+      step.state = JSON.stringify(Blockly.serialization.workspaces.save(this.ws))
+      this.kept.push(step)
+      if (this.kept.length > STATES) this.kept.shift().state = null
+    }, 100)
   }
 
   /** A change to the workspace. What it comes to is looked at once all of its events are in, before anything else on the page runs. */

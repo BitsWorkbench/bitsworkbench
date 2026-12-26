@@ -253,6 +253,8 @@ def apart(p, a, b):
 
 def sees(repeat, use, name):
     """Whether a line would see what a repeat left in its counter, or lose its own value to it."""
+    if isinstance(use['s'], ast.For) and use['s'].target.id == name:
+        return False # it sets its own before it is read
     if repeat['mark'] in use['loops'] or set(repeat['loops']) & set(use['loops']) or repeat['in'] != use['in']:
         return True
     if any(isinstance(l['s'], ast.For) and l['s'].target.id == name and l['mark'] in use['loops'] for l in repeat['of'].uses.get(use['named'], []) if l is not repeat):

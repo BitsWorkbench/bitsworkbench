@@ -16,9 +16,10 @@ const kids = (node) => {
  * [{ name, from, to, kind, inner }]: `kind` is 'use', 'bind', 'import', 'global'
  * or 'keyword' (`callee`: whose); `inner`: a scope inside the piece has it.
  * `owners`: also `owner`, the scope that has it (null for the program's own) and `as`, 'function' or 'class' for the name of one.
+ * `tree`: the piece as the parser reads it, where it has been already.
  * `shown`: the piece is a function on show as a block, whose names are the blocks' own.
  */
-export function namesIn(code, { shown = false, owners = false } = {}) {
+export function namesIn(code, { shown = false, owners = false, tree = parser.parse(code) } = {}) {
   const text = (n) => code.slice(n.from, n.to)
   const found = []
   const scope = (kind, up, from = 0) => ({ kind, up, from, own: new Set(), globals: new Set() })
@@ -104,7 +105,7 @@ export function namesIn(code, { shown = false, owners = false } = {}) {
     all(list, at)
   }
   const block = scope('block', null)
-  walk(parser.parse(code).topNode, block)
+  walk(tree.topNode, block)
   return found.map(({ at, ...one }) => {
     let inner = false
     let owner = null

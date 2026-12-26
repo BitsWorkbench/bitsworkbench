@@ -442,9 +442,15 @@ function asPlaced({ line, block }, repeat) {
 
 /** Whether a block says itself what it said when it was typed, and has something in each place. */
 function isAsTyped(block, kept) {
-  const holes = holesOf(kept)
-  return markOf(sigOf(block, holes)) === kept.s && [...holes].every((name) => block.getInputTargetBlock(name)?.isEnabled())
+  if (!asked.has(block)) {
+    const holes = holesOf(kept)
+    asked.set(block, [...holes].every((name) => block.getInputTargetBlock(name)?.isEnabled()) && markOf(sigOf(block, holes)) === kept.s)
+  }
+  return asked.get(block)
 }
+
+/** The answers, while one program is written. */
+let asked = new Map()
 
 /** The value being written in the very hole it was typed in. */
 let inPlace = null
@@ -661,6 +667,7 @@ export function asTyped(gen, workspace, fn) {
   renamed = renamesIn(workspace, gen, program)
   used = null
   every = null
+  asked = new Map()
   try {
     return fn(program)
   } finally {
