@@ -170,7 +170,7 @@ export function followRename(workspace, event, gen) {
   if (event.type === BLOCK_CHANGE && event.element === 'field' && workspace.getBlockById(event.blockId)?.argData_?.some(({ argId }) => argId === event.name)) return followInput(workspace, event, gen)
   const defs = () => workspace.getAllBlocks(false).filter((b) => /^procedures_def/.test(b.type))
   // (The name it had in Python: `list2` for a variable called list. Asked by itself: the new name may differ only in its capitals.)
-  const had = (kind, name) => [...new Set([asTyped(gen, workspace, () => gen[kind](name)), pythonName(name)])]
+  const had = (kind, name) => asTyped(gen, workspace, () => gen[kind](name))
   const names = asTyped(gen, workspace, () => {
     if (event.type === VAR_RENAME) return new Map([[event.oldName, gen.getVariableName(event.varId)]])
     // (A copy of a function takes a name of its own: the one it was copied from has the old one still.)
@@ -181,7 +181,7 @@ export function followRename(workspace, event, gen) {
   if (!names.size) return
   for (const [name, now] of [...names]) {
     names.delete(name)
-    for (const one of had(event.type === VAR_RENAME ? 'getVariableName' : 'getProcedureName', name)) names.set(one, now)
+    names.set(had(event.type === VAR_RENAME ? 'getVariableName' : 'getProcedureName', name), now)
   }
   const group = Blockly.Events.getGroup()
   Blockly.Events.setGroup(event.group)
@@ -210,7 +210,7 @@ function followInput(workspace, event, gen) {
   const was = workspace.getVariableMap().getAllVariables().find((v) => v.getName() === event.oldValue)
   const [name, callee] = asTyped(gen, workspace, () => [gen.getVariableName(model.getId()), gen.getProcedureName(def.getFieldValue('NAME'))])
   const had = asTyped(gen, workspace, () => gen.getVariableName(event.oldValue))
-  const names = new Map([had, pythonName(event.oldValue)].map((one) => [one, name]))
+  const names = new Map([[had, name]])
   const group = Blockly.Events.getGroup()
   Blockly.Events.setGroup(event.group)
   try {
@@ -334,10 +334,30 @@ export function ownWords(block, gen, own, holes) {
   return { code, order, orders, definitions, asked }
 }
 
+// Which grey Python stands aside, as nothing at all, while the program is written to be looked at.
+let aside = null
+/** Within `fn`, grey Python for which `test(code, isValue)` holds is written as `pass`, or `None` for a value. */
+export function leavingAside(test, fn) {
+  aside = test
+  try {
+    return fn()
+  } finally {
+    aside = null
+  }
+}
+
 /** The generator of a block (`own`), for a workspace that shows a typed program. */
 function writer(own) {
+  // (An `if` is left out where Blockly marks each block's statement: its generator would do it, and does not.)
   return function (block, gen) {
+    const code = written.call(this, block, gen)
+    if (!gen.STATEMENT_PREFIX || !block.suppressPrefixSuffix || typeof code !== 'string' || !code) return code
+    const mark = gen.injectId(gen.STATEMENT_PREFIX, block)
+    return code.startsWith(mark) ? code : mark + code
+  }
+  function written(block, gen) {
     const kept = keptOf(block)
+    if (aside && /^ocb_python/.test(block.type) && aside(block.getFieldValue('CODE'), !!block.outputConnection)) return block.outputConnection ? ['None', 0] : 'pass\n'
     if (kept) return write(block, gen, kept, own)
     if (!/^(ocb_python|procedures_|ocb_on_start|ocb_forever)/.test(block.type) && meetsTaken(block, gen, own)) return writeOwn(block, gen, { t: [] }, own, new Set())
     const code = own.call(this, block, gen)

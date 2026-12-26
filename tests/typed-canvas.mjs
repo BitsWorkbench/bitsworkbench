@@ -17,7 +17,7 @@ const SEED = process.env.SEED || '1'
 const COUNT = process.env.COUNT || '400'
 const SHOW = Number(process.env.SHOW || 1)
 const ONLY = process.env.ONLY || ''
-const PAGES = 4
+const PAGES = Number(process.env.PAGES || 4)
 const EDITS = 3
 
 const python = (args, input) => {
@@ -248,6 +248,9 @@ async function editInPage({ board, text, seed, edits, only }) {
     },
   }
 
+  const refused = []
+  const heard = ({ detail }) => refused.push(`${detail.why}${detail.name ? ` ${detail.name}` : ''}`)
+  app.workspace.addEventListener('notkept', heard)
   const out = []
   let before = { python: text, blocks: describe() }
   try {
@@ -266,7 +269,8 @@ async function editInPage({ board, text, seed, edits, only }) {
       await rest()
       if (threw) { out.push({ kind, threw }); break }
       const now = { python: app._currentPython(), blocks: describe() }
-      out.push({ kind, ...did, chose: (did.chose ?? []).flatMap(said), takes: !!did.takes, before: before.python, after: now.python, was: before.blocks, blocks: now.blocks })
+      const why = refused.splice(0).join()
+      out.push({ kind, ...did, chose: (did.chose ?? []).flatMap(said), takes: !!did.takes, refused: why, before: before.python, after: now.python, was: before.blocks, blocks: now.blocks })
       // (Python the student left half typed: nothing to hold the next edit against.)
       if (did.unfinished) break
       before = now
@@ -276,6 +280,7 @@ async function editInPage({ board, text, seed, edits, only }) {
     for (let i = 0; i < 60 && ws.getUndoStack().length; i++) { ws.undo(false); await rest() }
     return { steps: out, undone: app._currentPython() }
   } finally {
+    app.workspace.removeEventListener('notkept', heard)
     Blockly.dialog.setPrompt(prompt)
     Blockly.dialog.setConfirm(confirm)
   }
@@ -320,6 +325,11 @@ for (const kind of [...new Set(cases.map((c) => c.kind))].sort()) {
   check(!bad.length, `${kind}: the lines nobody touched are as they were (${mine.length - bad.length} of ${mine.length}; ${still} left the program as it was)`)
   for (const [i, why] of bad.slice(0, SHOW)) console.log(`\n--- ${why}\n--- ${cases[i].what}\n${cases[i].before}--- became\n${cases[i].after}`)
 }
+// An edit may be undone only for a reason: a name that is something else already.
+const undone = cases.filter((c) => c.refused)
+check(undone.length <= cases.length / 25, `few edits are undone (${undone.length} of ${cases.length})`)
+for (const c of undone.slice(0, SHOW * 8)) console.log(`      ${c.refused}: ${c.what}`)
+if (SHOW > 4) for (const c of undone) console.log(`\n~~~ ${c.refused}: ${c.what}\n${c.before}`)
 check(!threw.length, `no edit throws (${threw.length})`)
 for (const [kind, why] of threw.slice(0, SHOW)) console.log(`--- ${kind}: ${why}`)
 check(!errors.length, `no error on the page (${errors.length}) ${[...new Set(errors)].slice(0, 5).join(' | ')}`)

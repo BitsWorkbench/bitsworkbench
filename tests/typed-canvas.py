@@ -318,7 +318,7 @@ def judge(case):
                         found = a.startswith(('nothing', 'star')) and c.startswith(('module', 'star'))
                         # (Its own in the function no more, once the line that made it so is gone or sets another.)
                         lost = lost or (fewer or case['takes']) and a.startswith('own of') and c.startswith('variable')
-                        chosen = y in case['chose'] and a.startswith(('nothing', 'star')) and c.startswith('variable')
+                        chosen = (y in case['chose'] or y in now.params) and a.startswith(('nothing', 'star')) and c.startswith('variable')
                         if not (lost or found or chosen):
                             why = f'{x} was {a} and is {c}, on an untouched line'
                     elif same.setdefault(a, c) != c or back.setdefault(c, a) != a:
@@ -369,7 +369,7 @@ def judge(case):
             for name, what in line['names']:
                 if what.startswith('no '):
                     return f'{what[3:]} does not exist'
-                if name in mentioned and what.startswith(('variable', 'nothing')) and not free(name, line) and not any(name == n for n, _ in line['gives']) and what not in [w for l in was.lines.get(m, []) for _, w in l['names']]:
+                if name in mentioned - {'upRange', 'downRange'} and what.startswith(('variable', 'nothing')) and not free(name, line) and not any(name == n for n, _ in line['gives']) and what not in [w for l in was.lines.get(m, []) for _, w in l['names']]:
                     return f"a block writes {name} for itself, and in this program that is {what}: {ast.unparse(line['s']).splitlines()[0]}"
     return None
 

@@ -191,6 +191,7 @@ export class App {
 
     // A saved program this version cannot open: kept, nothing written from this page, and the student told what to do.
     this.workspace.addEventListener('unopened', (e) => this._showUnopened(e.detail))
+    this.workspace.addEventListener('notkept', ({ detail: { why, name } }) => toast({ kind: 'info', title: t('edit.undoneTitle'), detail: t(why === 'name' ? 'edit.undoneName' : 'edit.undoneProgram', { name }) }))
     this.workspace.addEventListener('notrenamed', ({ detail: { why, ...names } }) => toast({ kind: 'info', title: t('rename.keptTitle', names), detail: t(`rename.${why}Detail`, names) }))
     this.workspace.addEventListener('startover', () => {
       $('save-unopened').hidden = true
@@ -2102,13 +2103,25 @@ export class App {
     if (!ws.fromEarlier || ws.mode === 'text' || !f || typeof f.saved !== 'string' || blankProgram(f.saved) || this._blocked()) return
     const theirs = this._blocksPython()
     if (sameUnderHeader(theirs, f.saved)) return
-    const layout = this._layoutFor(f, f.saved)
+    // (Only blocks an earlier version kept say what it knew: this one's own are made from the file.)
+    const kept = this._layouts()[this._layoutKey(f)]
+    const layout = kept?.python === f.saved ? kept.blocks : null
     // A file blocks wrote: those on show are the same program, worked on since.
     const wrote = (blocks) => !!blocks && sameUnderHeader(this._pythonOf(blocks) ?? '', f.saved)
     if (wrote(layout) || wrote(STARTER_PROJECTS[ws.targetId]?.blocks)) return
-    if (!layout || this._pythonOf(layout) !== this._pythonOf(Blockly.serialization.workspaces.save(ws.workspace))) this._keepBeside(f, theirs)
+    if (!layout || this._pythonOf(layout) !== this._pythonOf(Blockly.serialization.workspaces.save(ws.workspace))) {
+      // The project in this browser is all there is of them until then: closed before, the next visit starts from it again.
+      ws.holdsSave = true
+      this._keepBeside(f, theirs).then((safe) => {
+        if (!safe) ws.keepCopy(ws.openedRaw)
+        ws.holdsSave = false
+        ws.save()
+      })
+    }
     ws.emptyCanvas()
     ws.setMode('text', f.saved)
+    // What was settled, before anything else is written.
+    ws.save()
     // Typed on before the converter is in, it stays Python (_toggleView).
     this._fileStarted = Promise.resolve(this._toggleView()).catch((err) => console.warn('blocks', err))
   }
@@ -2127,17 +2140,22 @@ export class App {
     }
   }
 
-  /** `python` as a file of its own in this browser, for the student to compare with the open one. */
+  /** `python` as a file of its own in this browser, for the student to compare with the open one: true once it is there. */
   async _keepBeside(f, python) {
     try {
       const path = await this._inTurn(async () => {
-        const path = await this._freePath(this.stores.browser, '', fileNameFor(t('unopened.recoveredName', { name: baseName(f.path).replace(/\.py$/i, '') }), 'py'))
+        const name = fileNameFor(t('unopened.recoveredName', { name: baseName(f.path).replace(/\.py$/i, '') }), 'py')
+        // (There already, from a visit that ended before this was settled.)
+        if ((await this.stores.browser.read(name).catch(() => null)) === python) return name
+        const path = await this._freePath(this.stores.browser, '', name)
         await this.stores.browser.write(path, python)
         return path
       })
       toast({ kind: 'info', title: t('files.blocksKeptTitle'), detail: t('files.blocksKeptDetail', { name: baseName(f.path), file: path }) })
+      return true
     } catch (err) {
       console.warn('blocks', err)
+      return false
     }
   }
 
@@ -2382,6 +2400,7 @@ export class App {
     if ((view ?? this.view) === 'python') {
       // The blocks behind it, for the way back: as it was left, or none yet.
       if (!layout || !laidOut()) ws.emptyCanvas()
+      else ws.check.start()
       ws.setMode('text', text)
       this.pythonEditor.value = text
       this.pythonEditor.focus()

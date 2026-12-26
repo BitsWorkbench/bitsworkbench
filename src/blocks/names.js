@@ -15,12 +15,13 @@ const kids = (node) => {
 /**
  * [{ name, from, to, kind, inner }]: `kind` is 'use', 'bind', 'import', 'global'
  * or 'keyword' (`callee`: whose); `inner`: a scope inside the piece has it.
+ * `owners`: also `owner`, the scope that has it (null for the program's own) and `as`, 'function' or 'class' for the name of one.
  * `shown`: the piece is a function on show as a block, whose names are the blocks' own.
  */
-export function namesIn(code, { shown = false } = {}) {
+export function namesIn(code, { shown = false, owners = false } = {}) {
   const text = (n) => code.slice(n.from, n.to)
   const found = []
-  const scope = (kind, up) => ({ kind, up, own: new Set(), globals: new Set() })
+  const scope = (kind, up, from = 0) => ({ kind, up, from, own: new Set(), globals: new Set() })
   const see = (n, at, kind = 'use', more = {}) => {
     found.push({ name: text(n), from: n.from, to: n.to, kind, at, ...more })
     if (kind === 'bind' || kind === 'import') at.own.add(text(n))
@@ -42,7 +43,7 @@ export function namesIn(code, { shown = false } = {}) {
     }
   }
   const comprehension = (list, up) => {
-    const at = scope('function', up)
+    const at = scope('function', up, list[0]?.from)
     let part = 'value'
     let first = true
     for (const n of list) {
@@ -61,14 +62,14 @@ export function namesIn(code, { shown = false } = {}) {
     if (name === 'VariableName') return see(n, at)
     if (name === 'FunctionDefinition' || name === 'LambdaExpression') {
       const params = list.findIndex((c) => c.name === 'ParamList')
-      const inside = shown && name === 'FunctionDefinition' && at.kind === 'block' ? at : scope('function', at)
-      list.slice(0, params < 0 ? 0 : params).filter((c) => c.name === 'VariableName').forEach((c) => see(c, at, 'bind'))
+      const inside = shown && name === 'FunctionDefinition' && at.kind === 'block' ? at : scope('function', at, n.from)
+      list.slice(0, params < 0 ? 0 : params).filter((c) => c.name === 'VariableName').forEach((c) => see(c, at, 'bind', { as: 'function' }))
       if (params >= 0) inputs(kids(list[params]), inside, at)
       return all(list.slice(params + 1).filter((c) => c.name !== 'lambda'), inside)
     }
     if (name === 'ClassDefinition') {
-      const inside = scope('class', at)
-      return list.forEach((c) => (c.name === 'VariableName' ? see(c, at, 'bind') : walk(c, c.name === 'Body' ? inside : at)))
+      const inside = scope('class', at, n.from)
+      return list.forEach((c) => (c.name === 'VariableName' ? see(c, at, 'bind', { as: 'class' }) : walk(c, c.name === 'Body' ? inside : at)))
     }
     if (/ComprehensionExpression$/.test(name)) return comprehension(list, at)
     if (name === 'ArgList') {
@@ -106,15 +107,17 @@ export function namesIn(code, { shown = false } = {}) {
   walk(parser.parse(code).topNode, block)
   return found.map(({ at, ...one }) => {
     let inner = false
+    let owner = null
     for (let s = at; s.kind !== 'block'; s = s.up) {
       if (s.globals.has(one.name)) break
       // (A class's names are for its own lines, not for the functions in it.)
       if (s.own.has(one.name) && (s.kind !== 'class' || s === at)) {
         inner = true
+        owner = s
         break
       }
     }
-    return { ...one, inner }
+    return owners ? { ...one, inner, owner } : { ...one, inner }
   })
 }
 

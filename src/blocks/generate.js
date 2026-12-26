@@ -13,7 +13,7 @@ import { pinSetupLines } from './pins.js'
 import { notesPython } from './comments.js'
 import { BRAND } from '../brand.js'
 import { COLOR_CHOICES } from './basics.js'
-import { typedOf, typedPython, markOf } from './typed.js'
+import { leavingAside, typedOf, typedPython, markOf } from './typed.js'
 import { linesIn } from './words.js'
 
 /**
@@ -87,6 +87,20 @@ export function generatePython(workspace, targetId) {
   if (!typed) return blocksPython(workspace, targetId)
   const code = blocksPython(workspace, targetId)
   return markOf(code) === typed.made ? typed.text : code
+}
+
+/** The Python the blocks write, with a line `#@@'<id>'` above each block's statement (blocks/check.js). `aside(code)`: whether Python in a grey block stands aside (typed.js). */
+export function markedPython(workspace, targetId, { aside = null } = {}) {
+  const saved = pythonGenerator.STATEMENT_PREFIX
+  pythonGenerator.STATEMENT_PREFIX = '#@@%1\n'
+  // (Blockly would put one more at the end of each loop's body, and an empty body would lose its `pass`.)
+  pythonGenerator.addLoopTrap = (branch) => branch
+  try {
+    return leavingAside(aside, () => blocksPython(workspace, targetId))
+  } finally {
+    pythonGenerator.STATEMENT_PREFIX = saved
+    delete pythonGenerator.addLoopTrap
+  }
 }
 
 /** The Python the blocks write. */
@@ -203,14 +217,7 @@ export function generateWithLines(workspace, targetId) {
   const code = generatePython(workspace, targetId)
   const made = typedOf(workspace) ? blocksPython(workspace, targetId) : code
   const blockAt = []
-  const saved = pythonGenerator.STATEMENT_PREFIX
-  pythonGenerator.STATEMENT_PREFIX = '#@@%1\n'
-  let marked
-  try {
-    marked = blocksPython(workspace, targetId)
-  } finally {
-    pythonGenerator.STATEMENT_PREFIX = saved
-  }
+  const marked = markedPython(workspace, targetId)
   const out = []
   let pending = null
   for (const line of marked.split('\n')) {

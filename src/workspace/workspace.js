@@ -5,11 +5,12 @@
 import * as Blockly from 'blockly/core'
 import { pythonGenerator } from 'blockly/python'
 import { toolboxFor, cuteTheme, generatePython } from '../blocks/index.js'
-import { HEADER_COMMENT } from '../blocks/generate.js'
+import { HEADER_COMMENT, markedPython } from '../blocks/generate.js'
 import { t } from '../i18n/index.js'
 import starterWords from '../i18n/starter-words.js'
 import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
 import { docstringUnwritten } from '../blocks/comments.js'
+import { TypedCheck, halfTyped } from '../blocks/check.js'
 import { typedOf, followRename, whyNotRename } from '../blocks/typed.js'
 
 const STORAGE_KEY = 'opencodebot.project.v1'
@@ -163,10 +164,20 @@ export class BlockWorkspace extends EventTarget {
       return variable
     }
 
+    // A typed program's blocks change only what the student changed: anything else is undone, and the app says why.
+    this.check = new TypedCheck(this.workspace, {
+      write: (ws) => markedPython(ws, this.targetId, { aside: halfTyped }),
+      follow: (event) => followRename(this.workspace, event, pythonGenerator),
+      undone: (detail) => this.dispatchEvent(new CustomEvent('notkept', { detail })),
+      changed: () => this.dispatchEvent(new CustomEvent('change')),
+    })
     this.workspace.addChangeListener((event) => {
-      if (event.isUiEvent) return
-      followRename(this.workspace, event, pythonGenerator)
-      this.dispatchEvent(new CustomEvent('change'))
+      if (event.isUiEvent) {
+        // (A drag that ends where it began.)
+        if (event.type === Blockly.Events.BLOCK_DRAG && !event.isStart) this.check.settle()
+        return
+      }
+      this.check.saw(event)
     })
   }
 
@@ -303,6 +314,7 @@ export class BlockWorkspace extends EventTarget {
     }
     this.workspace.typedProgram = null
     this.workspace.clearUndo()
+    this.check.start()
   }
 
   clear() {
@@ -322,6 +334,7 @@ export class BlockWorkspace extends EventTarget {
     this._keepPlaces(before, state)
     // (What was undone to would be the blocks of another program.)
     this.workspace.clearUndo()
+    this.check.start()
     this.showProgram()
     this.dispatchEvent(new CustomEvent('change'))
   }
@@ -462,6 +475,7 @@ export class BlockWorkspace extends EventTarget {
       this.setMode(project.mode, typeof project.python === 'string' ? project.python : '')
     }
     this.workspace.clearUndo()
+    this.check.start()
     // Another project in place of this one (a file the app had open is no longer it).
     this.dispatchEvent(new CustomEvent('replace'))
     this.dispatchEvent(new CustomEvent('change'))
@@ -484,6 +498,8 @@ export class BlockWorkspace extends EventTarget {
     if (this.readOnly) return
     // Nor may a version that could not open the saved project (restore).
     if (this.unopened) return
+    // Nor before what an earlier version left is safe beside the file (App _fromEarlier).
+    if (this.holdsSave) return
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.toProject()))
     } catch {
