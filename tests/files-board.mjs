@@ -111,6 +111,10 @@ for (const board of boards) {
   const path = 'codex_imports.py'
   const text = 'from codex import *\n'
   await page.evaluate(async ([path, text]) => window.openCodeBot.stores.browser.write(path, text), [path, text])
+  await page.evaluate(async () => { // (from blocks: the program before it may have stayed Python)
+    await window.openCodeBot.stores.browser.write('none.py', '')
+    await window.openCodeBot._openRef({ store: 'browser', path: 'none.py' }, { view: 'blocks' })
+  })
   check((await page.evaluate(() => window.openCodeBot.view)) !== 'python', `${path}: opened in blocks`)
   if ((await page.getAttribute('#btn-files', 'aria-expanded')) !== 'true') await page.click('#btn-files')
   await page.evaluate(() => window.openCodeBot._renderFiles())

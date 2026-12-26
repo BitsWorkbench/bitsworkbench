@@ -9,7 +9,9 @@ adds a line under **Unreleased**.
 
 - Python typed for CodeBot or CodeAIR stays in Python for now, wherever it is
   opened, and Run sends it just as it was typed. Programs built from blocks
-  open as blocks, as before.
+  open as blocks, as before. A few saved by an older version, whose blocks
+  would now write different Python, open as Python too: nothing in the file
+  changes, and its blocks are kept in the browser.
 - Share, beside the program's name, makes a link that holds the whole project:
   your program, the files it uses, and its board. Send it to another person,
   and it opens in their browser as a new copy, in blocks or Python as you had

@@ -78,9 +78,9 @@ export const HEADER_COMMENT = (text) =>
   /^Device: /.test(text) ||
   text === 'Add some blocks and press Run!'
 
-export function generatePython(workspace, targetId) {
+export function generatePython(workspace, targetId, flavor = flavorOf(targetId)) {
   resetNeeds()
-  setFlavor(flavorOf(targetId))
+  setFlavor(flavor)
   // The blocks' Python, then the notes on no block.
   const program = [pythonGenerator.workspaceToCode(workspace).trim(), notesPython(workspace)].filter(Boolean).join('\n\n')
   const needs = allNeeds()

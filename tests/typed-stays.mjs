@@ -20,6 +20,9 @@ const PROGRAMS = [
   ['codeair', 'not a and b', `${AIR}armed = False\nready = False\nif not armed and ready:\n    fly.take_off(0.4)\n    fly.land()\n`],
   ['codeair', 'a name a function has too', `${AIR}def check():\n    ok = True\n    return ok\nok = False\ncheck()\nif ok:\n    fly.take_off(0.4)\n    fly.land()\n`],
   ['codeair', 'for and else', `${AIR}fly.take_off(0.4)\nfor i in range(2):\n    print("a")\nelse:\n    fly.land()\n`],
+  // Blockly unplugs a part of these a moment after their blocks are on show.
+  ['codeair', 'a height between two', `${AIR}h = 5\nif 0 < h < 3:\n    fly.take_off(0.4)\n    fly.land()\n`],
+  ['codeair', 'a button compared with 0', `${AIR}if buttons.is_pressed(BTN_0) != 0:\n    fly.take_off(0.4)\n    fly.land()\n`],
 ]
 const SAID = 'This program stays in Python for now.'
 
@@ -95,9 +98,13 @@ for (const [n, [board, name, text]] of PROGRAMS.entries()) {
     const app = window.openCodeBot
     app._staysTyped = () => false
     await app._openRef({ store: 'browser', path: `before${n}.py` })
+    await new Promise((r) => setTimeout(r, 300))
     await app._save(false)
     app.workspace.save()
-    return app.view
+    const { file, ...older } = JSON.parse(localStorage.getItem('opencodebot.project.v1')) // it kept no word of the text with the program
+    app.workspace.save = () => {}
+    localStorage.setItem('opencodebot.project.v1', JSON.stringify(older))
+    return file && app.view
   }, n)
   await page.reload({ waitUntil: 'load' })
   await ready(page)
@@ -126,10 +133,12 @@ for (const [n, [board, name, text]] of PROGRAMS.entries()) {
       await put(page, path, body)
       await open(page, path)
       const was = await page.evaluate(async () => {
+        await new Promise((r) => setTimeout(r, 300)) // Blockly has looked at its blocks
         await window.openCodeBot._save(false)
         window.openCodeBot.workspace.save()
         return window.openCodeBot.view
       })
+      check((await page.evaluate((path) => window.openCodeBot.stores.browser.read(path), path)) === body, `${label}: written ${how}, its file is as typed while it is blocks`)
       if (act.endsWith('reload')) {
         await page.reload({ waitUntil: 'load' })
         await ready(page)
@@ -184,6 +193,97 @@ seen = await look(page, 'codebot')
 check(seen.view === 'blocks' && seen.sent !== starter.sent, 'blocks changed just before a reload are kept')
 await page.context().close()
 
+// Blocks' own Python with no blocks kept for it (from another computer, say): blocks where they write it again.
+page = await visit({ board: 'codebot' })
+const made = await page.evaluate(() => window.openCodeBot._blocksPython())
+await page.evaluate(() => localStorage.removeItem('opencodebot.layouts.v1'))
+await blank(page, 'none.py')
+await put(page, 'made.py', made)
+await open(page, 'made.py')
+seen = await look(page, 'codebot')
+check(seen.view === 'blocks' && seen.sent === made && seen.file === made, "a program blocks wrote, with no blocks kept for it, opens as blocks")
+const changed = `${made}ok = False\nready = False\nif not ok and ready:\n    motors.enable(True)\n`
+await blank(page, 'none.py')
+await put(page, 'changed.py', changed)
+await open(page, 'changed.py')
+check(typed(await look(page, 'codebot'), changed), 'changed by hand into one they would write differently, it stays as typed')
+// Renamed while another file is open: its blocks, places and all, go with it.
+await blank(page, 'none.py')
+await open(page, 'made.py')
+const place = () => page.evaluate(() => { const at = window.openCodeBot.workspace.workspace.getTopBlocks(true)[0].getRelativeToSurfaceXY(); return `${Math.round(at.x)},${Math.round(at.y)}` })
+await page.evaluate(() => window.openCodeBot.workspace.workspace.getTopBlocks(true)[0].moveBy(123, 45))
+await page.evaluate(() => window.openCodeBot._save(false))
+const placed = await place()
+await blank(page, 'none.py')
+await page.evaluate(() => window.openCodeBot._renameEntry('browser', 'made.py', 'renamed.py'))
+await open(page, 'renamed.py')
+check((await place()) === placed && (await look(page, 'codebot')).view === 'blocks', 'a file renamed while closed keeps its blocks')
+// Blocks kept for a text they write differently now: the file is as it was, and they stay kept.
+await page.evaluate(([python]) => {
+  const app = window.openCodeBot
+  const all = app._layouts()
+  all['browser::old.py'] = { ...all['browser::renamed.py'], python }
+  app._keepLayouts(all)
+}, [changed])
+await blank(page, 'none.py')
+await put(page, 'old.py', changed)
+await open(page, 'old.py')
+check(typed(await look(page, 'codebot'), changed) && (await page.evaluate(() => window.openCodeBot._layouts()['browser::old.py'].blocks.blocks.blocks.length)) > 0, 'blocks that would now write something else are kept in the browser, and the file opens as Python')
+await page.context().close()
+
+// On a board that does not move, too: a block changed just before a reload is kept, and one only looked at changes no file.
+page = await visit({ board: 'codex' })
+const LEGS = 'from codex import *\n\nfor i in range(3):\n    print(f"leg {i}")\n'
+await put(page, 'legs.py', LEGS)
+await open(page, 'legs.py')
+await page.waitForTimeout(1200)
+await page.reload({ waitUntil: 'load' })
+await ready(page)
+await page.waitForTimeout(1200)
+seen = await look(page, 'codex')
+check(seen.view === 'blocks' && seen.file === LEGS, 'CodeX: blocks only looked at leave the file as typed, over a reload too')
+await page.evaluate(() => {
+  const app = window.openCodeBot
+  app._holdSaves = 1
+  app.workspace.workspace.getAllBlocks(false).find((b) => b.type === 'math_number').setFieldValue(77, 'NUM')
+  app.workspace.save()
+})
+await page.reload({ waitUntil: 'load' })
+await ready(page)
+seen = await look(page, 'codex')
+check(seen.view === 'blocks' && /77/.test(seen.sent) && /77/.test(seen.file), 'CodeX: a block changed just before a reload is kept')
+// Two parts of one stack changed over: a change, though it is the same lines.
+await put(page, 'order.py', 'from codex import *\n\nx = 1\nprint(x)\nif x == 1:\n    print("a")\n')
+await open(page, 'order.py')
+await page.evaluate(() => {
+  const ws = window.openCodeBot.workspace.workspace
+  const set = ws.getAllBlocks(false).find((b) => b.type === 'variables_set')
+  const last = ws.getAllBlocks(false).find((b) => b.type === 'controls_if')
+  set.unplug(true)
+  last.nextConnection.connect(set.previousConnection)
+})
+seen = await look(page, 'codex')
+check(seen.file === seen.sent && seen.file.indexOf('x = 1') > seen.file.indexOf('if x == 1'), 'CodeX: blocks put in another order are saved so')
+await open(page, 'legs.py')
+// From a version that kept no word of it, and with no blocks kept for the file: nothing says which is newer, so both are kept.
+await put(page, 'legs.py', LEGS)
+await page.evaluate((text) => {
+  const app = window.openCodeBot
+  app._holdSaves = 1
+  const { file, ...older } = app.workspace.toProject()
+  app.workspace.save = () => {}
+  localStorage.setItem('opencodebot.project.v1', JSON.stringify(older))
+  localStorage.removeItem('opencodebot.layouts.v1')
+  localStorage.setItem('opencodebot.openFile.v1', JSON.stringify({ ...app.openFile, saved: text }))
+}, LEGS)
+await page.reload({ waitUntil: 'load' })
+await ready(page)
+await page.evaluate(() => window.openCodeBot._fileStarted)
+seen = await look(page, 'codex')
+const other = await page.evaluate(() => window.openCodeBot.stores.browser.read('legs-recovered.py').catch(() => null))
+check(seen.path === 'legs.py' && seen.file === LEGS && /77/.test(other ?? ''), `where nothing says which is newer, the file and the blocks are both kept (${JSON.stringify([seen.path, seen.file === LEGS, !!other])})`)
+await page.context().close()
+
 // Nothing in the program yet, and blocks made before any board was picked: neither is typed.
 page = await visit({ board: '' })
 await page.evaluate(() => window.openCodeBot._save(false))
@@ -228,6 +328,28 @@ await page.evaluate(() => window.openCodeBot.workspace.workspace.clear())
 await page.evaluate(() => window.openCodeBot.workspace.workspace.newBlock('controls_repeat_ext'))
 await page.evaluate((code) => window.openCodeBot._loadProgram(code), STEP)
 check(same(await look(page, 'codebot')), 'and started over')
+await page.evaluate(() => window.openCodeBot._pickTarget('codebot'))
+check(same(await look(page, 'codebot')), 'and with its board picked again')
+// A block changed, and the page gone before its file was written.
+await page.evaluate(() => {
+  const app = window.openCodeBot
+  app._holdSaves = 1
+  app.workspace.workspace.getAllBlocks(false).find((b) => b.type === 'math_number').setFieldValue(77, 'NUM')
+  app.workspace.save()
+})
+await page.reload({ waitUntil: 'load' })
+await ready(page)
+seen = await look(page, 'codebot')
+check(seen.view === 'blocks' && /77/.test(seen.sent) && /77/.test(seen.file), "a block changed in a mission's program just before a reload is kept")
+// The next chapter's own file carries on from the blocks on show, a loose one and all.
+await page.evaluate(() => {
+  const ws = window.openCodeBot.workspace.workspace
+  ws.newBlock('controls_repeat_ext').moveBy(300, 400)
+})
+const onShow = await page.evaluate(() => window.openCodeBot._currentPython())
+await page.evaluate(() => window.openCodeBot._missionFile({ folder: 'm', file: 'next.py', carry: true }))
+seen = await look(page, 'codebot')
+check(seen.path === 'm/next.py' && seen.view === 'blocks' && seen.file === onShow, 'a chapter that carries on from blocks is blocks')
 await blank(page, 'none.py')
 await put(page, 'mine.py', STEP)
 await open(page, 'mine.py')

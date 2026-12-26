@@ -138,9 +138,7 @@ for (const device of ['codebot', 'codex', 'codeair']) {
     // same Python again.
     const back = await page.evaluate((py) => {
       const app = window.openCodeBot
-      app._staysTyped = () => false // the converter itself, on every board
       const r = app.blocksFromPython(py)
-      delete app._staysTyped
       if (!r.ok) return { line: r.line }
       app.workspace.replaceBlocks(r.state)
       return { python: app._currentPython() }

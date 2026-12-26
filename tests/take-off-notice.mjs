@@ -105,7 +105,7 @@ for (const kind of ['folder', 'class', 'browser']) {
     for (const [what, python] of unwarned) {
       for (const text of [python, windows(python)]) {
         const r = await open(kind, view, { [`old_${n++}.py`]: text })
-        const fine = r.ok && r.before === 1 && r.after === 1 && r.file === text && /take_off/.test(r.sent) && r.runs && r.view === 'text'
+        const fine = r.ok && r.before === 1 && r.after === 1 && r.file === text && /take_off/.test(r.sent) && r.runs && r.view === (view === 'python' ? 'text' : 'blocks')
         if (fine) right++
         else check(false, `${what} from ${kind}, in ${view}${text === python ? '' : ', Windows line endings'}: ${JSON.stringify({ ...r, sent: r.sent?.length, file: r.file === text })}`)
       }

@@ -177,6 +177,8 @@ export default {
   'unopened.offTitle': 'Guardar está desactivado en esta página',
   'unopened.newerOff': 'Tu programa guardado necesita la versión más nueva: recarga la página para obtenerla.',
   'unopened.brokenOff': 'Primero empieza de nuevo: la copia de tu programa guardado se conserva.',
+  'files.blocksKeptTitle': 'Tu archivo está como lo guardaste',
+  'files.blocksKeptDetail': 'Los bloques en pantalla decían otra cosa que {name}. Se guardaron como {file}, en Archivos.',
   'unopened.recoveredName': '{name} recuperado',
   'unopened.recoveredTitle': 'Un programa guardado se conservó como archivo',
   'unopened.recoveredDetail': 'Un programa anterior que este navegador no pudo abrir antes es ahora {file}, en Archivos.',

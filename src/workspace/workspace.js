@@ -56,19 +56,6 @@ export function blocksWrote(text, python) {
   return text === python || (program !== null && program === underHeader(python))
 }
 
-/** The Python that saved blocks write for a board; null where they do not load. */
-export function pythonOf(blocks, targetId) {
-  const ws = new Blockly.Workspace()
-  try {
-    Blockly.serialization.workspaces.load(blocks, ws)
-    return generatePython(ws, targetId)
-  } catch {
-    return null
-  } finally {
-    ws.dispose()
-  }
-}
-
 function readStorage(key) {
   try {
     return localStorage.getItem(key)
@@ -431,7 +418,7 @@ export class BlockWorkspace extends EventTarget {
     // Nor may a version that could not open the saved project (restore).
     if (this.unopened) return
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.toProject()))
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...this.toProject(), file: this.itsFile?.() }))
     } catch {
       // Private browsing, or a full quota — not worth interrupting a lesson.
     }
@@ -455,6 +442,8 @@ export class BlockWorkspace extends EventTarget {
       const why = this.tryLoad(raw)
       // (Its text as it was: a copy of it, kept by an older visit, can go.)
       if (!why) this.openedRaw = raw
+      // What the app kept with it (App _projectFile); a version before it kept nothing.
+      if (!why) this.savedFor = JSON.parse(raw).file ?? null
       if (!why) return true
       // `unopenedRaw`: the text kept; `copyKept`: whether a copy of it is stored for sure.
       this.unopenedRaw = raw

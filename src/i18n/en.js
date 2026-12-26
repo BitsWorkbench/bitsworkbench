@@ -204,6 +204,8 @@ export default {
   'unopened.offTitle': 'Saving is off on this page',
   'unopened.newerOff': 'Your saved program needs the newest version: reload the page to get it.',
   'unopened.brokenOff': 'Start over first: your copy of the saved program is kept.',
+  'files.blocksKeptTitle': 'Your file is as you last saved it',
+  'files.blocksKeptDetail': 'The blocks on show said something else than {name}. They are kept as {file}, in Files.',
   'unopened.recoveredName': '{name} recovered',
   'unopened.recoveredTitle': 'A saved program was kept as a file',
   'unopened.recoveredDetail': 'An earlier program this browser could not open before is now {file}, in Files.',
