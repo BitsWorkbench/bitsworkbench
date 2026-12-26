@@ -203,7 +203,7 @@ export class App {
     // After the restore: bringing back the saved project does not close the open file.
     this._bindFiles()
     if (fromFile) this._fileStarted = this._openFromFile(starter)
-    else if (restored) this._fileStarted = this._beforeRun(this._backAsTyped())
+    else if (restored) this._fileStarted = this._beforeRun((this._cameBack = this._backAsTyped()))
     this._secureUnopened()
     this._showMode()
 
@@ -1983,6 +1983,7 @@ export class App {
    */
   async _leaveFile() {
     if (!this._canWrite()) return false
+    await this._cameBack?.catch(() => {}) // (just after a reload nothing is saved yet: _backAsTyped)
     if (await this._save(true)) return true
     const f = this.openFile
     return showModal({
@@ -1999,6 +2000,7 @@ export class App {
    */
   async reloadCosts() {
     const costs = []
+    await this._cameBack?.catch(() => {})
     const d = this.device
     if (d.isConnected && d.state === State.RUNNING) costs.push(t('update.costRunning'))
     if (d.isConnected && !d.simulating) costs.push(t('update.costBoard', { device: getTarget(d.targetId)?.name ?? t('update.board') }))

@@ -220,6 +220,22 @@ await page.waitForTimeout(1200)
 await page.reload({ waitUntil: 'networkidle' })
 await page.waitForFunction(() => !!window.openCodeBot)
 check((await fileName()) === 'main.py', 'after a reload the bar still names the open file')
+// Another file opened while the page is still comparing the open one with its blocks (_backAsTyped) waits for that: it never says the file is not saved.
+const leftSoon = await page.evaluate(async () => {
+  const app = window.openCodeBot
+  await app._cameBack
+  const was = app._cameBack
+  app._holdSaves = (app._holdSaves || 0) + 1
+  app._cameBack = new Promise((resolve) => setTimeout(resolve, 300)).then(() => app._holdSaves--)
+  const left = app._leaveFile()
+  await app._cameBack
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  const asked = !!document.querySelector('#modal[open]')
+  if (asked) document.querySelector('#modal[open]').close()
+  app._cameBack = was
+  return { asked, left: await Promise.race([left, new Promise((resolve) => setTimeout(() => resolve('waiting'), 2000))]) }
+})
+check(leftSoon.asked === false && leftSoon.left === true, 'a file left just after a reload waits for the page, and is not called unsaved')
 await page.evaluate(() => window.openCodeBot.workspace.workspace.newBlock('ocb_print').initSvg())
 await until(() => !document.getElementById('btn-save-again').hidden)
 check(await page.isVisible('#btn-save-again'), 'a save that needs the folder allowed again says so in the bar')
