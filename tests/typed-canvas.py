@@ -396,10 +396,10 @@ def judge(case):
     new = {b['mark'] for b in blocks if b['id'] in case.get('given', [])}
     given = lambda line: line['mark'] in new
     free = lambda name, line: line['mark'] not in shown or any(name == x or re.fullmatch(re.escape(x) + r'\d+', name) for x in shown[line['mark']])
-    # Which line it was, by its block: a number may be changed.
+    # Which line it was, by its block: a number may be changed. (Cut and pasted, it is another block with its number.)
     first = {b['id']: b['mark'] for b in case['was']}
     # (An `elif`, or a line in a class, is no block of its own: its number is as typed.)
-    earlier = {**{m: m for m in now.lines if m in was.lines}, **{b['mark']: first.get(b['id']) for b in blocks}}
+    earlier = {**{m: m for m in now.lines if m in was.lines}, **{b['mark']: first.get(b['id'], b['mark'] if b['mark'] in was.lines else None) for b in blocks}}
     for m, lines in now.lines.items():
         known = m and next((b for b in blocks if b['mark'] == m), None)
         if not known:
