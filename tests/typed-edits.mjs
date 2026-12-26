@@ -190,6 +190,8 @@ const STATES = 'from codeair import *\nfrom state_machine import StateMachine\n\
 await edit("a state machine's state with a repeat in it: only the line changed", () => T.find('print(1.0)').getInputTargetBlock('TEXT').setFieldValue(3, 'NUM'), STATES.replace('1.0', '3'), { typed: STATES, board: 'codeair' })
 await edit("one of a state's inputs given a value by a new block: it stays the state's own", () => T.after(T.make('variables_set', { VAR: T.variable('st_time').getId() }), T.find('print(1.0)')), STATES.replace('(1.0)\n', '(1.0)\n    st_time = 0\n'), { typed: STATES, board: 'codeair' })
 
+const OUTER = 'n = 1\ndef go():\n    print(n)\n\nn, n = 2, 3\ngo()\nprint(n)\n'
+await edit("grey Python dragged into a function: the program's variable stays the program's", () => { const grey = T.find('n, n ='); grey.unplug(true); T.find('def go(').getInput('STACK').connection.connect(grey.previousConnection) }, 'n = 1\ndef go():\n    global n\n    n, n = 2, 3\n    print(n)\n\ngo()\nprint(n)\n', { typed: OUTER })
 const named = (text) => T.ws.getAllBlocks(false).find((b) => b.getFieldValue('NAME') === text)
 await page.evaluate(`T.named = ${named}`)
 await edit('a state given another name: the lines that hand it over go with it', () => T.named('begin').setFieldValue('start', 'NAME'), STATES.replaceAll('begin', 'start'), { typed: STATES, board: 'codeair' })

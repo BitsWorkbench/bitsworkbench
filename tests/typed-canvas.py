@@ -360,7 +360,7 @@ def judge(case):
             elif b['place'] == old[m]['place']:
                 for (x, a), (y, c) in zip(before['names'], after['names']):
                     kind = lambda what: re.sub(r' \S+$', '', what) if what.startswith(('variable', 'own of')) else what
-                    if b['type'] == 'controls_repeat_ext' and isinstance(before['s'], ast.For) and x == before['s'].target.id and re.fullmatch(re.escape(x) + r'\d*', y):
+                    if b['type'] == 'controls_repeat_ext' and isinstance(before['s'], ast.For) and x == before['s'].target.id and re.fullmatch(re.escape(x.rstrip('0123456789')) + r'\d*', y):
                         continue # a counter nobody sees, by another name
                     if x != y and not renames:
                         why = f'{x} is written {y} on an untouched line'
@@ -406,7 +406,7 @@ def judge(case):
                 if not given(line) and free(name, line) or known['grey']:
                     continue
                 # (A line typed to read what the counter is left at has it kept: so it is for them all.)
-                if any(l['mark'] in was.lines and l['in'] != line['in'] and any(n == name for n, _ in l['names']) and not any(n == name for n, _ in l['gives']) for l in now.uses.get(what, [])):
+                if any(l['mark'] in was.lines and (l['in'] != line['in'] or m in was.lines and l['s'].lineno > line['s'].lineno) and any(n == name for n, _ in l['names']) and not any(n == name for n, _ in l['gives']) for l in now.uses.get(what, [])):
                     continue
                 for use in now.uses.get(what, []):
                     if use is line:

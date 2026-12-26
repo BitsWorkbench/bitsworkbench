@@ -744,8 +744,10 @@ function globalsOf(block, gen, kept) {
       if (child.outputConnection) continue
       const k = keptOf(child)
       const fields = child.inputList.flatMap((input) => input.fieldRow).filter((field) => field instanceof Blockly.FieldVariable)
-      if (/^ocb_python/.test(child.type)) boundBy(child.getFieldValue('CODE')).forEach((name) => here.add(name))
-      else if (k && k.n > kept.n && k.n <= kept.def.to && fields.every((field) => typedName(child, field) === k.v?.[field.name])) {
+      const typedHere = k && k.n > kept.n && k.n <= kept.def.to
+      // (Python typed elsewhere in the program gives the program's variables a value here too; a new piece says what it says.)
+      if (/^ocb_python/.test(child.type)) boundBy(child.getFieldValue('CODE')).forEach((name) => (k && !typedHere ? added : here).add(name))
+      else if (typedHere && fields.every((field) => typedName(child, field) === k.v?.[field.name])) {
         if (!bound.has(k)) bound.set(k, boundBy(pieceOf(k)))
         bound.get(k).forEach((name) => here.add(renamed.get(name) ?? name))
       } else fields.forEach((field) => added.add(gen.getVariableName(field.getValue())))

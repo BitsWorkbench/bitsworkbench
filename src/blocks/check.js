@@ -149,7 +149,7 @@ function meaning({ name, kind, owner, callee }, top, open, python) {
  * What a change did to the lines nobody touched: null, or { why, name, id } (`id`: the block): 'python',
  * it cannot be read; 'words', a line has others; 'name', a name means something
  * else. `touched`: ids of the blocks that were changed; `moved`: of those now
- * elsewhere, whose names may be others there; `renames`: a name was changed;
+ * elsewhere, whose names may be others in another function; `renames`: a name was changed;
  * `takes`: something was taken away, or set to another variable; `repeats`: blocks
  * whose first name is a counter they do not show, and may change; `typing`: grey blocks
  * whose Python was changed, which may not run yet.
@@ -168,7 +168,8 @@ export function whatChanged(before, after, { touched, moved, renames, takes, rep
     const now = after.blocks.get(id)
     if (!now || touched.has(id)) continue
     if (now.words.length !== was.words.length || now.words.some((word, i) => word !== was.words[i])) return { why: 'words', id }
-    if (moved.has(id)) continue
+    // (Which function a line is in says what its names are, not where in it.)
+    if (moved.has(id) && now.def !== was.def) continue
     for (let i = repeats.has(id) ? 1 : 0; i < was.names.length; i++) {
       const [a, b] = [was.names[i], now.names[i]]
       if (a.name !== b.name && !renames) return { why: 'name', name: a.name, id }
