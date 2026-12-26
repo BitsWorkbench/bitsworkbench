@@ -182,6 +182,8 @@ await edit('a wheel, in a program with no import: none is added', () => T.ws.get
 const LATER = 'x = 1\nprint(x)\n\ndef hop():\n    print(2)\n\ndef go():\n    hop()\n\ngo()\nprint(3)\n'
 await edit('a call moved above its function: the function, and the one it calls, are made first', () => T.first(T.find('go()')), '\ndef hop():\n    print(2)\ndef go():\n    hop()\ngo()\nx = 1\nprint(x)\nprint(3)\n', { typed: LATER })
 await edit('a block with nothing after it put in: what stood below stays in order', () => { const at = T.find('x = 1'); const below = at.getNextBlock(); at.nextConnection.disconnect(); at.nextConnection.connect(T.make('controls_flow_statements').previousConnection); below.moveBy(300, 0) }, LATER, { typed: LATER })
+const GREY = 'def drive(cm, way=[+1, +1]):\n    say()\n\ndef say():\n    print(1.0)\n\ndrive(3)\n'
+await edit('a function that stays Python and calls one below it: both stay where they are', () => T.find('def say(').getInputTargetBlock('STACK').getInputTargetBlock('TEXT').setFieldValue(2, 'NUM'), GREY.replace('1.0', '2'), { typed: GREY })
 const EARLY = 'def go():\n    hop()\n\nif 0:\n    go()\n\ndef hop():\n    print(2)\n\nprint(1.0)\ngo()\n'
 await edit('a function typed below a line that needs it stays there', () => T.find('print(1.0)').getInputTargetBlock('TEXT').setFieldValue(3, 'NUM'), EARLY.replace('1.0', '3'), { typed: EARLY })
 

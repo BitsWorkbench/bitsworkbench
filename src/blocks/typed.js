@@ -749,7 +749,14 @@ function inOrder(workspace, gen) {
   const early = new Set(typedOf(workspace).early)
   const nameOf = (def) => /^def\s+([\p{L}\p{N}_]+)/mu.exec(def.code)?.[1]
   const neededBy = (code) => defs.filter((def) => !early.has(nameOf(def)) && code.includes(nameOf(def)) && usedIn(code).has(nameOf(def)))
+  // (A function that stays Python needs what is in it once it is called, not where it stands.)
+  const grey = pieces.filter((piece) => nameOf(piece) && /^(\s*#[^\n]*\n|\s*\n)*def\s/.test(piece.code))
   const bring = (code, seen = new Set()) => {
+    for (const def of grey) {
+      if (seen.has(def) || !code.includes(nameOf(def)) || !usedIn(code).has(nameOf(def))) continue
+      seen.add(def)
+      bring(def.code, seen)
+    }
     for (const def of neededBy(code)) {
       if (seen.has(def)) continue
       seen.add(def)
@@ -759,7 +766,7 @@ function inOrder(workspace, gen) {
   }
   place(next(0))
   pieces.forEach((piece, i) => {
-    if (defs.length) bring(piece.code)
+    if (defs.length && !grey.includes(piece)) bring(piece.code)
     out.push(piece)
     if (still.has(piece)) place(next(i + 1))
   })

@@ -275,10 +275,10 @@ def sees(repeat, use, name):
     """Whether a line would see what a repeat left in its counter, or lose its own value to it."""
     if isinstance(use['s'], ast.For) and use['s'].target.id == name:
         return False # it sets its own before it is read
+    if any(isinstance(l['s'], ast.For) and l['s'].target.id == name and l['mark'] in use['loops'] and l['mark'] not in repeat['loops'] and repeat['mark'] not in use['loops'] for l in repeat['of'].uses.get(use['named'], []) if l is not repeat):
+        return False # a loop around it gives it that name's value
     if repeat['mark'] in use['loops'] or set(repeat['loops']) & set(use['loops']) or repeat['in'] != use['in']:
         return True
-    if any(isinstance(l['s'], ast.For) and l['s'].target.id == name and l['mark'] in use['loops'] for l in repeat['of'].uses.get(use['named'], []) if l is not repeat):
-        return False # a loop around it gives it that name's value
     only_sets = not isinstance(use['s'], ast.AugAssign) and sum(n == name for n, _ in use['names']) == sum(n == name for n, _ in use['gives'])
     return not only_sets and use['s'].lineno > repeat['s'].lineno
 
