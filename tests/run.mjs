@@ -71,6 +71,8 @@ const SUITE = [
   ['round-trip', 7],
   ['start-imports', 8],
   ['typed-programs', 40],
+  ['typed-names', 10],
+  ['typed-means', 60],
   ['typed-edits', 30],
   ['typed-changes', 120],
   ['typed-canvas', 120],

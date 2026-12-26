@@ -17,14 +17,15 @@ const kids = (node) => {
  * or 'keyword' (`callee`: whose); `inner`: a scope inside the piece has it;
  * `late`: a `global` or `nonlocal` Python does not take: for a name its function has
  * already, or a `nonlocal` for one no function around it has.
- * `owners`: also `owner`, the scope that has it (null for the program's own) and `as`, 'function' or 'class' for the name of one.
+ * `unsure`: a use this does not know the scope of (Python's type parameters), whose meaning is not to be relied on.
+ * `owners`: also `owner`, the scope that has it (null for the program's own; its `inputs`: name -> which of them) and `as`, 'function' or 'class' for the name of one.
  * `tree`: the piece as the parser reads it, where it has been already.
  * `shown`: the piece is a function on show as a block, whose names are the blocks' own.
  */
 export function namesIn(code, { shown = false, owners = false, tree = parser.parse(code) } = {}) {
   const text = (n) => code.slice(n.from, n.to)
   const found = []
-  const scope = (kind, up, from = 0) => ({ kind, up, from, own: new Set(), globals: new Set(), nonlocals: new Set() })
+  const scope = (kind, up, from = 0) => ({ kind, up, from, own: new Set(), globals: new Set(), nonlocals: new Set(), inputs: new Map() })
   const see = (n, at, kind = 'use', more = {}) => {
     // (Python stops at one of these for a name the function has already, as an input or on a line above.)
     if ((kind === 'global' || more.nonlocal) && found.some((one) => one.at === at && one.name === text(n) && one.kind !== 'global')) more = { ...more, late: true }
@@ -43,12 +44,12 @@ export function namesIn(code, { shown = false, owners = false, tree = parser.par
     for (const n of list) {
       if (n.name === ',') value = false
       else if (n.name === 'AssignOp') value = true
-      else if (n.name === 'VariableName' && !value) see(n, at, 'bind')
+      else if (n.name === 'VariableName' && !value) see(n, at, 'bind'), at.inputs.set(text(n), at.inputs.size)
       else walk(n, outside)
     }
   }
   const comprehension = (list, up) => {
-    const at = scope('function', up, list[0]?.from)
+    const at = { ...scope('function', up, list[0]?.from), comprehension: true }
     let part = 'value'
     let first = true
     for (const n of list) {
@@ -70,7 +71,7 @@ export function namesIn(code, { shown = false, owners = false, tree = parser.par
       const inside = shown && name === 'FunctionDefinition' && at.kind === 'block' ? at : scope('function', at, n.from)
       list.slice(0, params < 0 ? 0 : params).filter((c) => c.name === 'VariableName').forEach((c) => see(c, at, 'bind', { as: 'function' }))
       if (params >= 0) inputs(kids(list[params]), inside, at)
-      return all(list.slice(params + 1).filter((c) => c.name !== 'lambda'), inside)
+      return list.slice(params + 1).filter((c) => c.name !== 'lambda').forEach((c) => walk(c, c.name === 'TypeDef' ? at : inside))
     }
     if (name === 'ClassDefinition') {
       const inside = scope('class', at, n.from)
@@ -83,17 +84,31 @@ export function namesIn(code, { shown = false, owners = false, tree = parser.par
       return list.forEach((c) => (c.name === 'VariableName' && c.nextSibling?.name === 'AssignOp' ? see(c, at, 'keyword', { callee }) : walk(c, at)))
     }
     if (name === 'ImportStatement') {
-      const from = list.findIndex((c) => c.name === 'import') + 1
-      return list.slice(from).forEach((c) => {
-        // (`import a.b` brings `a`, and `a as b` brings `b`.)
-        if (c.name === 'VariableName' && c.nextSibling?.name !== 'as' && c.prevSibling?.name !== '.') see(c, at, 'import')
-      })
+      // (`import a.b` brings `a`, and `a.b as c` brings `c`.)
+      const parts = [[]]
+      for (const c of list.slice(list.findIndex((c) => c.name === 'import') + 1)) {
+        if (c.name === ',') parts.push([])
+        else if (c.name === 'VariableName') parts.at(-1).push(c)
+      }
+      return parts.filter((part) => part.length).forEach((part) => see(part.at(-1).prevSibling?.name === 'as' ? part.at(-1) : part[0], at, 'import'))
     }
     if (name === 'AssignStatement') {
-      const last = list.findLastIndex((c) => c.name === 'AssignOp')
+      // (`x: int` gives nothing, and makes `x` a name of where it stands all the same.)
+      const last = list.some((c) => c.name === 'AssignOp') ? list.findLastIndex((c) => c.name === 'AssignOp') : 1
       return list.forEach((c, k) => (k < last ? bind(c, at) : walk(c, at)))
     }
-    if (name === 'UpdateStatement' || name === 'NamedExpression') return bind(list[0], at), all(list.slice(1), at)
+    if (name === 'UpdateStatement') return bind(list[0], at), all(list.slice(1), at)
+    if (name === 'NamedExpression') {
+      // (In a comprehension it is a name of what is around that.)
+      let of = at
+      while (of.comprehension) of = of.up
+      return bind(list[0], of), all(list.slice(1), at)
+    }
+    if (name === 'CapturePattern') return text(n) === '_' ? undefined : list.forEach((c) => bind(c, at))
+    if (name === 'AsPattern') return list.forEach((c) => (c.prevSibling?.name === 'as' ? text(c) !== '_' && bind(c, at) : walk(c, at)))
+    if (name === 'KeywordPattern') return all(list.slice(1), at)
+    if (name === 'Decorator') return all(list.filter((c) => c.prevSibling?.name !== '.'), at)
+    if (/^(TypeDefinition|TypeParamList|PrintStatement)$/.test(name)) return n.cursor().iterate((c) => { if (c.name === 'VariableName') see(c.node, at, 'use', { unsure: true }) })
     if (name === 'DeleteStatement') return list.forEach((c) => bind(c, at))
     if (name === 'ForStatement') {
       const to = list.findIndex((c) => c.name === 'in')

@@ -26,7 +26,8 @@ adds a line under **Unreleased**.
   Each change you make in blocks is checked as you make it: one that would change
   what another line means is undone, and a message says so. Pressing Run, Share or
   the switch to Python while you are typing a name takes the whole name, on every
-  line that uses it. Python you are still
+  line that uses it. A change you have finished is saved even if you go straight
+  on to type a name. Python you are still
   typing in a grey block stays, finished or not. A loop, message or file you
   add from the palette uses a name of its own, never one your program has, and a
   state machine's state or task takes its new name everywhere you use it.

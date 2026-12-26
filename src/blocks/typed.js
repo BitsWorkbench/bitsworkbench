@@ -20,6 +20,9 @@
  *   def a function's { g: its `global` lines, to: the last number in it, d: its docstring, in: its inputs' names }
  *   c   the comment its words already say (a docstring)
  *
+ * And a statement put in a function or changed since keeps which of its
+ * variables are the function's own (`own`, beside `typed`: keepOwners).
+ *
  * And the workspace keeps a record (`typedProgram`), saved with the blocks:
  *
  *   id, text   the program, exactly as it was typed
@@ -121,9 +124,11 @@ export const holesOf = (kept) => new Set(kept.t.filter(Array.isArray).map(([name
 /** A variable field's name; the typed one, for a variable the student has renamed since. */
 function typedName(block, field) {
   const typed = keptOf(block)?.v?.[field.name]
-  if (typed && (field.getValue() === VARIABLE + typed || inputsNow(block)?.get(typed)?.id === field.getValue())) return typed
+  const inputs = inputsNow(block)
+  // (Where an input has another name since, the variable of the name it was typed with is the program's, and not it.)
+  if (typed && field.getValue() === (inputs?.get(typed)?.id ?? VARIABLE + typed)) return typed
   // (A new variable may have the name a renamed one was typed with.)
-  return renamed.has(field.getText()) ? `new ${field.getText()}` : field.getText()
+  return renamed.has(field.getText()) || inputs?.has(field.getText()) ? `new ${field.getText()}` : field.getText()
 }
 
 /** The names of a function's inputs now, as Python has them; a hat from a loaded part has those it was typed with. */
@@ -542,9 +547,9 @@ function scopeOf(block, name, gen) {
   const kept = keptOf(def)?.def
   if (!kept || kept.g.some((line) => usedIn(line).has(name))) return null
   const gives = (b) => {
-    const k = keptOf(b)
-    if (!k || k.o !== undefined) return false
-    return b === def ? inputsOf(def, kept, gen).includes(name) : boundBy(/^ocb_python/.test(b.type) ? b.getFieldValue('CODE') : pieceOf(k)).has(name)
+    if (b === def) return inputsOf(def, kept, gen).includes(name)
+    if (/^ocb_python/.test(b.type)) return !b.outputConnection && !!keptOf(b) && boundBy(b.getFieldValue('CODE')).has(name)
+    return ownedBy(b, keptOf(def), gen).has(name)
   }
   return def.getDescendants(false).some(gives) ? def : null
 }
@@ -697,6 +702,7 @@ function withImports(code, { asked, definitions }, block, gen, kept) {
   const own = boundBy(code)
   for (const field of block.getDescendants(false).flatMap((b) => b.inputList).flatMap((input) => input.fieldRow)) if (field instanceof Blockly.FieldVariable) own.add(gen.getVariableName(field.getValue()))
   functionsNamedIn(block, gen).forEach((name) => own.add(name))
+  if (kept.def) inputsOf(block, kept.def, gen).forEach((name) => own.add(name))
   const from = new Set([...asks.stars, ...top.stars, ...[...top.names.keys()].map((full) => full.slice(0, full.lastIndexOf('.')))])
   parser.parse(code).iterate({
     enter: (n) => {
@@ -744,6 +750,59 @@ function namesOf(workspace) {
 const bound = new WeakMap() // what a block keeps -> the names its words give a value
 
 /**
+ * The names a statement in a function gives a value that are the function's own
+ * and not the program's: those of the words it was typed with there, and those
+ * it was found to have when it was last checked (keepOwners).
+ */
+function ownedBy(block, kept, gen) {
+  const out = new Set()
+  if (block.outputConnection) return out
+  const k = keptOf(block)
+  if (k && k.n > kept.n && k.n <= kept.def.to) {
+    if (!bound.has(k)) bound.set(k, boundBy(pieceOf(k)))
+    const inputs = inputsNow(block)
+    bound.get(k).forEach((name) => out.add(inputs?.has(name) ? gen.getVariableName(inputs.get(name).id) : renamed.get(name) ?? name))
+  }
+  const own = block.data?.includes('"own"') ? JSON.parse(block.data).own : null
+  if (own?.p === kept.p && own.n === kept.n) for (const id of own.v) if (block.workspace.getVariableMap().getVariableById(id)) out.add(gen.getVariableName(id))
+  return out
+}
+
+const variablesIn = (block) => block.inputList.flatMap((input) => input.fieldRow).filter((field) => field instanceof Blockly.FieldVariable)
+
+/**
+ * Keeps with each block put in or changed since, in its `data` (`own`), which of
+ * its variables are its function's own: `isOwn(block, name)` says so of the
+ * program just checked. Blocks do not show it, and a line typed beside it that
+ * says it may be deleted.
+ */
+export function keepOwners(workspace, gen, isOwn) {
+  asTyped(gen, workspace, (program) => {
+    for (const block of workspace.getAllBlocks(false)) {
+      if (block.outputConnection) continue
+      const fields = variablesIn(block)
+      if (!fields.length) continue
+      const def = keptOf(block.getRootBlock())
+      const v = def?.def ? [...new Set(fields.map((field) => field.getValue()))].filter((id) => isOwn(block, gen.getVariableName(id))) : []
+      const { own, ...data } = JSON.parse(block.data || '{}')
+      if (!own && !v.length) continue
+      const now = JSON.stringify(v.length ? { ...data, own: { p: program.id, n: def.n, v } } : data)
+      if (now !== block.data) block.data = now === '{}' ? null : now
+    }
+  })
+}
+
+/** The variables each statement shows, as Python has them: its block's id -> their names, one for each place it shows one in. Not those of a value switched off. */
+export function shownNames(workspace, gen) {
+  return asTyped(gen, workspace, () => {
+    const out = new Map()
+    const line = (block) => (block.isEnabled() ? [...variablesIn(block).map((field) => gen.getVariableName(field.getValue())), ...block.inputList.filter((input) => input.type === Blockly.inputs.inputTypes.VALUE).flatMap((input) => (input.connection.targetBlock() ? line(input.connection.targetBlock()) : []))] : [])
+    for (const block of workspace.getAllBlocks(false)) if (!block.outputConnection || !block.getParent()) out.set(block.id, line(block))
+    return out
+  })
+}
+
+/**
  * A function's `global` lines as typed, and one more for each variable a block
  * gives a value to that was put in or changed since: blocks share their
  * variables. A name the function still has as its own stays its own.
@@ -759,13 +818,12 @@ function globalsOf(block, gen, kept) {
       walk(child)
       if (child.outputConnection) continue
       const k = keptOf(child)
-      const fields = child.inputList.flatMap((input) => input.fieldRow).filter((field) => field instanceof Blockly.FieldVariable)
+      const fields = variablesIn(child)
       const typedHere = k && k.n > kept.n && k.n <= kept.def.to
       // (Python typed elsewhere in the program gives the program's variables a value here too; a new piece says what it says.)
       if (/^ocb_python/.test(child.type)) boundBy(child.getFieldValue('CODE')).forEach((name) => (k && !typedHere ? added : here).add(name))
       else {
-        if (typedHere && !bound.has(k)) bound.set(k, boundBy(pieceOf(k)))
-        const own = new Set([...(typedHere ? bound.get(k) : [])].map((name) => renamed.get(name) ?? name))
+        const own = ownedBy(child, kept, gen)
         if (typedHere && fields.every((field) => typedName(child, field) === k.v?.[field.name])) own.forEach((name) => here.add(name))
         // (Name by name: `x, y = 1, 2` with another variable for `y` gives `x` its value as before.)
         else fields.map((field) => gen.getVariableName(field.getValue())).forEach((name) => (own.has(name) ? here : added).add(name))

@@ -24,11 +24,7 @@ Each change on the canvas is checked as it is made, before it is saved or run
 
 - it is Python still;
 - each line nobody touched has its words;
-- each name on those lines means what it meant: the same variable, function or
-  import. What a deleted or changed line gave a name goes with that line.
-
-A line may always be given back what it meant before: a line switched off and on
-again, or dragged out and back, is no harm.
+- each name means what it meant ("What a name means", below).
 
 Each program that passes is kept with a copy of its blocks, and that is the
 program for all that reads it (`generatePython` and `savedBlocks`,
@@ -37,14 +33,15 @@ change, or changed and not looked at yet. Whatever acts on the program for the
 student asks `BlockWorkspace.finish()` first, so that it has their last change;
 code that does not ask has the program from before it, never half of one.
 
-A change that fails
-ends in that copy, whatever it was, with the same steps to undo, and a message
-says so. What is typed in a field is one change, checked once typing ends, and
-one step to undo. Until then it is saved as it is typed, but for a name other
-lines go by, which waits for its end. Run, the switch to Python, Share, a save
-and a board or file picked meanwhile end the typing first. An undo that does not bring back the program as it was at that step
-ends in the copy made then. A check that takes longer than two seconds puts the
-program on show as Python, and says that too.
+A change that fails ends in that copy, whatever it was, with the same steps to
+undo, and a message says so. What is typed in a field is one change, checked once
+typing ends, and one step to undo. Until then it is saved as it is typed, but for
+a name other lines go by, which waits for its end. A change that is done is saved
+as it is, whatever is opened or half typed next. Run, the switch to Python, Share,
+a save and a board or file picked meanwhile end the typing first. An undo that
+does not bring back the program as it was at that step ends in the copy made
+then. A check that takes longer than two seconds puts the program on show as
+Python, and says that too.
 
 Python a student is typing in a grey block may be half done. It stays on the
 canvas, is saved, and Run reports it, as in the Python view. The other lines are
@@ -67,6 +64,66 @@ What each kind of change writes:
 - **Spacing** may change once something is edited: indents become four spaces,
   a body starts on its own line, and more than three blank lines become three.
   Comments are kept, and may move to the line above.
+
+## What a name means
+
+Each use of a name is bound to one thing, by Python's own rules: an input of a
+function, a name a function, class or comprehension gives a value itself, one the
+program does, what an import brings, or a builtin. `src/blocks/names.js` finds it
+for every name in the program, a function's closing `return` included, and
+`tests/typed-names.mjs` holds it to Python's own compiler. The check then asks
+three things of a change (`whatChanged`, `src/blocks/check.js`):
+
+1. **A name the student did not choose keeps its binding**, on a line they changed
+   too. A rename changes what a thing is called, never which thing it is.
+2. **A name they chose is bound to what its block shows**: the function's own of
+   that name where it has one, else the program's.
+3. **Two things do not become one.**
+
+Anything else is turned down. So is a change to a name whose scope the check
+cannot tell (Python's type parameters): it does not guess. Grey Python is all the
+student's choice while they type it.
+
+Two changes of meaning are allowed, since they are what the student asked for:
+
+- **What they take away is gone.** Once their own edit takes away the last line
+  that gives a name its value (deleted, dragged out, switched off, or set to
+  another variable), the lines that use the name mean what Python then finds.
+  While any line still gives it one, it keeps its binding. A rename, or
+  anything the blocks do by themselves, never counts as taking it away.
+- **What it was, it may be again.** A name may go back to the very thing it was
+  bound to before, when the line that gave it its value then comes back. Another
+  thing of the same name is not it. This is remembered while the program is on
+  show; after a reload it is not, and the change is turned down.
+
+And a name that nothing gave a value may be given one.
+
+An example of both:
+
+```python
+y = 2
+def go(n, k):
+    q, k = 5, 6
+    y = 7
+    print(y)
+```
+
+Here `print(y)` means `go`'s own `y`. With `y = 7` deleted, no line gives `go` a `y`:
+`print(y)` means the program's, and prints 2. Now the input `k` cannot be renamed
+`y`: the program's `y` is still there, so `print(y)` keeps it (1), and the input
+is not the `y` it once meant. But `y = 7` dragged back in is, and `print(y)` prints 7.
+
+More of what follows from it:
+
+- In `def area(w, h)` with `side = w * 2` and `return side + h`, `h` cannot be
+  renamed `side`: two things would be one (3).
+- With a new "set total" put in a function beside its own `total = 41`, and that line
+  deleted, the new line still gives the function its `total`: nothing changes
+  meaning. (The blocks keep which it is, `own` in a block's `data`.)
+- Where an input `n` is called `k` now, the program's `n` picked on a line is the
+  program's: `global n` is written (2).
+
+`tests/typed-means.mjs` makes each of these by mouse and keys.
 
 ## Renaming
 
@@ -125,9 +182,7 @@ written as the palette writes one: `0`, `False`.
   mentions `motors`. A pin's setup, only for a pin the program does not set up.
 - `global x` in a function, when a block put in there, or changed there, gives `x`
   a value and the function has no `x` of its own. It is asked name by name:
-  `x, y = 1, 2` with another variable picked for `y` leaves `x` as it was. A
-  change that would make a function's own name the program's under a line nobody
-  touched is turned down.
+  `x, y = 1, 2` with another variable picked for `y` leaves `x` as it was.
 - Nothing else: no `x = None`, and nothing for picking a board.
 
 A block from typed Python that nobody changed never asks for an import. A program

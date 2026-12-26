@@ -10,7 +10,7 @@ import { t } from '../i18n/index.js'
 import starterWords from '../i18n/starter-words.js'
 import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
 import { docstringUnwritten } from '../blocks/comments.js'
-import { TypedCheck, halfTyped } from '../blocks/check.js'
+import { TypedCheck, TOLD, halfTyped } from '../blocks/check.js'
 import { loading, typedOf, followRename, whyNotRename } from '../blocks/typed.js'
 
 const STORAGE_KEY = 'opencodebot.project.v1'
@@ -179,7 +179,7 @@ export class BlockWorkspace extends EventTarget {
     this.workspace.addChangeListener((event) => {
       if (event.isUiEvent) {
         // (Told before what the drop moved.)
-        if (event.type === Blockly.Events.BLOCK_DRAG && !event.isStart) this.check.soon()
+        if (event.type === TOLD || (event.type === Blockly.Events.BLOCK_DRAG && !event.isStart)) this.check.soon()
         return
       }
       this.check.saw(event)
@@ -509,20 +509,12 @@ export class BlockWorkspace extends EventTarget {
     if (this.mode !== 'text') await this.check.finish()
   }
 
-  /** Whether the canvas holds a program to save, and not a change half made: then it is saved once that is done. */
-  isSettled() {
-    if (this.mode === 'text' || this.check.settle()) return true
-    clearTimeout(this._again)
-    this._again = setTimeout(() => this.dispatchEvent(new CustomEvent('change')), 500)
-    return false
-  }
-
   save() {
     // Another tab is the one editing: this one must not write over its work.
     if (this.readOnly) return
     // Nor may a version that could not open the saved project (restore).
     if (this.unopened) return
-    if (!this.isSettled()) return
+    // (In the middle of a change it is the program from before that is saved, and this one once it is done and checked: generate.js.)
     // Nor before what an earlier version left is safe beside the file (App _fromEarlier).
     if (this.holdsSave) return
     try {

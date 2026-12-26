@@ -16,7 +16,7 @@ import { pythonGenerator } from 'blockly/python'
 import { parser } from '@lezer/python'
 import { namesIn, usedEarly } from './names.js'
 import { modulesOf } from './generate.js'
-import { isFunction, loading, markOf } from './typed.js'
+import { isFunction, keepOwners, keptOf, loading, markOf, shownNames } from './typed.js'
 
 // Python's own names, as Blockly keeps variables off them.
 const PYTHONS = new Set(pythonGenerator.RESERVED_WORDS_.split(','))
@@ -37,12 +37,13 @@ export function halfTyped(code, isValue) {
 }
 
 /**
- * A program, a piece for each block, in order: { python, blocks: id -> { words, names, def }, error, early, late, globals },
+ * A program, a piece for each block, in order: { python, blocks: id -> { words, names, def }, error, early, late, calls },
  * `def`: the block of the function it is in; `early`: the functions it uses before the line that makes them;
- * `late`: the blocks with a `global` or `nonlocal` line Python does not take; `globals`: function's block -> the names its `global` lines have.
- * `marked` is the program with a line `#@@'<id>'` above each block's statement.
+ * `late`: the blocks with a `global` or `nonlocal` line Python does not take;
+ * `calls`: 'go(n)' -> which input of the program's `go` that is.
+ * `marked` is the program with a line `#@@'<id>'` above each block's statement; `inputs`: the ids of each function's inputs, in order.
  */
-export function readProgram(marked) {
+export function readProgram(marked, inputs = new Map()) {
   const at = [] // [where a block's statement starts, its id]
   let python = ''
   let last = 0
@@ -93,14 +94,13 @@ export function readProgram(marked) {
   const named = new Map(names.map((n) => [n.from, n]))
   const pieceOver = (n) => pieces.findLast(([from, to]) => from <= n.from && n.from < to)
   const late = new Set(names.filter((n) => n.late).map((n) => pieceOver(n)?.[2]))
-  const globals = new Map()
-  for (const n of names) {
-    if (n.kind !== 'global') continue
-    const def = pieceOver(n)?.[3]
-    if (!globals.has(def)) globals.set(def, new Set())
-    globals.get(def).add(n.name)
-  }
   const top = topNames(names, python)
+  // The inputs of the program's functions, for the calls that give one by its name.
+  const calls = new Map()
+  for (const { owner, name, kind } of names) if (kind === 'bind' && owner?.inputs.has(name)) {
+    const def = names.findLast((n) => n.as === 'function' && !n.owner && n.from > owner.from && n.from < owner.from + 80 && /^def\s+$/.test(python.slice(owner.from, n.from)))
+    if (def) calls.set(`${def.name}(${name})`, `#${inputs.get(pieceOver(def)?.[2])?.[owner.inputs.get(name)] ?? owner.inputs.get(name)}`)
+  }
   const stars = [...python.matchAll(/^from (\S+) import \*/gm)].map(([, module]) => module)
   const own = new Set(pieces.map(([from]) => from))
   tree.iterate({
@@ -114,14 +114,14 @@ export function readProgram(marked) {
       const name = named.get(n.from)
       if (piece && name) {
         piece.words.push('\0')
-        piece.names.push({ name: name.name, ...meaning(name, top, open, python, stars) })
+        piece.names.push({ name: name.name, binds: name.kind === 'bind' || name.kind === 'import', ...meaning(name, top, open, python, stars, inputs, calls) })
       } else if (piece && n.to > n.from) piece.words.push(python.slice(n.from, n.to))
       if (whole) return false
     },
   })
   const tops = []
   for (let n = tree.topNode.firstChild; n; n = n.nextSibling) tops.push(python.slice(n.from, n.to))
-  return { python, blocks, error, early: usedEarly(tops), late, globals }
+  return { python, blocks, error, early: usedEarly(tops), late, calls }
 }
 
 /** What each of the program's own names is: name -> its kinds, `var`, `function`, `class` or `import <what>`. */
@@ -144,12 +144,22 @@ function importOf(python, at) {
   return module ? `${module}.${as ?? own}` : as ?? own
 }
 
-/** { kind, key }: what a name is, and which one of those; `from <module>` for one an `import *` brings. A scope is known by the block it is in, and where in it. */
-function meaning({ name, kind, owner, callee }, top, open, python, stars) {
-  if (kind === 'keyword') return { kind: 'keyword', key: `${callee}(${name})` }
+/**
+ * What a name is bound to: { kind, key, owner, at }. `kind`: 'own' for a name of a
+ * function, class or comprehension, `owner` its block and `at` which of the scopes
+ * in that; else the program's, by what gives it (topNames), 'python' for a builtin,
+ * `from <module>` for one an `import *` brings, 'free' where nothing does.
+ * `key` tells one binding from another: an input is that input, whatever it is called.
+ */
+function meaning({ name, kind, owner, callee, unsure }, top, open, python, stars, inputs, calls) {
+  if (unsure) return { kind: 'unsure', key: `u:${name}` }
+  // (`n` of `go(n=1)` is that input of `go`; of a function that is not the program's, it is what it says.)
+  if (kind === 'keyword') return { kind: 'keyword', key: calls.get(`${callee}(${name})`) ?? name }
   if (owner) {
     const over = open.findLast(([from]) => from <= owner.from)
-    return { kind: 'own', key: `${over?.[2] ?? 'program'}:${over && python.slice(over[0], owner.from).split(/\S+/).length}:${name}` }
+    const at = over ? python.slice(over[0], owner.from).split(/\S+/).length : 0
+    const n = owner.inputs.get(name)
+    return { kind: 'own', owner: over?.[2] ?? 'program', at, key: `${over?.[2] ?? 'program'}:${at}:${n === undefined ? name : `#${(at === 1 && inputs.get(over?.[2])?.[n]) || n}`}` }
   }
   const kinds = top.get(name)
   if (kinds) return { kind: [...kinds].sort().join(' + '), key: name }
@@ -157,17 +167,62 @@ function meaning({ name, kind, owner, callee }, top, open, python, stars) {
   return { kind: star ? `from ${star}` : PYTHONS.has(name) ? 'python' : 'free', key: name }
 }
 
+/** The names of a statement before and after, in pairs: place by place where only names differ, else those its words have in common. */
+function paired(was, now) {
+  const all = (n) => Array.from({ length: n }, (_, i) => [i, i])
+  if (was.words.length === now.words.length && was.words.every((word, i) => word === now.words[i])) return all(was.names.length)
+  const says = ({ words, names }) => { let n = 0; return words.map((word) => (word === '\0' ? [`\0${names[n].name}`, n++] : [word])) }
+  const [a, b] = [says(was), says(now)]
+  const out = []
+  let from = 0
+  while (from < Math.min(a.length, b.length) && a[from][0] === b[from][0]) from++
+  let end = 0
+  while (end < Math.min(a.length, b.length) - from && a.at(-1 - end)[0] === b.at(-1 - end)[0]) end++
+  const add = (i, k) => { if (a[i].length > 1) out.push([a[i][1], b[k][1]]) }
+  for (let i = 0; i < from; i++) add(i, i)
+  const [x, y] = [a.slice(from, a.length - end), b.slice(from, b.length - end)]
+  if (x.length * y.length < 1e6) {
+    const best = Array.from({ length: x.length + 1 }, () => new Uint16Array(y.length + 1))
+    for (let i = x.length - 1; i >= 0; i--) for (let k = y.length - 1; k >= 0; k--) best[i][k] = x[i][0] === y[k][0] ? best[i + 1][k + 1] + 1 : Math.max(best[i + 1][k], best[i][k + 1])
+    for (let i = 0, k = 0; i < x.length && k < y.length; ) {
+      if (x[i][0] === y[k][0]) add(from + i++, from + k++)
+      else if (best[i + 1][k] >= best[i][k + 1]) i++
+      else k++
+    }
+  }
+  for (let i = end; i > 0; i--) add(a.length - i, b.length - i)
+  return out
+}
+
+/** The lines that give each binding its value: key -> ids of their blocks. */
+function givers({ blocks }) {
+  const out = new Map()
+  for (const [id, { names }] of blocks) for (const { binds, key } of names) if (binds) out.set(key, (out.get(key) ?? new Set()).add(id))
+  return out
+}
+
 /**
- * What a change did to the lines nobody touched: null, or { why, name, id } (`id`: the block): 'python',
- * it cannot be read; 'words', a line has others; 'name', a name means something
- * else. `touched`: ids of the blocks that were changed; `moved`: of those now
- * elsewhere, whose names may be others in another function; `renames`: a name was changed;
- * `takes`: something was taken away, or set to another variable; `repeats`: blocks
- * whose first name is a counter they do not show, and may change; `typing`: grey blocks
- * whose Python was changed, which may not run yet. `had`: what each line's names have been
- * (id -> lists of names), added to here: they may be that again.
+ * What a change did to what the student did not touch: null, or { why, name, id }
+ * (`id`: the block): 'python', it cannot be read; 'words', a line has others;
+ * 'name', a name means something else. docs/typed-programs.md, "What a name
+ * means", has the rule for names, and this is it:
+ *
+ * - one the student did not choose keeps its binding, on a line they changed too;
+ * - one they chose has the binding its block shows: the function's own of that
+ *   name where it has one, else the program's;
+ * - two bindings do not become one.
+ *
+ * A binding is gone once the student has taken away the last line that gave it a
+ * value: its names are then what Python finds. A name may go back to the
+ * very one it had, given by the line that gave it then (`had`: noted here).
+ *
+ * `touched`: ids of the blocks that were changed; `moved`: of those now
+ * elsewhere; `renames`: a name was changed; `takes`: something was taken away, or
+ * set to another variable; `repeats`: blocks whose first name is a counter they
+ * do not show, and may change; `typing`: grey blocks whose Python was changed:
+ * the student wrote all of it, and it may not run yet; `shown`: the variables each block shows.
  */
-export function whatChanged(before, after, { touched, moved, renames, takes, repeats = new Set(), typing = new Set(), had = new Map() }) {
+export function whatChanged(before, after, { touched, moved, renames, takes, repeats = new Set(), typing = new Set(), had = new Map(), shown = new Map() }) {
   if (after.error && !before.error) return { why: 'python' }
   for (const id of after.late) if (!before.late.has(id) && !typing.has(id)) return { why: 'python' }
   // A function is made before it is needed, and the lines nobody moved stand in their order.
@@ -175,53 +230,101 @@ export function whatChanged(before, after, { touched, moved, renames, takes, rep
   // (Which of two functions is made first is no matter: each one's lines are looked at apart.)
   const stay = (one, other) => [...one.blocks].map(([id, { def }]) => [def ?? '', id]).filter(([def, id]) => def !== id).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, id]) => id).filter((id) => other.blocks.has(id) && !touched.has(id) && !moved.has(id)).join(' ')
   if (stay(before, after) !== stay(after, before)) return { why: 'words' }
+  const [gave, gives] = [givers(before), givers(after)]
+  const no = (name, id) => ({ why: 'name', name, id })
+  // Whether the student took away the last line that gave a name its binding. (A line still there that gives one of that name a value did not lose it by their doing.)
+  const isGone = ({ name, key }) =>
+    !gives.has(key) &&
+    [...(gave.get(key) ?? [])].every((id) => {
+      const [was, now] = [before.blocks.get(id), after.blocks.get(id)]
+      if (!now || now.def !== was.def) return true
+      return touched.has(id) && !(renames && now.def !== id) && !now.names.some((n) => n.binds && n.name === name)
+    })
+  // (Whose scope this does not know: nothing may give a name of that spelling a value that did not, or stop to.)
+  const unsure = new Set([before, after].flatMap(({ blocks }) => [...blocks.values()].flatMap(({ names }) => names.filter(({ kind }) => kind === 'unsure').map(({ name }) => name))))
+  const binders = (map, name) => [...map.keys()].filter((key) => key === name || key.endsWith(`:${name}`)).sort().join()
+  for (const name of unsure) if (binders(gave, name) !== binders(gives, name) || renames) return no(name)
+  const inputsNow = new Set(after.calls.values())
   const to = new Map()
   const from = new Map()
+  const back = [] // what goes back to a binding it had
   for (const [id, was] of before.blocks) {
     const now = after.blocks.get(id)
-    if (!now || touched.has(id)) continue
-    if (now.words.length !== was.words.length || now.words.some((word, i) => word !== was.words[i])) return { why: 'words', id }
+    if (!now) continue
+    const changed = touched.has(id)
+    if (!changed && (now.words.length !== was.words.length || now.words.some((word, i) => word !== was.words[i]))) return { why: 'words', id }
     // (Which function a line is in says what its names are, not where in it.)
-    if (moved.has(id) && now.def !== was.def) continue
-    for (let i = repeats.has(id) ? 1 : 0; i < was.names.length; i++) {
-      const [a, b] = [was.names[i], now.names[i]]
-      if (a.name !== b.name && !renames) return { why: 'name', name: a.name, id }
-      if (a.kind === 'keyword' || b.kind === 'keyword') continue
-      if (a.kind !== b.kind) {
-        if (had.get(id)?.some((names) => alike(names, now.names))) break
-        // (A function's own name is not made the program's under the lines that use it.)
-        if (a.kind === 'own' && after.globals.get(now.def)?.has(b.name) && !before.globals.get(was.def)?.has(a.name)) return { why: 'name', name: a.name, id }
-        const kinds = (x) => (/^(free|python|from .*)$/.test(x) ? [] : x.split(' + '))
-        const lost = kinds(a.kind).filter((k) => !kinds(b.kind).includes(k))
-        const got = kinds(b.kind).filter((k) => !kinds(a.kind).includes(k))
-        // What a line gave a name goes with the line; what had no meaning may be given one.
-        const fine = a.kind === 'own' ? takes && (!kinds(b.kind).length || /\bvar\b/.test(b.kind)) : b.kind === 'own' ? false : (!lost.length || takes) && (!got.length || a.kind === 'free')
-        if (!fine) return { why: 'name', name: a.name, id }
-        if (!had.get(id)?.includes(was.names)) had.set(id, [...(had.get(id) ?? []), was.names])
+    if ((moved.has(id) && now.def !== was.def) || (typing.has(id) && !renames)) continue
+    for (const [i, k] of paired(was, now)) {
+      if (!i && repeats.has(id)) continue
+      const [a, b] = [was.names[i], now.names[k]]
+      if (a.name !== b.name && !renames) {
+        if (changed) continue // chosen: below
+        return no(a.name, id)
+      }
+      if (a.kind === 'keyword' && b.kind === 'keyword') {
+        // (An input that is no more is given still by its calls in grey Python: Run says so.)
+        if (a.key !== b.key && (!a.key.startsWith('#') || b.key.startsWith('#') || inputsNow.has(a.key))) return no(a.name, id)
         continue
       }
-      if (!to.has(a.key)) to.set(a.key, b.key)
-      if (!from.has(b.key)) from.set(b.key, a.key)
-      if (to.get(a.key) !== b.key || from.get(b.key) !== a.key) return { why: 'name', name: a.name, id }
+      if ([a, b].some(({ kind }) => kind === 'keyword' || kind === 'unsure')) continue
+      const same = a.kind === 'own' ? b.kind === 'own' && a.owner === b.owner && (a.at === b.at || touched.has(a.owner)) && (a.key.includes('#') || b.key.includes('#') ? a.key.split(':').at(-1) === b.key.split(':').at(-1) : true) : a.kind === b.kind
+      if (same) {
+        if (!to.has(a.key)) to.set(a.key, b.key)
+        if (!from.has(b.key)) from.set(b.key, a.key)
+        if (to.get(a.key) !== b.key || from.get(b.key) !== a.key) return no(a.name, id)
+        continue
+      }
+      const line = `${before.labels.get(id) ?? id} ${i}`
+      const once = had.get(line)?.get(`${b.kind} ${b.key}`)
+      const fine = () => {
+        if (a.kind === 'free') return true
+        if (once && (b.kind !== 'own' || [...gives.get(b.key) ?? []].some((giver) => once.has(after.labels.get(giver) ?? giver)))) return true
+        if (a.kind === 'own') return isGone(a)
+        if (b.kind === 'own') return false
+        // (What a line at the program's own top gave a name goes with the line too.)
+        const kinds = (x) => (/^(free|python|from .*)$/.test(x) ? [] : x.split(' + '))
+        return takes && !kinds(b.kind).some((kind) => !kinds(a.kind).includes(kind))
+      }
+      if (!fine()) return no(a.name, id)
+      back.push([line, `${a.kind} ${a.key}`, new Set([...(gave.get(a.key) ?? [])].map((giver) => before.labels.get(giver) ?? giver))])
     }
+  }
+  // What the student chose, put in or moved: as its block shows it.
+  for (const [id, now] of after.blocks) {
+    const was = before.blocks.get(id)
+    if (was && !touched.has(id) && !(moved.has(id) && now.def !== was.def)) continue
+    for (const name of new Set(shown.get(id))) {
+      const there = now.names.filter((n) => n.name === name)
+      if (there.length < shown.get(id).filter((one) => one === name).length) return no(name, id)
+      if (!now.def || !before.blocks.has(now.def) || now.def === id) continue
+      for (const { binds, kind, key, owner, at } of there) {
+        if (!binds || kind !== 'own' || owner !== now.def || at !== 1 || key.includes('#')) continue
+        const line = after.labels.get(id) ?? id
+        if (![...from.values(), ...gave.keys()].includes(from.get(key) ?? key) && ![...had.values()].some((keys) => keys.get(`own ${key}`)?.has(line)) && !after.typedIn(id)) return no(name, id)
+      }
+    }
+  }
+  for (const [line, key, lines] of back) {
+    if (!had.has(line)) had.set(line, new Map())
+    had.get(line).set(key, lines)
   }
   return null
 }
 
-/** Whether a line's names mean what they meant before, whatever those of a function are called now. */
-const alike = (was, now) => was.length === now.length && was.every((a, i) => a.kind === now[i].kind && (a.kind === 'own' ? a.key.replace(/:[^:]*$/, '') === now[i].key.replace(/:[^:]*$/, '') : a.key === now[i].key))
-
 // The fields other lines go by: a function's, a state's, a task's, a file's or an error's name.
 const NAMES = /^(NAME|TASK|STATE|CATCH)$/
 
-/** Resolves once Blockly has told of all that was done: it does so a moment later, in the order it was done. (Never, in a page not on show: a second is enough.) */
+/** The type of a mark among the events: all that was done before it is told of by then. */
+export const TOLD = 'ocb_told'
 class Told extends Blockly.Events.UiBase {
-  type = 'ocb_told'
+  type = TOLD
 }
+/** Resolves once Blockly has told of all that was done: it does so a moment later, in the order it was done. (Never, in a page not on show: a second is enough.) */
 function told(ws) {
   return new Promise((resolve) => {
     const done = (event) => {
-      if (event && event.type !== 'ocb_told') return
+      if (event && event.type !== TOLD) return
       clearTimeout(late)
       ws.removeChangeListener(done)
       resolve()
@@ -263,7 +366,7 @@ export class TypedCheck {
     Object.assign(this, { ws: workspace, write, program, follow, undone, changed, tooMuch })
     this.events = []
     this.steps = new WeakMap() // the last event of a step -> its { python, state }
-    workspace.typingEnded = () => this._on && this.good && this.soon()
+    workspace.typingEnded = () => this.ask()
     const undo = workspace.undo
     workspace.undo = (redo) => {
       try {
@@ -293,7 +396,14 @@ export class TypedCheck {
   }
 
   _read() {
-    return readProgram(this.write(this.ws))
+    const defs = this.ws.getAllBlocks(false).filter((block) => block.argData_)
+    // (`labels`: a line cut and pasted back is that line still; `typedIn`: whether it stands in the function it was typed in.)
+    const labels = new Map(this.ws.getAllBlocks(false).map((block) => [block.id, `${keptOf(block)?.n ?? block.id}`]))
+    const typedIn = (id) => {
+      const [line, def] = [this.ws.getBlockById(id), this.ws.getBlockById(id)?.getRootBlock()].map(keptOf)
+      return !!line && !!def?.def && line.n > def.n && line.n <= def.def.to
+    }
+    return { ...readProgram(this.write(this.ws), new Map(defs.map((def) => [def.id, def.argData_.map(({ argId }) => argId)]))), labels, typedIn }
   }
 
   /** The program as it is now is the one to hold changes to (it was just opened). */
@@ -302,12 +412,13 @@ export class TypedCheck {
     this.good = null
     this.steps = new WeakMap()
     this.seen = new Set() // a mark of each program that has been good
-    this.had = new Map()
+    this.had = new Map() // a line and which of its names -> what that was bound to before -> the lines that gave it then (whatChanged)
     if (this._on) this._accept(this._read())
   }
 
   _accept(program) {
     const { ws } = this
+    keepOwners(ws, pythonGenerator, (block, name) => !!program.blocks.get(block.id)?.names.some((n) => n.binds && n.name === name && n.kind === 'own' && n.owner === program.blocks.get(block.id).def && !n.key.includes('#')))
     const state = this._keep()
     this.good = { ...program, state, lines: this._lines(), undo: [...ws.getUndoStack()], redo: [...ws.getRedoStack()] }
     this.steps.set(this._step(), { python: program.python, state })
@@ -323,7 +434,12 @@ export class TypedCheck {
 
   /** The same blocks may write other Python now (another board picked). */
   again() {
-    if (this._on && this.good && this.settle()) this._keep()
+    if (this._on && this.good && !this.events.length && !this._typing()) this._keep()
+  }
+
+  /** Have what was done looked at, if any of it was not yet, once Blockly has told of all of it. */
+  ask() {
+    if (this._on && this.good) Blockly.Events.fire(new Told(this.ws.id))
   }
 
   /** Whether all that was done is checked, and nothing is being typed. */
@@ -351,7 +467,12 @@ export class TypedCheck {
     this.soon()
   }
 
-  /** Look at the change once all of its events are in. */
+  /**
+   * Look at the change once all of its events are in. Only here, right after
+   * Blockly has told of everything there was to tell, is what it told of what
+   * is on the canvas: at any other moment there may be more on it, and the
+   * wrong change would be blamed for that.
+   */
   soon() {
     if (this.waits) return
     this.waits = true
@@ -364,14 +485,14 @@ export class TypedCheck {
   }
 
   /**
-   * Whether a field is being typed in: 'name' where other lines go by what it
+   * Whether something is typed in a field so far: 'name' where other lines go by what it
    * says, 'value' for any other, or null. Blockly tells of each key as it comes,
    * and of the change, from what was there before the first, once its editor closes.
    */
   _typing() {
     if (!this._on) return null
     const kind = (block, { name }) => (NAMES.test(name) || block.argData_?.some(({ argId }) => argId === name) ? 'name' : 'value')
-    for (const block of this.ws.getAllBlocks(false)) for (const field of block.getFields()) if (field.isBeingEdited_) return kind(block, field)
+    for (const block of this.ws.getAllBlocks(false)) for (const field of block.getFields()) if (field.isBeingEdited_ && field.valueWhenEditorWasOpened_ !== field.getValue()) return kind(block, field)
     // (Closed, and the change not told of yet.)
     const last = this.events.findLast((e) => e.type === Blockly.Events.BLOCK_FIELD_INTERMEDIATE_CHANGE)
     if (!last) return null
@@ -400,7 +521,7 @@ export class TypedCheck {
     const now = this._read()
     // (What Undo gives back, or a program there has been already, is good.)
     const known = events.every((e) => !e.recordUndo) || this.seen.has(markOf(now.python))
-    const wrong = known ? null : whatChanged(this.good, now, { ...this._what(events), had: this.had })
+    const wrong = known ? null : whatChanged(this.good, now, { ...this._what(events), had: this.had, shown: shownNames(this.ws, pythonGenerator) })
     if (wrong) {
       this._back()
       this.undone(wrong)
@@ -418,6 +539,8 @@ export class TypedCheck {
     Blockly.Events.clearPendingUndo()
     this._load(state)
     this._keep()
+    // (The ids of a function's inputs are new at each load.)
+    this.good = { ...this.good, ...this._read() }
     this.ws.getUndoStack().splice(0, Infinity, ...undo)
     this.ws.getRedoStack().splice(0, Infinity, ...redo)
   }

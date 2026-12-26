@@ -213,6 +213,8 @@ export class App {
     else if (restored) {
       this._fileStarted = Promise.all([this._fileStarted, this._fromEarlier()])
     }
+    // (Its own program found: from here on, what changes is the student's.)
+    Promise.resolve(this._fileStarted).catch(() => {}).then(() => { this._started = true })
     this._secureUnopened()
     this._showMode()
 
@@ -1302,10 +1304,13 @@ export class App {
       // Another board, another palette (rebuilt only when the board changed).
       if (this.view === 'python') this.palette.render(this.workspace.targetId)
       clearTimeout(timer)
-      timer = setTimeout(() => {
+      this._saveSoon = () => {
+        clearTimeout(timer)
+        this._saveSoon = null
         this.workspace.save()
         this._fileChanged()
-      }, 250)
+      }
+      timer = setTimeout(this._saveSoon, 250)
     })
   }
 
@@ -1785,6 +1790,8 @@ export class App {
     // Leaving the page: the open file saved, and class work sent while the page can still send it.
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'hidden') return
+      // (A change a moment ago, at once: the page may be gone before a file is written. Not while the page is still finding the program there was.)
+      if (this._started) this._saveSoon?.()
       const saved = this.openFile && !this._blocked() ? this._save(false) : Promise.resolve()
       saved.then(() => this.classroom?.flush({ keepalive: true }))
     })
@@ -1865,8 +1872,7 @@ export class App {
       await this.workspace.finish()
       if (this.openFile !== f) return false
     }
-    // (A block in the middle of a drag: the program is saved once it is somewhere.)
-    if (!this.workspace.isSettled()) return false
+    // (In the middle of a change, a drag or a name half typed, what was done before it is saved, and the change once it is done.)
     const text = this._currentPython()
     this._rememberLayout(f, text)
     if (text === f.saved && !this._saveFailed) return this.workspace.inFile(), true
