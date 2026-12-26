@@ -3,13 +3,14 @@
  * the student's work safe in localStorage between visits.
  */
 import * as Blockly from 'blockly/core'
+import { pythonGenerator } from 'blockly/python'
 import { toolboxFor, cuteTheme, generatePython } from '../blocks/index.js'
 import { HEADER_COMMENT } from '../blocks/generate.js'
 import { t } from '../i18n/index.js'
 import starterWords from '../i18n/starter-words.js'
 import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
 import { docstringUnwritten } from '../blocks/comments.js'
-import { typedOf } from '../blocks/typed.js'
+import { typedOf, followRename } from '../blocks/typed.js'
 
 const STORAGE_KEY = 'opencodebot.project.v1'
 /**
@@ -132,6 +133,7 @@ export class BlockWorkspace extends EventTarget {
 
     this.workspace.addChangeListener((event) => {
       if (event.isUiEvent) return
+      followRename(this.workspace, event, pythonGenerator)
       this.dispatchEvent(new CustomEvent('change'))
     })
   }

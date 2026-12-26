@@ -15,7 +15,8 @@
  *   w   1 for `1, 2` with no brackets round it
  *   s   what it was when it was made (sigOf): changed, it writes its own Python (writeOwn)
  *   b   blank lines above it; at: a top-level statement's place in the program
- *   def a function's { g: its `global` lines, l: names of its own, to: the last number in it, d: its docstring }
+ *   v   the variables its fields named
+ *   def a function's { f: its name, g: its `global` lines, l: names of its own, to: the last number in it, d: its docstring }
  *   c   the comment its words already say (a docstring)
  *
  * And the workspace keeps a record (`typedProgram`), saved with the blocks:
@@ -84,6 +85,110 @@ export function keptOf(block) {
 
 export const holesOf = (kept) => new Set(kept.t.filter(Array.isArray).map(([name]) => name))
 
+/** A variable field's name; the typed one, for a variable the student has renamed since everywhere. */
+function typedName(block, field) {
+  const typed = keptOf(block)?.v?.[field.name]
+  return typed && renamed.get(typed)?.[1] === field.getText() ? typed : field.getText()
+}
+
+/** The names of the program being written that the student has changed since: typed -> [as Python writes it, as the blocks show it]. */
+let renamed = new Map()
+
+function renamesIn(workspace, gen, program) {
+  const out = new Map()
+  const vars = workspace.getVariableMap()
+  const gone = new Set()
+  for (const name of program.names) {
+    const id = VARIABLE + name
+    const variable = vars.getVariableById(id)
+    if (!variable) gone.add(name)
+    else if (variable.getName() !== name) out.set(name, [gen.getVariableName(id), variable.getName()])
+  }
+  for (const block of workspace.getAllBlocks(false)) {
+    const kept = keptOf(block)
+    // Renamed to another's name, the two are one variable now: the blocks say which.
+    for (const [field, name] of Object.entries(kept?.v ?? {})) {
+      const now = gone.has(name) && block.getField(field)
+      if (now && now.getText() !== name) out.set(name, [gen.getVariableName(now.getValue()), now.getText()])
+    }
+    const name = kept?.def?.f && /^procedures_/.test(block.type) ? gen.getProcedureName(block.getFieldValue('NAME')) : null
+    if (name && name !== kept.def.f) out.set(kept.def.f, [name, name])
+  }
+  return out
+}
+
+/** The id of a typed variable is this and its name (convert/to-blocks.js). */
+export const VARIABLE = 'py-var-'
+
+/** Python with these names (a Map: old -> new) changed, wherever it means them: in an f-string too, never in text, an attribute or another function's keyword. */
+export function rename(code, names, program) {
+  if (!names.size || ![...names.keys()].some((name) => code.includes(name))) return code
+  const at = []
+  const tree = parser.parse(code)
+  tree.iterate({
+    enter: (n) => {
+      if (n.name !== 'VariableName') return
+      const to = names.get(code.slice(n.from, n.to))
+      if (to === undefined) return
+      const node = n.node
+      if (node.parent?.name === 'ArgList' && node.nextSibling?.name === 'AssignOp') {
+        const callee = node.parent.prevSibling
+        const called = callee && code.slice(callee.from, callee.to)
+        if (!program.defs.includes(called) && !program.names.includes(called)) return
+      }
+      at.push([n.from, n.to, to])
+    },
+  })
+  for (const [from, to, text] of at.reverse()) code = code.slice(0, from) + text + code.slice(to)
+  return code
+}
+
+/** A block's words with the names that were changed since. */
+function wordsNow(kept, program) {
+  if (!renamed.size) return kept.t
+  const now = new Map([...renamed].map(([name, [to]]) => [name, to]))
+  const code = kept.t.map((part, i) => (typeof part === 'string' ? part : part.s ? `${'    '}__hole${i}__\n` : `__hole${i}__`)).join('')
+  return rename(code, now, program)
+    .split(/((?: {4})?__hole\d+__\n?)/)
+    .map((text) => {
+      const hole = /^( {4})?__hole(\d+)__(\n?)$/.exec(text)
+      if (!hole) return text
+      const part = kept.t[Number(hole[2])]
+      return part.s ? part : hole[3] ? [part, hole[3]] : [part]
+    })
+    .flatMap((x) => (Array.isArray(x) ? x : [x]))
+}
+
+/** Python in the program's words as they are now: its own lines that no block holds. */
+const textNow = (text, program) => rename(text, new Map([...renamed].map(([name, [to]]) => [name, to])), program)
+
+/**
+ * A variable was renamed (a Blockly event): the grey Python that means it says
+ * so too, as the blocks do, in the same step of undo.
+ */
+export function followRename(workspace, event, gen) {
+  const program = typedOf(workspace)
+  const { VAR_RENAME, VAR_DELETE } = Blockly.Events
+  if (!program || !event.recordUndo || (event.type !== VAR_RENAME && event.type !== VAR_DELETE)) return
+  const names = asTyped(gen, workspace, () => {
+    if (event.type === VAR_RENAME) return new Map([[event.oldName, gen.getVariableName(event.varId)]])
+    const to = event.varId?.startsWith(VARIABLE) ? renamed.get(event.varId.slice(VARIABLE.length)) : null
+    return new Map(to ? [[event.varName, to[0]]] : [])
+  })
+  const group = Blockly.Events.getGroup()
+  Blockly.Events.setGroup(event.group)
+  try {
+    for (const block of workspace.getAllBlocks(false)) {
+      if (!/^ocb_python/.test(block.type)) continue
+      const code = block.getFieldValue('CODE')
+      const now = rename(code, names, program)
+      if (now !== code) block.setFieldValue(now, 'CODE')
+    }
+  } finally {
+    Blockly.Events.setGroup(group)
+  }
+}
+
 /** What a block says itself: its fields, its shape, and the blocks in inputs that are no holes in its words. */
 export function sigOf(block, holes = new Set()) {
   const def = /^procedures_def/.test(block.type)
@@ -91,7 +196,7 @@ export function sigOf(block, holes = new Set()) {
   for (const input of block.inputList) {
     for (const field of input.fieldRow) {
       if (!field.name || !(field.SERIALIZABLE || field.EDITABLE) || (def && field.name !== 'NAME')) continue
-      out.push(field.name, field instanceof Blockly.FieldVariable ? field.getText() : String(field.getValue()))
+      out.push(field.name, field instanceof Blockly.FieldVariable ? typedName(block, field) : String(field.getValue()))
     }
     if (input.type !== Blockly.inputs.inputTypes.VALUE || holes.has(input.name)) continue
     const child = input.connection.targetBlock()
@@ -126,6 +231,8 @@ export function shield(code) {
   }
   return out + code.slice(last)
 }
+/** A shielded value on one line: what it was typed over several lines in may not go where it goes. */
+export const onOneLine = (code) => code.replace(/[ \t]*\\?\n[ \t]*/g, ' ')
 export const unshield = (code) => code.replaceAll(LINE_END, '\n')
 
 /**
@@ -179,7 +286,7 @@ function write(block, gen, kept, own) {
   const here = inPlace === block
   inPlace = null
   if ((!kept.w || here) && markOf(sigOf(block, holes)) === kept.s) {
-    const pieces = kept.t.map((part) => {
+    const pieces = wordsNow(kept, typedOf(block.workspace)).map((part) => {
       if (typeof part === 'string') return part
       if (Array.isArray(part)) return valueAt(block, gen, part)
       return part.s ? bodyAt(block, gen, part.s) : docstringOf(block, gen, kept) + globalsOf(block, gen, kept)
@@ -266,7 +373,9 @@ function respelled(code, kept, program) {
  */
 function globalsOf(block, gen, kept) {
   if (!kept.def) return ''
-  const { g, l, to } = kept.def
+  const program = typedOf(block.workspace)
+  const { to } = kept.def
+  const [g, l] = [kept.def.g.map((line) => textNow(line, program)), kept.def.l.map((name) => renamed.get(name)?.[0] ?? name)]
   const added = new Set()
   const here = new Set([...l, ...(block.getVars?.() ?? []).map(String)])
   const walk = (b) => {
@@ -315,9 +424,11 @@ export function asTyped(gen, workspace, fn) {
     if (type === Blockly.Names.NameType.PROCEDURE && defs.has(nameOrId.replace(/ /g, '_'))) return nameOrId.replace(/ /g, '_')
     return getName.call(this, nameOrId, type)
   }
+  renamed = renamesIn(workspace, gen, program)
   try {
     return fn(program)
   } finally {
+    renamed = new Map()
     delete db.getName
     gen.finish('')
     gen.forBlock = forBlock
@@ -380,7 +491,8 @@ export function typedPython(workspace, gen, { header, notes }) {
     }
     const has = new Set(program.has)
     const added = [...new Set(wanted)].filter((line) => !importsIn(line).every((one) => has.has(one)))
-    let { top } = program
+    // (Its docstring keeps its place: no name in it is a variable.)
+    let top = program.doc ? program.top.slice(0, program.doc[1]) + textNow(program.top.slice(program.doc[1]), program) : textNow(program.top, program)
     // A docstring whose comment was changed is written from the comment.
     const doc = [...needs].find((key) => key.startsWith('docstring:'))?.slice('docstring:'.length)
     if (doc && program.doc) top = top.slice(0, program.doc[0]) + doc + top.slice(program.doc[1])

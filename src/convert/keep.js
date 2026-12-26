@@ -7,12 +7,13 @@
 import * as Blockly from 'blockly/core'
 import { pythonGenerator, Order } from 'blockly/python'
 import { tree, statementsOf, unwrap } from './tree.js'
-import { asTyped, holesOf, markOf, ownWords, shield, sigOf } from '../blocks/typed.js'
+import { asTyped, holesOf, markOf, onOneLine, ownWords, shield, sigOf } from '../blocks/typed.js'
 import { blocksPython } from '../blocks/generate.js'
 import { settle } from '../blocks/settle.js'
 import { firstDifference } from '../blocks/words.js'
 
-const word = (n) => n?.text ?? n?.name
+/** A token's text. (The parser gives `*` and `**` a node inside their own.) */
+const word = (n) => n?.text ?? (n?.children?.length === 1 ? word(n.children[0]) : n?.name)
 const { NONE } = Order
 
 const BINARY = {
@@ -28,7 +29,7 @@ function orderOf(node) {
   if (node.name === 'CallExpression') return Order.FUNCTION_CALL
   if (node.name === 'MemberExpression') return Order.MEMBER
   if (node.name === 'UnaryExpression') return word(node.children[0]) === 'not' ? Order.LOGICAL_NOT : Order.UNARY_SIGN
-  if (node.name === 'BinaryExpression') return BINARY[word(node.children[1])] ?? Order.RELATIONAL
+  if (node.name === 'BinaryExpression') return BINARY[word(node.children[1])] ?? (isCompare(node) ? Order.RELATIONAL : NONE)
   if (node.name === 'ConditionalExpression') return Order.CONDITIONAL
   return NONE
 }
@@ -194,7 +195,8 @@ function wordsFor(ctx, ws, block, made, own) {
   const whole = node ? [{ from, to: node.to, indent: indentAt(ctx.source, lineStmt(ctx, node)) }] : stmts.map((s) => ({ from: s.from, to: endOf(ctx, s), indent: indentAt(ctx.source, s.from) }))
   const to = whole.at(-1).to
   const top = node ?? { name: 'Body', children: stmts, from, to }
-  const base = { n, ...(stmts ? { b: ctx.first.has(stmts[0]) ? 0 : blanks(ctx, stmts[0]), ...(ctx.places.has(stmts[0]) ? { at: stmts[0].from } : {}) } : {}) }
+  const fields = block.inputList.flatMap((input) => input.fieldRow).filter((f) => f instanceof Blockly.FieldVariable)
+  const base = { n, ...(fields.length ? { v: Object.fromEntries(fields.map((f) => [f.name, f.getText()])) } : {}), ...(stmts ? { b: ctx.first.has(stmts[0]) ? 0 : blanks(ctx, stmts[0]), ...(ctx.places.has(stmts[0]) ? { at: stmts[0].from } : {}) } : {}) }
   const grey = /^ocb_python/.test(block.type)
 
   const holes = []
@@ -229,7 +231,7 @@ function wordsFor(ctx, ws, block, made, own) {
       ...(def.end ? [`${pythonGenerator.INDENT}return `, ...holes.filter((h) => h.part[0] === 'RETURN').flatMap((h) => bracketed(ctx, def.end, h)), '\n'] : []),
     ]
     const docstring = def.doc ? { d: ctx.shielded.slice(def.doc.from, endOf(ctx, def.doc)) } : {}
-    return { ...base, t, def: { g: def.globals.map((s) => ctx.text(s)), l: def.locals, to: def.to, ...docstring }, ...(def.doc ? { c: block.getCommentText() } : {}), s: markOf(sigOf(block, names)) }
+    return { ...base, t, def: { f: ctx.text(statement.children[1]), g: def.globals.map((s) => ctx.text(s)), l: def.locals, to: def.to, ...docstring }, ...(def.doc ? { c: block.getCommentText() } : {}), s: markOf(sigOf(block, names)) }
   }
 
   if (slots.length) bodies.forEach((body, k) => {
@@ -239,7 +241,8 @@ function wordsFor(ctx, ws, block, made, own) {
   })
   // A pattern's own comment at the end of its line (a note's name) is among its words.
   if (tail) whole.at(-1).to = tail.to
-  let t = partsOf(ctx, whole, holes, { keepComments: grey || !!tail })
+  let t = partsOf(ctx, whole, holes, { keepComments: (grey && !node) || !!tail })
+  if (node) t = t.map((part) => (typeof part === 'string' ? onOneLine(part) : part))
   if (stmts) {
     // A body starts on a line of its own.
     t = t.flatMap((part) => (part.s ? ['\n', part] : [part]))

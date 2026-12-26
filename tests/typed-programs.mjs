@@ -86,6 +86,50 @@ function inPage(programs) {
       at.connect(block.previousConnection)
       return type
     }
+    // A copy of one typed value where another was: with a name there instead (`hole`), and the value by itself (`alone`), Python can tell.
+    const values = (ws) => ws.getAllBlocks(false).filter((b) => b.outputConnection?.targetConnection && b.data?.includes('"typed"'))
+    const swap = (put) => {
+      const ws = new Blockly.Workspace()
+      Blockly.serialization.workspaces.load(result.state, ws)
+      try {
+        const all = values(ws)
+        const [to, from] = [all[(n * 7919) % all.length], all[(n * 104729 + 1) % all.length]]
+        const copy = Blockly.serialization.blocks.save(from, { addCoordinates: false })
+        const at = to.outputConnection.targetConnection
+        const block = put(ws, copy, to, at)
+        return block === null ? null : generatePython(ws, board)
+      } finally {
+        ws.dispose()
+      }
+    }
+    const into = (ws, state, to, at) => {
+      to.dispose()
+      if (at.targetBlock()) at.targetBlock().dispose()
+      const block = Blockly.serialization.blocks.append(state, ws)
+      if (!ws.connectionChecker.canConnect(block.outputConnection, at, false)) return null
+      at.connect(block.outputConnection)
+      return block
+    }
+    const name = (code) => ({ type: 'ocb_python_value', fields: { CODE: code } })
+    const ws0 = new Blockly.Workspace()
+    Blockly.serialization.workspaces.load(result.state, ws0)
+    const some = values(ws0).length > 1
+    ws0.dispose()
+    if (some) {
+      const moved = swap(into)
+      const hole = moved && swap((ws, copy, to, at) => into(ws, name('hole98321'), to, at))
+      const alone = hole && swap((ws, copy, to, at) => {
+        into(ws, name('hole98321'), to, at)
+        const print = ws.newBlock('ocb_print')
+        print.getInput('TEXT').connection.connect(Blockly.serialization.blocks.append(copy, ws).outputConnection)
+        const mark = ws.newBlock('ocb_python')
+        mark.setFieldValue('alone98321', 'CODE')
+        print.nextConnection.connect(mark.previousConnection)
+        ws.getTopBlocks(true).find((b) => b.type === 'ocb_on_start' || b.type === 'ocb_forever').getInput('DO').connection.targetBlock().previousConnection.disconnect()
+        ws.getTopBlocks(true).find((b) => b.type === 'ocb_on_start' || b.type === 'ocb_forever').getInput('DO').connection.connect(print.previousConnection)
+      })
+      if (alone) out.push({ n, kind: 'moved', python: moved, hole, alone })
+    }
     after('add', add('ocb_print', 'TEXT'))
     after('wait', add('ocb_wait', 'SECS'))
     return out
@@ -116,7 +160,7 @@ console.log(`\n${programs.length} random programs (seed ${SEED}): ${of('as typed
 check(!of('threw').length, `none stops the converter ${of('threw').slice(0, 2).map((r) => `\n${r.python}\n${programs[r.n].text}`)}`)
 check(of('as typed').length + of('differs').length === programs.length, 'every program Python can read is read')
 check(of('differs').length <= programs.length / 50, `nearly every one can be blocks (${of('differs').length} stay Python)`)
-for (const [kind, label] of [['as typed', 'the blocks write the typed program'], ['number', 'a number changed changes nothing else'], ['add', 'a block put in changes nothing else'], ['wait', 'a block that needs an import brings that, and nothing else']]) {
+for (const [kind, label] of [['as typed', 'the blocks write the typed program'], ['number', 'a number changed changes nothing else'], ['moved', 'a value put where another was means there what it meant'], ['add', 'a block put in changes nothing else'], ['wait', 'a block that needs an import brings that, and nothing else']]) {
   const bad = wrong.filter(([i]) => cases[i].kind === kind)
   check(cases.some((c) => c.kind === kind) && !bad.length, `${label} (${of(kind).length - bad.length} of ${of(kind).length})`)
   for (const [i, why] of bad.slice(0, Number(process.env.SHOW || 2))) console.log(`\n--- ${why}: program ${cases[i].n}\n${cases[i].typed}\n--- became\n${cases[i].python}\n`)

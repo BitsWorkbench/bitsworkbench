@@ -71,7 +71,7 @@ def statement(b, deep, tab, loop=False, fn=False):
         lambda: [f'print({v()})'], lambda: [f'print({v()}, {v()})'], lambda: [f'print({v()}, end="")'], lambda: [f'time.sleep({pick(number(), v())})'], lambda: [f'sleep({number()})'], lambda: [f'wait({number()})'],
         lambda: [f'items.append({v()})'], lambda: [f'items.insert({pick("0", "-1", "1")}, {v()})'], lambda: [f'items[{pick("0", "-1", "i")}] = {v()}'], lambda: ['items.pop(0)'], lambda: [f'helper({v()})'], lambda: ['go()'],
         lambda: ['pass'], lambda: ['pass  # TODO: your turn'], lambda: ['# a note'] + [f'{n()} = {v()}'], lambda: [f'{n()} = {v()}  # why'], lambda: [f'{n()} = 1; {n()} = 2'], lambda: ['"""text"""'],
-        lambda: ['words = """one', '  two', '', 'three"""'], lambda: ['total = (1 +', '    2)'], lambda: ['total = 1 + \\', '    2'], lambda: ['import time'], lambda: [f'del {n()}'], lambda: [''] + [f'{n()} = {number()}'],
+        lambda: ['words = """one', '  two', '', 'three"""'], lambda: ['total = (1 +  # one', '    2)'], lambda: ['total = [q for q in items', '         if q]'], lambda: ['total = 1 + \\', '    2'], lambda: ['import time'], lambda: [f'del {n()}'], lambda: [''] + [f'{n()} = {number()}'],
     ]
     if loop:
         plain += [lambda: ['break'], lambda: ['continue'], lambda: [f'if {v()}:', tab + 'continue']]
@@ -158,6 +158,23 @@ class Put(ast.NodeTransformer):
         return ast.Constant(self.was) if node.value == MARK and self.was is not None else node
 
 
+class Flat(ast.NodeTransformer):
+    """`a and (b and c)` is `a and b and c`: the same values, asked in the same order."""
+
+    def visit_BoolOp(self, node):
+        self.generic_visit(node)
+        node.values = [v for x in node.values for v in (x.values if isinstance(x, ast.BoolOp) and type(x.op) is type(node.op) else [x])]
+        return node
+
+
+class Fill(ast.NodeTransformer):
+    def __init__(self, value):
+        self.value = value
+
+    def visit_Name(self, node):
+        return self.value if node.id == 'hole98321' else node
+
+
 def code(tree):
     return ast.dump(tree)
 
@@ -185,6 +202,19 @@ def judge(case):
         return f'no longer Python: {e}'
     if kind == 'as typed':
         return None if code(a) == code(b) else 'another program'
+    if kind == 'moved':
+        # The value by itself: the print before the mark.
+        value = None
+        for node in ast.walk(ast.parse(case['alone'])):
+            for field in ('body', 'orelse', 'finalbody'):
+                block = getattr(node, field, None)
+                if isinstance(block, list):
+                    for one, two in zip(block, block[1:]):
+                        if ast.unparse(two) == 'alone98321':
+                            value = one.value.args[0]
+        hole = ast.parse(case['hole'])
+        want = Fill(value).visit(hole)
+        return None if code(Flat().visit(want)) == code(Flat().visit(b)) else 'not the value that was put there'
     if kind == 'number':
         was = ast.literal_eval(case['was'])
         if not any(isinstance(n, ast.Constant) and n.value == MARK for n in ast.walk(b)):

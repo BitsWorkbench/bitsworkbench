@@ -23,7 +23,7 @@ import { patternsFor } from './patterns.js'
 import { loadedIds, loadedLibrary } from '../blocks/libraries.js'
 import { pythonGenerator } from 'blockly/python'
 import { blocksPython, DEVICE_IMPORT, HEADER_COMMENT } from '../blocks/generate.js'
-import { importsIn, markOf, shield, unshield } from '../blocks/typed.js'
+import { importsIn, markOf, onOneLine, shield, unshield, VARIABLE } from '../blocks/typed.js'
 import { everyBlock, isChained, keepWords } from './keep.js'
 import { flavorOf } from '../device/flavor.js'
 import { isPinSetupLine } from '../blocks/pins.js'
@@ -802,7 +802,10 @@ class Context {
   }
 
   greyValue(u) {
-    const grey = { type: 'ocb_python_value', fields: { CODE: this.text(u) } }
+    // On one line, without the comments between its lines (they go with the statement).
+    let code = this.shielded.slice(u.from, u.to)
+    for (const c of this.allComments.filter((c) => c.from >= u.from && c.to <= u.to).reverse()) code = code.slice(0, c.from - u.from) + code.slice(c.to - u.from)
+    const grey = { type: 'ocb_python_value', fields: { CODE: unshield(onOneLine(code)).trim() } }
     this.greyAt.set(grey, u)
     return grey
   }
@@ -968,7 +971,7 @@ class Context {
   }
 
   variable(name) {
-    if (!this.variables.has(name)) this.variables.set(name, `py-var-${name}`)
+    if (!this.variables.has(name)) this.variables.set(name, VARIABLE + name)
     return this.variables.get(name)
   }
 
