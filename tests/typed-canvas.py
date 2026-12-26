@@ -228,7 +228,7 @@ class Names:
             key = min(numbers) if numbers else None
             shape, names = self.shape(s, scopes)
             gives = [(n.id, self.means(n.id, scopes)) for n in within(s) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)] if not isinstance(s, (ast.FunctionDef, ast.ClassDef)) else []
-            line = {'shape': shape, 'names': names, 'gives': gives, 'loops': loops, 'in': scopes[-1][0] if scopes else '', 's': s, 'mark': key}
+            line = {'shape': shape, 'names': names, 'gives': gives, 'loops': loops, 'in': scopes[-1][0] if scopes else '', 's': s, 'mark': key, 'of': self}
             self.lines.setdefault(key, []).append(line)
             for _, what in names:
                 self.uses.setdefault(what, []).append(line)
@@ -255,8 +255,10 @@ def sees(repeat, use, name):
     """Whether a line would see what a repeat left in its counter, or lose its own value to it."""
     if repeat['mark'] in use['loops'] or set(repeat['loops']) & set(use['loops']) or repeat['in'] != use['in']:
         return True
+    if any(isinstance(l['s'], ast.For) and l['s'].target.id == name and l['mark'] in use['loops'] for l in repeat['of'].uses.get(use['named'], []) if l is not repeat):
+        return False # a loop around it gives it that name's value
     only_sets = not isinstance(use['s'], ast.AugAssign) and sum(n == name for n, _ in use['names']) == sum(n == name for n, _ in use['gives'])
-    return only_sets == (use['s'].lineno < repeat['s'].lineno)
+    return not only_sets and use['s'].lineno > repeat['s'].lineno
 
 
 def judge(case):
@@ -287,7 +289,8 @@ def judge(case):
     renames = case.get('rename')
     # An input taken off a function: its name there is the program's again, and a call that still gives it is the student's to change.
     fewer = case['kind'] == 'button' and renames
-    words = (lambda shape: re.sub(r'\["(input \d+|[^"]*)", ("|\[)', r'["", \2', shape)) if fewer else (lambda shape: shape)
+    fewer_calls = fewer or was.params.keys() ^ now.params.keys()
+    words = (lambda shape: re.sub(r'\["(input \d+|[^"]*)", ("|\[)', r'["", \2', shape)) if fewer_calls else (lambda shape: shape)
     same = {} # what a name was -> what it is, over the lines nobody touched
     back = {}
     for b in blocks:
@@ -306,6 +309,8 @@ def judge(case):
             elif b['place'] == old[m]['place']:
                 for (x, a), (y, c) in zip(before['names'], after['names']):
                     kind = lambda what: re.sub(r' \S+$', '', what) if what.startswith(('variable', 'own of')) else what
+                    if b['type'] == 'controls_repeat_ext' and isinstance(before['s'], ast.For) and x == before['s'].target.id and re.fullmatch(re.escape(x) + r'\d+', y):
+                        continue # a counter nobody sees, by another name
                     if x != y and not renames:
                         why = f'{x} is written {y} on an untouched line'
                     elif a != c and not (renames and a.split(' ')[0] == c.split(' ')[0]):
@@ -351,7 +356,9 @@ def judge(case):
                         continue
                     if earlier.get(m) and earlier.get(use['mark']) and {earlier[m], earlier[use['mark']]} <= was.lines.keys() and apart(was, earlier[m], earlier[use['mark']]) == apart(now, m, use['mark']):
                         continue
-                    if use['mark'] is None or not sees(line, use, name):
+                    use['named'] = what
+                    # (A copy has the number of the line it is of: which of them this is, is not known.)
+                    if use['mark'] is None or len(now.lines[use['mark']]) > 1 or len(lines) > 1 or not sees(line, use, name):
                         continue
                     if any(n == name for n, _ in use['gives']) and not any(n == name for n, _ in use['names'][1:]) and not free(name, use):
                         # Two repeats side by side share a counter nobody sees; one in the other is Python's own way too.

@@ -228,7 +228,7 @@ function wordsFor(ctx, ws, block, made, own) {
   const to = whole.at(-1).to
   const top = node ?? { name: 'Body', children: stmts, from, to }
   const fields = block.inputList.flatMap((input) => input.fieldRow).filter((f) => f instanceof Blockly.FieldVariable)
-  const base = { n, ...(fields.length ? { v: Object.fromEntries(fields.map((f) => [f.name, f.getText()])) } : {}), ...(stmts ? { b: ctx.first.has(stmts[0]) ? 0 : blanks(ctx, stmts[0]), ...(ctx.places.has(stmts[0]) ? { at: stmts[0].from } : {}) } : {}) }
+  const base = { n, ...(fields.length ? { v: Object.fromEntries(fields.map((f) => [f.name, f.getText()])) } : {}), ...(stmts ? { b: ctx.first.has(stmts[0]) ? 0 : blanks(ctx, stmts[0]), ...(ctx.places.has(stmts[0]) ? { at: stmts[0].from } : {}), u: ctx.made.get(block.getSurroundParent()?.id)?.n ?? 0 } : {}) }
   const grey = /^ocb_python/.test(block.type)
 
   const holes = []
@@ -263,7 +263,7 @@ function wordsFor(ctx, ws, block, made, own) {
       ...(def.end ? [`${pythonGenerator.INDENT}return `, ...holes.filter((h) => h.part[0] === 'RETURN').flatMap((h) => bracketed(ctx, def.end, h)), '\n'] : []),
     ]
     const docstring = def.doc ? { d: ctx.shielded.slice(def.doc.from, endOf(ctx, def.doc)) } : {}
-    return { ...base, t, def: { g: def.globals.map((s) => ctx.text(s)), to: def.to, ...docstring }, ...(def.doc ? { c: block.getCommentText() } : {}), s: markOf(sigOf(block, names)) }
+    return { ...base, t, def: { g: def.globals.map((s) => ctx.text(s)), to: def.to, in: block.getVars?.() ?? [], ...docstring }, ...(def.doc ? { c: block.getCommentText() } : {}), s: markOf(sigOf(block, names)) }
   }
 
   if (slots.length) bodies.forEach((body, k) => {

@@ -239,6 +239,7 @@ function convert(source, { root, comments }, board, { imports = '', refused = ne
     narrow,
     names: [...ctx.own],
     defs: [...ctx.functions.keys()],
+    ...modulesIn(source),
     taken: [...new Set(namesIn(source).filter((n) => n.kind === 'import' || (n.kind === 'bind' && !ctx.assigned.has(n.name))).map((n) => n.name))],
     motors: /\bmotors\b/.test(source),
     pins: [...new Set(source.match(/\b(?:pin|adc)_\w+(?= = )/g))],
@@ -400,6 +401,17 @@ function assignedNames(node, names = new Set()) {
   if (node.name === 'ParamList') for (const c of node.children) if (c.name === 'VariableName') names.add(c.text)
   for (const c of node.children || []) assignedNames(c, names)
   return names
+}
+
+/** { modules }: names that are a module by its own name everywhere (`import time`, at the top or further down), and nothing else. */
+function modulesIn(source) {
+  const own = new Map()
+  for (const { name, kind, from } of namesIn(source)) {
+    if (kind !== 'import' && kind !== 'bind') continue
+    const line = source.slice(source.lastIndexOf('\n', from - 1) + 1, from)
+    own.set(name, (own.get(name) ?? true) && kind === 'import' && /^(?:.*[:;])?\s*import\s[^;]*$/.test(line) && !/\bas\s+$/.test(line))
+  }
+  return { modules: [...own].filter(([, plain]) => plain).map(([name]) => name) }
 }
 
 /** Names a `def` or `class` anywhere in the program defines. */
