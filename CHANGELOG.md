@@ -15,6 +15,15 @@ adds a line under **Unreleased**.
   too big for a link can be saved to files instead. Any program can be
   shared, whatever mission or class it was made in: the link holds its code,
   never the lesson. A very long program that arrives by a link opens as Python.
+- Opening a Python program as blocks never changes what it does, and never
+  changes its file. Some programs came back from blocks saying something else (a
+  `continue` in a forever loop became `pass`, `if 0 < x < 10` lost its test,
+  `not a and b` was read as `not (a and b)`), and that could be saved over the
+  typed file just by looking at it as blocks or by reloading the page. Now a file
+  stays exactly as it was typed until you change a block, and any Python that no
+  block says exactly stays Python: a Python block, or the whole program if need
+  be. A program that stops with an error, for want of an import or of a value
+  for a variable, still does. A program already changed is not put back.
 - Sending a program to a board keeps the terminal clean: the board's own replies
   to the upload ("raw REPL; CTRL-B to exit", "OK>OK>") no longer show. What your
   program prints is untouched, whatever it prints.

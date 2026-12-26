@@ -214,7 +214,9 @@ for (const [id, speaks] of [['codebot'], ['codex'], ['codeair'], ['generic', 'mi
         // "remove" is a statement, not a value.
         const statement = item.type === 'lists_getIndex' && fields.MODE === 'REMOVE'
         if (statement) block.extraState = { isStatement: true }
-        const stmt = output && !statement ? { type: 'ocb_print', inputs: { TEXT: { block } } } : block
+        // `break` and `continue` are blocks in a loop; anywhere else they are no program's.
+        const inLoop = item.type === 'controls_flow_statements'
+        const stmt = inLoop ? { type: 'controls_repeat_ext', inputs: { TIMES: { shadow: { type: 'math_number', fields: { NUM: 10 } } }, DO: { block } } } : output && !statement ? { type: 'ocb_print', inputs: { TEXT: { block } } } : block
         const state = { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 40, y: 40, inputs: { DO: { block: stmt } } }] } }
         const r = window.rtTrip(state)
         trips++
@@ -301,7 +303,8 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
   }
   for (const [what, src] of Object.entries(shadows)) {
     const s = await from(src)
-    check(!/\btime\.sleep\(/.test(s.back) && !JSON.stringify(s.shape).includes('ocb_wait'), `${what}: sleep stays as written`)
+    // (No shape: it opens as its Python, whole.)
+    check(!s.shape || (!/\btime\.sleep\(/.test(s.back) && !JSON.stringify(s.shape).includes('ocb_wait')), `${what}: sleep stays as written`)
   }
 }
 {
@@ -367,7 +370,7 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
 }
 {
   // Python with no block: a whole statement, and a piece of one.
-  const r = await from('while ready():\n    leds.user(0xFF)\nelse:\n    pass\nprint(f"{1 + 1} wheels")\n')
+  const r = await from('from botcore import *\nwhile ready():\n    leds.user(0xFF)\nelse:\n    pass\nprint(f"{1 + 1} wheels")\n')
   const first = r.shape[0].inputs.DO
   check(first.type === 'ocb_python' && first.fields.CODE === 'while ready():\n    leds.user(0xFF)\nelse:\n    pass', 'a statement with no block is a Python block holding its exact text, all its lines')
   const print = first.next
@@ -887,6 +890,14 @@ const lineOf = (r, start) => r.back.split('\n').find((l) => l.trimStart().starts
     check(!missing.length, `${what}: the same Python again (missing ${JSON.stringify(missing)})`)
     const again = r.back && (await from(r.back))
     check(again && JSON.stringify(again.shape) === JSON.stringify(r.shape) && again.back === r.back, `${what}: its blocks' Python makes the same blocks and Python again`)
+  }
+  // A list over lines, its last comma and a comment on one of them: a list, and the comment once.
+  {
+    const typed = '# The way\nroutes = [\n    (1, 2),  # first\n    (3, x // 2 ** 2),\n]\nprint(routes)\n'
+    const r = await from(typed)
+    check(r.back.split('# first').length === 2, `a comment inside a list is kept once (${JSON.stringify(r.back)})`)
+    const again = await from(r.back)
+    check(again.back === r.back, 'and once more when its Python comes back')
   }
   // Names set from values written apart are set from a tuple of them.
   let r = await from('fwd, up, down = 1, 0.5, 2\n')

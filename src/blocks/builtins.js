@@ -3,9 +3,35 @@
  * blocks that grow into real Python, and Python comes back to blocks, so a
  * block writes what a student would type, not Blockly's defensive forms.
  */
+import * as Blockly from 'blockly/core'
 import { pythonGenerator, Order } from 'blockly/python'
 import { value } from './define.js'
 import { currentFlavor } from './context.js'
+import { loops } from 'blockly/blocks'
+
+// "forever" is a loop: without this, Blockly turns off a "break" or "continue"
+// in one a moment after it is put there, and leaves it out of the Python.
+loops.loopTypes.add('ocb_forever')
+
+// Blockly unplugs what a comparison holds when its two sides are of different
+// kinds. Python compares them, and a program's `x + 1 == "a"` stays as it is.
+Blockly.Extensions.unregister('logic_compare')
+Blockly.Extensions.register('logic_compare', () => {})
+
+// `ball` and `BALL` are two variables in Python; Blockly would write one name for both.
+const { getName } = Blockly.Names.prototype
+Blockly.Names.prototype.getName = function (nameOrId, type) {
+  if (type !== Blockly.Names.NameType.VARIABLE) return getName.call(this, nameOrId, type)
+  const name = this.getNameForUserVariable(nameOrId) || nameOrId
+  this.exact ??= new Map()
+  if (!this.exact.has(name)) this.exact.set(name, this.getDistinctName(name, type))
+  return this.exact.get(name)
+}
+const { reset } = Blockly.Names.prototype
+Blockly.Names.prototype.reset = function () {
+  reset.call(this)
+  this.exact = new Map()
+}
 
 // MicroPython's strings have no `.title()`: "Title Case" there is the words'
 // own, first letter up and the rest down.

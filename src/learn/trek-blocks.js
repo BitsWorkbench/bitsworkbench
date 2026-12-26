@@ -92,7 +92,7 @@ function flyoutOf(trek, targetId) {
  * have no block (the blocks add their own), but say what names mean.
  */
 function stacksOf(python, targetId, imports) {
-  const r = pythonToBlocks(python.replace(/^(from|import)\s[^\n(]*(\([^)]*\))?.*$/gm, ''), targetId, { imports })
+  const r = pythonToBlocks(python.replace(/^(from|import)\s[^\n(]*(\([^)]*\))?.*$/gm, ''), targetId, { imports, part: true })
   if (!r.ok) return []
   const names = Object.fromEntries((r.state.variables || []).map((v) => [v.id, v]))
   const stacks = []
