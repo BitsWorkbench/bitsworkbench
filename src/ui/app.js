@@ -1626,7 +1626,11 @@ export class App {
    * added or Python typed now would be lost.
    */
   async _converterIn() {
-    if (converterLoaded()) return true
+    return converterLoaded() || this._locked(() => loadConverter())
+  }
+
+  /** `job` done with the blocks read-only and the switch to Python off, and the sign over the blocks. */
+  async _locked(job) {
     const sign = $('blocks-loading')
     const ws = this.workspace.workspace
     if (!this._converterWaits) {
@@ -1637,7 +1641,7 @@ export class App {
     this._converterWaits = (this._converterWaits || 0) + 1
     this._refreshLock()
     try {
-      return await loadConverter()
+      return await job()
     } finally {
       if (--this._converterWaits === 0) {
         ws.setIsReadOnly(this._wasReadOnly)
@@ -1848,6 +1852,12 @@ export class App {
     if (this._holdSaves || this.workspace.holdsSave) return false
     const f = this.openFile
     if (!f) return true
+    // A name half typed, and the student saves or leaves: it is typed.
+    if (ask && !this.workspace.isSettled()) {
+      Blockly.WidgetDiv.hide()
+      await new Promise((r) => setTimeout(r, 50)) // (Blockly tells of it a moment later)
+      if (this.openFile !== f) return false
+    }
     // (A block in the middle of a drag: the program is saved once it is somewhere.)
     if (!this.workspace.isSettled()) return false
     const text = this._currentPython()
@@ -2116,19 +2126,8 @@ export class App {
   async _settleEarlier(f) {
     const ws = this.workspace
     try {
-      if (!(await loadConverter().then(() => converterLoaded(), () => false))) return
-      // A file blocks wrote: those on show are the same program, worked on since.
-      const file = this.blocksFromPython(f.saved)
-      if (file.ok && !file.state.typedProgram) return
-      // (Only blocks that version kept say what it knew: this one's own are made from the file.)
-      const kept = this._layouts()[this._layoutKey(f)]
-      const layout = kept?.python === f.saved ? this._pythonOf(kept.blocks) : null
-      for (let theirs = null; theirs !== this._blocksPython(); ) {
-        // (Changed while it was being kept: kept again.)
-        theirs = this._blocksPython()
-        if (layout !== this._pythonOf(Blockly.serialization.workspaces.save(ws.workspace)) && !(await this._keepBeside(f, theirs))) return
-        if (this.openFile?.path !== f.path || ws.mode === 'text') return
-      }
+      // (The switch to Python is off meanwhile: it would leave the blocks' program to be saved over the file.)
+      if (!(await this._locked(() => this._fileWins(f)))) return
       ws.emptyCanvas()
       ws.setMode('text', f.saved)
       await this._toggleView()
@@ -2138,6 +2137,30 @@ export class App {
       ws.holdsSave = false
       ws.save()
     }
+  }
+
+  /** Whether the open file is the program, and not the blocks an earlier version left on show: with what only those say kept beside it. */
+  async _fileWins(f) {
+    const ws = this.workspace
+    // A file blocks wrote: those on show are the same program, worked on since.
+    // (Only blocks that version kept say what it knew: this one's own are made from the file.)
+    const kept = this._layouts()[this._layoutKey(f)]
+    const layout = kept?.python === f.saved ? this._pythonOf(kept.blocks) : null
+    if (layout !== null && sameUnderHeader(layout, f.saved)) return false
+    if (!(await loadConverter().then(() => converterLoaded(), () => false))) {
+      // No way to blocks from the file (offline): the blocks stay, and the file as it was typed is kept.
+      await this._keepBeside(f, f.saved, 'files.typedKept')
+      return false
+    }
+    const file = this.blocksFromPython(f.saved)
+    if (file.ok && !file.state.typedProgram) return false
+    for (let theirs = null; theirs !== this._blocksPython(); ) {
+      // (Changed while it was being kept: kept again.)
+      theirs = this._blocksPython()
+      if (layout !== this._pythonOf(Blockly.serialization.workspaces.save(ws.workspace)) && !(await this._keepBeside(f, theirs))) return false
+      if (this.openFile?.path !== f.path || ws.mode === 'text') return false
+    }
+    return true
   }
 
   /** The Python a file's kept blocks write once on show (typed.js settle), or null where they do not load. */
@@ -2155,7 +2178,7 @@ export class App {
   }
 
   /** `python` as a file of its own in this browser, for the student to compare with the open one: true once it is there. For a job already in turn. */
-  async _keepBeside(f, python) {
+  async _keepBeside(f, python, said = 'files.blocksKept') {
     const { browser } = this.stores
     const name = fileNameFor(t('unopened.recoveredName', { name: baseName(f.path).replace(/\.py$/i, '') }), 'py')
     const read = (path) => browser.read(path).catch(() => null)
@@ -2171,7 +2194,7 @@ export class App {
     // A write that never answers (storage in trouble) counts as not written.
     const path = await Promise.race([keep().catch(() => null), new Promise((no) => setTimeout(() => no(null), 5000))])
     over = true
-    if (path) toast({ kind: 'info', title: t('files.blocksKeptTitle'), detail: t('files.blocksKeptDetail', { name: baseName(f.path), file: path }) })
+    if (path) toast({ kind: 'info', title: t(`${said}Title`), detail: t(`${said}Detail`, { name: baseName(f.path), file: path }) })
     return !!path
   }
 

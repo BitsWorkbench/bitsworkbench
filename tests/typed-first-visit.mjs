@@ -51,6 +51,7 @@ const look = (page) => page.evaluate(async (path) => {
 /** Settled: what is on show and what is in the file stay the same for a while, longer than any save waits. */
 async function settled(page) {
   await ready(page)
+  await page.waitForFunction(() => !window.openCodeBot.workspace.holdsSave, null, { timeout: 30000 })
   await page.waitForFunction(async (path) => {
     const now = window.openCodeBot._currentPython() + '\0' + (await window.openCodeBot.stores.browser.read(path))
     if (now !== window.__was) (window.__was = now), (window.__since = performance.now())
@@ -103,6 +104,54 @@ console.log("\nThe student's own work")
   const { program } = await settled(page)
   check(program.includes('time.sleep(2)'), 'a program built from blocks opens as the blocks were left', program)
   await page.context().close()
+}
+
+console.log('\nThe way to blocks slow, or not there')
+const edited = JSON.parse(JSON.stringify(LEFT.project).replace('"NUM":5}', '"NUM":77}'))
+for (const [what, project] of [['the blocks as they were', LEFT.project], ['blocks changed since', edited]]) {
+  {
+    const page = await visitor(TYPED, { project })
+    const refuse = (route) => route.abort()
+    await page.route(/to-blocks/, refuse)
+    await page.goto(`${BASE}?device=loopback`)
+    await settled(page)
+    // The student goes on in blocks, and that is saved.
+    await page.evaluate(async () => { const { openCodeBot: app } = window; app.workspace.workspace.getBlocksByType('ocb_wait')[0].dispose(true); await new Promise((r) => setTimeout(r, 100)); await app._save(true) })
+    const first = await settled(page)
+    check([first.file, ...first.beside].includes(TYPED), `it does not load, ${what}: what was typed is still a file`, JSON.stringify(first))
+    await page.unroute(/to-blocks/, refuse)
+    await page.goto(`${BASE}?device=loopback`)
+    const then = await settled(page)
+    check([then.file, ...then.beside].includes(TYPED) && (project !== edited || [then.program, then.file, ...then.beside].some((text) => text.includes('x = 77'))), `and at the next visit, ${what}: nothing is lost`, JSON.stringify(then))
+    await page.context().close()
+  }
+  {
+    const page = await visitor(TYPED, { project })
+    await page.route(/to-blocks/, async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue().catch(() => {}) })
+    await page.goto(`${BASE}?device=loopback`, { waitUntil: 'commit' })
+    await ready(page)
+    await page.waitForTimeout(100)
+    const off = await page.evaluate(() => document.getElementById('btn-view').disabled)
+    await page.evaluate(() => document.getElementById('btn-view').click())
+    const { program, file, beside } = await settled(page)
+    check(off && file === TYPED && program === TYPED && (project !== edited || beside.some((text) => text.includes('x = 77'))), `it is slow, and Python is asked for meanwhile, ${what}: the file is the program`, JSON.stringify({ off, program, file, beside }))
+    await page.context().close()
+  }
+}
+{
+  // Made from blocks, one of them loose on the canvas, and changed since its file was written.
+  const wait = (n, x) => ({ type: 'ocb_wait', x, y: 300, inputs: { SECS: { shadow: { type: 'math_number', fields: { NUM: n } } } } })
+  const blocks = (n) => ({ blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: { type: 'ocb_wait', inputs: { SECS: { shadow: { type: 'math_number', fields: { NUM: n } } } } } } } }, wait(9, 400)] } })
+  const page = await visitor('')
+  await page.goto(`${BASE}?device=loopback`)
+  await ready(page)
+  const file = await page.evaluate((state) => { const { Blockly, generatePython } = window.openCodeBotInternals; const ws = new Blockly.Workspace(); Blockly.serialization.workspaces.load(state, ws); return generatePython(ws, 'codex') }, blocks(33))
+  await page.context().close()
+  const again = await visitor(file, { project: { ...LEFT.project, blocks: blocks(55) }, layouts: { [`browser::${PATH}`]: { python: file, blocks: blocks(33), at: 1 } } })
+  await again.goto(`${BASE}?device=loopback`)
+  const { program, beside } = await settled(again)
+  check(file.includes('33') && program.includes('55') && !beside.length, 'a program made from blocks, with one loose on the canvas, opens as the blocks were left', JSON.stringify({ file, program, beside }))
+  await again.context().close()
 }
 
 // fixtures/left-by-earlier.json: what that version left itself, with work changed in blocks (55) since

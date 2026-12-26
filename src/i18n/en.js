@@ -187,6 +187,8 @@ export default {
   'files.openFailed': 'Could not open {file}',
   'files.blocksKeptTitle': 'Your file is as you last saved it',
   'files.blocksKeptDetail': 'The blocks on show said something else than {name}. They are kept as {file}, in Files.',
+  'files.typedKeptTitle': 'What you typed is kept',
+  'files.typedKeptDetail': 'The blocks on show say something else than {name} did. What you typed is kept as {file}, in Files.',
   'files.openedAsPython': 'The file is open as Python, just as it is. Check your connection to see it as blocks.',
   'files.saveFailed': 'Could not save {file}',
   'files.reopenDetail': 'Allow the folder {folder} again: press the button in the bar.',

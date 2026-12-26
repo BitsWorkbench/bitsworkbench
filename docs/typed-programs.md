@@ -5,7 +5,8 @@ blocks. `src/blocks/typed.js` keeps the promise, `src/convert/keep.js` checks it
 as a program opens. `tests/typed-programs.mjs` tests opening, and
 `tests/typed-changes.mjs` makes each edit in blocks and in Python's own syntax tree
 and compares the two, and `tests/typed-canvas.mjs` makes any edit the canvas offers
-and looks at the lines it did not touch.
+and looks at the lines it did not touch. `tests/typed-keys.mjs` types in every kind
+of field with real keys.
 
 ## Untouched
 
@@ -31,7 +32,9 @@ again, or dragged out and back, is no harm.
 
 Each program that passes is kept with a copy of its blocks. A change that fails
 ends in that copy, whatever it was, with the same steps to undo, and a message
-says so. An undo that does not bring back the program as it was at that step
+says so. What is typed in a field is one change, checked once typing ends, and
+one step to undo. Until then it is saved as it is typed, but for a name other
+lines go by, which waits for its end. An undo that does not bring back the program as it was at that step
 ends in the copy made then. A check that takes longer than two seconds puts the
 program on show as Python, and says that too.
 
@@ -127,7 +130,8 @@ brings the imports it needs.
 
 An earlier version kept only a typed file's blocks, which could say something
 else than the file. A file blocks wrote opens as those blocks, with what was changed
-since. For any other, the file is the program, as it was last saved, and blocks
+since. Where the way from Python to blocks does not load (offline), the blocks
+stay, and the file's own text is kept beside it instead. For any other, the file is the program, as it was last saved, and blocks
 changed since are kept as `<name>-recovered.py`. Nothing else is written until
 that file has been read back; where it cannot be written, the blocks stay the
 program, as the earlier version had them. All of that is one turn in the queue

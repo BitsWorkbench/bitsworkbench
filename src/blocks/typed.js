@@ -423,8 +423,8 @@ export function ownWords(block, gen, own, holes) {
   mine.valueToCode = (b, name, order) => {
     if (b !== block || !holes.has(name)) return gen.valueToCode(b, name, order)
     orders[name] = order
-    // (A block switched off is an empty place.)
-    return b.getInputTargetBlock(name)?.isEnabled() ? `__v_${name}__` : ''
+    // (A block switched off is an empty place, and so is grey Python with nothing in it.)
+    return says(b.getInputTargetBlock(name)) ? `__v_${name}__` : ''
   }
   mine.statementToCode = (b, name) => (b === block ? `${gen.INDENT}__s_${name}__\n` : gen.statementToCode(b, name))
   mine.scrub_ = (b, code) => code
@@ -439,6 +439,13 @@ export function ownWords(block, gen, own, holes) {
   const [code, order = null] = Array.isArray(made) ? made : [made]
   return { code, order, orders, definitions, asked }
 }
+
+/** Whether there is a value in a place. */
+const says = (block) => !!block?.isEnabled() && !(block.type === 'ocb_python_value' && !block.getFieldValue('CODE').trim())
+
+/** The functions a block and those in it name: the program's own, whatever a module calls by that name. */
+const functionsNamedIn = (block, gen) =>
+  block.getDescendants(false).flatMap((b) => [...[...b.getFields()].filter((f) => f.namesFunction).map((f) => f.getValue()), ...(b.getProcedureCall ? [gen.getProcedureName(b.getProcedureCall())] : [])])
 
 // Which grey Python stands aside, as nothing at all, while the program is written to be looked at.
 let aside = null
@@ -569,7 +576,7 @@ function isAsTyped(block, kept, gen) {
     const holes = holesOf(kept)
     // (Grey Python with a name changed all through the program is as typed too.)
     const renamedOnly = () => /^ocb_python/.test(block.type) && block.getFieldValue('CODE') === wordsNow(block, gen, kept, typedOf(block.workspace)).join('')
-    asked.set(block, [...holes].every((name) => block.getInputTargetBlock(name)?.isEnabled()) && (markOf(sigOf(block, holes)) === kept.s || renamedOnly()))
+    asked.set(block, [...holes].every((name) => says(block.getInputTargetBlock(name))) && (markOf(sigOf(block, holes)) === kept.s || renamedOnly()))
   }
   return asked.get(block)
 }
@@ -636,6 +643,7 @@ function meetsTaken(block, gen, own) {
   const top = broughtBy(program)
   const theirs = (name) => program.names.includes(name) || program.defs.includes(name) || ((program.taken ?? []).includes(name) && !program.modules?.includes(name))
   const mine = new Set(block.inputList.flatMap((input) => input.fieldRow).filter((field) => field instanceof Blockly.FieldVariable).map((field) => gen.getVariableName(field.getValue())))
+  functionsNamedIn(block, gen).forEach((name) => mine.add(name))
   return [...usedIn(code)].some((name) => !mine.has(name) && theirs(name) && ((modules.has(name) && !(top.modules.has(name) && !program.names.includes(name))) || (modulesOf(name).length && !modulesOf(name).some((module) => top.names.get(`${module}.${name}`) === name))))
 }
 
@@ -685,6 +693,7 @@ function withImports(code, { asked, definitions }, block, gen, kept) {
   const at = []
   const own = boundBy(code)
   for (const field of block.getDescendants(false).flatMap((b) => b.inputList).flatMap((input) => input.fieldRow)) if (field instanceof Blockly.FieldVariable) own.add(gen.getVariableName(field.getValue()))
+  functionsNamedIn(block, gen).forEach((name) => own.add(name))
   const from = new Set([...asks.stars, ...top.stars, ...[...top.names.keys()].map((full) => full.slice(0, full.lastIndexOf('.')))])
   parser.parse(code).iterate({
     enter: (n) => {

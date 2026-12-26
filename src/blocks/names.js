@@ -23,7 +23,7 @@ const kids = (node) => {
 export function namesIn(code, { shown = false, owners = false, tree = parser.parse(code) } = {}) {
   const text = (n) => code.slice(n.from, n.to)
   const found = []
-  const scope = (kind, up, from = 0) => ({ kind, up, from, own: new Set(), globals: new Set() })
+  const scope = (kind, up, from = 0) => ({ kind, up, from, own: new Set(), globals: new Set(), nonlocals: new Set() })
   const see = (n, at, kind = 'use', more = {}) => {
     // (Python stops at a `global` for a name the function has already, as an input or on a line above.)
     if (kind === 'global' && found.some((one) => one.at === at && one.name === text(n) && one.kind !== 'global')) more = { ...more, late: true }
@@ -101,7 +101,7 @@ export function namesIn(code, { shown = false, owners = false, tree = parser.par
     if (name === 'WithStatement' || name === 'TryStatement') return list.forEach((c) => (c.prevSibling?.name === 'as' ? bind(c, at) : walk(c, at)))
     if (name === 'ScopeStatement') {
       return list.filter((c) => c.name === 'VariableName').forEach((c) => {
-        if (list[0].name === 'global') at.globals.add(text(c))
+        at[list[0].name === 'global' ? 'globals' : 'nonlocals'].add(text(c))
         see(c, at, list[0].name === 'global' ? 'global' : 'use')
       })
     }
@@ -114,6 +114,7 @@ export function namesIn(code, { shown = false, owners = false, tree = parser.par
     let owner = null
     for (let s = at; s.kind !== 'block'; s = s.up) {
       if (s.globals.has(one.name)) break
+      if (s.nonlocals.has(one.name)) continue
       // (A class's names are for its own lines, not for the functions in it.)
       if (s.own.has(one.name) && (s.kind !== 'class' || s === at)) {
         inner = true

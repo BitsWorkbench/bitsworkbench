@@ -201,6 +201,9 @@ export function whatChanged(before, after, { touched, moved, renames, takes, rep
 /** Whether a line's names mean what they meant before, whatever those of a function are called now. */
 const alike = (was, now) => was.length === now.length && was.every((a, i) => a.kind === now[i].kind && (a.kind === 'own' ? a.key.replace(/:[^:]*$/, '') === now[i].key.replace(/:[^:]*$/, '') : a.key === now[i].key))
 
+// The fields other lines go by: a function's, a state's, a task's, a file's or an error's name.
+const NAMES = /^(NAME|TASK|STATE|CATCH)$/
+
 const MOST = 2000 // ms a check may take: a longer one ends in the Python view
 
 /**
@@ -219,7 +222,14 @@ export class TypedCheck {
     this.steps = new WeakMap() // the last event of a step -> its { python, state }
     const undo = workspace.undo
     workspace.undo = (redo) => {
-      undo.call(workspace, redo)
+      try {
+        undo.call(workspace, redo)
+      } catch (err) {
+        // Blockly stops half way where a variable it brings back has its name taken by one made on the way.
+        if (!this._on || !this.steps.has(this._step())) throw err
+        console.warn('undo', err)
+        this.halfway = true
+      }
       // (Undo gives an input's name back through its field, which then waits for typing to end, holding the
       // variable from before: cleared later, the name would go back to that one, gone by then.)
       for (const block of workspace.getAllBlocks(false)) for (const { argId } of block.argData_ ?? []) {
@@ -277,18 +287,38 @@ export class TypedCheck {
     this.waits = true
     queueMicrotask(() => {
       this.waits = false
-      this.settle()
+      // (What is typed is saved as it is typed: a student can be a long time in one piece of Python.)
+      if (this._typing() === 'value') this.changed()
+      else this.settle()
     })
   }
 
-  /** Check what has changed since the last good program. True where the program on the canvas is good; false in the middle of a change. */
+  /**
+   * Whether a field is being typed in: 'name' where other lines go by what it
+   * says, 'value' for any other, or null. Blockly tells of each key as it comes,
+   * and of the change, from what was there before the first, once its editor closes.
+   */
+  _typing() {
+    if (!this._on) return null
+    const kind = (block, { name }) => (NAMES.test(name) || block.argData_?.some(({ argId }) => argId === name) ? 'name' : 'value')
+    for (const block of this.ws.getAllBlocks(false)) for (const field of block.getFields()) if (field.isBeingEdited_) return kind(block, field)
+    // (Closed, and the change not told of yet.)
+    const last = this.events.findLast((e) => e.type === Blockly.Events.BLOCK_FIELD_INTERMEDIATE_CHANGE)
+    if (!last) return null
+    const block = this.ws.getBlockById(last.blockId)
+    const field = block?.getField(last.name)
+    const told = this.events.slice(this.events.indexOf(last)).some((e) => e.type === Blockly.Events.BLOCK_CHANGE && e.blockId === last.blockId && e.name === last.name)
+    return !field || told || field.valueWhenEditorWasOpened_ === field.getValue() ? null : kind(block, field)
+  }
+
+  /** Check what has changed since the last good program. False in the middle of a change that is not to be saved yet: a block in the air, a name half typed. */
   settle() {
     if (this._on && this.ws.isDragging?.()) return false
     if (!this.events.length) return true
     if (!this._on) return (this.events = []), this.changed(), true
-    // An input's name being typed: not a change yet. (Nor is a block on its way somewhere.)
-    const naming = () => Blockly.WidgetDiv.isVisible() && this.ws.getAllBlocks(false).some((b) => b.argData_ && b.inputList.some((i) => i.fieldRow.some((f) => f.preEditVarModel_)))
-    if (naming()) return false
+    // What is being typed is one change, looked at once typing ends.
+    const typing = this._typing()
+    if (typing) return typing === 'value'
     const events = this.events
     this.events = []
     const from = performance.now()
@@ -324,7 +354,8 @@ export class TypedCheck {
     const step = this._on ? this.steps.get(this._step()) : null
     if (!step) return
     let now = this._read()
-    if (now.python !== step.python) {
+    if (this.halfway || now.python !== step.python) {
+      this.halfway = false
       this._load(step.state)
       now = this._read()
     }

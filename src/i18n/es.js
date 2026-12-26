@@ -160,6 +160,8 @@ export default {
   'files.openFailed': 'No se pudo abrir {file}',
   'files.blocksKeptTitle': 'Tu archivo está como lo guardaste',
   'files.blocksKeptDetail': 'Los bloques en pantalla decían otra cosa que {name}. Se guardaron como {file}, en Archivos.',
+  'files.typedKeptTitle': 'Lo que escribiste está guardado',
+  'files.typedKeptDetail': 'Los bloques en pantalla dicen otra cosa que lo que decía {name}. Lo que escribiste se guardó como {file}, en Archivos.',
   'files.openedAsPython': 'El archivo está abierto como Python, tal como está. Revisa tu conexión para verlo como bloques.',
   'files.saveFailed': 'No se pudo guardar {file}',
   'files.reopenDetail': 'Vuelve a permitir la carpeta {folder}: presiona el botón de la barra.',

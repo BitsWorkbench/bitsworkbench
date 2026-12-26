@@ -321,6 +321,12 @@ console.log('\nA name Python has a word for')
   await edit('a variable picked by the very name a line lacks is that name', () => T.find('i = 1').setFieldValue(T.ws.getVariableMap().createVariable('speed').getId(), 'VAR'), 'speed = 1\nprint(speed)\n', { typed: 'i = 1\nprint(speed)\n' })
 }
 
+console.log('\nA name an inner function shares')
+{
+  const typed = 'def go(n):\n    def more():\n        nonlocal n\n        n += 1\n    more()\n    print(n)\n\ngo(1)\n'
+  await edit("a function's input is renamed there too", () => { const d = T.find('procedures_defnoreturn'); const f = d.getField(d.argData_[0].argId); f.setValue('count'); f.onFinishEditing_('count') }, typed.replace(/\bn\b/g, 'count'), { typed })
+}
+
 console.log("\nA function's input, by keyboard")
 for (const [label, keys, want] of [
   ['renamed, undone, then its name cleared', ['m', 'undo', ''], 'n'],

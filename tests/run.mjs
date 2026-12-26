@@ -76,6 +76,7 @@ const SUITE = [
   ['typed-canvas', 120],
   ['typed-first-visit', 100],
   ['typed-back', 80],
+  ['typed-keys', 90],
   ['generic-ui', 4],
   ['my-blocks', 4],
   ['value-prompt', 32],
