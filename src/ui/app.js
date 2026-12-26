@@ -201,6 +201,7 @@ export class App {
     // (A file open: a kept copy is never brought back over it, workspace restore.)
     const fileOpen = hasOpenFile()
     const restored = this.workspace.restore({ fileOpen })
+    this.workspace.inFile = () => !!this.openFile
     // Nothing saved, but a file open: the program is the file's, never the starter over it.
     const fromFile = !restored && fileOpen && !this.workspace.unopened
     const starter = () => this.pickedTarget && this.workspace.loadProject(STARTER_PROJECTS[this.pickedTarget] || { blocks: {} })

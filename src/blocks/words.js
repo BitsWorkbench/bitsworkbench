@@ -33,7 +33,9 @@ export function wordsOf(source) {
     }
     if (name === 'Body') out.push({ text: '}', from: to })
   }
-  walk(parser.parse(source).cursor())
+  const program = parser.parse(source).cursor()
+  if (program.firstChild()) do walk(program)
+  while (program.nextSibling())
   between(source.length)
   return out
 }

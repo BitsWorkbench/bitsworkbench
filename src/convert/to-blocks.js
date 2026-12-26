@@ -53,19 +53,23 @@ function partsConvert() {
  */
 function costOf(state, most) {
   let cost = 0
-  const left = [[state, 0]]
+  const left = [[state, 0, 0]]
   while (left.length && cost <= most) {
-    const [part, depth] = left.pop()
+    const [part, depth, above] = left.pop()
+    if (above > MOST_IN_A_STACK) return Infinity
     const block = typeof part.type === 'string' && !Array.isArray(part)
     if (block) cost += 1 + depth / 10
     for (const [key, value] of Object.entries(part)) {
       if (Array.isArray(value)) cost += value.length * (key === 'variables' ? 1 : 5)
       // (The block after this one is below it, not in it.)
-      if (value && typeof value === 'object') left.push([value, block && key !== 'next' ? depth + 1 : depth])
+      if (value && typeof value === 'object') left.push([value, block && key !== 'next' ? depth + 1 : depth, key === 'next' ? above + 1 : block ? 0 : above])
     }
   }
   return cost
 }
+
+/** Each block holds the one below it: a longer stack than this is more than a page can follow every time. */
+const MOST_IN_A_STACK = 1500
 
 /** What a part's `convert` is handed, beside the converter itself as `this`. */
 const HELPERS = { statementsOf, codeEnd, lineAt }
@@ -100,7 +104,7 @@ export function pythonToBlocks(typed, targetId, { imports = null, most = Infinit
     const { refuse = [], at, python } = keepWords(ctx, state, board, program)
     if (at === undefined && !refuse.length) {
       if (part) plain(state)
-      else if (ctx.made.size || program.top.trim()) state.typedProgram = { ...program, text: typed, made: markOf(python) }
+      else if (typed.trim()) state.typedProgram = { ...program, text: typed, made: markOf(python) }
       return { ok: true, state, targetId: board, pythonLines: ctx.greyLines(blocks) }
     }
     const nodes = at === undefined ? refuse.map((made) => made.node ?? made.stmts[0]) : [ctx.statementOver({ from: at, to: at })]
@@ -218,8 +222,7 @@ function convert(source, { root, comments }, board, { imports = '', refused = ne
   const start = ctx.statements(top)
   const foreverBlock = forever ? ctx.foreverBlock(forever) : null
   const blocks = [...defBlocks, ...start, foreverBlock].filter(Boolean)
-  // (A program of imports alone still has blocks to add to.)
-  const state = ctx.state(defBlocks, start, foreverBlock, !built && !blocks.length && !!header.length)
+  const state = ctx.state(defBlocks, start, foreverBlock)
 
   const lines = header.filter(isImport).map((s) => ctx.text(s))
   const topText = source.slice(0, headerEnd)
@@ -469,6 +472,7 @@ class Context {
     this.places = new Set() // the program's own statements, whose order counts
     this.after = new Set() // those right after a function that has a stack of its own
     this.first = new Set() // the first statement of each body
+    this.inBodies = new Set() // every statement in one
     this.stmts = [] // every statement, each before those in it
     this.decode = decode
   }
@@ -476,6 +480,7 @@ class Context {
   /** Every statement in these, and in their bodies. */
   eachStatement(stmts, inBody = false) {
     stmts.forEach((s, k) => {
+      if (inBody) this.inBodies.add(s)
       if (inBody && !k) this.first.add(s)
       this.stmts.push(s)
       for (const c of s.children) if (c.name === 'Body') this.eachStatement(statementsOf(c), true)
@@ -616,7 +621,7 @@ class Context {
     const todo = s.name === 'PassStatement' && this.todoAt(s)
     if (todo) return { block: todo, count: 1 }
     // `pass` holds a place only Python needs; an empty slot is the block's.
-    if (s.name === 'PassStatement' && !this.notes.has(s) && stmts.length === 1 && this.first.has(s)) return { block: null, count: 1 }
+    if (s.name === 'PassStatement' && !this.notes.has(s) && stmts.length === 1 && this.inBodies.has(s)) return { block: null, count: 1 }
     const byHand = HAND[s.name]?.call(this, s) || this.byPart('statements', s)
     if (byHand) {
       if (!byHand.icons) this.note(byHand, [s])
@@ -980,7 +985,7 @@ class Context {
    * bottom as in the Python, and the variables. (Blockly writes functions in
    * the order they stand on the canvas.)
    */
-  state(defs, start, forever, empty = false) {
+  state(defs, start, forever) {
     const blocks = []
     let y = 40
     const place = (block, rows) => {
@@ -992,7 +997,7 @@ class Context {
     let hat = null
     const doc = this.moduleDoc ?? null
     if (first) hat = { type: 'ocb_on_start', inputs: { DO: { block: first } } }
-    else if (empty || doc !== null) hat = { type: 'ocb_on_start' }
+    else if (doc !== null) hat = { type: 'ocb_on_start' }
     if (doc !== null) this.docOn(hat, doc, 'module')
     const last = forever ? copy(forever) : null
     if (hat) place(hat, start.length)

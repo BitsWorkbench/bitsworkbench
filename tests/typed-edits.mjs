@@ -151,6 +151,30 @@ await edit('a colour imported by name', () => { const c = T.ws.getAllBlocks(fals
 await edit('rounding, imported by name', () => T.ws.getAllBlocks(false).find((b) => b.type === 'math_round').setFieldValue('ROUNDUP', 'OP'), 'from math import ceil\nfrom math import floor\nx = 2.5\nprint(ceil(x))\n', { typed: 'from math import floor\nx = 2.5\nprint(floor(x))\n' })
 await edit('a wheel, in a program with no import: none is added', () => T.ws.getAllBlocks(false).find((b) => b.type === 'codebot_side_pick').setFieldValue('RIGHT', 'PICK'), 'motors.enable(True)\nmotors.run(RIGHT, 50)\n', { typed: 'motors.enable(True)\nmotors.run(LEFT, 50)\n' })
 
+console.log('\nThe canvas')
+await edit('stacks dragged about: nothing changes', () => T.ws.getTopBlocks(true).forEach((b, i) => b.moveBy(0, -900 * i)), 'x = 1.0\n\ndef go():\n    print(x)\n\nwhile True:\n    go()\n', { typed: 'x = 1.0\n\ndef go():\n    print(x)\n\nwhile True:\n    go()\n' })
+await edit("a function's docstring, changed as its comment", async () => { T.find('def go(').setCommentText('What it says.') }, 'def go():\n    """What it says."""\n    x, y = 1, 2\n    print(x)\n\ngo()\n', { typed: 'def go():\n    """What it does."""\n    x, y = 1, 2\n    print(x)\n\ngo()\n' })
+await edit("the program's docstring, changed as its comment", () => T.ws.getTopBlocks(true).find((b) => b.type === 'ocb_on_start').setCommentText('Yours.'), '"""Yours."""\nimport time\nx, y = 1, 2\nprint(x)\n', { typed: '"""Mine."""\nimport time\nx, y = 1, 2\nprint(x)\n' })
+await edit('a comment changed', () => T.find('print(').setCommentText('new words'), '# new words\nprint(1.0)\nprint(2)\n', { typed: '# old words\nprint(1.0)\nprint(2)\n' })
+
+console.log("\nThe browser's storage full")
+{
+  const typed = 'x = 1.0\nprint(x)\n'
+  await page.evaluate((text) => T.open(text, 'full.py'), typed)
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) { if (key === 'opencodebot.project.v1') throw new DOMException('full', 'QuotaExceededError'); return set.call(this, key, value) }
+    T.after(T.make('ocb_print'), T.find('print('))
+  })
+  await page.waitForTimeout(1500)
+  const file = await page.evaluate(() => app.stores.browser.read('full.py'))
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.waitForFunction(() => window.openCodeBot?.openFile?.path === 'full.py')
+  await page.waitForTimeout(1200)
+  const now = await page.evaluate(async () => [window.openCodeBot._currentPython(), await window.openCodeBot.stores.browser.read('full.py')])
+  check(file !== typed && file.startsWith(typed) && now[0] === file && now[1] === file, "the next visit opens the file as it is, not an older program over it", JSON.stringify([file, now]))
+}
+
 await browser.close()
 server?.kill()
 console.log(problems.length ? `\n${problems.length} problem(s)` : '\nall good')

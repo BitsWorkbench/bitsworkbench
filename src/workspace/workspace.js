@@ -152,7 +152,9 @@ export class BlockWorkspace extends EventTarget {
    * replace or clear the project checks this, so typed code counts as work.
    */
   get isEmpty() {
-    return this.hasNoBlocks && !(this.mode === 'text' && this.pythonText.trim())
+    // (A typed program may have no blocks: its imports alone, which can run a module of the student's.)
+    const typed = this.mode === 'text' ? this.pythonText : this.workspace.typedProgram?.text ?? ''
+    return this.hasNoBlocks && !typed.trim()
   }
 
   /**
@@ -205,7 +207,8 @@ export class BlockWorkspace extends EventTarget {
         const written = [bare(scratch)]
         for (const [now, was] of spelled) written.push(written.at(-1).replace(now, was))
         // Blocks made from an older file's Python keep its spelling, so any of them will do here too.
-        if (drawn && (parts(ws) !== parts(scratch) || !written.includes(bare(ws)))) return false
+        const mine = [bare(ws), unheaded(generatePython(ws, this.targetId))]
+        if (drawn && (parts(ws) !== parts(scratch) || !mine.some((python) => written.includes(python)))) return false
         return texts.every((t) => written.includes(unheaded(t)))
       } finally {
         scratch.dispose()
@@ -452,7 +455,14 @@ export class BlockWorkspace extends EventTarget {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.toProject()))
     } catch {
-      // Private browsing, or a full quota — not worth interrupting a lesson.
+      // Private browsing, or a full quota — not worth interrupting a lesson. But an older program
+      // left there would be put over the open file's on the next visit: the file is the one to open.
+      if (!this.inFile?.()) return
+      try {
+        localStorage.removeItem(STORAGE_KEY)
+      } catch {
+        // storage blocked: nothing is there
+      }
     }
   }
 

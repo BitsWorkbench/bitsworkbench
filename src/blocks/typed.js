@@ -442,7 +442,10 @@ export function asTyped(gen, workspace, fn) {
 function inOrder(workspace, gen) {
   const pieces = []
   const defs = []
-  for (const top of workspace.getTopBlocks(true)) {
+  // Where a stack stands on the canvas is no part of the program: it starts at "on start", and "forever" is last.
+  const rank = { ocb_on_start: 0, ocb_forever: 2 }
+  const tops = workspace.getTopBlocks(true).sort((a, b) => (rank[a.type] ?? 1) - (rank[b.type] ?? 1))
+  for (const top of tops) {
     if (top.type === 'ocb_on_start' && top.isEnabled()) {
       // Its comment, then its blocks one by one.
       const comment = gen.scrub_(top, '', true)

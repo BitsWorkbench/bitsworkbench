@@ -15,6 +15,14 @@ adds a line under **Unreleased**.
   too big for a link can be saved to files instead. Any program can be
   shared, whatever mission or class it was made in: the link holds its code,
   never the lesson. A very long program that arrives by a link opens as Python.
+- Python you typed stays your Python when you look at it as blocks. Before, some
+  programs came back from blocks saying something else (`if 0 < x < 10` lost its
+  test, a `continue` in a forever loop became `pass`), or gained an import that
+  made a program run that used to stop. Now the file, and what Run sends, stay
+  exactly as you typed them, and changing one block changes only that line: your
+  imports, your function order and `sleep(1)` or `1.0` stay as you wrote them.
+  Python that no block can say stays Python, in a grey block. A block you add
+  still brings the import it needs. A program already changed is not put back.
 - Sending a program to a board keeps the terminal clean: the board's own replies
   to the upload ("raw REPL; CTRL-B to exit", "OK>OK>") no longer show. What your
   program prints is untouched, whatever it prints.
