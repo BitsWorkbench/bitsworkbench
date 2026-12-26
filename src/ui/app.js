@@ -1414,7 +1414,7 @@ export class App {
     if (code !== null) await Promise.all([this._librariesFor(code), loadConverter()])
     // A program blocks cannot show (or with no way to blocks, offline) is not loaded in blocks: nothing changes.
     if (code !== null && this.workspace.mode !== 'text') {
-      const result = this.blocksFromPython(code)
+      const result = this.blocksFromPython(code, { ours: true })
       if (result.unavailable) {
         toast({ kind: 'error', title: t('text.noConverterTitle'), detail: t('library.unavailableDetail') })
         return false
@@ -1452,9 +1452,9 @@ export class App {
           return fail(err)
         }
       })
-      return made && this._openFile(kind, path, start)
+      return made && this._openFile(kind, path, start, { ours: code !== null })
     }
-    if (code === null || sameProgram(text, code)) return open || this._openFile(kind, path, text)
+    if (code === null || sameProgram(text, code)) return open || this._openFile(kind, path, text, { ours: code !== null })
 
     // A file of that name holds something else: the student's choice, unless it is only what the demo left
     // there, or the chapter's own program as it starts in the other mode (nothing of theirs to lose).
@@ -1489,7 +1489,7 @@ export class App {
             return fail(err)
           }
         })
-        return made && this._openFile(kind, path, code)
+        return made && this._openFile(kind, path, code, { ours: true })
       }
     } else if (this.openFile?.store === kind && this.openFile.path === path) {
       // Replaced, as they chose: the open file (still this one, checked after the question) takes the mission's program and saves itself.
@@ -1503,7 +1503,7 @@ export class App {
         return fail(err)
       }
     })
-    return written && this._openFile(kind, path, code)
+    return written && this._openFile(kind, path, code, { ours: true })
   }
 
   /**
@@ -1531,8 +1531,8 @@ export class App {
   }
 
   /** Open a file whose text is known, the open one saved first; true once it is open. */
-  async _openFile(kind, path, text) {
-    const ok = await this._openRef({ store: kind, path }, { text })
+  async _openFile(kind, path, text, { ours = false } = {}) {
+    const ok = await this._openRef({ store: kind, path }, { text, ours })
     if (!$('files-panel').hidden) await this._renderFiles()
     return ok
   }
@@ -1552,10 +1552,14 @@ export class App {
       this.workspace.setPythonText(python)
       this.pythonEditor.value = python
     } else {
-      const result = this.blocksFromPython(python)
+      const result = this.blocksFromPython(python, { ours: true })
       if (!result.ok && !result.stays) return false
       if (result.stays) this._showTyped(python)
-      else this.workspace.replaceBlocks(result.state)
+      else {
+        this.workspace.replaceBlocks(result.state)
+        this._typedBack = { text: python, python: this._blocksPython() }
+        if (this.openFile) this._rememberLayout(this.openFile, python, { ours: true })
+      }
     }
     this._fileChanged?.()
     this._newOpen()
@@ -1580,10 +1584,15 @@ export class App {
    * or { ok: false, tooMuch: true } for a file from a link with a lot to draw.
    * Anyone can make a link, so its files are held to that until they have been
    * on show as blocks once; then they are the student's own, at any length.
+   * `ours`: a mission's own program, which is blocks on any board as long as
+   * those blocks write the same program again, line for line.
    */
-  blocksFromPython(text) {
+  blocksFromPython(text, { ours = false } = {}) {
     const board = this.workspace.targetId
-    if (this._staysTyped(text)) return { ok: false, stays: true }
+    if (this._staysTyped(text)) {
+      const result = ours ? pythonToBlocks(text, board) : null
+      return result && (!result.ok || sameProgram(pythonOf(result.state, board) ?? '', text)) ? result : { ok: false, stays: true }
+    }
     if (!this._isFromLink(this.openFile)) return pythonToBlocks(text, board)
     if (text.length > LINKED_LENGTH) return { ok: false, tooMuch: true }
     try {
@@ -1601,6 +1610,12 @@ export class App {
    */
   _staysTyped(text, board = this.workspace.targetId) {
     return !blankProgram(text) && [boardOfPython(text), board].some((id) => TYPED_ONLY.includes(id))
+  }
+
+  /** Whether `text` is a mission's own program, on show as blocks before in the open file (_rememberLayout). */
+  _isOurs(text) {
+    const kept = this.openFile && this._layouts()[this._layoutKey(this.openFile)]
+    return !!kept?.ours && kept.python === text
   }
 
   /** Typed Python on show as it is, with no blocks behind it, and the student told it stays so. */
@@ -1645,6 +1660,7 @@ export class App {
     if (this.workspace.mode === 'text' || typeof f?.saved !== 'string' || blankProgram(f.saved)) return
     const python = this._blocksPython()
     if (blocksWrote(f.saved, python)) return
+    if (this._isOurs(f.saved)) return void (this._typedBack = { text: f.saved, python })
     const layout = this._layoutFor(f, f.saved)
     if (layout ? pythonOf(layout, this.workspace.targetId) !== python : underHeader(f.saved) !== null) return
     if (this._staysTyped(f.saved)) this._showTyped(f.saved)
@@ -1697,7 +1713,7 @@ export class App {
   _toBlocks() {
     const typed = this.workspace.pythonText
     if (typed.trim() !== this._blocksPython().trim()) {
-      const result = this.blocksFromPython(typed)
+      const result = this.blocksFromPython(typed, { ours: this._isOurs(typed) })
       if (result.unavailable) {
         // No way to blocks (offline, the part not in yet): the Python stays, as typed.
         toast({ kind: 'error', title: t('text.noConverterTitle'), detail: t('text.noConverterDetail') })
@@ -2318,7 +2334,7 @@ export class App {
    * not parse). A file whose imports name another board switches to it, and
    * one that names none to the board on USB (_followBoard). `view`: open it in
    * that view instead ('blocks' or 'python'); `board`: the board it is for,
-   * where its imports name none.
+   * where its imports name none; `ours`: `text` is a mission's own program.
    */
   async _openRef(ref, options = {}) {
     // The page already names this file as open (the last visit's), but its
@@ -2335,7 +2351,7 @@ export class App {
     }
   }
 
-  async _openRefNow(ref, { text, left = false, view = null, board = null } = {}) {
+  async _openRefNow(ref, { text, left = false, view = null, board = null, ours = false } = {}) {
     if (!this._canWrite()) return false
     const f = { store: ref.store, folder: ref.store === 'browser' ? null : (this.stores[ref.store]?.name ?? null), path: ref.path }
     // In blocks, the file may become blocks from its Python: the way back comes
@@ -2384,20 +2400,21 @@ export class App {
       ws.setMode('text', text)
       this.pythonEditor.value = text
       this.pythonEditor.focus()
-    } else if (layout && laidOut() && (!this._staysTyped(text) || blocksWrote(text, this._blocksPython()))) {
+    } else if (layout && laidOut() && (!this._staysTyped(text) || blocksWrote(text, this._blocksPython()) || this._isOurs(text))) {
       ws.setMode('blocks')
       this._typedBack = { text, python: this._blocksPython() }
     } else {
       let result
       try {
         // An empty file needs no converter to be no blocks.
-        result = text.trim() || converterLoaded() ? this.blocksFromPython(text) : { ok: true, state: { blocks: { languageVersion: 0, blocks: [] } } }
+        result = text.trim() || converterLoaded() ? this.blocksFromPython(text, { ours }) : { ok: true, state: { blocks: { languageVersion: 0, blocks: [] } } }
         if (result.ok) {
           ws.setMode('blocks')
           ws.workspace.clear()
           ws.replaceBlocks(result.state)
           ws.workspace.cleanUp()
           this._typedBack = { text, python: this._blocksPython() }
+          if (ours) this._rememberLayout(this.openFile, text, { ours })
           this._drawn()
         }
       } catch (err) {
@@ -2718,10 +2735,13 @@ export class App {
     }
   }
 
-  _rememberLayout(f, text) {
+  // `ours`: the text is a mission's own program, and stays marked so until it changes.
+  _rememberLayout(f, text, { ours = false } = {}) {
     if (this.workspace.mode === 'text' || this.workspace.hasNoBlocks) return
     const all = this._layouts()
-    all[this._layoutKey(f)] = { python: text, blocks: Blockly.serialization.workspaces.save(this.workspace.workspace), at: Date.now() }
+    const was = all[this._layoutKey(f)]
+    const mark = (ours && this._staysTyped(text)) || (was?.ours && was.python === text) ? { ours: true } : {}
+    all[this._layoutKey(f)] = { python: text, blocks: Blockly.serialization.workspaces.save(this.workspace.workspace), at: Date.now(), ...mark }
     this._keepLayouts(all)
   }
 
