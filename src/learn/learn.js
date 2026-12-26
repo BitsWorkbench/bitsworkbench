@@ -318,11 +318,11 @@ export class Learn {
     if (how === 'again') {
       // From the first mission, in Python: progress starts over, the program is the student's to keep or replace.
       for (const m of pack.missions) if (!m.locked) await this.library.setGoals(pack.id, journeyOf(m).id, [])
-      this.toPython()
+      await this.toPython()
       return this._beginMission(0)
     }
     this.close()
-    if (how === 'python') this.toPython()
+    if (how === 'python') await this.toPython()
   }
 
   /**

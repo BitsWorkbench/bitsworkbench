@@ -312,7 +312,7 @@ let kit = null
 /**
  * What a library's part is given to install itself: { defineBlocks, value,
  * body, Order, addStrings, t, Blockly, need, createPlusField, createMinusField,
- * provideDocstrings }. blocks/index.js provides it; until then (the pack
+ * provideDocstrings, freeName }. blocks/index.js provides it; until then (the pack
  * checker, outside the page) no library loads.
  */
 export function provideLibraryKit(given) {
