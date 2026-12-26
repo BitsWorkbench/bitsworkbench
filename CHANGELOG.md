@@ -25,7 +25,9 @@ adds a line under **Unreleased**.
   still brings the import it needs. A program already changed is not put back.
   Each change you make in blocks is checked as you make it: one that would change
   what another line means is undone, and a message says so. Python you are still
-  typing in a grey block stays, finished or not.
+  typing in a grey block stays, finished or not. A loop, message or file you
+  add from the palette uses a name of its own, never one your program has, and a
+  state machine's state or task takes its new name everywhere you use it.
 - Sending a program to a board keeps the terminal clean: the board's own replies
   to the upload ("raw REPL; CTRL-B to exit", "OK>OK>") no longer show. What your
   program prints is untouched, whatever it prints.
