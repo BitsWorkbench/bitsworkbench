@@ -28,6 +28,8 @@ adds a line under **Unreleased**.
   typing in a grey block stays, finished or not. A loop, message or file you
   add from the palette uses a name of its own, never one your program has, and a
   state machine's state or task takes its new name everywhere you use it.
+- A function's input can be given a name of more than one letter again: typing
+  one used to leave the editor stuck until the page was reloaded.
 - The − on a function's input takes that input's value off the blocks that call
   the function. Before, it took off their last value, whichever input it was.
 - Sending a program to a board keeps the terminal clean: the board's own replies

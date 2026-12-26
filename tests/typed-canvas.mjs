@@ -193,6 +193,7 @@ async function editInPage({ board, text, seed, edits, only }) {
       const was = field.getValue()
       const name = pool()
       field.setValue(name)
+      field.onFinishEditing_(field.getValue()) // as its editor does as it closes
       return { what: `input ${was} of ${def.getFieldValue('NAME')} renamed ${name}`, rename: true }
     },
     drag() {

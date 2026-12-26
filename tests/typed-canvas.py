@@ -371,7 +371,9 @@ def judge(case):
                         found = a.startswith(('nothing', 'star')) and c.startswith(('module', 'star'))
                         # (Its own in the function no more, once the line that made it so is gone or sets another.)
                         lost = lost or (fewer or case['takes']) and a.startswith('own of') and c.startswith('variable')
-                        chosen = (y in case['chose'] or y in now.params) and a.startswith(('nothing', 'star')) and c.startswith('variable')
+                        # (`list` is written `list2`: that name was chosen where the line shows `list`.)
+                        written = any(re.fullmatch(re.escape(name) + r'\d+', y) and name in b['shown'] and y not in b['shown'] for name in case['chose'])
+                        chosen = (y in case['chose'] or written or y in now.params) and a.startswith(('nothing', 'star')) and c.startswith('variable')
                         if not (lost or found or chosen):
                             why = f'{x} was {a} and is {c}, on an untouched line'
                     elif len(was.lines[m]) == 1 == len(afters) and (same.setdefault(a, c) != c or back.setdefault(c, a) != a):

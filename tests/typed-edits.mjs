@@ -321,6 +321,37 @@ console.log('\nA name Python has a word for')
   await edit('a variable picked by the very name a line lacks is that name', () => T.find('i = 1').setFieldValue(T.ws.getVariableMap().createVariable('speed').getId(), 'VAR'), 'speed = 1\nprint(speed)\n', { typed: 'i = 1\nprint(speed)\n' })
 }
 
+console.log("\nA function's input, by keyboard")
+for (const [label, keys, want] of [
+  ['renamed, undone, then its name cleared', ['m', 'undo', ''], 'n'],
+  ['renamed twice, undone once, then cleared', ['m', 'k', 'undo', ''], 'm'],
+  ['renamed, undone, done again, then cleared', ['m', 'undo', 'redo', ''], 'm'],
+  ['renamed, undone, and renamed another way', ['m', 'undo', 'q'], 'q'],
+  ['renamed, then cleared', ['m', ''], 'm'],
+  ['given a longer name, then another', ['speed', 'power'], 'power'],
+  ['given a longer name, undone, then another', ['speed', 'undo', 'power'], 'power'],
+  ["given one of Python's words, then another", ['import', 'm'], 'm'],
+]) {
+  await page.evaluate(() => T.open('def go(n):\n    print(n)\n\ngo(n=1)\n'))
+  for (const key of keys) {
+    if (/^(un|re)do$/.test(key)) await page.evaluate((redo) => T.ws.undo(redo), key === 'redo')
+    else {
+      const at = await page.evaluate(() => { const d = T.find('procedures_defnoreturn'); T.ws.centerOnBlock(d.id); const r = d.getField(d.argData_[0].argId).getSvgRoot().getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })
+      await page.mouse.click(...at)
+      await page.waitForSelector('.blocklyHtmlInput')
+      await page.keyboard.press('Control+A')
+      await page.keyboard.press('Backspace')
+      if (key) await page.keyboard.type(key)
+      await page.keyboard.press('Enter')
+    }
+    await page.evaluate(() => T.rest())
+  }
+  const got = await page.evaluate(() => T.now())
+  const left = await page.evaluate(() => T.ws.getVariableMap().getAllVariables().map((v) => v.getName()).filter((name) => !['n', 'm', 'k', 'q', 'speed', 'power', 'import'].includes(name)).join())
+  check(!left, `${label}: nothing is left of the names on the way`, left)
+  check(got === `def go(${want}):\n    print(${want})\n\ngo(${want}=1)\n`, `${label}: the function, its lines and its calls say one name`, got)
+}
+
 console.log("\nThe browser's storage full")
 {
   const typed = 'x = 1.0\nprint(x)\n'

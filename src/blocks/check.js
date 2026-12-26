@@ -220,6 +220,12 @@ export class TypedCheck {
     const undo = workspace.undo
     workspace.undo = (redo) => {
       undo.call(workspace, redo)
+      // (Undo gives an input's name back through its field, which then waits for typing to end, holding the
+      // variable from before: cleared later, the name would go back to that one, gone by then.)
+      for (const block of workspace.getAllBlocks(false)) for (const { argId } of block.argData_ ?? []) {
+        const field = block.getField(argId)
+        if (field?.preEditVarModel_) field.preEditVarModel_ = null, field.varIdsToDelete_ = []
+      }
       this._afterUndo()
     }
   }
