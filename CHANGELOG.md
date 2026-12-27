@@ -7,6 +7,9 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- What you type in a block right after another change is kept, on a slow computer
+  too. In a program typed as Python, it could be undone, and the change before it
+  with it.
 - Share, beside the program's name, makes a link that holds the whole project:
   your program, the files it uses, and its board. Send it to another person,
   and it opens in their browser as a new copy, in blocks or Python as you had

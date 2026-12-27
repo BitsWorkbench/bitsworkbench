@@ -159,6 +159,95 @@ console.log('\nThe rule, by its examples')
   await page.context().close()
 }
 
+console.log('\nTyped while Blockly still tidies the drop before it')
+for (const [what, wait] of [['at once', 0], ['a moment later', 200]]) {
+  const page = await open()
+  const text = 'speed = 41\nwidth = 42\nprint(speed, 15)\nprint(width, 16)\n'
+  await page.evaluate((text) => T.open(text), text)
+  // 42 dropped on 41's place: 41 is knocked loose, and is moved aside a moment later.
+  const number = (n) => page.evaluate((n) => { const b = T.ws.getAllBlocks(false).find((b) => b.type === 'math_number' && Number(b.getFieldValue('NUM')) === n); const r = b.getField('NUM').getSvgRoot().getBoundingClientRect(); return [...T.corner(b), r.x + r.width / 2, r.y + r.height / 2] }, n)
+  const [from, to] = [await number(42), await number(41)]
+  await page.mouse.move(from[0], from[1])
+  await page.mouse.down()
+  await page.mouse.move(from[0] + 20, from[1] + 20, { steps: 3 })
+  await page.mouse.move(to[0], to[1] - 3, { steps: 6 })
+  await page.mouse.up()
+  if (wait) await page.waitForTimeout(wait)
+  await page.mouse.click(...(await number(15)).slice(3))
+  await page.waitForSelector('.blocklyHtmlInput')
+  await page.keyboard.press('Control+A')
+  await page.keyboard.type('123', { delay: 80 })
+  await page.waitForTimeout(500)
+  await page.keyboard.press('Enter')
+  await settled(page)
+  const [got, said, loose] = await page.evaluate(() => [T.now(), T.said.join(), T.ws.getTopBlocks(false).some((b) => b.type === 'math_number')])
+  check(loose && !said && /^speed = 42\n/m.test(got) && got.includes('print(speed, 123)'), `a number typed ${what} is kept, and so is the drop`, JSON.stringify({ got, said, loose }))
+  for (let k = 0; k < 8 && (await page.evaluate(() => T.ws.getUndoStack().length)); k++) { await page.keyboard.press('Control+Z'); await settled(page) }
+  check((await page.evaluate(() => T.now())) === text, `typed ${what}: undone, as it was typed`, await page.evaluate(() => T.now()))
+  await page.context().close()
+}
+
+console.log('\nTyped in the next field while the page is busy with the one before')
+{
+  // (The key comes in the same moment as the click: a slow computer hands the page both at once.)
+  const text = 'speed = 41\nwidth = 42\nprint(speed, 15)\nx = [width, 16]  # kept\n'
+  const grey = 'speed = 41\nassert speed\nprint(speed)\n'
+  const at = (page, n) => page.evaluate((n) => { const b = T.ws.getAllBlocks(false).find((b) => (typeof n === 'number' ? b.type === 'math_number' && Number(b.getFieldValue('NUM')) === n : /^ocb_python/.test(b.type))); const r = b.getField(typeof n === 'number' ? 'NUM' : 'CODE').getSvgRoot().getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }, n)
+  for (const [what, typed, program, next, keys, end, want] of [
+    ['a number', '60', text, 42, '70', 'Enter', text.replace('41', '60').replace('42', '70')],
+    ['a number, left with Escape', '60', text, 42, '70', 'Escape', text.replace('41', '60')],
+    ['Python in a grey block', '60', grey, 'grey', 'assert 1', 'Enter', grey.replace('41', '60').replace('assert speed', 'assert 1')],
+  ]) {
+    const page = await open()
+    await page.evaluate((text) => T.open(text), program)
+    await page.mouse.click(...(await at(page, 41)))
+    await page.waitForSelector('.blocklyHtmlInput')
+    await page.keyboard.press('Control+A')
+    await page.keyboard.type(typed)
+    await page.waitForTimeout(300)
+    const [x, y] = await at(page, next)
+    await page.mouse.click(x, y)
+    await page.keyboard.press('Control+A')
+    await page.keyboard.type(keys, { delay: 40 })
+    await page.waitForTimeout(300)
+    await page.keyboard.press(end)
+    await settled(page)
+    const [got, said] = await page.evaluate(() => [T.now(), T.said.join()])
+    check(got === want && !said, `${what}: ${end === 'Escape' ? 'the change before is kept, and nothing of what was left' : 'both are kept'}`, JSON.stringify({ got, said }))
+    if (end === 'Enter') {
+      await page.keyboard.press('Control+Z')
+      await settled(page)
+      const back = await page.evaluate(() => T.now())
+      check(back === program.replace('41', '60'), `${what}: one Undo takes back what was typed last, and no more`, back)
+    }
+    for (let k = 0; k < 8 && (await page.evaluate(() => T.ws.getUndoStack().length)); k++) { await page.keyboard.press('Control+Z'); await settled(page) }
+    check((await page.evaluate(() => T.now())) === program, `${what}: undone, as it was typed`, await page.evaluate(() => T.now()))
+    await page.context().close()
+  }
+  // Two numbers changed one after the other, in a program of some length, on a computer as fast as this one and on a slow one.
+  for (const count of [40, 200]) for (const slower of [1, 4]) {
+    const page = await open()
+    const cpu = await page.context().newCDPSession(page)
+    const start = 'speed = 41\nwidth = 42\nprint(speed, 15)\nprint(width, 16)\n'
+    const long = start + Array.from({ length: count }, (_, i) => `if speed > ${1000 + i}:\n    print(width + ${3000 + i})\n`).join('')
+    await page.evaluate((text) => T.open(text), long)
+    const places = [await at(page, 41), await at(page, 42)]
+    await cpu.send('Emulation.setCPUThrottlingRate', { rate: slower })
+    for (const [i, typed] of ['60', '70'].entries()) {
+      await page.mouse.click(...places[i])
+      await page.waitForTimeout(100)
+      await page.keyboard.type(typed, { delay: 60 })
+      await page.waitForTimeout(1200)
+    }
+    await page.keyboard.press('Enter')
+    await cpu.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+    await settled(page)
+    const [got, said] = await page.evaluate(() => [T.now(), T.said.join()])
+    check(got === long.replace('41', '60').replace('42', '70') && !said, `two numbers in ${4 + 2 * count} lines, ${slower === 1 ? 'at full speed' : `${slower} times slower`}: both are kept`, JSON.stringify({ got: got.slice(0, 60), said }))
+    await page.context().close()
+  }
+}
+
 console.log('\nA change that is done stays, wherever the page goes next')
 const GO = 'def go():\n    print(1)\n\ngo()\nprint(50)\n'
 const POINTS = ['the number entered', 'a name opened', 'its first key', 'its second key', 'the name entered']

@@ -37,7 +37,8 @@ A change that fails ends in that copy, whatever it was, with the same steps to
 undo, and a message says so. What is typed in a field is one change, checked once
 typing ends, and one step to undo. Until then it is saved as it is typed, but for
 a name other lines go by, which waits for its end. A change that is done is saved
-as it is, whatever is opened or half typed next. Run, the switch to Python, Share,
+as it is, whatever is opened or half typed next: it is checked by itself, with
+what is being typed left as it was. Run, the switch to Python, Share,
 a save and a board or file picked meanwhile end the typing first. An undo that
 does not bring back the program as it was at that step ends in the copy made
 then. A check that takes longer than two seconds puts the program on show as
