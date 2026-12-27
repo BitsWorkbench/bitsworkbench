@@ -495,6 +495,8 @@ export class App {
   async _run() {
     // Not from a page that could not open the saved program: it would put another program on the board.
     if (this.workspace.unopened && !this._canWrite()) return
+    // Nor before a take off is told of, if its files could not be read as it opened.
+    this._warnUnread()
     // Nor an old starter still giving way to today's (_beforeRun).
     await this._opening
     await this.workspace.finish()
@@ -2539,8 +2541,8 @@ export class App {
    * read too, as Run would copy them; a Run waits a second for them at the
    * most, since a folder can be slow. While one it imports cannot be read (after
    * a reload, a folder not allowed again, or a class not loaded, not joined or
-   * out of reach), nothing is said: it is looked at again once they are back
-   * (_warnUnread).
+   * out of reach), nothing is said: it is looked at again once they are back,
+   * and at a Run (_warnUnread).
    */
   async _warnTakeOff() {
     const opened = (this._opened ??= { told: false })
@@ -2567,7 +2569,7 @@ export class App {
     await Promise.race([looked, new Promise((resolve) => setTimeout(resolve, 1000))])
   }
 
-  /** The open program's folder or class is back: its take off is looked at again, if its files could not be read. */
+  /** The open program's folder or class is back, or it is about to run: its take off is looked at again, if its files could not be read. */
   _warnUnread() {
     if (this._opened?.unread) this._beforeRun(this._warnTakeOff())
   }

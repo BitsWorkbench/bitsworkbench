@@ -105,10 +105,11 @@ export class FilesPanel {
     return this.current?.store === store && this.current.path === path
   }
 
-  async _fill(list, store, dir) {
+  /** `kept`: a folder drawn with the one it is in, whose list was asked for just now. */
+  async _fill(list, store, dir, kept = false) {
     let entries
     try {
-      entries = await this.stores[store].list(dir)
+      entries = await this.stores[store].list(dir, { kept })
     } catch {
       entries = []
     }
@@ -142,7 +143,7 @@ export class FilesPanel {
       })
       .join('')
     for (const sub of list.querySelectorAll(':scope > li > .files-sub:not([hidden])')) {
-      await this._fill(sub, store, sub.parentElement.querySelector('.files-item').dataset.path)
+      await this._fill(sub, store, sub.parentElement.querySelector('.files-item').dataset.path, true)
     }
   }
 

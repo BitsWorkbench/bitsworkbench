@@ -15,6 +15,8 @@
  *                             the browser's store is always open
  * - `list(dir)`               the entries of a folder path ('' for the top):
  *                             [{ name, path, kind: 'file' | 'dir' }], folders first
+ *                             (`list(dir, { kept: true })`: a store whose list comes from far
+ *                             away may answer from the last one it was given)
  * - `read(path)`              a file's text
  * - `write(path, text)`       save a file's text, making the file (and its folders) if not there
  * - `exists(path)`            whether a file or folder is there
@@ -26,6 +28,9 @@
  * - `remembered()`            the name of a folder that can be reopened, or null
  * - `pickFolder()`            ask the student for a folder; its name, or null if they cancelled
  * - `reopen()`                reopen the remembered folder (call from a click); its name, or null
+ *
+ * A class store also has:
+ * - `listing(dir)`            { entries, listed }: what `list` gives, and whether it is the class's list as it is now
  *
  * Paths use '/' and are relative to the store's top.
  */

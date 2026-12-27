@@ -75,12 +75,13 @@ export function importsOf(code) {
  * [{ name, text }], refused: [name] }, the other `.py` files beside it that
  * it imports, and those they import in turn. A file it does not import is
  * neither copied nor named. `missing`: whether it imports a file that may be
- * there, but the store could not list what it holds (class-store.js, `listed`).
+ * there, but the store could not list what it holds now (class-store.js, `listing`).
  */
 export async function companionsOf(store, path, code) {
   const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
   const own = path.split('/').pop()
-  const entries = (await store.list(dir)).filter((e) => e.kind === 'file' && isPython(e.name) && e.name !== own)
+  const { entries: all, listed } = store.listing ? await store.listing(dir) : { entries: await store.list(dir), listed: true }
+  const entries = all.filter((e) => e.kind === 'file' && isPython(e.name) && e.name !== own)
   // On the board's drive, names differing only by case are one file: both are refused.
   const count = new Map()
   for (const e of [...entries, { name: own }]) count.set(module(e.name), (count.get(module(e.name)) || 0) + 1)
@@ -104,7 +105,7 @@ export async function companionsOf(store, path, code) {
     }
   }
   const found = new Set([...files.map((f) => f.name), ...refused].map(module))
-  const missing = store.listed === false && [...wanted].some((name) => !found.has(name) && copyable(`${name}.py`))
+  const missing = !listed && [...wanted].some((name) => !found.has(name) && copyable(`${name}.py`))
   return { files, refused, missing }
 }
 

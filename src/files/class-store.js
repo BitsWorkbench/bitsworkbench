@@ -38,32 +38,43 @@ export class ClassStore {
   }
 
   /**
-   * Whether the class's list of files has come, for this student on this page.
-   * Until it has (the session ran out, or the class cannot be reached), list()
-   * gives only what this page holds: a file missing from it may still be there.
+   * Every file path, the class's and those waiting to send: { paths, listed }.
+   * `fresh` asks the class again; else its last list does, if there is one.
+   * `listed`: whether the class gave its list just now.
    */
-  get listed() {
-    this._mine()
-    return this.known !== null
-  }
-
-  /** Every file path: the class's, and those waiting to send. */
   async _paths(fresh) {
     this._mine()
-    if (this.classroom.joined && (fresh || !this.known)) {
+    let known = this.known
+    let listed = false
+    if (this.classroom.joined && (fresh || !known)) {
       try {
-        this.known = new Set((await this.classroom.call('list_work')).map((r) => r.path).filter((p) => typeof p === 'string'))
+        known = this.known = new Set((await this.classroom.call('list_work')).map((r) => r.path).filter((p) => typeof p === 'string'))
+        listed = true
       } catch {
         // offline: what was listed before
       }
     }
     const waiting = (await this.classroom.pending()).filter((e) => e.endpoint === 'save_work' && !e.stuck).map((e) => e.params.path)
-    return new Set([...(this.known ?? []), ...this.texts.keys(), ...waiting])
+    return { paths: new Set([...(known ?? []), ...this.texts.keys(), ...waiting]), listed }
   }
 
-  async list(dir = '') {
+  async list(dir = '', { kept = false } = {}) {
+    return (await this._listing(dir, !kept)).entries
+  }
+
+  /**
+   * What list() gives, and whether the class was asked and answered: { entries,
+   * listed }. If it did not (the session ran out, or the class cannot be
+   * reached), the entries are what this page knew before: a file saved from
+   * another computer since may be missing from them.
+   */
+  listing(dir = '') {
+    return this._listing(dir, true)
+  }
+
+  async _listing(dir, fresh) {
     const prefix = dir ? `${dir}/` : ''
-    const paths = await this._paths(dir === '')
+    const { paths, listed } = await this._paths(fresh)
     const seen = new Map()
     for (const p of [...paths, ...this.dirs]) {
       if (!p.startsWith(prefix)) continue
@@ -72,7 +83,7 @@ export class ClassStore {
       const kind = more.length || this.dirs.has(p) ? 'dir' : 'file'
       if (!seen.has(name) || kind === 'dir') seen.set(name, { name, path: prefix + name, kind })
     }
-    return [...seen.values()].sort(byKindThenName)
+    return { entries: [...seen.values()].sort(byKindThenName), listed }
   }
 
   async read(path) {
@@ -108,7 +119,7 @@ export class ClassStore {
   }
 
   async exists(path) {
-    const paths = await this._paths(false)
+    const { paths } = await this._paths(false)
     if (paths.has(path) || this.dirs.has(path)) return true
     return [...paths, ...this.dirs].some((p) => p.startsWith(`${path}/`))
   }

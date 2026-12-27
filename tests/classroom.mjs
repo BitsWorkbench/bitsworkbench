@@ -97,8 +97,8 @@ await page.click('#class-dialog .class-name:has-text("Ana R.")')
 check(await until(() => window.openCodeBot.classroom.joined), 'a name with no PIN joins at once')
 check(fake.state.requests.every((r) => r.origin === APP_ORIGIN), 'every class request comes from the app')
 
-await page.waitForSelector('#class-section .class-assignment')
-check((await page.$$('#class-section .class-assignment')).length === 2, 'My class lists the two assignments')
+// (My class is drawn again as the join ends, its list empty for a moment: wait for the whole of it.)
+check(await until(() => document.querySelectorAll('#class-section .class-assignment').length === 2), 'My class lists the two assignments')
 check(await until(() => document.querySelector('#class-section .class-feedback')?.textContent.includes('Bright work!')), 'and the feedback returned')
 check((await page.textContent('#class-title')).includes('Room 12'), "and the class's name")
 
@@ -147,6 +147,31 @@ const before = Date.now()
 await page.click('#btn-run')
 check(await untilNode(() => work('s-ana', 'robot.py')?.includes('x = 2'), 3000) && Date.now() - before < 3000, 'Run sends class work at once')
 await page.click('#btn-stop').catch(() => {})
+
+// Files saved into a folder from another computer while this page is open: in the panel once the folder is opened, and on the board at a Run.
+const inFolder = () => page.$$eval('.files-section[data-store="class"] .files-item[data-path^="proj/"]', (bs) => bs.map((b) => b.dataset.path).join())
+await page.evaluate(() => window.openCodeBot.stores.class.write('proj/main.py', 'import helper\nprint(helper.N)\n'))
+await page.evaluate(() => window.openCodeBot._renderFiles())
+await page.waitForSelector('.files-section[data-store="class"] .files-item[data-path="proj"]')
+fake.state.saveElsewhere('s-ana', 'proj/helper.py', 'N = 1\n')
+await page.click('.files-section[data-store="class"] .files-item[data-path="proj"]')
+check(await until(() => !!document.querySelector('.files-item[data-path="proj/helper.py"]')), `a file saved into a folder from another computer is there when the folder is opened (${await inFolder()})`)
+const lists = fake.state.calls('list_work').length
+await page.evaluate(() => window.openCodeBot._renderFiles())
+await until(() => !!document.querySelector('.files-item[data-path="proj/helper.py"]'))
+const asked = fake.state.calls('list_work').length - lists
+check(asked === 1, `the panel drawn again with a folder open asks the class for its list once (${asked})`)
+await page.evaluate(() => window.openCodeBot._openRef({ store: 'class', path: 'proj/main.py' }))
+await page.evaluate(() => window.openCodeBot._opening)
+// The program now imports a file this page has not heard of.
+fake.state.saveElsewhere('s-ana', 'proj/extra.py', 'M = 2\n')
+await page.click('#python-editor .cm-content')
+await page.keyboard.press('Control+End')
+await page.keyboard.type('import extra\n')
+await page.evaluate(() => window.openCodeBot._run())
+check(await page.evaluate(() => window.openCodeBot.device.board.files['extra.py'] === 'M = 2\n'), 'and Run puts one the program imports on the board')
+await page.evaluate(() => window.openCodeBot._stop())
+await page.evaluate(() => window.openCodeBot._openRef({ store: 'class', path: 'robot.py' }))
 
 // A burst of typing is one write, not one a key.
 await page.click('#python-editor .cm-content')
@@ -388,6 +413,31 @@ check(elsewhere.size === 0, `nothing went anywhere but the app's site and the cl
       const after = await said()
       check(open === `fly_${name}.py` && before === 0 && after === (name === 'safety' ? 0 : 1), `a flying class file opened again with ${what}: nothing said, and joined again, ${name === 'safety' ? 'still nothing: its imported file beeps' : 'told of: no beep in either'} (${before}, ${after})`)
     }
+  }
+  // A program and the file it imports saved from another computer while the page is open, and the class's list failing as
+  // the program opens: nothing is said of a file not known to be there, and it is looked at again at a Run.
+  await p.evaluate(() => window.openCodeBot.stores.class.list(''))
+  for (const beeps of [true, false]) {
+    const name = beeps ? 'late_beep' : 'late_quiet'
+    fake.state.saveElsewhere('s-ana', `${name}.py`, `from codeair import *\ndef go():\n    ${beeps ? 'speaker.beep(660, 100)' : 'pixels.off()'}\n`)
+    fake.state.saveElsewhere('s-ana', `fly_${name}.py`, `from codeair import *\nfrom flight import *\nfrom ${name} import go\n\ngo()\nfly.take_off(0.4)\nfly.land()\n`)
+    await p.route('**/call/list_work', (r) => r.abort())
+    const open = await p.evaluate(async (path) => {
+      const app = window.openCodeBot
+      await app._openRef({ store: 'class', path })
+      await app._opening
+      return app.openFile.path
+    }, `fly_${name}.py`)
+    const before = await said()
+    await p.unrouteAll()
+    await p.evaluate(async () => {
+      const app = window.openCodeBot
+      app.device.run = async () => {} // only what is said before it
+      await app._run()
+      delete app.device.run
+    })
+    const after = await said()
+    check(open === `fly_${name}.py` && before === 0 && after === (beeps ? 0 : 1), `a flying program and its file saved elsewhere, the class's list failing as it opens: nothing said, and at a Run ${beeps ? 'still nothing: the file beeps' : 'told of: no beep in either'} (${before}, ${after})`)
   }
   await own.close()
 }
