@@ -12,9 +12,17 @@
  */
 import { t } from '../i18n/index.js'
 import { byKindThenName } from './browser-store.js'
+import { ClassroomError } from '../classroom/client.js'
 
-/** How long the class has to give its list (ms) before the last one is used: a Run and an opened folder wait for it. */
-const LIST_WAIT = 5000
+/** How long the class has to answer (ms) where a Run or an opened folder waits for it; then what this page last had is used. */
+const WAIT = 5000
+
+/** What `work` gives, or `offline` if it takes too long. */
+function inTime(work) {
+  let timer
+  const late = new Promise((resolve, reject) => (timer = setTimeout(() => reject(new ClassroomError('offline')), WAIT)))
+  return Promise.race([work, late]).finally(() => clearTimeout(timer))
+}
 
 export class ClassStore {
   constructor(classroom) {
@@ -35,6 +43,8 @@ export class ClassStore {
 
   _reset(who) {
     this._who = who
+    this.asked = 0 // times the class was asked for its list
+    this.heard = 0 // which of them `known` came from
     this.known = null // Set of paths the class holds, once listed
     this.texts = new Map() // path: text last read or written, this page only
     this.dirs = new Set() // folders made here, until a file is saved in them
@@ -51,20 +61,21 @@ export class ClassStore {
     let listed = false
     if (this.classroom.joined && (fresh || !known)) {
       const who = this._who
-      const asked = this.classroom.call('list_work').then((rows) => {
+      const nth = ++this.asked
+      const list = this.classroom.call('list_work').then((rows) => {
         const paths = new Set(rows.map((r) => r.path).filter((p) => typeof p === 'string'))
-        // One that comes late is kept for the next time, unless another student has signed in since.
-        if (this._who === who && this.classroom.who === who) this.known = paths
+        // One that comes late is kept for the next time, unless a newer one has come, or another student has signed in.
+        if (this._who === who && this.classroom.who === who && nth > this.heard) {
+          this.known = paths
+          this.heard = nth
+        }
         return paths
       })
-      let timer
-      const late = new Promise((resolve) => (timer = setTimeout(resolve, LIST_WAIT, null)))
-      // Offline, or no answer in time: what was listed before.
-      const came = await Promise.race([asked.catch(() => null), late])
-      clearTimeout(timer)
-      if (came) {
-        known = came
+      try {
+        known = await inTime(list)
         listed = true
+      } catch {
+        // offline, or no answer in time: what was listed before
       }
     }
     const waiting = (await this.classroom.pending()).filter((e) => e.endpoint === 'save_work' && !e.stuck).map((e) => e.params.path)
@@ -99,13 +110,15 @@ export class ClassStore {
     return { entries: [...seen.values()].sort(byKindThenName), listed }
   }
 
-  async read(path) {
+  /** `soon`: for a Run, which does not wait long: the text this page last had, if the class does not answer in time. */
+  async read(path, { soon = false } = {}) {
     this._mine()
     const waiting = await this.classroom.outbox.find(this.classroom.who, `work:${path}`)
     if (waiting) return waiting.params.text
     if (this.classroom.joined) {
       try {
-        const row = (await this.classroom.call('get_work', { path }))[0]
+        const asked = this.classroom.call('get_work', { path })
+        const row = (await (soon ? inTime(asked) : asked))[0]
         if (!row) throw new Error(`${path}: not found`)
         // The version read here is what a save from here may go over (classroom.js, _sendFile).
         this.classroom.see(path, row.updated_at)

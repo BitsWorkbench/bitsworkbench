@@ -98,7 +98,7 @@ export async function companionsOf(store, path, code) {
         refused.push(e.name)
         continue
       }
-      const text = await store.read(e.path)
+      const text = await store.read(e.path, { soon: true })
       files.push({ name: e.name, text })
       // What it imports comes along too.
       for (const name of importsOf(text)) if (!wanted.has(name)) (wanted.add(name), (more = true))

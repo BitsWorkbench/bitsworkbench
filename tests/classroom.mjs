@@ -134,7 +134,6 @@ await page.waitForTimeout(1500)
 check(work('s-ana', 'robot.py') === classWork, "and the class's robot.py is untouched")
 await page.evaluate(() => window.openCodeBot._openRef({ store: 'class', folder: window.openCodeBot.classroom.who, path: 'robot.py' }))
 await until(() => window.openCodeBot.openFile?.store === 'class')
-const saves = fake.state.calls('save_work').length
 
 await page.click('#btn-conn')
 await page.click('#btn-connect')
@@ -184,17 +183,32 @@ const hung = await page.evaluate(async (title) => {
 }, en['run.listUnreadTitle'])
 check(hung.ran && hung.main && hung.names === 'extra.py,helper.py,main.py', `the class never answering for its list: Run goes on, and the folder shows the files known (${JSON.stringify(hung)})`)
 check(hung.said, 'and it says a file the program imports may not have been copied')
+// Nor for anything else: what the program imports goes as this page last read it.
+await page.unrouteAll()
+await page.route('**/client/v1/**', () => {})
+const silent = await page.evaluate(async () => {
+  const app = window.openCodeBot
+  await app._stop()
+  const board = app.device.board
+  app.copiedFiles.forget(`${app.device.kind}:${app.device.targetId}`)
+  delete board.files['extra.py']
+  const t = performance.now()
+  const ran = await Promise.race([app._run().then(() => true), new Promise((r) => setTimeout(r, 30000, false))])
+  return { ran, extra: board.files['extra.py'] === 'M = 2\n', seconds: Math.round((performance.now() - t) / 1000) }
+})
+check(silent.ran && silent.extra, `the class answering nothing at all: Run goes on, with the files as last read (${JSON.stringify(silent)})`)
 await page.unrouteAll()
 await page.evaluate(() => window.openCodeBot._stop())
 await page.evaluate(() => window.openCodeBot._openRef({ store: 'class', path: 'robot.py' }))
 
 // A burst of typing is one write, not one a key.
+const saves = fake.state.calls('save_work').length
 await page.click('#python-editor .cm-content')
 await page.keyboard.press('Control+End')
 for (let i = 0; i < 30; i++) await page.keyboard.type(`y${i} = ${i}\n`, { delay: 20 })
 check(await untilNode(() => work('s-ana', 'robot.py')?.includes('y29 = 29')), 'thirty lines typed reach the class')
 const burst = fake.state.calls('save_work').length - saves
-check(burst <= 4 && fake.state.refused.length === 0, `under the write limit: ${burst} saves for the typing and Run, none refused`)
+check(burst <= 3 && fake.state.refused.length === 0, `under the write limit: ${burst} saves for the typing, none refused`)
 
 // ------------------------------------------------------------ progress
 console.log('progress')
@@ -320,6 +334,8 @@ check((await page.textContent('#class-dialog .class-problem')) === en['classroom
 await page.fill('#class-pin', '4321')
 await page.click('#class-dialog button[type="submit"]')
 check(await until(() => window.openCodeBot.classroom.joined && window.openCodeBot.classroom.who === 's-ben'), 'the right PIN joins')
+// (The class's packs come with its assignments, a moment after the join: until then a goal is not known to be the class's.)
+await until(() => window.openCodeBot.classroom.session.packs.includes('T1CLS'))
 check(await page.evaluate(() => JSON.parse(localStorage.getItem('opencodebot.classroom.v1')).subject === null), 'on a shared computer, no name is remembered')
 const benFiles = await page.evaluate(async () => (await window.openCodeBot.stores.class.list('')).map((e) => e.name))
 check(!benFiles.includes('robot.py') && !benFiles.includes('later.py'), "one student never sees another's class files")

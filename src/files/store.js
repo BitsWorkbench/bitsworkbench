@@ -17,7 +17,8 @@
  *                             [{ name, path, kind: 'file' | 'dir' }], folders first
  *                             (`list(dir, { kept: true })`: a store whose list comes from far
  *                             away may answer from the last one it was given)
- * - `read(path)`              a file's text
+ * - `read(path)`              a file's text (`read(path, { soon: true })`: a store far away may
+ *                             give the text it last had, if there is no answer in time)
  * - `write(path, text)`       save a file's text, making the file (and its folders) if not there
  * - `exists(path)`            whether a file or folder is there
  * - `mkdir(path)`             make a folder
