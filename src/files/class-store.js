@@ -13,6 +13,9 @@
 import { t } from '../i18n/index.js'
 import { byKindThenName } from './browser-store.js'
 
+/** How long the class has to give its list (ms) before the last one is used: a Run and an opened folder wait for it. */
+const LIST_WAIT = 5000
+
 export class ClassStore {
   constructor(classroom) {
     this.kind = 'class'
@@ -47,11 +50,21 @@ export class ClassStore {
     let known = this.known
     let listed = false
     if (this.classroom.joined && (fresh || !known)) {
-      try {
-        known = this.known = new Set((await this.classroom.call('list_work')).map((r) => r.path).filter((p) => typeof p === 'string'))
+      const who = this._who
+      const asked = this.classroom.call('list_work').then((rows) => {
+        const paths = new Set(rows.map((r) => r.path).filter((p) => typeof p === 'string'))
+        // One that comes late is kept for the next time, unless another student has signed in since.
+        if (this._who === who && this.classroom.who === who) this.known = paths
+        return paths
+      })
+      let timer
+      const late = new Promise((resolve) => (timer = setTimeout(resolve, LIST_WAIT, null)))
+      // Offline, or no answer in time: what was listed before.
+      const came = await Promise.race([asked.catch(() => null), late])
+      clearTimeout(timer)
+      if (came) {
+        known = came
         listed = true
-      } catch {
-        // offline: what was listed before
       }
     }
     const waiting = (await this.classroom.pending()).filter((e) => e.endpoint === 'save_work' && !e.stuck).map((e) => e.params.path)
@@ -65,7 +78,7 @@ export class ClassStore {
   /**
    * What list() gives, and whether the class was asked and answered: { entries,
    * listed }. If it did not (the session ran out, or the class cannot be
-   * reached), the entries are what this page knew before: a file saved from
+   * reached or does not answer in time), the entries are what this page knew before: a file saved from
    * another computer since may be missing from them.
    */
   listing(dir = '') {

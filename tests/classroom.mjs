@@ -171,6 +171,21 @@ await page.keyboard.type('import extra\n')
 await page.evaluate(() => window.openCodeBot._run())
 check(await page.evaluate(() => window.openCodeBot.device.board.files['extra.py'] === 'M = 2\n'), 'and Run puts one the program imports on the board')
 await page.evaluate(() => window.openCodeBot._stop())
+// The class takes the request for its list and never answers: a Run and an opened folder go on with what the page knows.
+await page.route('**/call/list_work', () => {})
+fake.state.saveElsewhere('s-ana', 'proj/unheard.py', 'K = 3\n')
+await page.keyboard.type('import unheard\n')
+const hung = await page.evaluate(async (title) => {
+  const app = window.openCodeBot
+  document.querySelectorAll('.toast').forEach((e) => e.remove())
+  const within = (work) => Promise.race([work.then(() => true), new Promise((r) => setTimeout(r, 12000, false))])
+  const [ran, names] = await Promise.all([within(app._run()), Promise.race([app.stores.class.list('proj').then((es) => es.map((e) => e.name).join()), new Promise((r) => setTimeout(r, 12000, 'no answer'))])])
+  return { ran, names, main: !!app.device.board.files['main.py']?.includes('import unheard'), said: [...document.querySelectorAll('.toast-title')].some((e) => e.textContent === title) }
+}, en['run.listUnreadTitle'])
+check(hung.ran && hung.main && hung.names === 'extra.py,helper.py,main.py', `the class never answering for its list: Run goes on, and the folder shows the files known (${JSON.stringify(hung)})`)
+check(hung.said, 'and it says a file the program imports may not have been copied')
+await page.unrouteAll()
+await page.evaluate(() => window.openCodeBot._stop())
 await page.evaluate(() => window.openCodeBot._openRef({ store: 'class', path: 'robot.py' }))
 
 // A burst of typing is one write, not one a key.

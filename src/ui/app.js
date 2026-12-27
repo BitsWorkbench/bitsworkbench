@@ -495,11 +495,12 @@ export class App {
   async _run() {
     // Not from a page that could not open the saved program: it would put another program on the board.
     if (this.workspace.unopened && !this._canWrite()) return
-    // Nor before a take off is told of, if its files could not be read as it opened.
-    this._warnUnread()
     // Nor an old starter still giving way to today's (_beforeRun).
     await this._opening
     await this.workspace.finish()
+    // Nor before a take off is told of, if its files could not be read as it opened.
+    this._warnUnread()
+    await this._opening
     // A run is to be watched: the side comes back if it was hidden.
     if (this.sideOpen === false) this._setSideOpen(true)
     const textMode = this.workspace.mode === 'text'
@@ -575,6 +576,8 @@ export class App {
       toast({ kind: 'warn', title: t('run.folderUnreadTitle'), detail: t('run.folderUnreadDetail') })
       return true
     }
+    // One it imports may be in the class, which did not give its list.
+    if (found.missing) toast({ kind: 'warn', title: t('run.listUnreadTitle'), detail: t('run.listUnreadDetail') })
     if (found.refused.length) {
       toast({ kind: 'warn', title: t('run.notCopiedTitle'), detail: t('run.notCopiedDetail', { files: found.refused.join(', ') }) })
     }
