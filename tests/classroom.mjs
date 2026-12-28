@@ -219,16 +219,25 @@ const once = await page.evaluate(() => window.__starts.length)
 check(starts === 'ready' && busy === 'true' && once === 1, `Run pressed three times while the class is slow: the button shows it is getting ready (${busy}), and the program starts once (${once})`)
 check((await page.getAttribute('#btn-run', 'aria-disabled')) === 'false', 'and Run can be pressed again')
 await page.evaluate(() => (window.__starts.length = 0))
-await page.click('#btn-run')
-await page.waitForTimeout(500)
-await page.evaluate(() => window.openCodeBot._stop())
-await page.waitForTimeout(4000)
+await page.unroute('**/call/list_work')
+await page.route('**/call/list_work', async (r) => (await new Promise((done) => setTimeout(done, 4000)), r.continue()))
+const early = []
+for (const giveUp of [() => page.click('#btn-stop', { timeout: 3000 }), () => page.keyboard.press('Escape')]) {
+  await page.click('#btn-run')
+  early.push(await page.isVisible('#btn-stop')) // not at once: a second press of Run would land on it
+  await page.waitForTimeout(1300)
+  await page.focus('#btn-run')
+  await giveUp()
+  early.push(await page.isVisible('#btn-stop'), await page.getAttribute('#btn-run', 'aria-disabled'))
+  await page.waitForTimeout(4500)
+}
+check(early.join() === 'false,false,false,false,false,false', `Stop shows beside Run only while a Run is long getting ready, and goes with it (${early})`)
 const givenUp = await page.evaluate(() => window.__starts.length)
 await page.waitForFunction(() => window.openCodeBot.device.state === 'ready')
 await page.click('#btn-run')
-await page.waitForTimeout(4000)
+await page.waitForTimeout(5500)
 const after = await page.evaluate(() => window.__starts.length)
-check(givenUp === 0 && after === 1, `Stop while a Run is getting ready: it does not start (${givenUp}), and the next Run does (${after})`)
+check(givenUp === 0 && after === 1, `Stop, or Escape, while a Run is getting ready: it does not start (${givenUp}), and the next Run does (${after})`)
 // A program that imports only the board's own modules does not wait for the class.
 const own = await page.evaluate(async () => {
   const app = window.openCodeBot
@@ -258,6 +267,13 @@ const again = await page.evaluate(async () => {
   window.openCodeBot.stores.class._reset(window.openCodeBot.classroom.who) // as the page opened again
   return window.openCodeBot._createEntry('class', 'proj/first.py', 'file')
 })
+// One sent and refused is not there once the class's list says so: its name can be used.
+await page.unrouteAll()
+const refusedName = await page.evaluate(async () => {
+  window.openCodeBot.classroom._sent('proj/refused.py', 'x')
+  return window.openCodeBot.stores.class.exists('proj/refused.py')
+})
+check(refusedName === false, `a file sent and not kept is not there once the class's list has come (${refusedName})`)
 // Nor is a name every object has taken for a file that is there.
 const plain = await page.evaluate(() => window.openCodeBot.stores.class.exists('constructor'))
 await page.unrouteAll()

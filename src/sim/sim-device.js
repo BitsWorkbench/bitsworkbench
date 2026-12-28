@@ -92,6 +92,7 @@ export class SimDevice extends EventTarget {
       // A worker whose script would not load, on a page a deploy left behind:
       // the page reloads onto the new build instead.
       if (!e.message && (await reloadIfStale())) return
+      this._endSaves()
       this._notice('error', t('sim.stoppedTitle'), e.message || t('sim.stoppedDetail'))
     }
     this.targetId = targetId
@@ -165,6 +166,7 @@ export class SimDevice extends EventTarget {
   async disconnect() {
     this.worker?.terminate()
     this.worker = null
+    this._endSaves()
     this.view?.dispose()
     this.view = null
     this.describer?.dispose()
@@ -204,13 +206,18 @@ export class SimDevice extends EventTarget {
     return true
   }
 
-  // Save a file on the simulated board's drive; programs run after can open it.
+  // Save a file on the simulated board's drive; programs run after can open it. False if the simulator failed or closed first.
   async writeFile(name, contents) {
     if (!this.worker) return false
     const saved = new Promise((r) => ((this._saved ??= new Map()).set(name, r)))
     this._post({ t: 'file', name, contents })
-    await saved
-    return true
+    return saved
+  }
+
+  // The files still being saved will not be.
+  _endSaves() {
+    for (const end of this._saved?.values() ?? []) end(false)
+    this._saved?.clear()
   }
 
   // Held still by pause or a step, while its program runs.
@@ -446,7 +453,7 @@ export class SimDevice extends EventTarget {
         this.worker?.postMessage({ t: 'camera', id: m.id, px }, px ? [px.buffer] : [])
         break
       }
-      case 'saved': this._saved?.get(m.name)?.(); this._saved?.delete(m.name); break
+      case 'saved': this._saved?.get(m.name)?.(true); this._saved?.delete(m.name); break
       case 'output': {
         const shown = this._crlf(this._pipe.push(m.bytes))
         if (shown.length) this.dispatchEvent(new CustomEvent('data', { detail: shown }))
@@ -485,6 +492,7 @@ export class SimDevice extends EventTarget {
       }
       case 'error':
         console.error(m.message)
+        this._endSaves()
         this._notice('error', t('sim.problemTitle'), m.message.split('\n')[0])
         break
     }
