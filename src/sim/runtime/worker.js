@@ -12,7 +12,8 @@
 // out: ready { snapshot, props, vm } | props { props } (as placed, to draw)
 //      frame { snapshot } | output { bytes }
 //      camera { id, w, h, gray, snapshot }   (draw this frame for CodeAIR's camera)
-//      state { state, line } (line: main.py's, when paused) | done { result } | error { message }
+//      state { state, line } (line: main.py's, when paused) | done { result }
+//      error { message, during, name }   (during: the message that failed, by its t; name: a file's)
 import { loadMicroPython } from './mp/micropython.mjs'
 import { Engine } from './engine.js'
 import { World } from '../world/world.js'
@@ -156,6 +157,7 @@ async function lay(kind) {
 }
 
 function build(kind, seed) {
+  const last = engine
   world = new World(env, { seed })
   device = world.add(createDevice(kind, env, world.rng.fork(), spawn))
   presses = new HandPress(world, device)
@@ -166,13 +168,15 @@ function build(kind, seed) {
     loadMicroPython: vm.loadMicroPython, wasmUrl: vm.wasmUrl, world, files: pythonFiles(kind), drive: driveFiles(kind, CODEX_SOUNDS),
     bridge: device.bridge,
     stopGraceUs: device.stopGraceUs,
-    speed: engine?.speed ?? 1,
+    speed: last?.speed ?? 1,
     trace: true,                  // main.py's lines, for stepping by line
     // as the program wrote it: the page takes out the data pipe's records, then mends line endings (sim-device.js)
     onOutput: (bytes) => post({ t: 'output', bytes }, [bytes.buffer]),
     onFrame: () => frame(true),
     onState: (state, line) => post({ t: 'state', state, line: line ?? null }),
   })
+  // The files saved on the board's drive stay through a reset, as on a board.
+  if (last) engine.userFiles = last.userFiles
 }
 
 let screenVersion = -1
@@ -207,6 +211,9 @@ function idle(on) {
 
 self.onmessage = async (e) => {
   const m = e.data
+  // Still starting: a key typed or a button pressed has no board to go to yet.
+  // (A program or a file never comes this early: the page holds it.)
+  if (!engine && !['init', 'room', 'props'].includes(m.t)) return
   try {
     switch (m.t) {
       case 'init':
@@ -302,6 +309,6 @@ self.onmessage = async (e) => {
         break
     }
   } catch (err) {
-    post({ t: 'error', message: String(err?.stack || err) })
+    post({ t: 'error', message: String(err?.stack || err), during: m.t, name: m.name })
   }
 }
