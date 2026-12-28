@@ -171,7 +171,7 @@ await sim.evaluate(() => window.openCodeBot._run())
 const heard = await sim.waitForFunction(() => /hi from safety/.test(window.__out), null, { timeout: 20000 }).then(() => true, () => false)
 check(heard, `import safety finds the folder's safety.py on the simulator's drive (${JSON.stringify((await sim.evaluate(() => window.__out)).slice(-200))})`)
 
-// Run from the keyboard while the simulator is still starting, before it can take the file the program imports.
+// Run from the keyboard while the simulator is still starting, before it can take a program or the file one imports.
 await sim.close()
 const late = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' })
 await late.addInitScript(() => localStorage.setItem('opencodebot.welcome.v1', 'off'))
@@ -185,27 +185,46 @@ again.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
 const up = () => again.waitForFunction(() => window.openCodeBot?.device.simulating && window.openCodeBot.device.state === 'ready', null, { timeout: 60000 })
 await again.goto(`${BASE}?device=sim&board=codex`, { waitUntil: 'load' })
 await up()
-await again.evaluate(async ([main, safety]) => {
+await again.evaluate(() => window.openCodeBot.stores.browser.write('other.py', 'y = 2\n'))
+for (const [what, main] of [['that imports a file', 'import safety\nsafety.hello()\n'], ['that imports none', 'print("hi" + " again")\n']]) {
+  slow = false
+  await again.evaluate(async ([main, safety]) => {
+    const app = window.openCodeBot
+    await app._openRef({ store: 'browser', path: 'other.py' })
+    await app.stores.browser.write('proj/safety.py', safety)
+    await app.stores.browser.write('proj/main.py', main)
+    await app._openRef({ store: 'browser', path: 'proj/main.py' })
+    if (app.workspace.mode !== 'text') app._toText()
+  }, [main, 'def hello():\n    print("hi again")\n'])
+  await again.waitForTimeout(1000)
+  slow = true
+  await again.reload({ waitUntil: 'load' })
+  await again.waitForFunction(() => window.openCodeBot?.device.sim.worker && window.openCodeBot.openFile, null, { timeout: 60000, polling: 20 })
+  const pressedAt = await again.evaluate(() => {
+    window.__out = ''
+    window.openCodeBot.device.addEventListener('data', (e) => (window.__out += new TextDecoder().decode(e.detail)))
+    return window.openCodeBot.device.state
+  })
+  await again.keyboard.press('Control+Enter')
+  await again.waitForTimeout(300)
+  await again.keyboard.press('Control+Enter')
+  await up()
+  const times = async (n) => {
+    await again.waitForFunction((n) => (window.__out.match(/hi again/g) ?? []).length >= n, n, { timeout: 15000 }).catch(() => {})
+    await again.waitForTimeout(1500)
+    return again.evaluate(() => (window.__out.match(/hi again/g) ?? []).length)
+  }
+  const once = await times(1)
+  await again.click('#btn-run', { timeout: 10000 })
+  const twice = await times(2)
+  check(pressedAt === 'connecting' && once === 1 && twice === 2, `Run pressed twice while the simulator starts (${pressedAt}), a program ${what}: it runs once the simulator is up, one time (${once}), and Run works after (${twice})`)
+}
+await again.evaluate(async () => {
   const app = window.openCodeBot
-  await app.stores.browser.write('proj/safety.py', safety)
-  await app.stores.browser.write('proj/main.py', main)
+  await app.stores.browser.write('proj/main.py', 'import safety\n')
+  await app._openRef({ store: 'browser', path: 'other.py' })
   await app._openRef({ store: 'browser', path: 'proj/main.py' })
-  if (app.workspace.mode !== 'text') app._toText()
-}, ['import safety\nsafety.hello()\n', 'def hello():\n    print("hi again")\n'])
-await again.waitForTimeout(1000)
-slow = true
-await again.reload({ waitUntil: 'load' })
-await again.waitForFunction(() => window.openCodeBot?.device.sim.worker && window.openCodeBot.openFile, null, { timeout: 60000, polling: 20 })
-const pressedAt = await again.evaluate(() => {
-  window.__out = ''
-  window.openCodeBot.device.addEventListener('data', (e) => (window.__out += new TextDecoder().decode(e.detail)))
-  return window.openCodeBot.device.state
 })
-await again.keyboard.press('Control+Enter')
-await up()
-await again.click('#btn-run', { timeout: 10000 })
-const ran = await again.waitForFunction(() => /hi again/.test(window.__out), null, { timeout: 20000 }).then(() => true, () => false)
-check(pressedAt === 'connecting' && ran, `Run pressed while the simulator starts (${pressedAt}) does not keep Run from working once it is up (${ran})`)
 // A file being saved as the simulator closes: the save ends, not saved, and Run is there for the next one.
 const ended = await again.evaluate(async () => {
   const app = window.openCodeBot
@@ -219,6 +238,21 @@ const ended = await again.evaluate(async () => {
   return Promise.race([run.then(() => (app._readying ? 'still getting ready' : 'ended')), new Promise((r) => setTimeout(r, 5000, 'never ended'))])
 })
 check(ended === 'ended', `the simulator closed while a file is copied to it: the Run ends (${ended})`)
+// The board's model never loads: a program runs all the same.
+await late.route(/sim-assets\/models\//, () => {})
+slow = false
+await again.reload({ waitUntil: 'load' })
+await again.waitForFunction(() => window.openCodeBot?.device.sim.worker && window.openCodeBot.openFile, null, { timeout: 60000, polling: 20 })
+await again.evaluate(() => {
+  window.__out = ''
+  window.openCodeBot.device.addEventListener('data', (e) => (window.__out += new TextDecoder().decode(e.detail)))
+  window.openCodeBot._openRef({ store: 'browser', path: 'other.py' }).then(() => window.openCodeBot.pythonEditor.load())
+})
+await again.waitForFunction(() => window.openCodeBot.openFile?.path === 'other.py')
+await again.evaluate(() => window.openCodeBot.stores.browser.write('hi.py', 'print("no" + " picture")\n').then(() => window.openCodeBot._openRef({ store: 'browser', path: 'hi.py' })))
+await again.keyboard.press('Control+Enter')
+const blind = await again.waitForFunction(() => /no picture/.test(window.__out), null, { timeout: 15000 }).then(() => true, () => false)
+check(blind, `the board's model never loading, Run from the keyboard runs the program (${blind})`)
 
 await browser.close()
 server?.kill()

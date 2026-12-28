@@ -274,6 +274,15 @@ const refusedName = await page.evaluate(async () => {
   return window.openCodeBot.stores.class.exists('proj/refused.py')
 })
 check(refusedName === false, `a file sent and not kept is not there once the class's list has come (${refusedName})`)
+// A save that arrives after the page's list came, its version not read back: the class is asked again, and New file does not go over it.
+await page.evaluate(() => window.openCodeBot.stores.class.list('proj'))
+fake.state.saveElsewhere('s-ana', 'proj/since.py', 'mine = 2\n')
+const since = await page.evaluate(() => {
+  window.openCodeBot.classroom._sent('proj/since.py', 'mine = 2\n')
+  return window.openCodeBot._createEntry('class', 'proj/since.py', 'file')
+})
+await page.evaluate(() => window.openCodeBot.classroom.flush())
+check(!!since && work('s-ana', 'proj/since.py') === 'mine = 2\n', `nor over one that arrived after the class's list did (${since}; ${JSON.stringify(work('s-ana', 'proj/since.py'))})`)
 // Nor is a name every object has taken for a file that is there.
 const plain = await page.evaluate(() => window.openCodeBot.stores.class.exists('constructor'))
 await page.unrouteAll()

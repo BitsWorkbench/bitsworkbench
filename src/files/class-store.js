@@ -61,6 +61,8 @@ export class ClassStore {
    */
   async _paths(ask) {
     this._mine()
+    // (Before the list is asked for: a save on its way now is in one or the other.)
+    const waiting = (await this.classroom.pending()).filter((e) => e.endpoint === 'save_work' && !e.stuck).map((e) => e.params.path)
     let known = this.known
     let listed = false
     if (this.classroom.joined && ask) {
@@ -82,7 +84,6 @@ export class ClassStore {
         // offline, or no answer in time: what was listed before
       }
     }
-    const waiting = (await this.classroom.pending()).filter((e) => e.endpoint === 'save_work' && !e.stuck).map((e) => e.params.path)
     return { paths: new Set([...(known ?? []), ...this.texts.keys(), ...waiting]), listed }
   }
 
@@ -161,13 +162,14 @@ export class ClassStore {
   }
 
   async exists(path) {
-    const { paths, listed } = await this._paths(!this.known)
+    // One this computer sent, its version not read back: only a list newer than that says whether it is there.
+    const sent = !this.classroom.seenOf(path) && this.classroom.hasSent(path)
+    const { paths, listed } = await this._paths(!this.known || sent)
     if (paths.has(path) || this.dirs.has(path)) return true
     // The class deletes nothing: one this computer has read or saved there is there, though the list did not come.
     // (A save would go over it, as over the version last seen.)
     if (this.classroom.seenOf(path)) return true
-    // So may be one it only sent, its answer lost: with no list to say, it is there. (One the class refused is not in the list.)
-    if (!listed && !this.known && this.classroom.hasSent(path)) return true
+    if (sent && !listed) return true
     return [...paths, ...this.dirs].some((p) => p.startsWith(`${path}/`))
   }
 

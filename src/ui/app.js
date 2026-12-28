@@ -498,12 +498,11 @@ export class App {
    * Run the program: one at a time. Getting it ready can take a while (a
    * class that is slow to give its files), and Run pressed again meanwhile
    * does nothing: the program would start, and a moment later start again.
-   * Nor does Run, the keyboard's too, while the board or simulator is starting:
-   * it takes no file yet. Stop, Escape, and a board that goes or changes give up
-   * a Run still getting ready.
+   * Stop, Escape, and a board that goes or changes give up a Run still getting
+   * ready.
    */
   async _run() {
-    if (this._readying || this.device.state === State.CONNECTING) return
+    if (this._readying) return
     const mine = (this._readying = { long: false, kind: this.device.kind, targetId: this.device.targetId })
     this._refreshButtons()
     // Stop shows only once it takes a while: a second press of Run must not land on it.
@@ -538,6 +537,7 @@ export class App {
     // Nor before a take off is told of, if its files could not be read as it opened.
     this._warnUnread()
     await this._opening
+    if (this._readying !== mine) return null
     // A run is to be watched: the side comes back if it was hidden.
     if (this.sideOpen === false) this._setSideOpen(true)
     const textMode = this.workspace.mode === 'text'
@@ -563,6 +563,7 @@ export class App {
 
     // A MicroPython / CircuitPython board says which it is before its program is written.
     if (!this.device.simulating) await this.device.board.identify?.()
+    if (this._readying !== mine) return null
     // Typed Python runs as typed, with no blocks behind its lines (line n is
     // the editor's line n); the blocks' Python knows which block made each line.
     const { code, blockAt } = textMode
@@ -1313,7 +1314,7 @@ export class App {
     const pause = $('btn-pause')
     const step = $('btn-step')
     run.hidden = running
-    run.disabled = !connected || [State.CONNECTING, State.LOADING].includes(this.device.state)
+    run.disabled = !connected || this.device.state === State.LOADING
     // (Not disabled, which would take the keyboard off it.)
     run.setAttribute('aria-disabled', String(!!this._readying))
     stop.hidden = !(running || this._readying?.long)

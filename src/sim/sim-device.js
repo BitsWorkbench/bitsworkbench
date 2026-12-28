@@ -84,6 +84,7 @@ export class SimDevice extends EventTarget {
       return false
     }
     this._setState(State.CONNECTING, t('sim.starting'))
+    this._starting = new Promise((resolve) => (this._started = resolve))
     const assetsBase = new URL('sim-assets/', document.baseURI).href
     this.worker = new Worker(new URL('./runtime/worker.js', import.meta.url), { type: 'module' })
     this.worker.onmessage = (e) => this._onMessage(e.data)
@@ -92,7 +93,7 @@ export class SimDevice extends EventTarget {
       // A worker whose script would not load, on a page a deploy left behind:
       // the page reloads onto the new build instead.
       if (!e.message && (await reloadIfStale())) return
-      this._endSaves()
+      this._giveUp()
       this._notice('error', t('sim.stoppedTitle'), e.message || t('sim.stoppedDetail'))
     }
     this.targetId = targetId
@@ -122,12 +123,15 @@ export class SimDevice extends EventTarget {
       this.describer = new Describer(this.viewHost, this.view.focusEl, t('sim.viewLabel', { device: this.target?.name, keys }))
     }
     const snap = await ready
-    for (const d of snap.devices) await this.view?.addDevice(d)
+    for (const d of snap.devices) await this.view?.addDevice(d).catch((err) => console.warn('model', err))
+    if (!this.worker) return false
     this.view?.setProps?.(this.placed)
     this.view?.push(snap)
 
     this.firmware = { version: 'simulator', date: '' }
     this.dispatchEvent(new CustomEvent('device', { detail: { targetId, target: this.target } }))
+    // (A program asked for meanwhile runs already: the worker is up before the picture is.)
+    if (this.state !== State.CONNECTING) return true
     this._setState(State.READY, t('sim.ready'))
     this._prompt()
     return true
@@ -166,7 +170,7 @@ export class SimDevice extends EventTarget {
   async disconnect() {
     this.worker?.terminate()
     this.worker = null
-    this._endSaves()
+    this._giveUp()
     this.view?.dispose()
     this.view = null
     this.describer?.dispose()
@@ -183,6 +187,9 @@ export class SimDevice extends EventTarget {
   // stepFirst: pause at the program's first line, to step it by line.
   async run(source, { stepFirst = false } = {}) {
     if (!this.worker) return false
+    // Asked for while it starts, once it has: the last one asked for, and none if it was stopped.
+    const mine = (this._next = {})
+    if (this.state === State.CONNECTING && (!(await this._isUp()) || this._next !== mine)) return false
     if (this.state === State.RUNNING) {
       await this.stop()
     }
@@ -199,6 +206,7 @@ export class SimDevice extends EventTarget {
   // hard: cut the program off at once, with no time to clean up (as a reset
   // does; a CodeAIR does not land first)
   async stop({ hard = false } = {}) {
+    if (this.state === State.CONNECTING) this._next = null
     if (!this.worker || this.state !== State.RUNNING) return true
     const done = new Promise((r) => (this._stopped = r))
     this._post({ t: 'stop', hard })
@@ -208,14 +216,21 @@ export class SimDevice extends EventTarget {
 
   // Save a file on the simulated board's drive; programs run after can open it. False if the simulator failed or closed first.
   async writeFile(name, contents) {
-    if (!this.worker) return false
+    if (!this.worker || (this.state === State.CONNECTING && !(await this._isUp()))) return false
     const saved = new Promise((r) => ((this._saved ??= new Map()).set(name, r)))
     this._post({ t: 'file', name, contents })
     return saved
   }
 
-  // The files still being saved will not be.
-  _endSaves() {
+  // For what is asked while it starts, when its worker takes no file or program yet: true once that is up, false if it failed or closed.
+  async _isUp() {
+    const { worker } = this
+    return (await this._starting) && this.worker === worker
+  }
+
+  // It failed or closed: the files still being saved, and what waits for it to start, will not be done.
+  _giveUp() {
+    this._started?.(false)
     for (const end of this._saved?.values() ?? []) end(false)
     this._saved?.clear()
   }
@@ -423,7 +438,7 @@ export class SimDevice extends EventTarget {
   _onMessage(m) {
     switch (m.t) {
       // vm: which MicroPython build runs ('jspi' or 'asyncify'), for support.
-      case 'ready': this.placed = m.props; this.courseAt = m.at ?? this.courseAt; this.vm = m.vm; this._ready?.(m.snapshot); break
+      case 'ready': this.placed = m.props; this.courseAt = m.at ?? this.courseAt; this.vm = m.vm; this._ready?.(m.snapshot); this._started?.(true); break
       // The props as placed; with `moved`, the robot back at its start (a new
       // room, a line course laid): the camera goes with it, at the frame that
       // follows (the worker's first there; frames still on their way from the
@@ -492,7 +507,7 @@ export class SimDevice extends EventTarget {
       }
       case 'error':
         console.error(m.message)
-        this._endSaves()
+        this._giveUp()
         this._notice('error', t('sim.problemTitle'), m.message.split('\n')[0])
         break
     }
