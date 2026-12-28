@@ -298,6 +298,8 @@ export class App {
       // Another board, or a new simulator: what was copied before may not be there.
       this.copiedFiles = new CopiedFiles()
       const { targetId, target, firmware } = e.detail
+      const run = this._readying
+      if (run && (run.kind !== this.device.kind || (run.targetId && run.targetId !== targetId))) this._readying = null
       if (targetId && target?.supported) {
         this._adoptConnectedTarget(targetId)
         if (firmware) {
@@ -492,15 +494,50 @@ export class App {
     else await this._ensureConnection()
   }
 
+  /**
+   * Run the program: one at a time. Getting it ready can take a while (a
+   * class that is slow to give its files), and Run pressed again meanwhile
+   * does nothing: the program would start, and a moment later start again.
+   * Stop, Escape, and a board that goes or changes give up a Run still getting
+   * ready.
+   */
   async _run() {
+    if (this._readying) return
+    const mine = (this._readying = { long: false, kind: this.device.kind, targetId: this.device.targetId })
+    this._refreshButtons()
+    // Stop shows only once it takes a while: a second press of Run must not land on it.
+    const long = setTimeout(() => ((mine.long = true), this._refreshButtons()), 1000)
+    let program = null
+    try {
+      program = await this._readyRun(mine)
+    } finally {
+      clearTimeout(long)
+      // (Stopped meanwhile, there may be a newer Run getting ready.)
+      if (this._readying === mine) this._readying = null
+      else program = null
+      this._refreshButtons()
+    }
+    if (!program) return
+    // Its line endings as the editor has them, which marks a line only while it still holds this program.
+    this._ran = { ...program, code: program.code.replace(/\r\n?/g, '\n') }
+    // The mission drawer gets out of the way of the simulator and the terminal; the rail brings it back.
+    this.learn.collapse()
+    // Run sends class work on: saved now, not after the usual pause.
+    if (this.classroom && this.openFile?.store === 'class') this._save(false).then(() => this.classroom.flush())
+    await this.device.run(program.code)
+  }
+
+  /** What Run does before the program starts: { code, blockAt, text }, the files it imports on the board; null if it is not to run. `mine`: which Run this is (`_readying`, until it is given up). */
+  async _readyRun(mine) {
     // Not from a page that could not open the saved program: it would put another program on the board.
-    if (this.workspace.unopened && !this._canWrite()) return
+    if (this.workspace.unopened && !this._canWrite()) return null
     // Nor an old starter still giving way to today's (_beforeRun).
     await this._opening
     await this.workspace.finish()
     // Nor before a take off is told of, if its files could not be read as it opened.
     this._warnUnread()
     await this._opening
+    if (this._readying !== mine) return null
     // A run is to be watched: the side comes back if it was hidden.
     if (this.sideOpen === false) this._setSideOpen(true)
     const textMode = this.workspace.mode === 'text'
@@ -510,7 +547,7 @@ export class App {
         title: t('run.emptyTitle'),
         detail: t(textMode ? 'run.emptyTextDetail' : 'run.emptyDetail'),
       })
-      return
+      return null
     }
     const target = this.device.targetId
     const used = textMode ? new Set() : devicesUsed(this.workspace.workspace)
@@ -521,24 +558,18 @@ export class App {
         title: t('run.wrongTitle'),
         detail: t('run.wrongDetail', { names: deviceNames(wrong), device: getTarget(target)?.name }),
       })
-      return
+      return null
     }
 
     // A MicroPython / CircuitPython board says which it is before its program is written.
     if (!this.device.simulating) await this.device.board.identify?.()
+    if (this._readying !== mine) return null
     // Typed Python runs as typed, with no blocks behind its lines (line n is
     // the editor's line n); the blocks' Python knows which block made each line.
     const { code, blockAt } = textMode
       ? { code: this.workspace.pythonText, blockAt: {} }
       : generateWithLines(this.workspace.workspace, this.workspace.targetId)
-    // Its line endings as the editor has them, which marks a line only while it still holds this program.
-    this._ran = { code: code.replace(/\r\n?/g, '\n'), blockAt, text: textMode }
-    if (!(await this._copyCompanions(code))) return
-    // The mission drawer gets out of the way of the simulator and the terminal; the rail brings it back.
-    this.learn.collapse()
-    // Run sends class work on: saved now, not after the usual pause.
-    if (this.classroom && this.openFile?.store === 'class') this._save(false).then(() => this.classroom.flush())
-    await this.device.run(code)
+    return (await this._copyCompanions(code, mine)) ? { code, blockAt, text: textMode } : null
   }
 
   /**
@@ -546,9 +577,11 @@ export class App {
    * or the simulator's drive, before it runs: the other .py files in its
    * folder that `code` imports, the ones changed since they were last copied
    * there. Says what it copied and what it would not. False if a copy failed
-   * (the run waits). Nothing else copies files to a board.
+   * (the run waits), or the Run `mine` was given up meanwhile. Nothing else
+   * copies files to a board.
    */
-  async _copyCompanions(code) {
+  async _copyCompanions(code, mine) {
+    const givenUp = () => this._readying !== mine
     const f = this.openFile
     const store = f && this.stores[f.store]
     // With no board, Run itself says so.
@@ -570,12 +603,14 @@ export class App {
     try {
       found = await companionsOf(store, f.path, code)
     } catch (err) {
+      if (givenUp()) return false
       // The folder cannot be read (a folder on the computer not allowed again yet): the
       // program runs, but say its other files were not copied.
       console.warn('companions', err)
       toast({ kind: 'warn', title: t('run.folderUnreadTitle'), detail: t('run.folderUnreadDetail') })
       return true
     }
+    if (givenUp()) return false
     // One it imports could not be read, or may be in the class, which did not answer; or it may have changed there.
     if (found.missing || found.old) toast({ kind: 'warn', title: t('run.someUnreadTitle'), detail: t('run.someUnreadDetail') })
     if (found.refused.length) {
@@ -584,7 +619,9 @@ export class App {
     const board = `${this.device.kind}:${this.device.targetId}`
     const changed = this.copiedFiles.changed(board, found.files)
     for (const file of changed) {
-      if (!(await this.device.writeFile(file.name, file.text))) {
+      const written = await this.device.writeFile(file.name, file.text)
+      if (givenUp()) return false
+      if (!written) {
         toast({ kind: 'error', title: t('run.copyFailedTitle', { file: file.name }), detail: t('run.copyFailedDetail') })
         return false
       }
@@ -607,6 +644,8 @@ export class App {
   }
 
   async _stop() {
+    this._readying = null
+    this._refreshButtons()
     await this.device.stop()
   }
 
@@ -749,7 +788,7 @@ export class App {
       true,
     )
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.device.state === State.RUNNING && !$('python-editor').contains(e.target)) {
+      if (e.key === 'Escape' && (this._readying || this.device.state === State.RUNNING) && !$('python-editor').contains(e.target)) {
         this._stop()
       }
     })
@@ -1255,7 +1294,8 @@ export class App {
   }
 
   /**
-   * At rest only Run shows. Running: Stop, and in the simulator Pause. Once
+   * At rest only Run shows, and Stop beside it while a Run is long getting
+   * ready. Running: Stop, and in the simulator Pause. Once
    * paused, Pause says Resume and Step shows too; both stay until the
    * program stops, then it is Run alone again. A button that hides while it
    * has the keyboard hands it to the one now in its place.
@@ -1275,7 +1315,9 @@ export class App {
     const step = $('btn-step')
     run.hidden = running
     run.disabled = !connected || this.device.state === State.LOADING
-    stop.hidden = !running
+    // (Not disabled, which would take the keyboard off it.)
+    run.setAttribute('aria-disabled', String(!!this._readying))
+    stop.hidden = !(running || this._readying?.long)
     pause.hidden = !sim
     step.hidden = !(sim && this._stepping)
     pause.querySelector('.btn-emoji').textContent = paused ? '▶' : '⏸'

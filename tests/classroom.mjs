@@ -200,6 +200,96 @@ const silent = await page.evaluate(async (title) => {
 }, en['run.someUnreadTitle'])
 check(silent.ran && silent.extra && silent.said, `the class answering nothing at all: Run goes on with the files as last read, one never read or not, and says so (${JSON.stringify(silent)})`)
 await page.unrouteAll()
+// Run pressed again while the class is slow to answer: the program starts once. Stop gives that Run up, and the next one runs.
+const starts = await page.evaluate(async () => {
+  const app = window.openCodeBot
+  await app._stop()
+  window.__starts = []
+  app.device.run = async (code) => void window.__starts.push(code)
+  return app.device.state
+})
+await page.route('**/call/list_work', async (r) => (await new Promise((done) => setTimeout(done, 2500)), r.continue()))
+await page.click('#btn-run')
+await page.waitForTimeout(700)
+const busy = await page.getAttribute('#btn-run', 'aria-disabled')
+await page.click('#btn-run', { force: true })
+await page.keyboard.press('Control+Enter')
+await page.waitForTimeout(6000)
+const once = await page.evaluate(() => window.__starts.length)
+check(starts === 'ready' && busy === 'true' && once === 1, `Run pressed three times while the class is slow: the button shows it is getting ready (${busy}), and the program starts once (${once})`)
+check((await page.getAttribute('#btn-run', 'aria-disabled')) === 'false', 'and Run can be pressed again')
+await page.evaluate(() => (window.__starts.length = 0))
+await page.unroute('**/call/list_work')
+await page.route('**/call/list_work', async (r) => (await new Promise((done) => setTimeout(done, 4000)), r.continue()))
+const early = []
+for (const giveUp of [() => page.click('#btn-stop', { timeout: 3000 }), () => page.keyboard.press('Escape')]) {
+  await page.click('#btn-run')
+  early.push(await page.isVisible('#btn-stop')) // not at once: a second press of Run would land on it
+  await page.waitForTimeout(1300)
+  await page.focus('#btn-run')
+  await giveUp()
+  early.push(await page.isVisible('#btn-stop'), await page.getAttribute('#btn-run', 'aria-disabled'))
+  await page.waitForTimeout(4500)
+}
+check(early.join() === 'false,false,false,false,false,false', `Stop shows beside Run only while a Run is long getting ready, and goes with it (${early})`)
+const givenUp = await page.evaluate(() => window.__starts.length)
+await page.waitForFunction(() => window.openCodeBot.device.state === 'ready')
+await page.click('#btn-run')
+await page.waitForTimeout(5500)
+const after = await page.evaluate(() => window.__starts.length)
+check(givenUp === 0 && after === 1, `Stop, or Escape, while a Run is getting ready: it does not start (${givenUp}), and the next Run does (${after})`)
+// A program that imports only the board's own modules does not wait for the class.
+const own = await page.evaluate(async () => {
+  const app = window.openCodeBot
+  await app._openRef({ store: 'class', path: 'robot.py' })
+  await app._opening
+  window.__starts.length = 0
+  const t = performance.now()
+  await app._run()
+  const ms = Math.round(performance.now() - t)
+  const n = window.__starts.length
+  delete app.device.run
+  return { ms, n }
+})
+check(own.n === 1 && own.ms < 2000, `a program that imports no file of the student's starts without waiting for the class (${JSON.stringify(own)})`)
+await page.unrouteAll()
+await page.evaluate(() => window.openCodeBot._openRef({ store: 'class', path: 'proj/main.py' }))
+// A first save lands, its version is never read back, and the page is opened again with the list not coming: New file does not go over it.
+await page.route('**/call/get_work', (r) => r.abort())
+await page.evaluate(() => window.openCodeBot.stores.class.write('proj/first.py', 'mine = 1\n'))
+await page.evaluate(() => window.openCodeBot.classroom.flush())
+await untilNode(() => work('s-ana', 'proj/first.py') === 'mine = 1\n')
+await page.waitForFunction(async () => (await window.openCodeBot.classroom.pending()).length === 0, null, { polling: 200 })
+const unseen = await page.evaluate(() => window.openCodeBot.classroom.seenOf('proj/first.py'))
+await page.unrouteAll()
+await page.route('**/call/list_work', (r) => r.abort())
+const again = await page.evaluate(async () => {
+  window.openCodeBot.stores.class._reset(window.openCodeBot.classroom.who) // as the page opened again
+  return window.openCodeBot._createEntry('class', 'proj/first.py', 'file')
+})
+// One sent and refused is not there once the class's list says so: its name can be used.
+await page.unrouteAll()
+const refusedName = await page.evaluate(async () => {
+  window.openCodeBot.classroom._sent('proj/refused.py', 'x')
+  return window.openCodeBot.stores.class.exists('proj/refused.py')
+})
+check(refusedName === false, `a file sent and not kept is not there once the class's list has come (${refusedName})`)
+// A save that arrives after the page's list came, its version not read back: the class is asked again, and New file does not go over it.
+await page.evaluate(() => window.openCodeBot.stores.class.list('proj'))
+fake.state.saveElsewhere('s-ana', 'proj/since.py', 'mine = 2\n')
+const since = await page.evaluate(() => {
+  window.openCodeBot.classroom._sent('proj/since.py', 'mine = 2\n')
+  return window.openCodeBot._createEntry('class', 'proj/since.py', 'file')
+})
+await page.evaluate(() => window.openCodeBot.classroom.flush())
+check(!!since && work('s-ana', 'proj/since.py') === 'mine = 2\n', `nor over one that arrived after the class's list did (${since}; ${JSON.stringify(work('s-ana', 'proj/since.py'))})`)
+// Nor is a name every object has taken for a file that is there.
+const plain = await page.evaluate(() => window.openCodeBot.stores.class.exists('constructor'))
+await page.unrouteAll()
+await page.evaluate(() => window.openCodeBot.classroom.flush())
+await page.waitForTimeout(500)
+check(unseen === null && !!again && work('s-ana', 'proj/first.py') === 'mine = 1\n', `a new file never goes over a first save whose version was not read back (${unseen}; ${again}; ${JSON.stringify(work('s-ana', 'proj/first.py'))})`)
+check(plain === false, `a file called constructor is not there until it is saved (${plain})`)
 // A page with no list yet: New file never goes over a file the class holds, however late its list is, or if it never comes.
 fake.state.saveElsewhere('s-ana', 'proj/held.py', 'held = 1\n')
 const newFile = (path) => page.evaluate(async (path) => {
