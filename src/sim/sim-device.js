@@ -104,8 +104,8 @@ export class SimDevice extends EventTarget {
       // the page reloads onto the new build instead.
       if (!e.message && (await reloadIfStale())) return
       if (gone()) return
-      if (this._up) this._giveUp()
-      else await this.disconnect()     // it will not start: closed, so it can be started again
+      if (!this._up) return this._startFailed()
+      this._giveUp()
       this._notice('error', t('sim.stoppedTitle'), e.message || t('sim.stoppedDetail'))
     }
     this.targetId = targetId
@@ -249,6 +249,12 @@ export class SimDevice extends EventTarget {
   _saveEnded(name, ok) {
     this._saved?.get(name)?.(ok)
     this._saved?.delete(name)
+  }
+
+  // It will not start: closed, so that it can be started again.
+  _startFailed() {
+    this.disconnect()
+    this._notice('error', t('sim.stoppedTitle'), t('sim.startFailedDetail'))
   }
 
   // It failed or closed: the files still being saved, and what waits for it to start, will not be done.
@@ -531,7 +537,7 @@ export class SimDevice extends EventTarget {
       case 'error':
         console.error(m.message)
         // Only what failed is given up: the worker still answers the rest.
-        if (m.during === 'init') this.disconnect()     // it will not start: closed, so it can be started again
+        if (m.during === 'init') return this._startFailed()
         if (m.during === 'file') this._saveEnded(m.name, false)
         this._notice('error', t('sim.problemTitle'), m.message.split('\n')[0])
         break

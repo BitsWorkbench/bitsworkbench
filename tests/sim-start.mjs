@@ -123,7 +123,7 @@ const cases = {
     const { page, gate, close } = await starting(PROGRAMS[0][1])
     await page.keyboard.press('Control+Enter')
     gate.set('broken')
-    check(await comes(page, () => window.openCodeBot.device.state === 'offline' && document.querySelector('.toast')), 'it says so, and closes')
+    check(await comes(page, () => window.openCodeBot.device.state === 'offline' && /Choose Simulation/.test(document.querySelector('.toast')?.innerText)), 'it says so, and how to try again, and closes')
     check(await comes(page, () => document.querySelector('#btn-run').getAttribute('aria-disabled') === 'false'), 'the Run that waited for it ends')
     gate.set('open')
     await connect(page, '#btn-sim')
@@ -131,6 +131,52 @@ const cases = {
     await page.click('#btn-run', { timeout: SOON }).catch(() => {})
     const ran = await said(page, 'it ran')
     check(ran && (await isUp(page)) && (await times(page, 'it ran')) === 1, `and Run runs the program, once (${await times(page, 'it ran')})`)
+    await close()
+  },
+
+  async 'Its own code does not load'() {
+    const { page, close } = await fresh('?device=loopback&board=codebot')
+    const code = /assets\/worker-[^/]*\.js/
+    await page.context().route(code, (route) => route.abort())
+    await connect(page, '#btn-sim')
+    check(await comes(page, () => window.openCodeBot.device.state === 'offline' && /Choose Simulation/.test(document.querySelector('.toast')?.innerText)), 'it says how to try again, and closes')
+    await page.context().unroute(code)
+    await connect(page, '#btn-sim')
+    check(await isUp(page, 'codebot', 20000), 'Simulation chosen again starts it')
+    await close()
+  },
+
+  async 'Another file opened while it starts'() {
+    const { page, gate, close } = await starting(PROGRAMS[1][1])
+    await page.keyboard.press('Control+Enter')
+    const was = await state(page)
+    await page.evaluate(async () => {
+      const app = window.openCodeBot
+      await app.stores.browser.write('proj/other.py', 'print("the " + "other")\n')
+      await app._openRef({ store: 'browser', path: 'proj/other.py' })
+    })
+    gate.set('open')
+    await isUp(page)
+    check(await comes(page, () => document.querySelector('#btn-run').getAttribute('aria-disabled') === 'false'), `the Run is given up (${was})`)
+    await page.click('#btn-run')
+    await said(page, 'the other')
+    await isUp(page)
+    const ran = [await times(page, 'it ran'), await times(page, 'the other')]
+    check(was === 'connecting' && ran[0] === 0 && ran[1] === 1, `and the other file runs only when Run is pressed on it (${ran})`)
+    await close()
+  },
+
+  async 'An edit while it starts'() {
+    const { page, gate, close } = await starting(PROGRAMS[1][1])
+    await page.keyboard.press('Control+Enter')
+    await page.click('#python-editor .cm-content')
+    await page.keyboard.press('Control+End')
+    await page.keyboard.type('print("and " + "more")')
+    const was = await state(page)
+    gate.set('open')
+    const ran = await said(page, 'and more', 1, 20000)
+    await isUp(page)
+    check(was === 'connecting' && ran && (await times(page, 'it ran')) === 1, `is in the program that runs, once (${await times(page, 'it ran')})`)
     await close()
   },
 
@@ -145,6 +191,10 @@ const cases = {
     for (const [what, act] of [
       ['Reset', () => page.click('.sim-reset')],
       ['another room', () => page.selectOption('.sim-room', 'classroom')],
+      ['a line course laid', async () => {
+        await page.click('.sim-props-btn')
+        await page.click('.sim-props-tile[data-kind="oval"]')
+      }],
     ]) {
       // The new world's clock is back at the start.
       const was = await page.evaluate(() => window.openCodeBot.device.sim.lastFrame.t)
