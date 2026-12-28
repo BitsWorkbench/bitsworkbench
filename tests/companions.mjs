@@ -238,21 +238,29 @@ const ended = await again.evaluate(async () => {
   return Promise.race([run.then(() => (app._readying ? 'still getting ready' : 'ended')), new Promise((r) => setTimeout(r, 5000, 'never ended'))])
 })
 check(ended === 'ended', `the simulator closed while a file is copied to it: the Run ends (${ended})`)
-// The board's model never loads: a program runs all the same.
-await late.route(/sim-assets\/models\//, () => {})
+// The board's model never loads: a program runs all the same, asked for before the simulator could take it.
 slow = false
+await again.evaluate(async () => {
+  const app = window.openCodeBot
+  await app.stores.browser.write('hi.py', 'print("no" + " picture")\n')
+  await app._openRef({ store: 'browser', path: 'hi.py' })
+})
+await late.route(/sim-assets\/models\//, () => {})
+// Its worker's own file is held too, so that it is still starting when Run is pressed.
+let letWorker
+const workerHeld = new Promise((r) => (letWorker = r))
+await late.route(/assets\/worker-[^/]*\.js/, (r) => workerHeld.then(() => r.continue()).catch(() => {}))
 await again.reload({ waitUntil: 'load' })
-await again.waitForFunction(() => window.openCodeBot?.device.sim.worker && window.openCodeBot.openFile, null, { timeout: 60000, polling: 20 })
+await again.waitForFunction(() => window.openCodeBot?.device.sim.worker && window.openCodeBot.openFile?.path === 'hi.py', null, { timeout: 60000, polling: 20 })
 await again.evaluate(() => {
   window.__out = ''
   window.openCodeBot.device.addEventListener('data', (e) => (window.__out += new TextDecoder().decode(e.detail)))
-  window.openCodeBot._openRef({ store: 'browser', path: 'other.py' }).then(() => window.openCodeBot.pythonEditor.load())
 })
-await again.waitForFunction(() => window.openCodeBot.openFile?.path === 'other.py')
-await again.evaluate(() => window.openCodeBot.stores.browser.write('hi.py', 'print("no" + " picture")\n').then(() => window.openCodeBot._openRef({ store: 'browser', path: 'hi.py' })))
 await again.keyboard.press('Control+Enter')
+const at = await again.evaluate(() => ({ state: window.openCodeBot.device.state, up: !!window.openCodeBot.device.sim.vm }))
+letWorker()
 const blind = await again.waitForFunction(() => /no picture/.test(window.__out), null, { timeout: 15000 }).then(() => true, () => false)
-check(blind, `the board's model never loading, Run from the keyboard runs the program (${blind})`)
+check(at.state === 'connecting' && !at.up && blind, `the board's model never loading, Run from the keyboard while the simulator starts (${at.state}, its worker ${at.up ? 'up' : 'not up yet'}) runs the program (${blind})`)
 
 await browser.close()
 server?.kill()

@@ -7,6 +7,14 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- The simulator can always be started again without reloading the page: if a
+  board on USB takes over while it starts, or it cannot start, choose Simulation
+  again.
+- Reset in the simulator, and changing the room, keep the files your program
+  imports, as a real board does. Before, the next Run said it could not find
+  them.
+- Stop and Escape give up a Run that is waiting for the simulator to start, and
+  typing in the terminal meanwhile no longer loses the Run.
 - What you type in a block right after another change is kept, on a slow computer
   too. In a program typed as Python, it could be undone, and the change before it
   with it.

@@ -496,7 +496,7 @@ export class App {
 
   /**
    * Run the program: one at a time. Getting it ready can take a while (a
-   * class that is slow to give its files), and Run pressed again meanwhile
+   * simulator still starting, a class that is slow to give its files), and Run pressed again meanwhile
    * does nothing: the program would start, and a moment later start again.
    * Stop, Escape, and a board that goes or changes give up a Run still getting
    * ready.
@@ -531,6 +531,12 @@ export class App {
   async _readyRun(mine) {
     // Not from a page that could not open the saved program: it would put another program on the board.
     if (this.workspace.unopened && !this._canWrite()) return null
+    // Nor before a simulator still starting can take it: Stop and Escape reach the Run while it waits.
+    // It runs the program as it is then, edits and all; another file opened meanwhile was not asked to run.
+    await this._opening
+    const file = this.openFile
+    if (this.device.simulating && !(await this.device.sim.whenUp())) return null
+    if (file && (file.store !== this.openFile?.store || file.path !== this.openFile.path)) return null
     // Nor an old starter still giving way to today's (_beforeRun).
     await this._opening
     await this.workspace.finish()
