@@ -167,7 +167,7 @@ kbd {
 }
 .btn:hover:not(:disabled) { filter: brightness(1.04); }
 .btn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 0 0 var(--green-dark); }
-.btn:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+.btn:disabled, .btn[aria-disabled='true'] { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
 .btn-emoji { font-size: 14px; line-height: 1; }
 
 /* Gold, the brand's accent, with dark ink: white on gold falls short of 4.5:1. */

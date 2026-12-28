@@ -492,9 +492,39 @@ export class App {
     else await this._ensureConnection()
   }
 
+  /**
+   * Run the program: one at a time. Getting it ready can take a while (a
+   * class that is slow to give its files), and Run pressed again meanwhile
+   * does nothing: the program would start, and a moment later start again.
+   * Stop gives up a Run still getting ready.
+   */
   async _run() {
+    if (this._readying) return
+    const mine = (this._readying = {})
+    this._refreshButtons()
+    let program = null
+    try {
+      program = await this._readyRun()
+    } finally {
+      // (Stopped meanwhile, there may be a newer Run getting ready.)
+      if (this._readying === mine) this._readying = null
+      else program = null
+      this._refreshButtons()
+    }
+    if (!program) return
+    // Its line endings as the editor has them, which marks a line only while it still holds this program.
+    this._ran = { ...program, code: program.code.replace(/\r\n?/g, '\n') }
+    // The mission drawer gets out of the way of the simulator and the terminal; the rail brings it back.
+    this.learn.collapse()
+    // Run sends class work on: saved now, not after the usual pause.
+    if (this.classroom && this.openFile?.store === 'class') this._save(false).then(() => this.classroom.flush())
+    await this.device.run(program.code)
+  }
+
+  /** What Run does before the program starts: { code, blockAt, text }, the files it imports on the board; null if it is not to run. */
+  async _readyRun() {
     // Not from a page that could not open the saved program: it would put another program on the board.
-    if (this.workspace.unopened && !this._canWrite()) return
+    if (this.workspace.unopened && !this._canWrite()) return null
     // Nor an old starter still giving way to today's (_beforeRun).
     await this._opening
     await this.workspace.finish()
@@ -510,7 +540,7 @@ export class App {
         title: t('run.emptyTitle'),
         detail: t(textMode ? 'run.emptyTextDetail' : 'run.emptyDetail'),
       })
-      return
+      return null
     }
     const target = this.device.targetId
     const used = textMode ? new Set() : devicesUsed(this.workspace.workspace)
@@ -521,7 +551,7 @@ export class App {
         title: t('run.wrongTitle'),
         detail: t('run.wrongDetail', { names: deviceNames(wrong), device: getTarget(target)?.name }),
       })
-      return
+      return null
     }
 
     // A MicroPython / CircuitPython board says which it is before its program is written.
@@ -531,14 +561,7 @@ export class App {
     const { code, blockAt } = textMode
       ? { code: this.workspace.pythonText, blockAt: {} }
       : generateWithLines(this.workspace.workspace, this.workspace.targetId)
-    // Its line endings as the editor has them, which marks a line only while it still holds this program.
-    this._ran = { code: code.replace(/\r\n?/g, '\n'), blockAt, text: textMode }
-    if (!(await this._copyCompanions(code))) return
-    // The mission drawer gets out of the way of the simulator and the terminal; the rail brings it back.
-    this.learn.collapse()
-    // Run sends class work on: saved now, not after the usual pause.
-    if (this.classroom && this.openFile?.store === 'class') this._save(false).then(() => this.classroom.flush())
-    await this.device.run(code)
+    return (await this._copyCompanions(code)) ? { code, blockAt, text: textMode } : null
   }
 
   /**
@@ -607,6 +630,7 @@ export class App {
   }
 
   async _stop() {
+    this._readying = null
     await this.device.stop()
   }
 
@@ -1275,6 +1299,8 @@ export class App {
     const step = $('btn-step')
     run.hidden = running
     run.disabled = !connected || this.device.state === State.LOADING
+    // (Not disabled, which would take the keyboard off it.)
+    run.setAttribute('aria-disabled', String(!!this._readying))
     stop.hidden = !running
     pause.hidden = !sim
     step.hidden = !(sim && this._stepping)

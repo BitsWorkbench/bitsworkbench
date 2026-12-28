@@ -82,12 +82,14 @@ export function importsOf(code) {
 export async function companionsOf(store, path, code) {
   const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
   const own = path.split('/').pop()
-  const { entries: all, listed } = store.listing ? await store.listing(dir) : { entries: await store.list(dir), listed: true }
+  const wanted = importsOf(code)
+  // With no import that could be a file Run copies, a store that is slow to answer is not asked: what it knows will do.
+  const ask = [...wanted].some((name) => copyable(`${name}.py`))
+  const { entries: all, listed } = ask && store.listing ? await store.listing(dir) : { entries: await store.list(dir, { kept: true }), listed: true }
   const entries = all.filter((e) => e.kind === 'file' && isPython(e.name) && e.name !== own)
   // On the board's drive, names differing only by case are one file: both are refused.
   const count = new Map()
   for (const e of [...entries, { name: own }]) count.set(module(e.name), (count.get(module(e.name)) || 0) + 1)
-  const wanted = importsOf(code)
   const files = []
   const refused = []
   const seen = new Set()

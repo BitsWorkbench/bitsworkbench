@@ -164,8 +164,8 @@ export class ClassStore {
     const { paths } = await this._paths(!this.known)
     if (paths.has(path) || this.dirs.has(path)) return true
     // The class deletes nothing: one this computer has read or saved there is there, though the list did not come.
-    // (A save would go over it, as over the version last seen.)
-    if (this.classroom.seenOf(path)) return true
+    // (A save would go over it, as over the version last seen, or over this computer's own last save.)
+    if (this.classroom.seenOf(path) || this.classroom.hasSent(path)) return true
     return [...paths, ...this.dirs].some((p) => p.startsWith(`${path}/`))
   }
 
