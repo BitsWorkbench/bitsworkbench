@@ -498,6 +498,9 @@ export class App {
     // Nor an old starter still giving way to today's (_beforeRun).
     await this._opening
     await this.workspace.finish()
+    // Nor before a take off is told of, if its files could not be read as it opened.
+    this._warnUnread()
+    await this._opening
     // A run is to be watched: the side comes back if it was hidden.
     if (this.sideOpen === false) this._setSideOpen(true)
     const textMode = this.workspace.mode === 'text'
@@ -573,6 +576,8 @@ export class App {
       toast({ kind: 'warn', title: t('run.folderUnreadTitle'), detail: t('run.folderUnreadDetail') })
       return true
     }
+    // One it imports could not be read, or may be in the class, which did not answer; or it may have changed there.
+    if (found.missing || found.old) toast({ kind: 'warn', title: t('run.someUnreadTitle'), detail: t('run.someUnreadDetail') })
     if (found.refused.length) {
       toast({ kind: 'warn', title: t('run.notCopiedTitle'), detail: t('run.notCopiedDetail', { files: found.refused.join(', ') }) })
     }
@@ -2539,8 +2544,8 @@ export class App {
    * read too, as Run would copy them; a Run waits a second for them at the
    * most, since a folder can be slow. While one it imports cannot be read (after
    * a reload, a folder not allowed again, or a class not loaded, not joined or
-   * out of reach), nothing is said: it is looked at again once they are back
-   * (_warnUnread).
+   * out of reach), nothing is said: it is looked at again once they are back,
+   * and at a Run (_warnUnread).
    */
   async _warnTakeOff() {
     const opened = (this._opened ??= { told: false })
@@ -2550,7 +2555,11 @@ export class App {
       let files = []
       let unread = false
       try {
-        if (f) ({ files, missing: unread } = await companionsOf(await this._storeFor(f, false), f.path, code))
+        if (f) {
+          const found = await companionsOf(await this._storeFor(f, false), f.path, code)
+          files = found.files
+          unread = found.missing || found.old
+        }
       } catch {
         unread = [...importsOf(code)].some((name) => copyable(`${name}.py`)) // one may be the student's own
       }
@@ -2567,7 +2576,7 @@ export class App {
     await Promise.race([looked, new Promise((resolve) => setTimeout(resolve, 1000))])
   }
 
-  /** The open program's folder or class is back: its take off is looked at again, if its files could not be read. */
+  /** The open program's folder or class is back, or it is about to run: its take off is looked at again, if its files could not be read. */
   _warnUnread() {
     if (this._opened?.unread) this._beforeRun(this._warnTakeOff())
   }
