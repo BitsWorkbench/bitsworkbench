@@ -180,28 +180,40 @@ const hung = await page.evaluate(async (title) => {
   const within = (work) => Promise.race([work.then(() => true), new Promise((r) => setTimeout(r, 12000, false))])
   const [ran, names] = await Promise.all([within(app._run()), Promise.race([app.stores.class.list('proj').then((es) => es.map((e) => e.name).join()), new Promise((r) => setTimeout(r, 12000, 'no answer'))])])
   return { ran, names, main: !!app.device.board.files['main.py']?.includes('import unheard'), said: [...document.querySelectorAll('.toast-title')].some((e) => e.textContent === title) }
-}, en['run.listUnreadTitle'])
+}, en['run.someUnreadTitle'])
 check(hung.ran && hung.main && hung.names === 'extra.py,helper.py,main.py', `the class never answering for its list: Run goes on, and the folder shows the files known (${JSON.stringify(hung)})`)
 check(hung.said, 'and it says a file the program imports may not have been copied')
 // Nor for anything else: what the program imports goes as this page last read it.
 await page.unrouteAll()
-await page.evaluate(async () => {
-  const mine = window.openCodeBot.stores.class
-  for (const e of await mine.list('proj')) await mine.read(e.path)
-})
+await page.evaluate(() => window.openCodeBot.stores.class.list('proj')) // unheard.py is known now, and not read
 await page.route('**/client/v1/**', () => {})
-const silent = await page.evaluate(async () => {
+const silent = await page.evaluate(async (title) => {
   const app = window.openCodeBot
   await app._stop()
   const board = app.device.board
   app.copiedFiles.forget(`${app.device.kind}:${app.device.targetId}`)
   delete board.files['extra.py']
+  document.querySelectorAll('.toast').forEach((e) => e.remove())
   const t = performance.now()
   const ran = await Promise.race([app._run().then(() => true), new Promise((r) => setTimeout(r, 30000, false))])
-  return { ran, extra: board.files['extra.py'] === 'M = 2\n', seconds: Math.round((performance.now() - t) / 1000) }
-})
-check(silent.ran && silent.extra, `the class answering nothing at all: Run goes on, with the files as last read (${JSON.stringify(silent)})`)
+  return { ran, extra: board.files['extra.py'] === 'M = 2\n', said: [...document.querySelectorAll('.toast-title')].some((e) => e.textContent === title), seconds: Math.round((performance.now() - t) / 1000) }
+}, en['run.someUnreadTitle'])
+check(silent.ran && silent.extra && silent.said, `the class answering nothing at all: Run goes on with the files as last read, one never read or not, and says so (${JSON.stringify(silent)})`)
 await page.unrouteAll()
+// A page with no list yet: New file never goes over a file the class holds, however late its list is, or if it never comes.
+fake.state.saveElsewhere('s-ana', 'proj/held.py', 'held = 1\n')
+const newFile = (path) => page.evaluate(async (path) => {
+  window.openCodeBot.stores.class._reset(window.openCodeBot.classroom.who) // as the page opened again
+  return window.openCodeBot._createEntry('class', path, 'file')
+}, path)
+await page.route('**/call/list_work', async (r) => (await new Promise((done) => setTimeout(done, 6500)), r.continue()))
+const slow = await newFile('proj/held.py')
+await page.unrouteAll()
+await page.route('**/call/list_work', (r) => r.abort())
+const never = await newFile('proj/extra.py') // this computer has read it
+await page.unrouteAll()
+await page.evaluate(() => window.openCodeBot.classroom.flush())
+check(!!slow && !!never && work('s-ana', 'proj/held.py') === 'held = 1\n' && work('s-ana', 'proj/extra.py') === 'M = 2\n', `a new file never takes the place of one in the class, its list late or not coming (${slow}; ${never})`)
 await page.evaluate(() => window.openCodeBot._stop())
 await page.evaluate(() => window.openCodeBot._openRef({ store: 'class', path: 'robot.py' }))
 
@@ -474,6 +486,17 @@ check(elsewhere.size === 0, `nothing went anywhere but the app's site and the cl
     const after = await said()
     check(open === `fly_${name}.py` && before === 0 && after === (beeps ? 0 : 1), `a flying program and its file saved elsewhere, the class's list failing as it opens: nothing said, and at a Run ${beeps ? 'still nothing: the file beeps' : 'told of: no beep in either'} (${before}, ${after})`)
   }
+  // The file it imports has since gained a beep on another computer, and its text does not come: the text this page had is not judged by.
+  fake.state.saveElsewhere('s-ana', 'late_quiet.py', 'from codeair import *\ndef go():\n    speaker.beep(660, 100)\n')
+  await p.evaluate(() => window.openCodeBot._openRef({ store: 'class', path: 'safety.py' }))
+  await p.route('**/call/get_work', (r) => (r.request().postDataJSON().params.path === 'late_quiet.py' ? r.abort() : r.continue()))
+  await p.evaluate(async () => {
+    await window.openCodeBot._openRef({ store: 'class', path: 'fly_late_quiet.py' })
+    await window.openCodeBot._opening
+  })
+  const stale = await said()
+  await p.unrouteAll()
+  check(stale === 0, `an imported file changed elsewhere, its text not coming: nothing said (${stale})`)
   await own.close()
 }
 

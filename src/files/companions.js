@@ -74,8 +74,10 @@ export function importsOf(code) {
  * The companions of the program `code` at `path` in `store`: { files:
  * [{ name, text }], refused: [name] }, the other `.py` files beside it that
  * it imports, and those they import in turn. A file it does not import is
- * neither copied nor named. `missing`: whether it imports a file that may be
- * there, but the store could not list what it holds now (class-store.js, `listing`).
+ * neither copied nor named. `missing`: whether it imports a file that could not
+ * be read, or may be there though the store could not list what it holds now
+ * (class-store.js, `listing`). `old`: whether a text is the one the store last
+ * had, and may have changed since (`look`).
  */
 export async function companionsOf(store, path, code) {
   const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
@@ -89,20 +91,25 @@ export async function companionsOf(store, path, code) {
   const files = []
   const refused = []
   const seen = new Set()
+  let unread = false
+  let old = false
   // The files wanted so far, read together (a store can be slow to answer), then those they import in turn.
   for (let batch; (batch = entries.filter((e) => !seen.has(e.name) && wanted.has(module(e.name)))).length; ) {
     for (const e of batch) seen.add(e.name)
     const fit = batch.filter((e) => copyable(e.name) && count.get(module(e.name)) === 1)
     refused.push(...batch.filter((e) => !fit.includes(e)).map((e) => e.name))
-    const texts = await Promise.all(fit.map((e) => store.read(e.path, { soon: true })))
+    const looks = await Promise.all(fit.map((e) => (store.look ? store.look(e.path) : store.read(e.path).then((text) => ({ text, now: true }))).catch(() => null)))
     fit.forEach((e, i) => {
-      files.push({ name: e.name, text: texts[i] })
-      for (const name of importsOf(texts[i])) wanted.add(name)
+      if (!looks[i]) return void (unread = true)
+      const { text, now } = looks[i]
+      if (!now) old = true
+      files.push({ name: e.name, text })
+      for (const name of importsOf(text)) wanted.add(name)
     })
   }
   const found = new Set([...files.map((f) => f.name), ...refused].map(module))
-  const missing = !listed && [...wanted].some((name) => !found.has(name) && copyable(`${name}.py`))
-  return { files, refused, missing }
+  const missing = unread || (!listed && [...wanted].some((name) => !found.has(name) && copyable(`${name}.py`)))
+  return { files, refused, missing, old }
 }
 
 /**

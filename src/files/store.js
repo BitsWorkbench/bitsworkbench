@@ -17,8 +17,7 @@
  *                             [{ name, path, kind: 'file' | 'dir' }], folders first
  *                             (`list(dir, { kept: true })`: a store whose list comes from far
  *                             away may answer from the last one it was given)
- * - `read(path)`              a file's text (`read(path, { soon: true })`: a store far away may
- *                             give the text it last had, if there is no answer in time)
+ * - `read(path)`              a file's text
  * - `write(path, text)`       save a file's text, making the file (and its folders) if not there
  * - `exists(path)`            whether a file or folder is there
  * - `mkdir(path)`             make a folder
@@ -32,6 +31,7 @@
  *
  * A class store also has:
  * - `listing(dir)`            { entries, listed }: what `list` gives, and whether it is the class's list as it is now
+ * - `look(path)`              { text, now }: what `read` gives, without a long wait, and whether it is the class's text as it is now
  *
  * Paths use '/' and are relative to the store's top.
  */

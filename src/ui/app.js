@@ -576,8 +576,8 @@ export class App {
       toast({ kind: 'warn', title: t('run.folderUnreadTitle'), detail: t('run.folderUnreadDetail') })
       return true
     }
-    // One it imports may be in the class, which did not give its list.
-    if (found.missing) toast({ kind: 'warn', title: t('run.listUnreadTitle'), detail: t('run.listUnreadDetail') })
+    // One it imports could not be read, or may be in the class, which did not answer; or it may have changed there.
+    if (found.missing || found.old) toast({ kind: 'warn', title: t('run.someUnreadTitle'), detail: t('run.someUnreadDetail') })
     if (found.refused.length) {
       toast({ kind: 'warn', title: t('run.notCopiedTitle'), detail: t('run.notCopiedDetail', { files: found.refused.join(', ') }) })
     }
@@ -2555,7 +2555,11 @@ export class App {
       let files = []
       let unread = false
       try {
-        if (f) ({ files, missing: unread } = await companionsOf(await this._storeFor(f, false), f.path, code))
+        if (f) {
+          const found = await companionsOf(await this._storeFor(f, false), f.path, code)
+          files = found.files
+          unread = found.missing || found.old
+        }
       } catch {
         unread = [...importsOf(code)].some((name) => copyable(`${name}.py`)) // one may be the student's own
       }

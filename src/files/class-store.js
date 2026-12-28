@@ -14,7 +14,11 @@ import { t } from '../i18n/index.js'
 import { byKindThenName } from './browser-store.js'
 import { ClassroomError } from '../classroom/client.js'
 
-/** How long the class has to answer (ms) where a Run or an opened folder waits for it; then what this page last had is used. */
+/**
+ * How long the class has to answer (ms) where a Run, Share or an opened folder
+ * waits for it; then what this page last had is used. Never where the answer
+ * decides whether a file is written (exists).
+ */
 const WAIT = 5000
 
 /** What `work` gives, or `offline` if it takes too long. */
@@ -52,14 +56,14 @@ export class ClassStore {
 
   /**
    * Every file path, the class's and those waiting to send: { paths, listed }.
-   * `fresh` asks the class again; else its last list does, if there is one.
-   * `listed`: whether the class gave its list just now.
+   * `ask`: ask the class again, waiting for it (true), or not for long ('soon');
+   * else its last list does. `listed`: whether the class gave its list just now.
    */
-  async _paths(fresh) {
+  async _paths(ask) {
     this._mine()
     let known = this.known
     let listed = false
-    if (this.classroom.joined && (fresh || !known)) {
+    if (this.classroom.joined && ask) {
       const who = this._who
       const nth = ++this.asked
       const list = this.classroom.call('list_work').then((rows) => {
@@ -72,7 +76,7 @@ export class ClassStore {
         return paths
       })
       try {
-        known = await inTime(list)
+        known = await (ask === 'soon' ? inTime(list) : list)
         listed = true
       } catch {
         // offline, or no answer in time: what was listed before
@@ -83,7 +87,7 @@ export class ClassStore {
   }
 
   async list(dir = '', { kept = false } = {}) {
-    return (await this._listing(dir, !kept)).entries
+    return (await this._listing(dir, !kept && 'soon')).entries
   }
 
   /**
@@ -93,12 +97,12 @@ export class ClassStore {
    * another computer since may be missing from them.
    */
   listing(dir = '') {
-    return this._listing(dir, true)
+    return this._listing(dir, 'soon')
   }
 
-  async _listing(dir, fresh) {
+  async _listing(dir, ask) {
     const prefix = dir ? `${dir}/` : ''
-    const { paths, listed } = await this._paths(fresh)
+    const { paths, listed } = await this._paths(ask)
     const seen = new Map()
     for (const p of [...paths, ...this.dirs]) {
       if (!p.startsWith(prefix)) continue
@@ -110,11 +114,23 @@ export class ClassStore {
     return { entries: [...seen.values()].sort(byKindThenName), listed }
   }
 
-  /** `soon`: for a Run, which does not wait long: the text this page last had, if the class does not answer in time. */
-  async read(path, { soon = false } = {}) {
+  async read(path) {
+    return (await this._text(path, false)).text
+  }
+
+  /**
+   * What read() gives, for a Run, which does not wait long: { text, now }.
+   * `now` is false for the text this page last had, when the class did not
+   * answer (in time): it may have been changed on another computer since.
+   */
+  look(path) {
+    return this._text(path, true)
+  }
+
+  async _text(path, soon) {
     this._mine()
     const waiting = await this.classroom.outbox.find(this.classroom.who, `work:${path}`)
-    if (waiting) return waiting.params.text
+    if (waiting) return { text: waiting.params.text, now: true }
     if (this.classroom.joined) {
       try {
         const asked = this.classroom.call('get_work', { path })
@@ -124,12 +140,12 @@ export class ClassStore {
         this.classroom.see(path, row.updated_at)
         this.classroom.reading(path)
         this.texts.set(path, row.text ?? '')
-        return row.text ?? ''
+        return { text: row.text ?? '', now: true }
       } catch (err) {
         if (!this.texts.has(path)) throw err
       }
     }
-    if (this.texts.has(path)) return this.texts.get(path)
+    if (this.texts.has(path)) return { text: this.texts.get(path), now: false }
     throw new Error(t('classroom.joinAgainToSave'))
   }
 
@@ -145,8 +161,11 @@ export class ClassStore {
   }
 
   async exists(path) {
-    const { paths } = await this._paths(false)
+    const { paths } = await this._paths(!this.known)
     if (paths.has(path) || this.dirs.has(path)) return true
+    // The class deletes nothing: one this computer has read or saved there is there, though the list did not come.
+    // (A save would go over it, as over the version last seen.)
+    if (this.classroom.seenOf(path)) return true
     return [...paths, ...this.dirs].some((p) => p.startsWith(`${path}/`))
   }
 
