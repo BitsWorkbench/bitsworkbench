@@ -185,6 +185,10 @@ check(hung.ran && hung.main && hung.names === 'extra.py,helper.py,main.py', `the
 check(hung.said, 'and it says a file the program imports may not have been copied')
 // Nor for anything else: what the program imports goes as this page last read it.
 await page.unrouteAll()
+await page.evaluate(async () => {
+  const mine = window.openCodeBot.stores.class
+  for (const e of await mine.list('proj')) await mine.read(e.path)
+})
 await page.route('**/client/v1/**', () => {})
 const silent = await page.evaluate(async () => {
   const app = window.openCodeBot

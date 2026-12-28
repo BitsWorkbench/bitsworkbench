@@ -89,20 +89,16 @@ export async function companionsOf(store, path, code) {
   const files = []
   const refused = []
   const seen = new Set()
-  for (let more = true; more; ) {
-    more = false
-    for (const e of entries) {
-      if (seen.has(e.name) || !wanted.has(module(e.name))) continue
-      seen.add(e.name)
-      if (!copyable(e.name) || count.get(module(e.name)) > 1) {
-        refused.push(e.name)
-        continue
-      }
-      const text = await store.read(e.path, { soon: true })
-      files.push({ name: e.name, text })
-      // What it imports comes along too.
-      for (const name of importsOf(text)) if (!wanted.has(name)) (wanted.add(name), (more = true))
-    }
+  // The files wanted so far, read together (a store can be slow to answer), then those they import in turn.
+  for (let batch; (batch = entries.filter((e) => !seen.has(e.name) && wanted.has(module(e.name)))).length; ) {
+    for (const e of batch) seen.add(e.name)
+    const fit = batch.filter((e) => copyable(e.name) && count.get(module(e.name)) === 1)
+    refused.push(...batch.filter((e) => !fit.includes(e)).map((e) => e.name))
+    const texts = await Promise.all(fit.map((e) => store.read(e.path, { soon: true })))
+    fit.forEach((e, i) => {
+      files.push({ name: e.name, text: texts[i] })
+      for (const name of importsOf(texts[i])) wanted.add(name)
+    })
   }
   const found = new Set([...files.map((f) => f.name), ...refused].map(module))
   const missing = !listed && [...wanted].some((name) => !found.has(name) && copyable(`${name}.py`))
