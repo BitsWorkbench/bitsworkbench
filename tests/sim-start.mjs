@@ -83,6 +83,21 @@ async function connect(page, item, { leave = false } = {}) {
   if (leave) await page.click('#modal button[value="ok"]', { timeout: SOON }).catch(() => {})
 }
 
+/** Whether the board's clock starts again (a new world), from here on; and whether it did while a program ran. */
+const clock = (page) => page.evaluate(() => {
+  const { sim } = window.openCodeBot.device
+  let last = sim.lastFrame.t
+  const at = (window.__clock = { rebuilt: false, whileRunning: false })
+  sim.worker.addEventListener('message', ({ data }) => {
+    if (data.t !== 'frame') return
+    if (data.snapshot.t < last) {
+      at.rebuilt = true
+      if (sim.state === 'running') at.whileRunning = true
+    }
+    last = data.snapshot.t
+  })
+})
+
 /** Another board, picked in the simulator. */
 async function pick(page, board) {
   await page.click('#device-chip')
@@ -262,6 +277,23 @@ const cases = {
     await close()
   },
 
+  async 'Closed while Python loads for a Run'() {
+    const { page, close } = await fresh('?device=sim')
+    await isUp(page)
+    await page.context().route(/assets\/micropython[^/]*\.wasm/, () => {}) // (never answered)
+    const ticked = () => page.evaluate(async () => {
+      const { device, learn } = window.openCodeBot
+      learn.watcher.start([{ check: { runs: true } }])
+      await device.run('print(1)')
+      const was = device.state
+      await device.sim.disconnect()
+      return [was, learn.watcher.done[0]].join()
+    })
+    const never = await ticked()
+    check(never === 'running,false', `a mission does not count it as a run (${never})`)
+    await close()
+  },
+
   async 'The open file renamed while it starts'() {
     const { page, gate, close } = await starting(PROGRAMS[1][1])
     await page.keyboard.press('Control+Enter')
@@ -368,18 +400,9 @@ const cases = {
     ]) {
       // A new world's clock starts again: heard from the worker as its first frame comes, since on a
       // busy page the clock can be past the old one's before it is looked at.
-      await page.evaluate(() => {
-        const { sim } = window.openCodeBot.device
-        let last = sim.lastFrame.t
-        window.__rebuilt = false
-        sim.worker.addEventListener('message', ({ data }) => {
-          if (data.t !== 'frame') return
-          if (data.snapshot.t < last) window.__rebuilt = true
-          last = data.snapshot.t
-        })
-      })
+      await clock(page)
       await act()
-      const rebuilt = await comes(page, () => window.__rebuilt)
+      const rebuilt = await comes(page, () => window.__clock.rebuilt)
       await page.click('#btn-run')
       n += 1
       const ran = await said(page, 'it ran', n)
@@ -387,6 +410,63 @@ const cases = {
       check(rebuilt && ran && !lost, `after ${what}, it runs again with the file still on the drive${rebuilt && ran && !lost ? '' : ` (a new world: ${rebuilt}; it ran: ${ran}; ImportErrors: ${lost})`}`)
       await isUp(page)
     }
+    await close()
+  },
+
+  async 'Run pressed before a new room has loaded'() {
+    for (const [what, shut, act] of [
+      ['another room', null, (page) => page.selectOption('.sim-room', 'classroom')],
+      // (the map's picture is what they wait for)
+      ['saved props laid', /sim-assets\/props\/map\.webp/, (page) => page.evaluate(() => window.openCodeBot.device.sim.setProps([{ kind: 'map', x: 1, y: 0 }], { restart: true }))],
+    ]) {
+      for (const then of ['Run', 'Stop', 'close']) {
+        const { page, gate, close } = await fresh('?device=sim')
+        await isUp(page)
+        await listen(page)
+        await open(page, 'import time\nfor i in range(20):\n    time.sleep(0.05)\nprint("it " + "ran")\n')
+        let go = () => gate.set('open')
+        gate.set('shut')
+        if (shut) await page.context().route(shut, async (route) => { await new Promise((r) => { const was = go; go = () => (was(), r()) }); await route.continue().catch(() => {}) })
+        await clock(page)
+        await act(page)
+        await page.click('#btn-run')
+        const shows = await page.waitForSelector('#btn-stop', { state: 'visible', timeout: SOON }).then(() => true, () => false)
+        const early = await page.evaluate(() => window.openCodeBot.device.state)
+        if (then === 'Stop') await page.click('#btn-stop')
+        if (then === 'close') await page.evaluate(() => window.openCodeBot.device.sim.disconnect())
+        go()
+        if (then === 'Run') {
+          const ran = await said(page, 'it ran')
+          await isUp(page)
+          const at = await page.evaluate(() => window.__clock)
+          check(shows && early === 'ready' && ran && at.rebuilt && !at.whileRunning && (await times(page, 'it ran')) === 1, `${what}: the program waits for it, then runs there, once (${JSON.stringify({ shows, early, ran, ...at })})`)
+        } else {
+          const free = await comes(page, () => document.querySelector('#btn-run').getAttribute('aria-disabled') === 'false')
+          if (then === 'Stop') await comes(page, () => window.__clock.rebuilt)
+          await page.waitForTimeout(1500)
+          check(free && !(await times(page, 'it ran')) && (await page.evaluate(() => !window.openCodeBot.device.sim._moving)), `${what}: ${then === 'Stop' ? 'Stop' : 'closing the simulator'} gives up the Run that waits`)
+        }
+        await close()
+      }
+    }
+  },
+
+  async 'Two rooms, one after the other'() {
+    const { page, close } = await fresh('?device=sim')
+    await isUp(page)
+    const slow = [] // the first one asked for loads last
+    await page.context().route(/sim-assets\/env\/classroom\/world\.json/, async (route) => { await new Promise((r) => slow.push(r)); await route.continue().catch(() => {}) })
+    const worlds = () => page.evaluate(() => {
+      window.__placed = 0
+      window.openCodeBot.device.sim.addEventListener('props-placed', () => window.__placed++)
+    })
+    await worlds()
+    await page.selectOption('.sim-room', 'classroom')
+    await page.selectOption('.sim-room', 'cafeteria')
+    await comes(page, () => window.__placed === 1)
+    for (const go of slow) go()
+    check(await comes(page, () => !window.openCodeBot.device.sim._moving), 'both are done with')
+    check((await page.evaluate(() => window.__placed)) === 1, 'and the robot is in the last one chosen')
     await close()
   },
 
