@@ -49,7 +49,7 @@ const SUITE = [
   ['files-board', 60],
   ['panels', 36],
   ['companions', 14],
-  ['sim-start', 200],
+  ['sim-start', 240],
   ['a11y', 41],
   ['pseudo', 71],
   ['subpath', 16],

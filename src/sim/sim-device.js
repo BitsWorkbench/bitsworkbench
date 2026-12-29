@@ -202,25 +202,29 @@ export class SimDevice extends EventTarget {
     this.targetId = null
     this.busy = false
     this.dispatchEvent(new CustomEvent('device', { detail: { targetId: null, target: null } }))
-    this._setState(State.OFFLINE, t('sim.closed'))
+    // (Closed while Python still loads for a Run: that program never ran.)
+    this._setState(State.OFFLINE, t('sim.closed'), { neverRan: this._ran === false })
   }
 
   // stepFirst: pause at the program's first line, to step it by line.
   async run(source, { stepFirst = false } = {}) {
     if (!this.worker) return false
-    // Asked for while it starts, or while another runs, once it can: the last one asked for, and none if it was stopped.
+    // Asked for while it starts, moves to another room, or runs another, once it can: the last one asked for, and none if it was stopped.
     const mine = (this._next = {})
-    if (this.state === State.CONNECTING && (!(await this.whenUp()) || this._next !== mine)) return false
+    if ((this.state === State.CONNECTING || this._moving) && (!(await this.whenUp()) || this._next !== mine)) return false
     if (this.state === State.RUNNING) {
       const { worker } = this
       await this._halt()
       if (this.worker !== worker || this._next !== mine) return false     // closed meanwhile, or no longer wanted
+      // (another room, asked for as that program ended)
+      if (this._moving && (!(await this.whenUp()) || this._next !== mine)) return false
     }
     this._source = source             // the board's program, run again after a reset
     // A program's output starts on a line of its own, not after the prompt.
     if (this._atPrompt) this._emitText('\r\n')
     this._atPrompt = false
     this._pipe.reset()                // a record the last program left part way is gone with it
+    this._ran = false                // until its worker says it runs
     this._post({ t: 'run', source, stepFirst })
     this._setState(State.RUNNING, t('sim.running'))
     return true
@@ -256,10 +260,28 @@ export class SimDevice extends EventTarget {
     return saved
   }
 
-  // For what is asked while it starts, when its worker takes no file or program yet: true once that is up, false if it failed or closed.
+  // For what is asked while it starts, or while the board moves to another room: true once its worker is up and the board is there, false if it failed or closed.
   async whenUp() {
     const { worker } = this
-    return !!worker && !!(await this._starting) && this.worker === worker
+    if (!worker || !(await this._starting)) return false
+    await this._moving
+    return this.worker === worker
+  }
+
+  // To the worker: something that starts the board again somewhere else once it has loaded. A program waits for it
+  // (whenUp), or it would begin in the place the board is about to leave.
+  _move(m) {
+    if (!this.worker) return
+    this._moves = (this._moves ?? 0) + 1
+    this._moving ??= new Promise((r) => (this._arrived = r))
+    this._post(m)
+  }
+
+  // Every move is done with, or will not be.
+  _moved() {
+    this._moves = 0
+    this._arrived?.()
+    this._moving = this._arrived = null
   }
 
   _saveEnded(name, ok) {
@@ -276,6 +298,7 @@ export class SimDevice extends EventTarget {
   // It failed or closed: the files still being saved, and what waits for it to start, will not be done.
   _giveUp() {
     this._started?.(null)
+    this._moved()
     for (const end of this._saved?.values() ?? []) end(false)
     this._saved?.clear()
   }
@@ -355,7 +378,9 @@ export class SimDevice extends EventTarget {
   setProps(list, { restart = false, keep = true } = {}) {
     this.props = list.map(cleanProp).filter(Boolean).slice(0, MAX_PROPS)
     const kept = keep && !this.mission ? saveWorking(this.props) : true
-    this._post({ t: 'props', props: this.props, restart })
+    const lay = { t: 'props', props: this.props, restart }
+    if (restart) this._move(lay)
+    else this._post(lay)
     this.dispatchEvent(new CustomEvent('props', { detail: this.props }))
     if (!kept) this.dispatchEvent(new Event('props-unsaved'))
   }
@@ -425,7 +450,7 @@ export class SimDevice extends EventTarget {
     if (!ROOMS[id]) return
     this.room = id
     if (!this.worker || KINDS[this.targetId]?.view !== '3d') return
-    this._post({ t: 'room', env: id })
+    this._move({ t: 'room', env: id })
     this.view?.loadRoom(id).catch((err) => console.warn('room', err))
     this._roomMusic(id)
   }
@@ -493,18 +518,19 @@ export class SimDevice extends EventTarget {
         this.placed = m.props
         this.courseAt = m.at ?? this.courseAt
         this.view?.setProps?.(m.props)
-        if (m.moved) this._moved = true
+        if (m.moved) this._newPlace = true
         this.dispatchEvent(new CustomEvent('props-placed', { detail: m.props }))
         break
       case 'frame': {
         this.view?.push(m.snapshot)
-        if (this._moved) { this._moved = false; this.view?.setCamera?.(this.cameraMode, this.cameraOpts); this.dispatchEvent(new Event('restarted')) }
+        if (this._newPlace) { this._newPlace = false; this.view?.setCamera?.(this.cameraMode, this.cameraOpts); this.dispatchEvent(new Event('restarted')) }
         this.describer?.frame(m.snapshot, this._roomName())
         this.lastFrame = m.snapshot
         this.speaker?.frame(m.snapshot.devices[0])
         this._measurePace(m.snapshot.t)
         break
       }
+      case 'moved': if (this._moves && !--this._moves) this._moved(); break
       case 'screen': this.view?.screen?.(m.px); break
       // CodeAIR's camera.take(): its frame drawn here, at the drone's pose
       // then (view.js capture); none, and the worker takes the floor's
@@ -527,7 +553,10 @@ export class SimDevice extends EventTarget {
         this.slow = false
         this._held = m.state === 'paused'
         if (m.state === 'paused') this._setState(State.RUNNING, m.line ? t('sim.pausedAt', { line: m.line }) : t('sim.paused'))
-        else if (m.state === 'running') this._setState(State.RUNNING, t('sim.running'))
+        else if (m.state === 'running') {
+          this._ran = true
+          this._setState(State.RUNNING, t('sim.running'))
+        }
         this._line(m.state === 'paused' ? m.line : null)
         break
       case 'done': {

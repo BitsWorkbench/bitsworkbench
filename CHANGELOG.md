@@ -20,6 +20,12 @@ adds a line under **Unreleased**.
 - If Python cannot load when you press Run (you are offline, say), the simulator
   says so and Run works again. Before, it looked as if the program was running,
   and Stop did nothing.
+- Run pressed right after you change the simulator's room, or load saved props,
+  waits for it to load. Before, the program could start in the old room and lose
+  its robot when the new one appeared.
+- Two rooms picked quickly in the simulator leave you in the last one.
+- Closing the simulator while Python still loads no longer counts as running your
+  program in a mission.
 - Renaming your file while the simulator starts no longer loses the Run that is
   waiting for it.
 - What you type in a block right after another change is kept, on a slow computer

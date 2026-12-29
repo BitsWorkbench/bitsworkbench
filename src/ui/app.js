@@ -531,7 +531,7 @@ export class App {
   async _readyRun(mine) {
     // Not from a page that could not open the saved program: it would put another program on the board.
     if (this.workspace.unopened && !this._canWrite()) return null
-    // Nor before a simulator still starting can take it: Stop and Escape reach the Run while it waits.
+    // Nor before a simulator still starting, or moving to another room, can take it: Stop and Escape reach the Run while it waits.
     // It runs the program as it is then, edits and all; another file opened meanwhile was not asked to run.
     await this._opening
     mine.file = this.openFile // (renamed meanwhile, it is still the one asked for: _renameEntry)
