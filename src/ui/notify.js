@@ -8,8 +8,13 @@ export function toast({ kind = 'info', title, detail } = {}) {
   const stack = document.getElementById('toast-stack')
   if (!stack) return
 
+  // The same words again (the simulator tried once more by itself): the newer in place of the older, never both.
+  const same = JSON.stringify([kind, title, detail])
+  for (const old of stack.querySelectorAll('.toast')) if (old.dataset.said === same) old.remove()
+
   const el = document.createElement('div')
   el.className = 'toast'
+  el.dataset.said = same
   el.dataset.kind = kind
   el.innerHTML = `
     <span class="toast-emoji" aria-hidden="true">${EMOJI[kind] || EMOJI.info}</span>

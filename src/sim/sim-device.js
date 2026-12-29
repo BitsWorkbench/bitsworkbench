@@ -37,6 +37,7 @@ export class SimDevice extends EventTarget {
     this.placed = []               // and as the world placed them (world/props.js)
     this.courseAt = { x: 0, y: 0, z: 0 }   // where props are measured from in this room
     this.room = null               // a room from kinds.js ROOMS; null: the board's own
+    this.tryAgain = 'sim.startFailedDetail'   // what to do when it will not start (a string key): the page's own way to start it
     this.supported = 'WebAssembly' in globalThis && typeof Worker !== 'undefined'
     // The program's output, as a board's would reach the page: the embedded
     // data pipe's records out (no acks: nothing here waits for them), then
@@ -188,6 +189,8 @@ export class SimDevice extends EventTarget {
     this.worker?.terminate()
     this.worker = null
     this._giveUp()
+    this._ended()
+    this._source = null              // the next board has no program on it yet
     this._closed?.()
     this.view?.dispose()
     this.view = null
@@ -205,11 +208,13 @@ export class SimDevice extends EventTarget {
   // stepFirst: pause at the program's first line, to step it by line.
   async run(source, { stepFirst = false } = {}) {
     if (!this.worker) return false
-    // Asked for while it starts, once it has: the last one asked for, and none if it was stopped.
+    // Asked for while it starts, or while another runs, once it can: the last one asked for, and none if it was stopped.
     const mine = (this._next = {})
     if (this.state === State.CONNECTING && (!(await this.whenUp()) || this._next !== mine)) return false
     if (this.state === State.RUNNING) {
-      await this.stop()
+      const { worker } = this
+      await this._halt()
+      if (this.worker !== worker || this._next !== mine) return false     // closed meanwhile, or no longer wanted
     }
     this._source = source             // the board's program, run again after a reset
     // A program's output starts on a line of its own, not after the prompt.
@@ -224,12 +229,23 @@ export class SimDevice extends EventTarget {
   // hard: cut the program off at once, with no time to clean up (as a reset
   // does; a CodeAIR does not land first)
   async stop({ hard = false } = {}) {
-    if (this.state === State.CONNECTING) this._next = null
+    this._next = null
+    return this._halt(hard)
+  }
+
+  async _halt(hard = false) {
     if (!this.worker || this.state !== State.RUNNING) return true
-    const done = new Promise((r) => (this._stopped = r))
+    // One wait for all who stop it: a second Stop, or the board's reset button, may come before the program ends.
+    this._stopping ??= new Promise((r) => (this._stopped = r))
     this._post({ t: 'stop', hard })
-    await done
+    await this._stopping
     return true
+  }
+
+  // Its program ended, or the simulator closed under it: nobody waits for it to stop any more.
+  _ended() {
+    this._stopped?.()
+    this._stopping = this._stopped = null
   }
 
   // Save a file on the simulated board's drive; programs run after can open it. False if the simulator failed or closed first.
@@ -254,7 +270,7 @@ export class SimDevice extends EventTarget {
   // It will not start: closed, so that it can be started again.
   _startFailed() {
     this.disconnect()
-    this._notice('error', t('sim.stoppedTitle'), t('sim.startFailedDetail'))
+    this._notice('error', t('sim.stoppedTitle'), t(this.tryAgain))
   }
 
   // It failed or closed: the files still being saved, and what waits for it to start, will not be done.
@@ -287,8 +303,9 @@ export class SimDevice extends EventTarget {
   _reset(down) {
     this._resetting = (this._resetting ?? Promise.resolve()).then(async () => {
       if (down) {
+        const { worker } = this
         await this.stop({ hard: true })
-        this._post({ t: 'input', what: 'reset', down: true })
+        if (this.worker === worker) this._post({ t: 'input', what: 'reset', down: true })
       } else {
         this._post({ t: 'input', what: 'reset', down: false })
         if (this._source != null) await this.run(this._source)
@@ -519,8 +536,7 @@ export class SimDevice extends EventTarget {
         this._held = false
         this.slow = false
         this._line(null)
-        this._stopped?.()
-        this._stopped = null
+        this._ended()
         if (r.error) {
           this.dispatchEvent(new CustomEvent('program-error', { detail: r.error }))
           this._setState(State.READY, t('sim.stoppedWithError'))
@@ -539,6 +555,14 @@ export class SimDevice extends EventTarget {
         // Only what failed is given up: the worker still answers the rest.
         if (m.during === 'init') return this._startFailed()
         if (m.during === 'file') this._saveEnded(m.name, false)
+        // Python itself did not load (offline, a blocked download): there is no program, and Run can be pressed again.
+        if (m.during === 'run') {
+          this._ended()
+          this._setState(State.READY, t('sim.ready'))
+          this._prompt()
+          this._notice('error', t('sim.problemTitle'), t('sim.runFailedDetail'))
+          break
+        }
         this._notice('error', t('sim.problemTitle'), m.message.split('\n')[0])
         break
     }
