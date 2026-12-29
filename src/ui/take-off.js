@@ -6,7 +6,7 @@
  */
 
 /** What can start the propellers: a take off, flying enabled for a move, a move sent past the usual ones, a motor test. */
-const SPINS = /\b(take_?off|enable_flying|motor_test|motorPowerSet|start(Prop|Bat)Test|MotionCommander|fly_high|send_\w*setpoint)\b|\bwith\b[^\n]*\bfly\b/
+const SPINS = /\b(take_?off|enable_flying|motor_test|motorPowerSet|start(Prop|Bat)Test|MotionCommander|fly_high|send_\w*setpoint)\b|^(?:(?!\bwith\b)[^\n])*\bwith\b[^\n]*\bfly\b/m
 const BEEPS = /\bbeep\s*\(|\.\s*beep\b/
 
 /** `texts`: the program, and its own files that it imports. */

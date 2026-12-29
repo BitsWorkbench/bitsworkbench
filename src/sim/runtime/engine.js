@@ -331,7 +331,12 @@ export class Engine {
     this._serialIn = []          // bytes for sys.stdin
     this._ping = 0
     this._typing = ''            // the line being typed
-    this.mp = await this._newVM()
+    try {
+      this.mp = await this._newVM()
+    } catch (err) {
+      this.running = false       // Python did not load: the next run tries again
+      throw err
+    }
     this._enterRealm()
     this.mp.FS.writeFile('/main.py', source)
     this.mp.runPython(`import random\nrandom.seed(${(seed ?? 0) >>> 0})\ndel random`)
@@ -406,8 +411,11 @@ export class Engine {
         this.replVM = this.mp = mp
         this._flushOutput()
       })()
-      await this._replStarting
-      this._replStarting = null
+      try {
+        await this._replStarting
+      } finally {
+        this._replStarting = null      // (did it not load, the next key tries again)
+      }
     }
     for (const ch of text) {
       const code = ch.charCodeAt(0)

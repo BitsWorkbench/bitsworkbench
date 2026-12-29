@@ -105,7 +105,9 @@ export const convert = {
       if (!names || names.some((c) => c.name !== 'VariableName') || new Set(names.map((c) => c.text)).size !== names.length) return null
       const values = items(kids.slice(op + 1))
       if (!values?.length || !this.pats.shadows.ocb_unpack) return null
-      const value = values.length === 1 ? this.value(values[0]) : tupleOf(this, values)
+      // (Several values: a tuple with no brackets, whose words are its own: blocks/typed.js.)
+      const bare = { name: 'TupleExpression', bare: true, from: kids[op].to + /^\s*/.exec(this.source.slice(kids[op].to))[0].length, to: s.from + this.source.slice(s.from, s.to).trimEnd().length, children: values }
+      const value = values.length === 1 ? this.value(values[0]) : this.tag(tupleOf(this, values), { node: bare })
       const fields = Object.fromEntries(names.map((c, k) => [`VAR${k}`, { id: this.variable(c.text) }]))
       return { type: 'ocb_unpack', extraState: { count: names.length }, fields, inputs: { VALUE: { block: value } } }
     },
@@ -183,7 +185,7 @@ function bodies(ctx, h, block, inputs) {
 // ------------------------------------------------------------ the blocks
 
 /** Define its blocks, their Python, and how a docstring is written again. */
-export function install({ defineBlocks, value, body, Order, t, Blockly, need, createPlusField, createMinusField, provideDocstrings }) {
+export function install({ defineBlocks, value, body, Order, t, Blockly, need, createPlusField, createMinusField, provideDocstrings, freeName }) {
   /** + and - on a block's first row, for a mutator with `count_`, `min_` and `updateShape_` (as the print block's). */
   const plusMinus = (type, key, min, initial) => ({
     count_: initial,
@@ -233,7 +235,7 @@ export function install({ defineBlocks, value, body, Order, t, Blockly, need, cr
           const k = this.count_++
           if (k) row.appendField(',', `COMMA${k}`)
           // A new name (the student's +) is a variable of its own; a saved block's names come with it.
-          const name = this.isLoading_ ? null : ['x', 'y', 'z'][k] || `item${k}`
+          const name = this.isLoading_ ? null : freeName(this, ['x', 'y', 'z'][k] || `item${k}`)
           const field = new Blockly.FieldVariable(name)
           row.appendField(field, `VAR${k}`)
           if (name) field.setValue(Blockly.Variables.getOrCreateVariablePackage(this.workspace, null, name, '').getId())

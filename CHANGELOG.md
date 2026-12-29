@@ -9,6 +9,58 @@ adds a line under **Unreleased**.
 
 - If a file cannot be saved to the board while a program is running or being
   stopped, Run can be pressed again, and a CodeBot's wheels are stopped.
+- The simulator can always be started again without reloading the page: if a
+  board on USB takes over while it starts, or it cannot start, choose Simulation
+  again.
+- Reset in the simulator, and changing the room, keep the files your program
+  imports, as a real board does. Before, the next Run said it could not find
+  them.
+- Stop and Escape give up a Run that is waiting for the simulator to start, and
+  typing in the terminal meanwhile no longer loses the Run.
+- The reset button on a simulated board never runs a program you ran on another
+  board, and it always works again after the simulator is closed.
+- If Python cannot load when you press Run (you are offline, say), the simulator
+  says so and Run works again. Before, it looked as if the program was running,
+  and Stop did nothing.
+- Run pressed right after you change the simulator's room, or load saved props,
+  waits for it to load. Before, the program could start in the old room and lose
+  its robot when the new one appeared.
+- Two rooms picked quickly in the simulator leave you in the last one.
+- Closing the simulator while Python still loads no longer counts as running your
+  program in a mission.
+- Renaming your file while the simulator starts no longer loses the Run that is
+  waiting for it.
+- What you type in a block right after another change is kept, on a slow computer
+  too. In a program typed as Python, it could be undone, and the change before it
+  with it.
+- Share, beside the program's name, makes a link that holds the whole project:
+  your program, the files it uses, and its board. Send it to another person,
+  and it opens in their browser as a new copy, in blocks or Python as you had
+  it. It never replaces what they have open, and nothing runs until they press
+  Run. The program is in the link itself and is not sent to the site. A project
+  too big for a link can be saved to files instead. Any program can be
+  shared, whatever mission or class it was made in: the link holds its code,
+  never the lesson. A very long program that arrives by a link opens as Python.
+- Python you typed stays your Python when you look at it as blocks. Before, some
+  programs came back from blocks saying something else (`if 0 < x < 10` lost its
+  test, a `continue` in a forever loop became `pass`), or gained an import that
+  made a program run that used to stop. Now the file, and what Run sends, stay
+  exactly as you typed them, and changing one block changes only that line: your
+  imports, your function order and `sleep(1)` or `1.0` stay as you wrote them.
+  Python that no block can say stays Python, in a grey block. A block you add
+  still brings the import it needs. A program already changed is not put back.
+  Each change you make in blocks is checked as you make it: one that would change
+  what another line means is undone, and a message says so. Pressing Run, Share or
+  the switch to Python while you are typing a name takes the whole name, on every
+  line that uses it. A change you have finished is saved even if you go straight
+  on to type a name. Python you are still
+  typing in a grey block stays, finished or not. A loop, message or file you
+  add from the palette uses a name of its own, never one your program has, and a
+  state machine's state or task takes its new name everywhere you use it.
+- A function's input can be given a name of more than one letter again: typing
+  one used to leave the editor stuck until the page was reloaded.
+- The − on a function's input takes that input's value off the blocks that call
+  the function. Before, it took off their last value, whichever input it was.
 - Sending a program to a board keeps the terminal clean: the board's own replies
   to the upload ("raw REPL; CTRL-B to exit", "OK>OK>") no longer show. What your
   program prints is untouched, whatever it prints.

@@ -12,7 +12,9 @@
 // out: ready { snapshot, props, vm } | props { props } (as placed, to draw)
 //      frame { snapshot } | output { bytes }
 //      camera { id, w, h, gray, snapshot }   (draw this frame for CodeAIR's camera)
-//      state { state, line } (line: main.py's, when paused) | done { result } | error { message }
+//      state { state, line } (line: main.py's, when paused) | done { result }
+//      moved   (a room, or props with restart, is done with, laid or not, or a newer room takes its place: one for each asked)
+//      error { message, during, name }   (during: the message that failed, by its t; name: a file's)
 import { loadMicroPython } from './mp/micropython.mjs'
 import { Engine } from './engine.js'
 import { World } from '../world/world.js'
@@ -57,6 +59,7 @@ function pythonFiles(kind) {
 
 let world, device, presses, engine, env, spawn, assetsBase, props = [], placed = { props: [], starts: {} }
 let roomWanted = null   // a 'room' message that came while 'init' ran
+let roomComing = null   // ends the page's wait for the room that loads now: only the last one asked for is built
 // What props need from sim-assets/props/: the models' impostors, the picture mats.
 // and each floor card's face as the line sensors see it, by what it shows
 const faces = new Map()
@@ -156,6 +159,7 @@ async function lay(kind) {
 }
 
 function build(kind, seed) {
+  const last = engine
   world = new World(env, { seed })
   device = world.add(createDevice(kind, env, world.rng.fork(), spawn))
   presses = new HandPress(world, device)
@@ -166,13 +170,15 @@ function build(kind, seed) {
     loadMicroPython: vm.loadMicroPython, wasmUrl: vm.wasmUrl, world, files: pythonFiles(kind), drive: driveFiles(kind, CODEX_SOUNDS),
     bridge: device.bridge,
     stopGraceUs: device.stopGraceUs,
-    speed: engine?.speed ?? 1,
+    speed: last?.speed ?? 1,
     trace: true,                  // main.py's lines, for stepping by line
     // as the program wrote it: the page takes out the data pipe's records, then mends line endings (sim-device.js)
     onOutput: (bytes) => post({ t: 'output', bytes }, [bytes.buffer]),
     onFrame: () => frame(true),
     onState: (state, line) => post({ t: 'state', state, line: line ?? null }),
   })
+  // The files saved on the board's drive stay through a reset, as on a board.
+  if (last) engine.userFiles = last.userFiles
 }
 
 let screenVersion = -1
@@ -207,6 +213,15 @@ function idle(on) {
 
 self.onmessage = async (e) => {
   const m = e.data
+  // Still starting: a key typed or a button pressed has no board to go to yet.
+  // (A program or a file never comes this early: the page holds it.)
+  if (!engine && !['init', 'room', 'props'].includes(m.t)) return
+  // The page waits for it, to run a program: told once (moved).
+  let moves = m.t === 'room' || (m.t === 'props' && !!m.restart)
+  const arrived = () => {
+    if (moves) post({ t: 'moved' })
+    moves = false
+  }
   try {
     switch (m.t) {
       case 'init':
@@ -222,17 +237,27 @@ self.onmessage = async (e) => {
         // a room asked for while this started: now
         if (roomWanted) { const r = roomWanted; roomWanted = null; self.onmessage({ data: r }) }
         break
-      case 'room':
+      case 'room': {
         // A new room puts the robot back at its start; while starting, once started.
-        if (!device) { roomWanted = m; break }
+        if (!device) {
+          moves = !!roomWanted     // (one that waited gives way to it; it is done with once it is laid)
+          roomWanted = m
+          break
+        }
         if (engine.running) return
-        env = await loadEnv(m.env, assetsBase)
+        roomComing?.()               // the one before is not waited for
+        roomComing = arrived
+        const room = await loadEnv(m.env, assetsBase)
+        if (roomComing !== arrived) return     // another was asked for meanwhile
+        env = room
         await lay(device.kind)
+        if (roomComing !== arrived) return
         build(device.kind, m.seed ?? 1)
         screenVersion = -1
         post({ t: 'props', props: placed.props, at: env.courseAt, moved: true })
         frame(true)
         break
+      }
       case 'props': {
         // Props moved, added or taken away: the world changes round the
         // board, which stays where it is; asked to (a line course laid, a
@@ -253,10 +278,14 @@ self.onmessage = async (e) => {
       case 'run': {
         if (engine.running) return
         idle(false)
-        const result = await engine.run(m.source, { seed: m.seed ?? (Math.random() * 2 ** 32) >>> 0, stepFirst: !!m.stepFirst })
-        device.programEnded()         // what the device does when a program ends
-        frame(true)
-        idle(true)
+        let result
+        try {
+          result = await engine.run(m.source, { seed: m.seed ?? (Math.random() * 2 ** 32) >>> 0, stepFirst: !!m.stepFirst })
+          device.programEnded()       // what the device does when a program ends
+          frame(true)
+        } finally {
+          idle(true)                  // (also when Python did not load, and no program ran)
+        }
         post({ t: 'done', result })
         break
       }
@@ -302,6 +331,8 @@ self.onmessage = async (e) => {
         break
     }
   } catch (err) {
-    post({ t: 'error', message: String(err?.stack || err) })
+    post({ t: 'error', message: String(err?.stack || err), during: m.t, name: m.name })
+  } finally {
+    arrived()
   }
 }

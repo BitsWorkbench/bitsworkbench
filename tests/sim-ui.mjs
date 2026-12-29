@@ -1242,6 +1242,12 @@ while True:
   await reads('x < -14000 && Math.abs(y) < 1500', 'the Z slider at 90 did not stand it with its x arrow up')
   o = await overlay()
   if (o.nums !== '0.0,0.0,90.0') problems.push(`rotate: the degrees read ${o.nums}, not 0.0, 0.0, 90.0`)
+  // (the picture follows the world a frame or two behind)
+  await page.waitForFunction(() => {
+    const { view, lastFrame } = window.openCodeBot.device.sim
+    const q = [...view.figures.values()][0].turn.quaternion
+    return [q.w, q.x, q.y, q.z].every((v, i) => Math.abs(v - lastFrame.devices[0].orient[i]) <= 0.01)
+  }, null, { timeout: 5000 }).catch(() => {})
   const t = await now()
   if (t.model.some((v, i) => Math.abs(v - t.world[i]) > 0.01)) problems.push(`rotate: the model turned to ${t.model}, the board is at ${t.world}`)
   if (t.cam !== cam0) problems.push('rotate: turning the board turned the camera')

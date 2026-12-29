@@ -20,6 +20,7 @@ export function tree(source) {
   const build = (cursor) => {
     const node = { name: cursor.name, from: cursor.from, to: cursor.to, children: [] }
     if (cursor.type.isError && !error) error = { from: cursor.from, line: lineAt(source, cursor.from) }
+    if (node.name === 'FormatString') node.inside = inside(cursor)
     if (LEAVES.has(cursor.name) || !cursor.firstChild()) {
       node.text = source.slice(cursor.from, cursor.to)
       return node
@@ -37,13 +38,27 @@ export function tree(source) {
         continue
       }
       const child = build(cursor)
-      if (child.name === 'ParenthesizedExpression') node.children.push(unwrap(child))
-      else node.children.push(child)
+      if (child.name === 'ParenthesizedExpression') {
+        const inner = unwrap(child)
+        inner.paren = true // `(a < b) < c` is not `a < b < c`
+        node.children.push(inner)
+      } else node.children.push(child)
     } while (cursor.nextSibling())
     cursor.parent()
     return node
   }
-  const root = build(parser.parse(source).cursor())
+  /** What an f-string holds in its braces: its text is the whole of it, but the names in there are read. */
+  const inside = (cursor) => {
+    const [out, was] = [[], error]
+    if (cursor.firstChild()) {
+      do if (cursor.name === 'FormatReplacement') out.push(build(cursor))
+      while (cursor.nextSibling())
+      cursor.parent()
+    }
+    error = was
+    return out
+  }
+  const root = logic(build(parser.parse(source).cursor()))
   if (error) {
     // The parser trips where the code stops making sense; for a bracket
     // never closed that is lines later. The bracket's own line is the one to fix.
@@ -52,6 +67,61 @@ export function tree(source) {
   }
   comments.sort((a, b) => a.from - b.from)
   return { root, comments, source }
+}
+
+const word = (n) => n?.text ?? n?.name
+const isNot = (n) => n.name === 'UnaryExpression' && word(n.children[0]) === 'not'
+const isLogic = (n) => isNot(n) || (n.name === 'BinaryExpression' && ['and', 'or'].includes(word(n.children[1])))
+
+/**
+ * `not a and b` is `(not a) and b` in Python; Lezer reads `not (a and b)`, and
+ * so all that comes after a `not` wrongly. Put right here, in the whole tree:
+ * each run of `and`, `or` and `not` is taken apart and put together again.
+ */
+function logic(node, inLogic = false) {
+  const mine = isLogic(node)
+  node.children = node.children.map((c) => logic(c, mine))
+  if (!mine || (inLogic && !node.paren) || !hasLooseNot(node)) return node
+  const terms = []
+  const take = (n, nots, top = false) => {
+    if (!isLogic(n) || (n.paren && !top)) return terms.push(nots.reduceRight((held, not) => ({ name: 'UnaryExpression', from: not.from, to: held.to, children: [not, held] }), n))
+    if (isNot(n)) return take(n.children[1], [...nots, n.children[0]])
+    take(n.children[0], nots)
+    terms.push(n.children[1])
+    take(n.children[2], [])
+  }
+  take(node, [], true)
+  const join = (left, op, right) => ({ name: 'BinaryExpression', from: left.from, to: right.to, children: [left, op, right] })
+  let any = null // what the `or`s join so far, and the last of them
+  let or = null
+  let all = terms[0]
+  for (let i = 1; i < terms.length; i += 2) {
+    if (word(terms[i]) === 'and') all = join(all, terms[i], terms[i + 1])
+    else {
+      any = any ? join(any, or, all) : all
+      or = terms[i]
+      all = terms[i + 1]
+    }
+  }
+  const whole = any ? join(any, or, all) : all
+  return node.paren ? { ...whole, paren: true } : whole
+}
+
+/** Whether a run of `and`, `or` and `not` has a `not` that was read as holding an `and` or `or`. */
+function hasLooseNot(node) {
+  if (!isLogic(node)) return false
+  if (isNot(node)) {
+    const held = node.children[1]
+    return isLogic(held) && !held.paren && (held.name === 'BinaryExpression' || hasLooseNot(held))
+  }
+  return [node.children[0], node.children[2]].some((c) => !c.paren && hasLooseNot(c))
+}
+
+/** Every node of a program with the one it is in, those in an f-string's braces too, in order. */
+export function everyNode(node, see, parent = null) {
+  see(node, parent)
+  for (const c of node.children) everyNode(c, see, node)
+  for (const c of node.inside ?? []) everyNode(c, see, node)
 }
 
 /** The expression inside any number of parentheses. */
