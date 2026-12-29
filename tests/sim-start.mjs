@@ -83,6 +83,13 @@ async function connect(page, item, { leave = false } = {}) {
   if (leave) await page.click('#modal button[value="ok"]', { timeout: SOON }).catch(() => {})
 }
 
+/** Another board, picked in the simulator. */
+async function pick(page, board) {
+  await page.click('#device-chip')
+  await page.click(`#device-menu [role="option"]:has(img[src*="${board}"])`)
+  return isUp(page, board)
+}
+
 /** A page whose simulator is held as it starts, with a program open. */
 async function starting(main) {
   const at = await fresh('?device=sim&board=codebot')
@@ -146,6 +153,169 @@ const cases = {
     await close()
   },
 
+  async 'The board changed before its reset button is pressed'() {
+    const { page, close } = await fresh('?device=sim')
+    await isUp(page)
+    await pick(page, 'codex')
+    await listen(page)
+    await page.evaluate(() => window.openCodeBot.device.run('print("it " + "ran")'))
+    check((await said(page, 'it ran')) && (await isUp(page, 'codex')), 'a program runs on a CodeX')
+    check(await pick(page, 'codeair'), 'then a CodeAIR is picked')
+    // (Its button is on the model: pressed as the model presses it.)
+    const pressed = () => page.evaluate(async () => {
+      const { sim } = window.openCodeBot.device
+      sim.press('reset', true)
+      await sim.press('reset', false)
+      return sim.state
+    })
+    const after = await pressed()
+    check(after === 'ready' && (await times(page, 'it ran')) === 1, `its reset button does not run the CodeX's program (${after})`)
+    await page.evaluate(() => window.openCodeBot.device.run('print("its " + "own")'))
+    await said(page, 'its own')
+    await isUp(page, 'codeair')
+    await pressed()
+    check(await said(page, 'its own', 2), 'and runs its own again, once it has one')
+    await close()
+  },
+
+  async 'Closed while a program stops'() {
+    const { page, close } = await fresh('?device=sim')
+    await isUp(page)
+    await pick(page, 'codex')
+    await listen(page)
+    // Each waits for the program to stop: alone, and one begun while the other waits.
+    for (const [what, closes] of [['Stop', true], ["the board's reset button", true], ["the board's reset button, then Stop, with it left open", false]]) {
+      const ended = await page.evaluate(async ([what, closes]) => {
+        const { sim } = window.openCodeBot.device
+        await sim.run('while True:\n    pass\n')
+        const waits = [what === 'Stop' ? sim.stop() : sim.press('reset', true)]
+        await new Promise((r) => setTimeout(r)) // (the button's stop begins in its turn)
+        if (closes) sim.disconnect()
+        else waits.push(sim.stop())
+        return Promise.race([Promise.all(waits).then(() => true), new Promise((r) => setTimeout(() => r(false), 5000))])
+      }, [what, closes])
+      check(ended, `${what}: nothing waits for ever`)
+      if (closes) await page.evaluate(() => window.openCodeBot.device.simulate('codex'))
+      else await page.evaluate(() => window.openCodeBot.device.sim.press('reset', false).catch(() => {}) && null)
+      await comes(page, () => window.openCodeBot.device.sim.worker)
+      if (!closes) await page.evaluate(() => { window.openCodeBot.device.stop() })
+      check(await isUp(page, 'codex'), 'it is ready again')
+    }
+    await page.evaluate(() => window.openCodeBot.device.run('print("it " + "ran")'))
+    await said(page, 'it ran')
+    await isUp(page, 'codex')
+    await page.evaluate(() => { const { sim } = window.openCodeBot.device; sim.press('reset', true); sim.press('reset', false) })
+    check(await said(page, 'it ran', 2), 'and its reset button works')
+    await close()
+  },
+
+  async 'Run asked for again while one runs'() {
+    const { page, close } = await fresh('?device=sim')
+    await isUp(page)
+    await listen(page)
+    const asks = (stop) => page.evaluate(async (stop) => {
+      const { sim } = window.openCodeBot.device
+      await sim.run('while True:\n    pass\n')
+      const runs = [sim.run('print("the " + "first")'), sim.run('print("the " + "last")')]
+      if (stop) runs.push(sim.stop())
+      return Promise.race([Promise.all(runs).then(() => true), new Promise((r) => setTimeout(() => r(false), 5000))])
+    }, stop)
+    const ran = async () => [await times(page, 'the first'), await times(page, 'the last')].join()
+    let ended = await asks(false)
+    await said(page, 'the last')
+    await isUp(page)
+    check(ended && (await ran()) === '0,1', `the last one asked for runs, alone (${ended}; ${await ran()})`)
+    ended = await asks(true)
+    await isUp(page)
+    await page.evaluate(() => window.openCodeBot.device.sim.run('print("a " + "later one")'))
+    await said(page, 'a later one')
+    check(ended && (await ran()) === '0,1', `and Stop gives up those that wait (${ended}; ${await ran()})`)
+    await close()
+  },
+
+  async 'Python does not load'() {
+    const { page, close } = await fresh('?device=sim&board=codebot')
+    await isUp(page)
+    await listen(page)
+    await open(page, PROGRAMS[1][1])
+    const python = /assets\/micropython[^/]*\.wasm/
+    let asked = 0
+    await page.context().route(python, (route) => (asked++, route.abort()))
+    // A mission that asks for a run, any run.
+    await page.evaluate(() => window.openCodeBot.learn.watcher.start([{ check: { runs: true } }]))
+    const goal = () => page.evaluate(() => window.openCodeBot.learn.watcher.done[0])
+    const free = () => comes(page, () => window.openCodeBot.device.state === 'ready' && document.querySelector('#btn-run').getAttribute('aria-disabled') === 'false' && document.querySelector('#btn-stop').hidden)
+    await page.click('#btn-run')
+    const says = await comes(page, () => /Press Run to try again/.test(document.querySelector('.toast')?.innerText))
+    check(asked > 0 && says && (await free()), `Run says it could not start the program, and to press Run again (asked ${asked}, said ${says}, ${await state(page)})`)
+    const t0 = await page.evaluate(() => window.openCodeBot.device.sim.lastFrame.t)
+    check(await comes(page, (t0) => window.openCodeBot.device.sim.lastFrame.t > t0, t0), 'the room goes on meanwhile')
+    check(!(await goal()), 'a mission does not count it as a run')
+    // A key typed in the terminal needs Python too.
+    await page.evaluate(() => window.openCodeBot.device.sendRaw('1'))
+    check(await comes(page, () => [...document.querySelectorAll('.toast')].some((x) => /Type again to try again/.test(x.innerText))), 'a key typed in the terminal says to type again')
+    await page.context().unroute(python)
+    await page.evaluate(() => window.openCodeBot.device.sendRaw('6*7\r'))
+    check(await said(page, '42'), 'once it loads, the terminal answers')
+    await page.click('#btn-run')
+    check((await said(page, 'it ran')) && (await isUp(page)) && (await goal()), 'and Run runs the program, which the mission counts')
+    await close()
+  },
+
+  async 'The open file renamed while it starts'() {
+    const { page, gate, close } = await starting(PROGRAMS[1][1])
+    await page.keyboard.press('Control+Enter')
+    const was = await state(page)
+    const wrong = await page.evaluate(() => window.openCodeBot._renameEntry('browser', 'proj/main.py', 'proj/rover.py'))
+    const path = await page.evaluate(() => window.openCodeBot.openFile.path)
+    gate.set('open')
+    const ran = await said(page, 'it ran', 1, 20000)
+    await isUp(page)
+    check(was === 'connecting' && !wrong && path === 'proj/rover.py' && ran && (await times(page, 'it ran')) === 1, `the Run still runs it, once (${was}, ${path}, ${await times(page, 'it ran')})`)
+    await close()
+  },
+
+  async 'Its own code does not load as the page opens'() {
+    const { page, close } = await fresh('?device=sim&board=codebot')
+    let asked = 0
+    await page.context().route(/assets\/worker-[^/]*\.js/, (route) => (asked++, route.abort()))
+    await page.context().addInitScript(() => localStorage.removeItem('opencodebot.welcome.v1'))
+    await page.reload({ waitUntil: 'load' })
+    await comes(page, () => document.querySelector('.toast'))
+    // Once the welcome is answered, the page tries again by itself.
+    await page.evaluate(() => {
+      window.__notices = 0
+      window.openCodeBot.device.addEventListener('notice', () => window.__notices++)
+    })
+    await page.click('#modal .btn:not(.btn-ghost)')
+    await comes(page, () => window.__notices === 1)
+    const toasts = await page.$$eval('.toast', (all) => all.map((x) => x.innerText))
+    check(asked === 2 && toasts.length === 1, `it is said once, though the page tries again by itself (tried ${asked}, said ${toasts.length})`)
+    await close()
+  },
+
+  async 'A board that cannot start on the boards page'() {
+    for (const [lang, again, not] of [['en', /Press Run to try again/, /Choose Simulation/], ['es', /Presiona Ejecutar para intentarlo/, /Elige Simulación/]]) {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
+      await context.route(/assets\/worker-[^/]*\.js/, (route) => route.abort())
+      const page = await context.newPage()
+      await page.goto(`${BASE}boards.html?boards=codex&lang=${lang}`, { waitUntil: 'load' })
+      await page.waitForFunction(() => window.boards?.length)
+      await page.evaluate(() => {
+        window.__said = []
+        window.boards[0].sim.addEventListener('notice', (e) => window.__said.push(e.detail.detail))
+      })
+      await page.click('.bd-run')
+      await comes(page, () => window.__said.length)
+      const said = await page.evaluate(() => window.__said.join(' '))
+      check(again.test(said) && !not.test(said), `it says to press Run again (${lang}: ${said})`)
+      await context.unroute(/assets\/worker-[^/]*\.js/)
+      await page.click('.bd-run')
+      check(await comes(page, () => window.boards[0].sim.state === 'running', null, STARTS), 'and Run starts it')
+      await context.close()
+    }
+  },
+
   async 'Another file opened while it starts'() {
     const { page, gate, close } = await starting(PROGRAMS[1][1])
     await page.keyboard.press('Control+Enter')
@@ -196,14 +366,25 @@ const cases = {
         await page.click('.sim-props-tile[data-kind="oval"]')
       }],
     ]) {
-      // The new world's clock is back at the start.
-      const was = await page.evaluate(() => window.openCodeBot.device.sim.lastFrame.t)
+      // A new world's clock starts again: heard from the worker as its first frame comes, since on a
+      // busy page the clock can be past the old one's before it is looked at.
+      await page.evaluate(() => {
+        const { sim } = window.openCodeBot.device
+        let last = sim.lastFrame.t
+        window.__rebuilt = false
+        sim.worker.addEventListener('message', ({ data }) => {
+          if (data.t !== 'frame') return
+          if (data.snapshot.t < last) window.__rebuilt = true
+          last = data.snapshot.t
+        })
+      })
       await act()
-      const rebuilt = await comes(page, (was) => window.openCodeBot.device.sim.lastFrame.t < was, was)
+      const rebuilt = await comes(page, () => window.__rebuilt)
       await page.click('#btn-run')
       n += 1
       const ran = await said(page, 'it ran', n)
-      check(rebuilt && ran && !(await times(page, 'ImportError')), `after ${what}, it runs again with the file still on the drive`)
+      const lost = await times(page, 'ImportError')
+      check(rebuilt && ran && !lost, `after ${what}, it runs again with the file still on the drive${rebuilt && ran && !lost ? '' : ` (a new world: ${rebuilt}; it ran: ${ran}; ImportErrors: ${lost})`}`)
       await isUp(page)
     }
     await close()

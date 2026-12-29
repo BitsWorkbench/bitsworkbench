@@ -15,6 +15,13 @@ adds a line under **Unreleased**.
   them.
 - Stop and Escape give up a Run that is waiting for the simulator to start, and
   typing in the terminal meanwhile no longer loses the Run.
+- The reset button on a simulated board never runs a program you ran on another
+  board, and it always works again after the simulator is closed.
+- If Python cannot load when you press Run (you are offline, say), the simulator
+  says so and Run works again. Before, it looked as if the program was running,
+  and Stop did nothing.
+- Renaming your file while the simulator starts no longer loses the Run that is
+  waiting for it.
 - What you type in a block right after another change is kept, on a slow computer
   too. In a program typed as Python, it could be undone, and the change before it
   with it.

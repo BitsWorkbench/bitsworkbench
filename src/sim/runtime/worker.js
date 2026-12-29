@@ -260,10 +260,14 @@ self.onmessage = async (e) => {
       case 'run': {
         if (engine.running) return
         idle(false)
-        const result = await engine.run(m.source, { seed: m.seed ?? (Math.random() * 2 ** 32) >>> 0, stepFirst: !!m.stepFirst })
-        device.programEnded()         // what the device does when a program ends
-        frame(true)
-        idle(true)
+        let result
+        try {
+          result = await engine.run(m.source, { seed: m.seed ?? (Math.random() * 2 ** 32) >>> 0, stepFirst: !!m.stepFirst })
+          device.programEnded()       // what the device does when a program ends
+          frame(true)
+        } finally {
+          idle(true)                  // (also when Python did not load, and no program ran)
+        }
         post({ t: 'done', result })
         break
       }

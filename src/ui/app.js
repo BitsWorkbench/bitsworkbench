@@ -534,9 +534,9 @@ export class App {
     // Nor before a simulator still starting can take it: Stop and Escape reach the Run while it waits.
     // It runs the program as it is then, edits and all; another file opened meanwhile was not asked to run.
     await this._opening
-    const file = this.openFile
+    mine.file = this.openFile // (renamed meanwhile, it is still the one asked for: _renameEntry)
     if (this.device.simulating && !(await this.device.sim.whenUp())) return null
-    if (file && (file.store !== this.openFile?.store || file.path !== this.openFile.path)) return null
+    if (mine.file && (mine.file.store !== this.openFile?.store || mine.file.path !== this.openFile.path)) return null
     // Nor an old starter still giving way to today's (_beforeRun).
     await this._opening
     await this.workspace.finish()
@@ -2750,6 +2750,8 @@ export class App {
         const path = to + f.path.slice(from.length)
         this._moveLayout(f, { ...f, path })
         this._setOpenFile({ ...f, path })
+        const run = this._readying
+        if (run?.file?.store === storeKind && run.file.path === f.path) run.file = this.openFile
       }
       this._moveFromLink(this._refIn(storeKind, from), this._refIn(storeKind, to))
       return null
