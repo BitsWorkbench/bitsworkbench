@@ -558,12 +558,12 @@ export class SimDevice extends EventTarget {
         // Python itself did not load (offline, a blocked download): there is no program, and Run can be pressed again.
         if (m.during === 'run') {
           this._ended()
-          this._setState(State.READY, t('sim.ready'))
+          this._setState(State.READY, t('sim.ready'), { neverRan: true })
           this._prompt()
-          this._notice('error', t('sim.problemTitle'), t('sim.runFailedDetail'))
-          break
         }
-        this._notice('error', t('sim.problemTitle'), m.message.split('\n')[0])
+        // (Nor can the terminal's keys be answered without it.)
+        const words = { run: 'sim.runFailedDetail', stdin: 'sim.typeFailedDetail' }[m.during]
+        this._notice('error', t('sim.problemTitle'), words ? t(words) : m.message.split('\n')[0])
         break
     }
   }
@@ -592,9 +592,9 @@ export class SimDevice extends EventTarget {
     this.dispatchEvent(new CustomEvent('data', { detail: enc.encode(s) }))
   }
 
-  _setState(state, message) {
+  _setState(state, message, more) {
     this.state = state
-    this.dispatchEvent(new CustomEvent('state', { detail: { state, message } }))
+    this.dispatchEvent(new CustomEvent('state', { detail: { state, message, ...more } }))
   }
 
   _notice(kind, title, detail) {

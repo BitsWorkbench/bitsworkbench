@@ -241,20 +241,24 @@ const cases = {
     const python = /assets\/micropython[^/]*\.wasm/
     let asked = 0
     await page.context().route(python, (route) => (asked++, route.abort()))
+    // A mission that asks for a run, any run.
+    await page.evaluate(() => window.openCodeBot.learn.watcher.start([{ check: { runs: true } }]))
+    const goal = () => page.evaluate(() => window.openCodeBot.learn.watcher.done[0])
     const free = () => comes(page, () => window.openCodeBot.device.state === 'ready' && document.querySelector('#btn-run').getAttribute('aria-disabled') === 'false' && document.querySelector('#btn-stop').hidden)
     await page.click('#btn-run')
     const says = await comes(page, () => /Press Run to try again/.test(document.querySelector('.toast')?.innerText))
     check(asked > 0 && says && (await free()), `Run says it could not start the program, and to press Run again (asked ${asked}, said ${says}, ${await state(page)})`)
     const t0 = await page.evaluate(() => window.openCodeBot.device.sim.lastFrame.t)
     check(await comes(page, (t0) => window.openCodeBot.device.sim.lastFrame.t > t0, t0), 'the room goes on meanwhile')
-    // a key typed in the terminal needs Python too
+    check(!(await goal()), 'a mission does not count it as a run')
+    // A key typed in the terminal needs Python too.
     await page.evaluate(() => window.openCodeBot.device.sendRaw('1'))
-    await page.waitForTimeout(500)
+    check(await comes(page, () => [...document.querySelectorAll('.toast')].some((x) => /Type again to try again/.test(x.innerText))), 'a key typed in the terminal says to type again')
     await page.context().unroute(python)
     await page.evaluate(() => window.openCodeBot.device.sendRaw('6*7\r'))
     check(await said(page, '42'), 'once it loads, the terminal answers')
     await page.click('#btn-run')
-    check((await said(page, 'it ran')) && (await isUp(page)), 'and Run runs the program')
+    check((await said(page, 'it ran')) && (await isUp(page)) && (await goal()), 'and Run runs the program, which the mission counts')
     await close()
   },
 

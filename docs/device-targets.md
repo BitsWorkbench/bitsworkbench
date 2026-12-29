@@ -58,7 +58,7 @@ All are `CustomEvent`s with the payload in `detail`.
 
 | Event | `detail` | When |
 | ----- | -------- | ---- |
-| `state` | `{ state, message }` | Every state change. `message` is shown in the status bar, so keep it short and friendly. |
+| `state` | `{ state, message, neverRan? }` | Every state change. `message` is shown in the status bar, so keep it short and friendly. `neverRan`: leaving `running`, the program never started, so a mission does not count it as a run. |
 | `device` | `{ targetId, target, firmware? }` | Identity known or changed. `target` is `getTarget(targetId)`. |
 | `data` | `Uint8Array` | Bytes for the terminal (REPL output, `print`). |
 | `progress` | number from 0 to 1 | While a program or file is being sent. |
