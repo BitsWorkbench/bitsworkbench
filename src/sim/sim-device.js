@@ -216,6 +216,8 @@ export class SimDevice extends EventTarget {
       const { worker } = this
       await this._halt()
       if (this.worker !== worker || this._next !== mine) return false     // closed meanwhile, or no longer wanted
+      // (another room, asked for as that program ended)
+      if (this._moving && (!(await this.whenUp()) || this._next !== mine)) return false
     }
     this._source = source             // the board's program, run again after a reset
     // A program's output starts on a line of its own, not after the prompt.

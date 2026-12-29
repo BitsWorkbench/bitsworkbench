@@ -428,10 +428,16 @@ const cases = {
         gate.set('shut')
         if (shut) await page.context().route(shut, async (route) => { await new Promise((r) => { const was = go; go = () => (was(), r()) }); await route.continue().catch(() => {}) })
         await clock(page)
+        await page.evaluate(() => { // what the worker is told to run
+          const { worker } = window.openCodeBot.device.sim
+          const post = worker.postMessage
+          window.__runs = 0
+          worker.postMessage = function (m, ...rest) { if (m.t === 'run') window.__runs++; return post.call(this, m, ...rest) }
+        })
         await act(page)
         await page.click('#btn-run')
         const shows = await page.waitForSelector('#btn-stop', { state: 'visible', timeout: SOON }).then(() => true, () => false)
-        const early = await page.evaluate(() => window.openCodeBot.device.state)
+        const early = then === 'Run' && await comes(page, () => window.__runs, null, 4000)
         if (then === 'Stop') await page.click('#btn-stop')
         if (then === 'close') await page.evaluate(() => window.openCodeBot.device.sim.disconnect())
         go()
@@ -439,7 +445,7 @@ const cases = {
           const ran = await said(page, 'it ran')
           await isUp(page)
           const at = await page.evaluate(() => window.__clock)
-          check(shows && early === 'ready' && ran && at.rebuilt && !at.whileRunning && (await times(page, 'it ran')) === 1, `${what}: the program waits for it, then runs there, once (${JSON.stringify({ shows, early, ran, ...at })})`)
+          check(shows && !early && ran && at.rebuilt && !at.whileRunning && (await times(page, 'it ran')) === 1, `${what}: the program waits for it, then runs there, once (${JSON.stringify({ shows, early, ran, ...at })})`)
         } else {
           const free = await comes(page, () => document.querySelector('#btn-run').getAttribute('aria-disabled') === 'false')
           if (then === 'Stop') await comes(page, () => window.__clock.rebuilt)
@@ -449,6 +455,30 @@ const cases = {
         await close()
       }
     }
+  },
+
+  async 'Another room as a Run takes the place of a program'() {
+    const { page, close } = await fresh('?device=sim')
+    await isUp(page)
+    await listen(page)
+    await clock(page)
+    await page.evaluate(async () => {
+      const { sim } = window.openCodeBot.device
+      await sim.run('while True:\n    pass\n')
+      const next = sim.run('import time\ntime.sleep(3)\nprint("it " + "ran")')
+      // the room is asked for as the worker ends the first, before the page hears of it
+      const { worker } = sim
+      const hear = worker.onmessage
+      worker.onmessage = (e) => {
+        if (e.data.t === 'done') { worker.onmessage = hear; sim.setRoom('classroom') }
+        hear.call(worker, e)
+      }
+      await next
+    })
+    const ran = await said(page, 'it ran', 1, 20000)
+    const at = await page.evaluate(() => window.__clock)
+    check(ran && at.rebuilt && !at.whileRunning, `it waits for the room, and runs there (${JSON.stringify({ ran, ...at })})`)
+    await close()
   },
 
   async 'Two rooms, one after the other'() {
@@ -464,7 +494,13 @@ const cases = {
     await page.selectOption('.sim-room', 'classroom')
     await page.selectOption('.sim-room', 'cafeteria')
     await comes(page, () => window.__placed === 1)
+    await listen(page)
+    await open(page, 'print("it " + "ran")\n')
+    await page.click('#btn-run')
+    check(await said(page, 'it ran'), 'Run does not wait for the one given up')
+    await isUp(page)
     for (const go of slow) go()
+    await page.waitForTimeout(1500)
     check(await comes(page, () => !window.openCodeBot.device.sim._moving), 'both are done with')
     check((await page.evaluate(() => window.__placed)) === 1, 'and the robot is in the last one chosen')
     await close()
