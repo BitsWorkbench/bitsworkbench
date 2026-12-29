@@ -409,6 +409,33 @@ console.log('A file sent before the board has answered Stop, and it never does')
   check('a full board: the program it stopped is not called running', saved === false && b.manager.state === 'ready', b.manager.state)
   check('and its wheels are stopped', sent.some((x) => x.includes('motors')))
 }
+for (const id of ['codex', 'codeair']) {
+  const b = await connected({ forever: true, prints: 'tick\r\n', fullAt: 4 }, id)
+  await b.manager.run('x = 1\n')
+  b.board.fullAt = b.board.writes
+  const sent = []
+  const { send } = b.manager.link
+  b.manager.link.send = (data) => (sent.push(String(data)), send(data))
+  const saved = await b.manager.writeFile('one.py', LONG)
+  check(`a full ${id}: ready, and no motor line is sent`, saved === false && b.manager.state === 'ready' && !sent.some((x) => x.includes('motors')), b.manager.state)
+}
+{
+  const b = await connected({ forever: true, prints: 'tick\r\n' }, 'codebot')
+  await b.manager.run(LONG)
+  b.board.deaf = true
+  const saved = await b.manager.writeFile('one.py', 'x = 1\n')
+  check('a board that does not answer while its program runs: Stop stays', saved === false && b.manager.state === 'running' && !b.manager.busy, b.manager.state)
+  b.board.deaf = false
+  check('and Stop works once the board answers', (await b.manager.stop()) === true && b.manager.state === 'ready', b.manager.state)
+}
+{
+  const b = await connected({ fullAt: 0 }, 'codebot')
+  await until(() => b.manager.state === 'ready')
+  const said = []
+  b.manager.addEventListener('state', (e) => said.push(e.detail.message))
+  const saved = await b.manager.writeFile('one.py', LONG)
+  check('a full board with nothing running: it does not say it stopped anything', saved === false && !said.includes(t('usb.stoppedReady')), JSON.stringify(said))
+}
 
 console.log('Keys pressed during an upload')
 {
