@@ -137,7 +137,27 @@ function takeTimes(log) {
   console.log(`${longest.size} tests timed${missing.length ? `; not in these logs, left as they were: ${missing.join(', ')}` : ''}`)
 }
 
-/** Runs a test file, its output shown as it comes. { why: how it failed, or null; errors: the checks that failed, or its last lines } */
+/** What went wrong, from a test's output: each check that failed, with the reason under it, and the error it crashed with. */
+function errorsIn(out) {
+  const lines = out.replace(/\x1b\[[\d;]*m/g, '').split('\n').map((l) => l.trimEnd().slice(0, 500)).filter(Boolean)
+  const isOk = (l) => /^\s*(ok|✓)\s/.test(l)
+  const isFail = (l) => /^\s*FAIL\s/.test(l)
+  const kept = []
+  lines.forEach((l, i) => {
+    if (!isFail(l)) return
+    const after = lines.slice(i + 1, i + 7)
+    const end = after.findIndex((x) => isOk(x) || isFail(x) || /^FAILURES/.test(x))
+    kept.push(l, ...(end < 0 ? after : after.slice(0, end)))
+  })
+  // (Node ends a crash with its version. The error's own words come first, where it happened after.)
+  if (!kept.length || /^Node\.js v/.test(lines.at(-1))) {
+    const tail = lines.slice(lines.findLastIndex((l) => isOk(l) || isFail(l)) + 1)
+    kept.push(...(tail.length > 40 ? [...tail.slice(0, 30), '...', ...tail.slice(-10)] : tail))
+  }
+  return kept.length > 200 ? [...kept.slice(0, 200), `... and ${kept.length - 200} lines more, in the log`] : kept
+}
+
+/** Runs a test file, its output shown as it comes. { why: how it failed, or null; errors: what it said of it } */
 async function runTest(f) {
   // (By way of a file: a test that ends at once after printing much would lose its last lines in a pipe.)
   const dir = mkdtempSync(join(tmpdir(), 'ocb-test-'))
@@ -162,9 +182,7 @@ async function runTest(f) {
   rmSync(dir, { recursive: true })
   const out = Buffer.concat(chunks).toString()
   if (code === 0) return { why: null }
-  const lines = out.split('\n').map((l) => l.trimEnd()).filter(Boolean)
-  const checks = lines.filter((l) => /^\s*FAIL\s/.test(l)).map((l) => l.trim())
-  return { why: signal ? `was stopped (${signal})` : `failed (exit ${code})`, errors: checks.length ? checks : lines.slice(-12) }
+  return { why: signal ? `was stopped (${signal})` : `failed (exit ${code})`, errors: errorsIn(out) }
 }
 
 /** A test that failed and is run once more: a warning on the run at once, there even if the run is cut off before the second try ends. */
