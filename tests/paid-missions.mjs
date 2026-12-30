@@ -319,10 +319,13 @@ await learnOpen()
 await page.click('#class-section [data-class-leave]')
 await page.click('#modal button[value="ok"]')
 await until(() => !window.openCodeBot.classroom.session)
-const left = await page.evaluate(() => new Promise((resolve) => {
+const paid = () => page.evaluate(() => new Promise((resolve) => {
   const q = indexedDB.open('opencodebot-learn')
-  q.onsuccess = () => { q.result.transaction('paid').objectStore('paid').getAllKeys().onsuccess = (e) => resolve(e.target.result) }
+  q.onsuccess = () => { q.result.transaction('paid').objectStore('paid').getAllKeys().onsuccess = (e) => (q.result.close(), resolve(e.target.result)) }
 }))
+// (They go just after the session does.)
+let left = await paid()
+for (const end = Date.now() + 5000; Date.now() < end && left.some((k) => k.startsWith('@class/s-ben/')); await page.waitForTimeout(100)) left = await paid()
 check(!left.some((k) => k.startsWith('@class/s-ben/')) && left.some((k) => k.startsWith('@class/s-ana/')), 'leaving a shared computer takes that student\'s paid missions with them')
 
 await browser.close()

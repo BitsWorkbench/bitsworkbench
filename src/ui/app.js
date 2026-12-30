@@ -14,7 +14,7 @@ import { DataPanel } from './data-panel.js'
 import { toast, notice, showModal, choose } from './notify.js'
 import { fliesWithNoBeep } from './take-off.js'
 import { examplesFor, exampleProject, EXAMPLE_DEVICES } from '../examples/index.js'
-import { t, listOf, LANGUAGES, SOON_LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
+import { t, tHtml, listOf, LANGUAGES, SOON_LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
 import { DeviceSwitch } from '../sim/device-switch.js'
 import { SimDevice } from '../sim/sim-device.js'   // registers the 'sim' kind
 import { SimPanel } from '../sim/sim-panel.js'
@@ -38,6 +38,7 @@ import { installPaletteSize } from './palette-size.js'
 import { HelpDrawer } from './help-drawer.js'
 import { installValuePrompt } from './value-prompt.js'
 import { esc } from '../learn/esc.js'
+import { copyIntoFolder, projectAround } from './into-folder.js'
 import { BANNER, HEADER_COMMENT } from '../blocks/generate.js'
 import { CLASSROOM_URL } from '../classroom/config.js'
 import { updaterOffered, canUpdate, firmwareList, newerFor, openUpdater } from '../updater/dialog.js'
@@ -2803,7 +2804,7 @@ export class App {
 
   /**
    * Use a folder on the computer (or the one used before, allowed again).
-   * The program open in this browser can be copied into it, to go on there.
+   * The project open in this browser can be copied into it, whole, to go on there.
    */
   async _attachFolder(again) {
     if (!this._canWrite()) return
@@ -2815,9 +2816,19 @@ export class App {
     const f = this.openFile
     if (f?.store === 'browser') {
       const file = baseName(f.path)
+      // The program is still on its way to the screen (_openRef): what is on show is not yet it.
+      const opening = () => this._holdSaves || this.workspace.holdsSave
+      for (let i = 0; opening() && i < 50; i++) await new Promise((r) => setTimeout(r, 100))
+      if (opening()) {
+        toast({ kind: 'warn', title: t('files.saveFailed', { file }), detail: t('files.stillOpening') })
+        return this._renderFiles()
+      }
+      const project = await projectAround(this)
+      const others = project.files.filter((x) => x.path !== f.path).map((x) => x.as)
+      const more = project.unread ? tHtml('files.onlyThis') : !others.length ? '' : f.path.includes('/') ? tHtml('files.copyWhole', { dir: project.name }) : tHtml('share.files', { files: listOf(others) })
       const copy = await showModal({
         title: t('files.copyTitle', { file, folder: name }),
-        bodyHtml: t('files.copyBodyHtml', { file, folder: name }),
+        bodyHtml: t('files.copyBodyHtml', { file, folder: name }) + (more && `<p>${more}</p>`),
         confirmText: t('files.copyConfirm'),
         cancelText: t('files.copyKeep'),
       })
@@ -2825,15 +2836,8 @@ export class App {
         clearTimeout(this._saveTimer)
         await this._inTurn(async () => {
           await this._write(true)
-          const path = await this._freePath(folder, '', file)
-          const text = this._currentPython()
-          try {
-            await folder.write(path, text)
-            this._moveLayout(f, { store: 'folder', folder: name, path }, true)
-            this._setOpenFile({ store: 'folder', folder: name, path, saved: text })
-          } catch (err) {
-            toast({ kind: 'error', title: t('files.saveFailed', { file: path }), detail: err.message })
-          }
+          // (Another tab became the one that edits, or another file opened, meanwhile.)
+          if (this._canWrite() && this.openFile?.store === 'browser' && this.openFile.path === f.path) await copyIntoFolder(this, project)
         })
       }
     } else if (f?.store === 'folder' && f.folder === name && this._saveFailed) {

@@ -7,6 +7,9 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- Copying your program into a folder on the computer takes the whole project:
+  everything in its folder, or the files it imports. Before, only the open
+  program was copied, and one that imports a file of yours stopped working there.
 - When you open a shared project, one button saves it, with all its files, in
   your folder on the computer, and you go on working there. It never replaces a
   project of the same name, and you can leave the copy in the browser instead.

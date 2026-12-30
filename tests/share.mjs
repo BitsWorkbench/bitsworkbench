@@ -292,7 +292,7 @@ console.log('Saved in a folder on the computer')
   await p.evaluate(() => { window.openCodeBot._setReadOnly(false); window.__answer = 'granted' })
   await pressOffer(p, 1)
   check(await until(p, () => window.openCodeBot.openFile?.store === 'folder' && window.openCodeBot.openFile.folder === 'other') && !!(await onDisk(p, 'other'))['game/helpers.py'], 'allowed, it is saved in the folder the button names')
-  // Another tab of this browser takes the first folder again.
+  // What this browser remembers of the folder is gone, or another tab's: the one in use here is still the one.
   await openLink(p, gameLink)
   await until(p, () => document.querySelector('.toast-notice'))
   const tab = await dora.open()
@@ -300,7 +300,7 @@ console.log('Saved in a folder on the computer')
   await tab.close()
   const had = Object.keys(await onDisk(p, 'projects')).length
   await pressOffer(p, 1)
-  check(await until(p, (label) => document.querySelector('.toast-notice .btn')?.textContent === label, en['shared.saveIn'].replace('{folder}', 'projects')) && Object.keys(await onDisk(p, 'projects')).length === had, 'another tab took another folder: the button names it first, and nothing is written')
+  check(await until(p, () => window.openCodeBot.openFile?.store === 'folder' && window.openCodeBot.openFile.path === 'game-2/game.py') && !!(await onDisk(p, 'other'))['game-2/game.py'] && Object.keys(await onDisk(p, 'projects')).length === had, 'another tab took another folder: it goes in the one the button names')
   await p.evaluate(() => { window.showDirectoryPicker = window.__first; return window.openCodeBot.stores.folder.pickFolder() })
 
   // A new visit: the folder used before is named, and only has to be allowed.
