@@ -6,95 +6,100 @@
  *   npm test                    every test, in the order below
  *   npm test -- --shard 2/4     the second of four parts, as CI runs them side by side
  *   npm test -- --list          the files, one a line, with the part each falls in
+ *   npm test -- --times         new seconds for the list below, from CI logs on stdin:
+ *                               for r in <run ids>; do gh run view $r --log; done | npm test -- --times
  *
  * The parts are balanced by the seconds each test took on CI's runner (the
  * numbers below; a new test is counted as a minute until it has its own).
  * Each test goes to the part with the fewest seconds so far, longest test
  * first, and a part runs its tests in the suite's order. At the end the
- * runner prints how long each test took, to bring the numbers up to date
- * when they drift. A test new to the suite goes in this list, not in
- * package.json.
+ * runner prints how long each test took; --times takes the longest of those
+ * in the runs it is given. Bring the numbers up to date when a part comes near
+ * CI's 30-minute limit: it is cut off there, whatever has passed. A test new
+ * to the suite goes in this list, not in package.json.
  */
 import { spawnSync } from 'node:child_process'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
-// [file, seconds on CI's runner (the parts' own timings, Dec 6)]
+// [file, seconds on CI's runner (--times)]
 const SUITE = [
   ['protocol', 2],
   ['terminal', 1],
   ['generic-board', 5],
-  ['quiet-upload', 21],
-  ['codebot-connect', 5],
+  ['quiet-upload', 57],
+  ['codebot-connect', 9],
   ['brand', 1],
   ['learn-pack', 1],
   ['learn-checks', 1],
   ['i18n', 1],
-  ['smoke', 45],
-  ['device', 47],
-  ['project', 29],
-  ['starter-language', 130],
-  ['retired-starters', 250],
+  ['smoke', 64],
+  ['device', 48],
+  ['project', 266],
+  ['starter-language', 228],
+  ['retired-starters', 517],
   ['take-off', 1],
-  ['take-off-notice', 60],
-  ['newer-save', 441],
-  ['text-mode', 49],
-  ['lazy-parts', 87],
+  ['take-off-notice', 136],
+  ['newer-save', 444],
+  ['text-mode', 69],
+  ['lazy-parts', 88],
   ['palette', 5],
-  ['palette-size', 17],
-  ['libraries', 77],
-  ['files', 30],
-  ['slow-text', 5],
+  ['palette-size', 20],
+  ['libraries', 83],
+  ['files', 37],
+  ['slow-text', 1],
   ['share-link', 1],
-  ['share', 380],
-  ['share-dense', 130],
-  ['files-board', 60],
-  ['panels', 36],
-  ['companions', 14],
-  ['sim-start', 240],
-  ['a11y', 41],
-  ['pseudo', 71],
-  ['subpath', 16],
+  ['share', 364],
+  ['share-dense', 306],
+  ['files-board', 38],
+  ['panels', 49],
+  ['companions', 68],
+  ['sim-start', 350],
+  ['a11y', 43],
+  ['pseudo', 86],
+  ['subpath', 22],
   ['hosting', 1],
-  ['new-build', 3],
-  ['update-notice', 44],
-  ['room-update', 28],
-  ['privacy', 20],
-  ['classroom', 36],
-  ['paid-missions', 95],
-  ['legal', 24],
-  ['examples', 24],
-  ['learn-board', 60],
-  ['learn-ui', 35],
-  ['learn-drawer', 25],
-  ['help', 11],
-  ['learn-journey', 187],
-  ['learn-guided', 63],
-  ['learn-demo', 243],
-  ['round-trip', 7],
-  ['start-imports', 8],
-  ['typed-programs', 40],
-  ['typed-names', 10],
-  ['typed-means', 60],
-  ['typed-edits', 30],
-  ['typed-changes', 120],
-  ['typed-canvas', 120],
-  ['typed-first-visit', 100],
-  ['typed-back', 80],
-  ['typed-keys', 90],
-  ['generic-ui', 4],
-  ['my-blocks', 4],
-  ['value-prompt', 32],
-  ['sim', 17],
-  ['sim-colliders', 10],
-  ['codeair-floor', 4],
-  ['free-missions', 1],
-  ['bench-programs', 7],
-  ['coming-soon', 50],
-  ['sim-ui', 492],
+  ['new-build', 4],
+  ['update-notice', 45],
+  ['room-update', 45],
+  ['privacy', 25],
+  ['classroom', 148],
+  ['paid-missions', 97],
+  ['legal', 25],
+  ['examples', 28],
+  ['learn-board', 45],
+  ['learn-ui', 36],
+  ['learn-drawer', 27],
+  ['help', 12],
+  ['learn-journey', 189],
+  ['learn-guided', 97],
+  ['learn-demo', 279],
+  ['round-trip', 9],
+  ['start-imports', 7],
+  ['typed-programs', 34],
+  ['typed-names', 2],
+  ['typed-means', 68],
+  ['typed-edits', 33],
+  ['typed-changes', 44],
+  ['typed-canvas', 76],
+  ['typed-first-visit', 83],
+  ['typed-back', 24],
+  ['typed-keys', 33],
+  ['generic-ui', 5],
+  ['my-blocks', 5],
+  ['value-prompt', 33],
+  ['sim', 23],
+  ['sim-colliders', 28],
+  ['codeair-floor', 3],
+  ['free-missions', 2],
+  ['bench-programs', 6],
+  ['coming-soon', 51],
+  ['sim-ui', 624],
   ['sim-browser', 4],
-  ['data-panel', 33],
+  ['data-panel', 40],
   ['updater-image', 1],
-  ['updater-run', 5],
-  ['updater', 60],
+  ['updater-run', 1],
+  ['updater', 112],
 ]
 const NEW_TEST_SECONDS = 60
 
@@ -111,7 +116,26 @@ export function parts(n, suite = SUITE) {
   return Array.from({ length: n }, (_, i) => ({ files: suite.filter(([f]) => partOf.get(f) === i).map(([f]) => f), seconds: load[i] }))
 }
 
+/** Writes each test's seconds in SUITE anew: the longest it took in these CI logs. */
+function takeTimes(log) {
+  const longest = new Map()
+  let inTable = false
+  for (const line of log.split('\n')) {
+    if (line.includes('Seconds each test took')) inTable = true
+    const m = inTable && /  (\S+) +(\d+)\s*$/.exec(line)
+    if (m?.[1] === 'all') inTable = false
+    else if (m) longest.set(m[1], Math.max(1, +m[2], longest.get(m[1]) ?? 0))
+  }
+  const here = fileURLToPath(import.meta.url)
+  const text = readFileSync(here, 'utf8')
+  writeFileSync(here, text.replace(/^  \['([\w-]+)'(?:, \d+)?\],$/gm, (was, f) => (longest.has(f) ? `  ['${f}', ${longest.get(f)}],` : was)))
+  const missing = SUITE.map(([f]) => f).filter((f) => !longest.has(f))
+  console.log(`${longest.size} tests timed${missing.length ? `; not in these logs, left as they were: ${missing.join(', ')}` : ''}`)
+}
+
 function main(args) {
+  // (Read whole, then decoded: readFileSync(0, 'utf8') crashes Node 24.23 on a long, slow pipe.)
+  if (args.includes('--times')) return takeTimes(readFileSync(0).toString())
   let k = 1
   let n = 1
   const at = args.indexOf('--shard')
