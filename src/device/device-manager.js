@@ -530,6 +530,7 @@ export class DeviceManager extends EventTarget {
   /** Write a file to the board without running it. */
   async writeFile(name, contents) {
     if (!this.isConnected || this.busy) return false
+    const idle = this.state === State.READY
     this.busy = true
     this.repl.resume()
     try {
@@ -549,8 +550,18 @@ export class DeviceManager extends EventTarget {
       console.error(err)
       this._showBoardError(err)
       this._leaveUpload()
-      await this.repl.interrupt().catch(() => {})
+      const answered = await this.repl.interrupt().catch(() => null)
       this._dropGate()
+      // (null: Stop, Ctrl-C or the cable came in meanwhile.)
+      if (answered && this.isConnected) {
+        // What was running was stopped to make room for the file.
+        this.parkActuators()
+        this._setState(State.READY, t(idle ? 'usb.ready' : 'usb.stoppedReady'))
+      } else if (answered === false && this.state === State.LOADING) {
+        // A Stop that this save cut short. A program that was running may run
+        // on, on a board that does not answer: it keeps its Stop button.
+        this._setState(State.READY, t('usb.noAnswer'))
+      }
       // CircuitPython's drive is read-only to code while a computer has it mounted.
       const readOnly = /Errno 30|Read-only|EROFS/i.test(err.message || '')
       this._notice('error', t('usb.saveFailedTitle', { file: name }), readOnly ? t('usb.readOnlyDetail') : err.message || t('usb.tryAgain'))

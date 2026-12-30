@@ -7,6 +7,9 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- If a file cannot be saved to the board while a program is running or being
+  stopped, Run can be pressed again, and a CodeBot's wheels are stopped. If the
+  board does not answer, a running program keeps its Stop button.
 - The simulator can always be started again without reloading the page: if a
   board on USB takes over while it starts, or it cannot start, choose Simulation
   again.
