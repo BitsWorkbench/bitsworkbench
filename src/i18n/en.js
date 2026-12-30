@@ -163,6 +163,8 @@ export default {
   'files.copyWhole': 'Everything in {dir} goes with it.',
   'files.onlyThis': 'The other files here cannot be read now, so only this one is copied.',
   'files.stillOpening': 'It is still opening. Try again in a moment.',
+  'files.notCopiedTitle': '{file} was not copied',
+  'files.notCopiedDetail': 'Another file opened before it could be copied. Open {file}, then choose the folder again.',
   'files.apartTitle': 'Two files are both named {file}',
   'files.apartDetail': 'Only the capital letters differ, and many computers see that as one name. This one is saved as {copy}, so both are kept.',
   'files.copyConfirm': 'Copy it there',

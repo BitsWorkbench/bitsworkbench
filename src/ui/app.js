@@ -2813,16 +2813,19 @@ export class App {
     if (!name) return
     this.sharedOffer?.draw()
     this._warnUnread()
-    const f = this.openFile
-    if (f?.store === 'browser') {
-      const file = baseName(f.path)
+    if (this.openFile?.store === 'browser') {
       // The program is still on its way to the screen (_openRef): what is on show is not yet it.
       const opening = () => this._holdSaves || this.workspace.holdsSave
       for (let i = 0; opening() && i < 50; i++) await new Promise((r) => setTimeout(r, 100))
       if (opening()) {
-        toast({ kind: 'warn', title: t('files.saveFailed', { file }), detail: t('files.stillOpening') })
+        toast({ kind: 'warn', title: t('files.saveFailed', { file: baseName(this.openFile?.path ?? '') }), detail: t('files.stillOpening') })
         return this._renderFiles()
       }
+    }
+    // (Another file may be the open one by now.)
+    const f = this.openFile
+    if (f?.store === 'browser') {
+      const file = baseName(f.path)
       const project = await projectAround(this)
       const others = project.files.filter((x) => x.path !== f.path).map((x) => x.as)
       const more = project.unread ? tHtml('files.onlyThis') : !others.length ? '' : f.path.includes('/') ? tHtml('files.copyWhole', { dir: project.name }) : tHtml('share.files', { files: listOf(others) })
@@ -2836,8 +2839,10 @@ export class App {
         clearTimeout(this._saveTimer)
         await this._inTurn(async () => {
           await this._write(true)
-          // (Another tab became the one that edits, or another file opened, meanwhile.)
-          if (this._canWrite() && this.openFile?.store === 'browser' && this.openFile.path === f.path) await copyIntoFolder(this, project)
+          // (Another tab became the one that edits, which _canWrite says, or another file opened, meanwhile.)
+          if (!this._canWrite()) return
+          if (this.openFile?.store === 'browser' && this.openFile.path === f.path) await copyIntoFolder(this, project)
+          else toast({ kind: 'warn', title: t('files.notCopiedTitle', { file }), detail: t('files.notCopiedDetail', { file }) })
         })
       }
     } else if (f?.store === 'folder' && f.folder === name && this._saveFailed) {
