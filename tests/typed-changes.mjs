@@ -46,27 +46,23 @@ const check = (ok, label) => {
 async function editInPage({ board, text, steps }) {
   const { Blockly } = window.openCodeBotInternals
   const app = window.openCodeBot
-  // Blockly tells of an edit a moment later, a long one on a busy machine. The mark ask() fires comes
-  // after all it has to tell; then finish() has the edit checked, as Run does.
+  // Blockly tells of an edit a moment later, a long one on a busy machine: an event of the test's own
+  // comes after all it has to tell. Then the app checks the edit by itself: this only watches.
+  class Rest extends Blockly.Events.UiBase {
+    type = 'test_rest'
+  }
   const rest = async () => {
-    const { workspace } = app
-    const { check, workspace: ws } = workspace
+    const { check, workspace: ws } = app.workspace
     const until = performance.now() + 30000
-    if (check._on && check.good) {
-      await new Promise((resolve) => {
-        const end = () => {
-          clearTimeout(late)
-          ws.removeChangeListener(told)
-          resolve()
-        }
-        const told = (e) => e.type === 'ocb_told' && end()
-        const late = setTimeout(end, 30000)
-        ws.addChangeListener(told)
-        check.ask()
-      })
+    let told = false
+    const hear = (e) => (told ||= e.type === 'test_rest')
+    ws.addChangeListener(hear)
+    Blockly.Events.fire(new Rest(ws.id))
+    while (!told || !check.isDone) {
+      if (performance.now() > until) throw new Error(told ? 'the app did not check an edit in 30 seconds' : 'Blockly did not tell of an edit in 30 seconds')
+      await new Promise((r) => setTimeout(r, 5))
     }
-    do await workspace.finish()
-    while (!check.isDone && performance.now() < until)
+    ws.removeChangeListener(hear)
   }
   if (app.workspace.targetId !== board) await app._pickTarget(board)
   window.__file = (window.__file ?? 0) + 1

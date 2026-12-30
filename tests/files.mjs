@@ -348,6 +348,18 @@ await page.click('#btn-files')
   await p.waitForFunction(() => window.__attached)
   check((await now()) === 'browser:other.py' && Object.keys(await onDisk()).length === Object.keys(before).length, 'another file opened meanwhile: nothing is copied')
   check(await p.evaluate(() => [...document.querySelectorAll('.toast')].some((x) => x.innerText.includes('robot.py was not copied'))), 'and a message says so')
+  // Another file, on its way since before the answer, opens while the copy is being written.
+  await put({}, 'robot.py')
+  await p.evaluate(() => {
+    const { folder } = window.openCodeBot.stores
+    folder.write = async function (path, text) {
+      delete folder.write
+      await window.openCodeBot._openRef({ store: 'browser', path: 'other.py' }, { left: true, view: 'python', text: 'print("not of it")\n' })
+      return folder.write(path, text)
+    }
+  })
+  await attach('ok')
+  check((await now()) === 'browser:other.py' && Object.keys(await onDisk()).length === Object.keys(before).length, 'another file opened during the copy: it stays the open one, and nothing half made stays')
   // Another file opens while the program is still on its way: the question is about the one on show.
   await put({}, 'robot.py')
   await p.evaluate(() => {

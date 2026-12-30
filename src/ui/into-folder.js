@@ -72,6 +72,8 @@ export async function copyIntoFolder(app, { name, files }) {
     const names = apart(files, f.path)
     for (const [i, { path }] of files.entries()) app._moveLayout({ store: 'browser', folder: null, path }, ref(at(names[i])), true)
     for (const [i, as] of names.entries()) await folder.write(at(as), texts[i])
+    // (Another file finished opening during the writes: the copy must not become the open file under that one's program.)
+    if (app.openFile?.store !== f.store || app.openFile.path !== f.path) throw new Error(t('files.notCopiedDetail', { file: f.path.split('/').pop() }))
     const path = at(names[files.findIndex((x) => x.path === f.path)])
     app._saveFailed = false
     app._setOpenFile({ ...ref(path), saved: text })
