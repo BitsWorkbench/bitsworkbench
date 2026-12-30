@@ -11,6 +11,7 @@ import { SUPPORTED_TARGETS, getTarget } from '../device/targets.js'
 import { LONG_LINK, LinkError, makeLink, readLink, sharedName } from '../share/link.js'
 import { download } from './app.js'
 import { PHONE } from './value-prompt.js'
+import { copyIntoFolder, folderName, folderProject } from './into-folder.js'
 
 const baseName = (path) => path.split('/').pop()
 /** This tab was told to open this link, and reloaded to be the tab that edits. */
@@ -218,7 +219,7 @@ async function sayOpened(app, kept) {
  */
 async function saveInFolder(app, { top, name }, used) {
   if (!app._canWrite()) return true
-  const { browser, folder } = app.stores
+  const { folder } = app.stores
   const place = used ? await folder.reopen() : await folder.pickFolder()
   if (!place) {
     if (used) toast({ kind: 'warn', title: t('files.saveFailed', { file: name }), detail: t('shared.notAllowed', { folder: used }) })
@@ -238,29 +239,10 @@ async function saveInFolder(app, { top, name }, used) {
     const f = app.openFile
     // (Another file is on its way to the screen, or is there by now.)
     if (app._holdSaves || app.workspace.holdsSave || !isIn(top, f)) return true
-    const text = app._currentPython()
-    let to = null
-    try {
-      const files = /\.py$/i.test(top) ? [top] : await filesUnder(browser, top)
-      const texts = []
-      for (const path of files) texts.push(path === f.path ? text : await browser.read(path))
-      to = await app._freePath(folder, '', name)
-      const at = (path) => to + path.slice(top.length)
-      for (const path of files) app._moveLayout({ store: 'browser', folder: null, path }, { store: 'folder', folder: place, path: at(path) }, true)
-      for (const [i, path] of files.entries()) await folder.write(at(path), texts[i])
-      app._saveFailed = false
-      app._setOpenFile({ store: 'folder', folder: place, path: at(f.path), saved: text })
-      toast({ kind: 'info', title: t('files.savedTitle'), detail: t('shared.savedDetail', { file: at(f.path), folder: place }) })
-      return false
-    } catch (err) {
-      // Half of it is no use.
-      if (to) {
-        await folder.remove(to).catch(() => {})
-        app._moveFromLink({ store: 'folder', folder: place, path: to }, null)
-      }
-      toast({ kind: 'error', title: t('files.saveFailed', { file: name }), detail: err.message })
-      return true
-    }
+    const project = /\.py$/i.test(top) ? { name, files: [{ path: top, as: '' }] } : await folderProject(app.stores.browser, top, name)
+    const file = await copyIntoFolder(app, project)
+    if (file) toast({ kind: 'info', title: t('files.savedTitle'), detail: t('shared.savedDetail', { file, folder: place }) })
+    return !file
   })
   if (!document.getElementById('files-panel').hidden) await app._renderFiles()
   return failed
@@ -268,13 +250,6 @@ async function saveInFolder(app, { top, name }, used) {
 
 /** Whether a file is the copy at `top` in this browser, or in it. */
 const isIn = (top, f) => f?.store === 'browser' && (f.path === top || f.path.startsWith(`${top}/`))
-
-/** Every file in a folder of a store, and in the folders in it. */
-async function filesUnder(store, dir) {
-  const found = []
-  for (const e of await store.list(dir)) found.push(...(e.kind === 'dir' ? await filesUnder(store, e.path) : [e.path]))
-  return found
-}
 
 /** Whether the student said yes to this link just before the page reloaded; asked once. */
 function accepted(hash) {
@@ -313,7 +288,7 @@ function keep(app, files) {
         await store.write((made = path), program.text)
         return { path, top: path, name: program.name }
       }
-      const name = program.name.replace(/\.py$/i, '').replace(/\./g, '_')
+      const name = folderName(program.name)
       const folder = await app._freePath(store, '', name)
       made = folder
       app.markFromLink(files.map((file) => ({ store: 'browser', folder: null, path: `${folder}/${file.name}` })))

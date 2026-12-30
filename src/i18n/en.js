@@ -160,6 +160,7 @@ export default {
   'files.deleteFailed': 'Could not delete {name}',
   'files.copyTitle': 'Copy {file} into {folder}?',
   'files.copyBodyHtml': '<p>Your program {file} is kept in this browser. Copy it into {folder} and keep working on it there?</p><p>The copy in this browser stays too.</p>',
+  'files.copyWhole': 'Everything in {dir} goes with it.',
   'files.copyConfirm': 'Copy it there',
   'files.copyKeep': 'Leave it in this browser',
   'files.unsavedTitle': '{file} is not saved',

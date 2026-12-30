@@ -264,6 +264,59 @@ check(lost.f.store === 'browser' && lost.f.path === 'my_program.py' && !lost.fai
 check(!(await readFile('main.py'))?.includes('time.monotonic'), 'and the folder\'s main.py was left as it was last saved')
 await page.click('#btn-files')
 
+// ------------------------------------------------------------ a whole project into a folder
+{
+  const own = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  await own.addInitScript(() => {
+    window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('mine', { create: true })
+  })
+  const p = await own.newPage()
+  p.on('pageerror', (e) => problems.push(`page error (a whole project): ${e.message}`))
+  await fresh(p, false)
+  const put = (all, open) => p.evaluate(async ([all, open]) => {
+    const app = window.openCodeBot
+    for (const [path, text] of Object.entries(all)) await app.stores.browser.write(path, text)
+    await app._openRef({ store: 'browser', path: open }, { view: 'python' })
+  }, [all, open])
+  const onDisk = () => p.evaluate(async () => {
+    const all = {}
+    const walk = async (dir, at) => { for await (const [n, e] of dir.entries()) e.kind === 'directory' ? await walk(e, `${at}${n}/`) : (all[at + n] = await (await e.getFile()).text()) }
+    await walk(await (await navigator.storage.getDirectory()).getDirectoryHandle('mine', { create: true }), '')
+    return all
+  })
+  const attach = async (answer) => {
+    await p.evaluate(() => { window.__attached = false; window.openCodeBot._attachFolder(false).then(() => (window.__attached = true)) })
+    await p.waitForFunction(() => document.getElementById('modal').open)
+    const words = await p.evaluate(() => document.getElementById('modal').innerText)
+    await p.click(`#modal button[value="${answer}"]`)
+    await p.waitForFunction(() => window.__attached)
+    return words
+  }
+  const now = () => p.evaluate(() => `${window.openCodeBot.openFile.store}:${window.openCodeBot.openFile.path}`)
+  const MAIN = 'import helpers\nhelpers.go()\n'
+  await put({ 'robot.py': MAIN, 'helpers.py': 'import more\ndef go():\n    print(more.x)\n', 'more.py': 'x = 1\n', 'other.py': 'print("not of it")\n' }, 'robot.py')
+  let words = await attach('cancel')
+  check(words.includes('helpers.py') && words.includes('more.py') && !words.includes('other.py'), 'a program that imports files: the question names those that go with it')
+  check((await now()) === 'browser:robot.py' && !Object.keys(await onDisk()).length, 'left in the browser: nothing is copied')
+  await attach('ok')
+  let disk = await onDisk()
+  check((await now()) === 'folder:robot/robot.py' && disk['robot/robot.py'] === MAIN && disk['robot/more.py'] === 'x = 1\n' && Object.keys(disk).sort().join() === 'robot/helpers.py,robot/more.py,robot/robot.py', `copied: it is in a folder with the files it imports, and no other (${Object.keys(disk)})`)
+  await put({ 'maze/maze.py': 'import walls\n', 'maze/walls.py': 'w = 1\n', 'maze/unused.py': 'u = 1\n', 'maze/old/first.py': 'f = 1\n' }, 'maze/walls.py')
+  words = await attach('ok')
+  disk = await onDisk()
+  check(words.includes('Everything in maze') && (await now()) === 'folder:maze/walls.py' && ['maze', 'walls', 'unused', 'old/first'].every((n) => disk[`maze/${n}.py`]), `a file in a folder: everything in the folder goes (${Object.keys(disk)})`)
+  await put({ 'maze/walls.py': 'w = 2\n' }, 'maze/walls.py')
+  await attach('ok')
+  disk = await onDisk()
+  check((await now()) === 'folder:maze-2/walls.py' && disk['maze/walls.py'] === 'w = 1\n' && disk['maze-2/walls.py'] === 'w = 2\n', 'copied again: beside the one that is there, which is as it was')
+  await put({}, 'robot.py')
+  await p.evaluate(() => { window.openCodeBot.stores.folder.write = async function (path, text) { if (path.endsWith('more.py')) throw new Error('disk full'); return Object.getPrototypeOf(this).write.call(this, path, text) } })
+  await attach('ok')
+  const after = await onDisk()
+  check((await now()) === 'browser:robot.py' && Object.keys(after).length === Object.keys(disk).length && after['robot/robot.py'] === MAIN, 'one that cannot be written whole: nothing half made stays, and work goes on in the browser')
+  await own.close()
+}
+
 // ------------------------------------------------------------ a browser with no folders
 const plain = await browser.newContext({ viewport: { width: 1280, height: 800 } })
 await plain.addInitScript(() => {

@@ -215,6 +215,7 @@ export default {
   'files.deleteFailed': 'No se pudo borrar {name}',
   'files.copyTitle': '¿Copiar {file} a {folder}?',
   'files.copyBodyHtml': '<p>Tu programa {file} está guardado en este navegador. ¿Lo copias a {folder} y sigues trabajando ahí?</p><p>La copia en este navegador también se queda.</p>',
+  'files.copyWhole': 'Todo lo que hay en {dir} va con él.',
   'files.copyConfirm': 'Copiarlo ahí',
   'files.copyKeep': 'Dejarlo en este navegador',
   'files.unsavedTitle': '{file} no está guardado',
