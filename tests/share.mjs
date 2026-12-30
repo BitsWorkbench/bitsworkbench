@@ -26,8 +26,8 @@ const browser = await chromium.launch(process.env.OCB_CHROMIUM ? { executablePat
 const asked = [] // every address requested, in every browser here
 
 /** Another person's browser. `welcome`: shown as on a first visit. */
-async function person({ board = 'codebot', welcome = false, viewport = { width: 1280, height: 800 } } = {}) {
-  const context = await browser.newContext({ viewport, acceptDownloads: true })
+async function person({ board = 'codebot', welcome = false, viewport = { width: 1280, height: 800 }, phone = false } = {}) {
+  const context = await browser.newContext({ viewport, acceptDownloads: true, isMobile: phone, hasTouch: phone })
   context.on('request', (r) => asked.push(r.url()))
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(BASE).origin })
   await context.addInitScript(([board, welcome]) => {
@@ -77,6 +77,34 @@ const share = async (page) => {
 }
 const closeDialog = (page) => page.evaluate(() => document.getElementById('modal').close())
 const running = (page) => page.evaluate(() => window.openCodeBot.device.state)
+
+/** A person whose browser opens this folder when asked for one; `null`: one that cannot open any. */
+async function withFolder(folder, options) {
+  const who = await person(options)
+  await who.context.addInitScript((folder) => {
+    if (!folder) return void delete window.showDirectoryPicker
+    window.showDirectoryPicker = async () => {
+      window.__picked = (window.__picked || 0) + 1
+      if (window.__cancel) throw new DOMException('cancelled', 'AbortError')
+      return (await navigator.storage.getDirectory()).getDirectoryHandle(folder, { create: true })
+    }
+  }, folder)
+  return who
+}
+/** Every file in the folder on the computer. */
+const onDisk = (page, folder) => page.evaluate(async (folder) => {
+  const all = {}
+  const walk = async (dir, at) => { for await (const [n, e] of dir.entries()) e.kind === 'directory' ? await walk(e, `${at}${n}/`) : (all[at + n] = await (await e.getFile()).text()) }
+  await walk(await (await navigator.storage.getDirectory()).getDirectoryHandle(folder, { create: true }), '')
+  return all
+}, folder)
+const offer = (page) => page.evaluate(() => { const n = document.querySelector('.toast-notice'); return n && { text: n.innerText, buttons: [...n.querySelectorAll('button')].map((b) => b.textContent) } })
+const pressOffer = (page, n) => page.click(`.toast-notice .toast-actions button:nth-child(${n})`)
+const openLink = async (page, link) => {
+  await page.evaluate((hash) => { location.hash = hash }, new URL(link).hash)
+  await until(page, () => document.getElementById('modal').open)
+  await page.click('#modal button[value="choice:open"]')
+}
 
 // ---------------------------------------------------------------- the panel
 console.log('The Share panel')
@@ -163,6 +191,149 @@ await page.evaluate((hash) => { location.hash = hash }, new URL(gameLink).hash)
 await until(page, () => document.getElementById('modal').open)
 await page.click('#modal button[value="choice:open"]')
 check(await until(page, () => window.openCodeBot.openFile?.path === 'game-2/game.py'), 'opened again, it is another copy')
+
+console.log('Saved in a folder on the computer')
+{
+  const dora = await withFolder('projects')
+  const p = await dora.open()
+  await settled(p)
+  await openLink(p, gameLink)
+  await until(p, () => document.querySelector('.toast-notice'))
+  let said = await offer(p)
+  check(said?.text.includes('game/game.py') && said.buttons.join() === [en['shared.saveInFolder'], en['shared.notNow']].join(), `it opens in this browser, and a folder is offered (${JSON.stringify(said)})`)
+  check(!(await p.evaluate(() => window.__picked)) && (await dialog(p)) === null, 'and nothing is asked')
+  await p.evaluate(() => { window.__cancel = true })
+  await pressOffer(p, 1)
+  await until(p, () => window.__picked === 1)
+  await p.waitForTimeout(200)
+  check(!!(await offer(p)) && (await openPath(p)) === 'game/game.py', 'no folder chosen: the copy stays open, and the offer too')
+  await p.evaluate(() => { window.__cancel = false })
+  // A project of that name, with a file of its own, is there already.
+  await p.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('projects', { create: true })
+    const w = await (await (await dir.getDirectoryHandle('Game', { create: true })).getFileHandle('game.py', { create: true })).createWritable()
+    await w.write('# theirs\n')
+    await w.close()
+  })
+  // Changed first: a file it imports, then the program, a moment before.
+  await p.evaluate(async () => { await window.openCodeBot._openRef({ store: 'browser', path: 'game/more.py' }) })
+  check(!!(await offer(p)), 'it stays while another file of the project is looked at')
+  await p.click('#python-editor .cm-content')
+  await p.keyboard.press('Control+End')
+  await p.keyboard.type('y = 2')
+  await p.evaluate(async () => { await window.openCodeBot._openRef({ store: 'browser', path: 'game/game.py' }) })
+  await p.click('#python-editor .cm-content')
+  await p.keyboard.press('Control+End')
+  await p.keyboard.type('# mine now')
+  await pressOffer(p, 1)
+  check(await until(p, () => window.openCodeBot.openFile?.store === 'folder' && window.openCodeBot.openFile.path === 'game-2/game.py'), 'one press: the project is in the folder, under a name not taken, and open there')
+  let disk = await onDisk(p, 'projects')
+  check(disk['Game/game.py'] === '# theirs\n', 'the project of that name is as it was')
+  check(disk['game-2/game.py'] === `${PY}# mine now` && disk['game-2/more.py'] === 'x = 1\ny = 2' && disk['game-2/helpers.py'] === project.files[1].text && Object.keys(disk).length === 4, `every file of it is there, as last changed (${Object.keys(disk)})`)
+  check((await offer(p)) === null, 'the offer is gone')
+  await p.click('#python-editor .cm-content')
+  await p.keyboard.press('Control+End')
+  await p.keyboard.type('!')
+  await settled(p)
+  await p.waitForTimeout(1500)
+  disk = await onDisk(p, 'projects')
+  check(disk['game-2/game.py'].endsWith('# mine now!') && (await files(p))['game/game.py'].endsWith('# mine now'), 'what is typed next is saved in the folder, and the copy in this browser stays')
+
+  // The folder is in use now: its name is on the button, and it is not asked for again.
+  await openLink(p, await linkOf({ board: 'codebot', view: 'python', files: [{ name: 'solo.py', text: 'x = 1\n' }] }))
+  await until(p, () => document.querySelector('.toast-notice'))
+  said = await offer(p)
+  check(said.buttons[0] === en['shared.saveIn'].replace('{folder}', 'projects'), `a folder in use is named (${said.buttons})`)
+  await p.evaluate(() => { window.__write = window.openCodeBot.stores.folder.write; window.openCodeBot.stores.folder.write = async () => { throw new Error('disk full') } })
+  await pressOffer(p, 1)
+  check(await until(p, () => [...document.querySelectorAll('.toast-detail')].some((x) => x.textContent === 'disk full')), 'a folder that cannot be written says so')
+  check(!!(await offer(p)) && (await openPath(p)) === 'solo.py' && !(await onDisk(p, 'projects'))['solo.py'] && (await files(p))['solo.py'] === 'x = 1\n', 'and the copy goes on in this browser')
+  await p.evaluate(() => { window.openCodeBot.stores.folder.write = window.__write })
+  await pressOffer(p, 1)
+  check(await until(p, () => window.openCodeBot.openFile?.store === 'folder' && window.openCodeBot.openFile.path === 'solo.py') && (await onDisk(p, 'projects'))['solo.py'] === 'x = 1\n', 'a program alone goes in as one file')
+  check((await p.evaluate(() => window.__picked)) === 2, 'with no folder asked for again')
+
+  await openLink(p, gameLink)
+  await until(p, () => document.querySelector('.toast-notice'))
+  await pressOffer(p, 2)
+  check((await offer(p)) === null && (await p.evaluate(() => window.openCodeBot.openFile.store)) === 'browser' && !(await onDisk(p, 'projects'))['game/game.py'], 'Not now: it stays in this browser')
+  await openLink(p, gameLink)
+  await until(p, () => document.querySelector('.toast-notice'))
+  await p.evaluate(async () => { await window.openCodeBot._openRef({ store: 'folder', path: 'solo.py' }) })
+  check((await offer(p)) === null, 'and another file opened takes the offer away')
+
+  // Another folder taken from Files while it is offered: the button names it.
+  await openLink(p, gameLink)
+  await until(p, () => document.querySelector('.toast-notice'))
+  await p.evaluate(async () => {
+    window.__first = window.showDirectoryPicker
+    window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('other', { create: true })
+    const done = window.openCodeBot._attachFolder(false)
+    while (!document.getElementById('modal').open) await new Promise((r) => setTimeout(r, 20))
+    document.querySelector('#modal button[value="cancel"]').click()
+    await done
+  })
+  check((await offer(p)).buttons[0] === en['shared.saveIn'].replace('{folder}', 'other'), 'another folder in use: the button names that one')
+  // The browser no longer allows it: it is asked again at the press.
+  await p.evaluate(() => {
+    const proto = FileSystemHandle.prototype
+    window.__asks = 0
+    window.__answer = 'denied'
+    proto.queryPermission = async () => (window.__answer === 'granted' ? 'granted' : 'prompt')
+    proto.requestPermission = async () => (window.__asks++, window.__answer)
+  })
+  await pressOffer(p, 1)
+  check(await until(p, (words) => [...document.querySelectorAll('.toast-detail')].some((x) => x.textContent === words), en['shared.notAllowed'].replace('{folder}', 'other')) && (await p.evaluate(() => window.__asks)) === 1 && !!(await offer(p)), 'a folder no longer allowed: the browser asks, and No is said back')
+  // Another tab becomes the one that edits while the browser asks.
+  await p.evaluate(() => { FileSystemHandle.prototype.requestPermission = async () => { window.openCodeBot._setReadOnly(true); return 'granted' } })
+  await pressOffer(p, 1)
+  await p.waitForTimeout(500)
+  check(Object.keys(await onDisk(p, 'other')).length === 0 && (await openPath(p)).startsWith('game'), 'another tab edits by then: nothing is written')
+  await p.evaluate(() => { window.openCodeBot._setReadOnly(false); window.__answer = 'granted' })
+  await pressOffer(p, 1)
+  check(await until(p, () => window.openCodeBot.openFile?.store === 'folder' && window.openCodeBot.openFile.folder === 'other') && !!(await onDisk(p, 'other'))['game/helpers.py'], 'allowed, it is saved in the folder the button names')
+  // Another tab of this browser takes the first folder again.
+  await openLink(p, gameLink)
+  await until(p, () => document.querySelector('.toast-notice'))
+  const tab = await dora.open()
+  await tab.evaluate(() => window.openCodeBot.stores.folder.pickFolder())
+  await tab.close()
+  const had = Object.keys(await onDisk(p, 'projects')).length
+  await pressOffer(p, 1)
+  check(await until(p, (label) => document.querySelector('.toast-notice .btn')?.textContent === label, en['shared.saveIn'].replace('{folder}', 'projects')) && Object.keys(await onDisk(p, 'projects')).length === had, 'another tab took another folder: the button names it first, and nothing is written')
+  await p.evaluate(() => { window.showDirectoryPicker = window.__first; return window.openCodeBot.stores.folder.pickFolder() })
+
+  // A new visit: the folder used before is named, and only has to be allowed.
+  await p.reload({ waitUntil: 'networkidle' })
+  await p.waitForFunction(() => !!window.openCodeBot)
+  await openLink(p, gameLink)
+  await until(p, () => document.querySelector('.toast-notice'))
+  check((await offer(p)).buttons[0] === en['shared.saveIn'].replace('{folder}', 'projects'), 'on a new visit, the folder used before is named')
+  await pressOffer(p, 1)
+  check(await until(p, () => window.openCodeBot.openFile?.store === 'folder' && window.openCodeBot.openFile.path === 'game-3/game.py') && !(await p.evaluate(() => window.__picked)), 'and one press saves it there')
+  await dora.context.close()
+
+  const fay = await withFolder(`Robotics Club Programs ${'2027'.repeat(12)}`, { viewport: { width: 390, height: 780 } })
+  const r = await fay.open()
+  await settled(r)
+  await r.evaluate(() => window.openCodeBot.stores.folder.pickFolder())
+  await openLink(r, gameLink)
+  await until(r, () => document.querySelector('.toast-notice'))
+  check(await r.evaluate(() => { const n = document.querySelector('.toast-notice').getBoundingClientRect(); return n.left >= 0 && n.right <= innerWidth && [...document.querySelectorAll('.toast-notice button')].every((b) => b.getBoundingClientRect().right <= n.right && b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight) }), 'on a phone, a folder with a long name fits')
+  await fay.context.close()
+
+  for (const [what, folder, options] of [
+    ['a browser that cannot open a folder', null, {}],
+    ['a phone whose browser can', 'projects', { phone: true, viewport: { width: 390, height: 780 } }],
+  ]) {
+    const eli = await withFolder(folder, options)
+    const q = await eli.open()
+    await settled(q)
+    await openLink(q, gameLink)
+    check(await until(q, (words) => [...document.querySelectorAll('.toast')].some((x) => x.innerText.includes(words)), en['shared.openedDetail'].replace('{file}', 'game/game.py')) && !(await offer(q)) && (await q.evaluate(() => 'showDirectoryPicker' in window)) === !!folder, `${what} says where the copy is, and offers none`)
+    await eli.context.close()
+  }
+}
 
 // A round: what was received is shared on, with its files.
 await settled(page)

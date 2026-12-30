@@ -2392,6 +2392,12 @@ export class App {
 
   _setOpenFile(file, { remember = true } = {}) {
     this.openFile = file
+    // The offer to save a shared project in a folder is about the one on show (share-panel.js).
+    const shared = this.sharedOffer
+    if (shared && !(file?.store === 'browser' && (file.path === shared.top || file.path.startsWith(`${shared.top}/`)))) {
+      shared.close()
+      this.sharedOffer = null
+    }
     if (this._blocked()) return this._refreshFile()
     if (remember) this._rememberOpenFile()
     if (file) this.workspace.rename(baseName(file.path).replace(/\.py$/i, ''))
@@ -2804,6 +2810,7 @@ export class App {
     const folder = this.stores.folder
     const name = again ? await folder.reopen() : await folder.pickFolder()
     if (!name) return
+    this.sharedOffer?.draw()
     this._warnUnread()
     const f = this.openFile
     if (f?.store === 'browser') {
