@@ -7,6 +7,9 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- When you open a shared project, one button saves it, with all its files, in
+  your folder on the computer, and you go on working there. It never replaces a
+  project of the same name, and you can leave the copy in the browser instead.
 - If a file cannot be saved to the board while a program is running or being
   stopped, Run can be pressed again, and a CodeBot's wheels are stopped. If the
   board does not answer, a running program keeps its Stop button.

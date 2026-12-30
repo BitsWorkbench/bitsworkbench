@@ -4,7 +4,7 @@
  */
 import { t, listOf } from '../i18n/index.js'
 import { esc } from '../learn/esc.js'
-import { choose, showModal, toast } from './notify.js'
+import { choose, notice, showModal, toast } from './notify.js'
 import { companionsOf, copyable, importsOf } from '../files/companions.js'
 import { FLAVORS, genericFlavor, setGenericFlavor } from '../device/flavor.js'
 import { SUPPORTED_TARGETS, getTarget } from '../device/targets.js'
@@ -163,8 +163,9 @@ export async function openShared(app) {
     return new Promise(() => {})
   }
   if (!(await app._leaveFile())) return false
-  const path = await keep(app, project.files)
-  if (!path) return false
+  const kept = await keep(app, project.files)
+  if (!kept) return false
+  const { path } = kept
   if (location.hash === hash) forgetLink()
   // The mission open here is about the student's own program, not this one.
   if (app.learn.isOpen) app.learn.close()
@@ -172,8 +173,85 @@ export async function openShared(app) {
   if (project.flavorFor && !app._boardOnUsb()) setGenericFlavor(project.flavorFor)
   const opened = await app._openRef({ store: 'browser', path }, { text: project.files[0].text, left: true, view: project.view, board })
   if (!document.getElementById('files-panel').hidden) await app._renderFiles()
-  if (opened) toast({ kind: 'info', title: t('shared.openedTitle'), detail: t('shared.openedDetail', { file: path }) })
+  if (opened) await sayOpened(app, kept)
   return opened
+}
+
+/**
+ * Say the copy is open and where it is. Where this browser can open a folder
+ * on the computer, with a button to save the whole project in it: it stays
+ * while a file of the copy is on show (app.js _setOpenFile), and asks nothing.
+ */
+async function sayOpened(app, kept) {
+  const title = t('shared.openedTitle')
+  const folder = app.stores.folder
+  if (!folder) return toast({ kind: 'info', title, detail: t('shared.openedDetail', { file: kept.path }) })
+  const again = !folder.name && (await folder.remembered())
+  const name = folder.name || again
+  app.sharedOffer?.close()
+  const offer = notice({
+    kind: 'info',
+    title,
+    detail: t('shared.openedHere', { file: kept.path }),
+    actions: [
+      { label: name ? t('shared.saveIn', { folder: name }) : t('shared.saveInFolder'), primary: true, run: () => saveInFolder(app, kept, again) },
+      { label: t('shared.notNow') },
+    ],
+  })
+  app.sharedOffer = { top: kept.top, close: offer.close }
+}
+
+/**
+ * Copy an opened project, as it is now and with every file beside it, into the
+ * folder on the computer, under a name not taken there, and go on in that
+ * copy. The one in this browser stays. True if it did not happen.
+ */
+async function saveInFolder(app, { top, name }, again) {
+  if (!app._canWrite()) return true
+  const { browser, folder } = app.stores
+  const place = folder.name || (again ? await folder.reopen() : await folder.pickFolder())
+  if (!place) return true
+  app._warnUnread()
+  clearTimeout(app._saveTimer)
+  const failed = await app._inTurn(async () => {
+    await app._write(true)
+    const f = app.openFile
+    // (Another file is on its way to the screen, or is there by now.)
+    if (app._holdSaves || app.workspace.holdsSave || !isIn(top, f)) return true
+    const text = app._currentPython()
+    let to = null
+    try {
+      const files = /\.py$/i.test(top) ? [top] : await filesUnder(browser, top)
+      const texts = []
+      for (const path of files) texts.push(path === f.path ? text : await browser.read(path))
+      const free = await app._freePath(folder, '', name)
+      const at = (path) => free + path.slice(top.length)
+      for (const path of files) app._moveLayout({ store: 'browser', folder: null, path }, { store: 'folder', folder: place, path: at(path) }, true)
+      to = free
+      for (const [i, path] of files.entries()) await folder.write(at(path), texts[i])
+      app._saveFailed = false
+      app._setOpenFile({ store: 'folder', folder: place, path: at(f.path), saved: text })
+      toast({ kind: 'info', title: t('files.savedTitle'), detail: t('shared.savedDetail', { file: at(f.path), folder: place }) })
+      return false
+    } catch (err) {
+      // Half of it is no use.
+      if (to) await folder.remove(to).catch(() => {})
+      toast({ kind: 'error', title: t('files.saveFailed', { file: name }), detail: err.message })
+      return true
+    }
+  })
+  if (!document.getElementById('files-panel').hidden) await app._renderFiles()
+  return failed
+}
+
+/** Whether a file is the copy at `top` in this browser, or in it. */
+const isIn = (top, f) => f?.store === 'browser' && (f.path === top || f.path.startsWith(`${top}/`))
+
+/** Every file in a folder of a store, and in the folders in it. */
+async function filesUnder(store, dir) {
+  const found = []
+  for (const e of await store.list(dir)) found.push(...(e.kind === 'dir' ? await filesUnder(store, e.path) : [e.path]))
+  return found
 }
 
 /** Whether the student said yes to this link just before the page reloaded; asked once. */
@@ -198,7 +276,8 @@ async function modalFree() {
 /**
  * The files, new in this browser: a program alone under a name not taken; one
  * with files it imports in a new folder, so their names stay as it imports
- * them. The program's path, or null (and why, in a toast) if there is no room.
+ * them. The program's `path`, the file or folder made (`top`) and the `name`
+ * it would have had; or null (and why, in a toast) if there is no room.
  */
 function keep(app, files) {
   const store = app.stores.browser
@@ -210,14 +289,15 @@ function keep(app, files) {
         const path = await app._freePath(store, '', program.name)
         app.markFromLink([{ store: 'browser', folder: null, path }])
         await store.write((made = path), program.text)
-        return path
+        return { path, top: path, name: program.name }
       }
-      const folder = await app._freePath(store, '', program.name.replace(/\.py$/i, '').replace(/\./g, '_'))
+      const name = program.name.replace(/\.py$/i, '').replace(/\./g, '_')
+      const folder = await app._freePath(store, '', name)
       made = folder
       app.markFromLink(files.map((file) => ({ store: 'browser', folder: null, path: `${folder}/${file.name}` })))
       await store.mkdir(folder)
       for (const file of files) await store.write(`${folder}/${file.name}`, file.text)
-      return `${folder}/${program.name}`
+      return { path: `${folder}/${program.name}`, top: folder, name }
     } catch (err) {
       // Half of it is no use.
       if (made) await store.remove(made).catch(() => {})

@@ -1039,6 +1039,8 @@ kbd {
 .toast-detail[hidden] { display: none; }
 .toast-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .toast-actions .btn-ghost { color: var(--green-deep); }
+/* (A folder's name can be long.) */
+.toast-actions .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(8px) scale(0.98); }
