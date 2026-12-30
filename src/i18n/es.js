@@ -324,6 +324,7 @@ export default {
   'shared.saveIn': 'Guardar en {folder}',
   'shared.saveInFolder': 'Guardar en una carpeta',
   'shared.notNow': 'Ahora no',
+  'shared.notAllowed': 'Este navegador no tiene permiso para usar {folder}. Tu copia sigue en este navegador.',
   'shared.savedDetail': 'Es {file}, en {folder}. Los cambios que hagas ahora se guardan ahí.',
   'shared.failedTitle': 'No se pudo abrir el proyecto compartido',
   'shared.failedDetail': 'Revisa tu conexión y abre el enlace otra vez.',

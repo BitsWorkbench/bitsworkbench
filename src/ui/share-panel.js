@@ -10,6 +10,7 @@ import { FLAVORS, genericFlavor, setGenericFlavor } from '../device/flavor.js'
 import { SUPPORTED_TARGETS, getTarget } from '../device/targets.js'
 import { LONG_LINK, LinkError, makeLink, readLink, sharedName } from '../share/link.js'
 import { download } from './app.js'
+import { PHONE } from './value-prompt.js'
 
 const baseName = (path) => path.split('/').pop()
 /** This tab was told to open this link, and reloaded to be the tab that edits. */
@@ -181,39 +182,58 @@ export async function openShared(app) {
  * Say the copy is open and where it is. Where this browser can open a folder
  * on the computer, with a button to save the whole project in it: it stays
  * while a file of the copy is on show (app.js _setOpenFile), and asks nothing.
+ * Not on a phone, where some browsers open folders too: the folder is meant for a computer.
  */
 async function sayOpened(app, kept) {
   const title = t('shared.openedTitle')
   const folder = app.stores.folder
-  if (!folder) return toast({ kind: 'info', title, detail: t('shared.openedDetail', { file: kept.path }) })
-  const again = !folder.name && (await folder.remembered())
-  const name = folder.name || again
+  const before = folder && !folder.name && (await folder.remembered())
+  // (Another file may have been opened meanwhile: then there is nothing to offer.)
+  if (!folder || matchMedia(PHONE).matches || !isIn(kept.top, app.openFile)) {
+    return toast({ kind: 'info', title, detail: t('shared.openedDetail', { file: kept.path }) })
+  }
+  const words = () => {
+    const name = folder.name || before
+    return {
+      kind: 'info',
+      title,
+      detail: t('shared.openedHere', { file: kept.path }),
+      actions: [
+        { label: name ? t('shared.saveIn', { folder: name }) : t('shared.saveInFolder'), primary: true, run: () => saveInFolder(app, kept, folder.name || before) },
+        { label: t('shared.notNow') },
+      ],
+    }
+  }
   app.sharedOffer?.close()
-  const offer = notice({
-    kind: 'info',
-    title,
-    detail: t('shared.openedHere', { file: kept.path }),
-    actions: [
-      { label: name ? t('shared.saveIn', { folder: name }) : t('shared.saveInFolder'), primary: true, run: () => saveInFolder(app, kept, again) },
-      { label: t('shared.notNow') },
-    ],
-  })
-  app.sharedOffer = { top: kept.top, close: offer.close }
+  const offer = notice(words())
+  // `draw`: another folder is in use now, and the button names it.
+  app.sharedOffer = { top: kept.top, close: offer.close, draw: () => offer.say(words()) }
 }
 
 /**
  * Copy an opened project, as it is now and with every file beside it, into the
  * folder on the computer, under a name not taken there, and go on in that
- * copy. The one in this browser stays. True if it did not happen.
+ * copy. The one in this browser stays. `used`: the folder in use, or used
+ * before, which may have to be allowed again. True if it did not happen.
  */
-async function saveInFolder(app, { top, name }, again) {
+async function saveInFolder(app, { top, name }, used) {
   if (!app._canWrite()) return true
   const { browser, folder } = app.stores
-  const place = folder.name || (again ? await folder.reopen() : await folder.pickFolder())
-  if (!place) return true
+  const place = used ? await folder.reopen() : await folder.pickFolder()
+  if (!place) {
+    if (used) toast({ kind: 'warn', title: t('files.saveFailed', { file: name }), detail: t('shared.notAllowed', { folder: used }) })
+    return true
+  }
+  // (Another tab took another folder since: the button names it now, to be pressed again.)
+  if (used && place !== used) {
+    app.sharedOffer?.draw()
+    return true
+  }
   app._warnUnread()
   clearTimeout(app._saveTimer)
   const failed = await app._inTurn(async () => {
+    // (Another tab may have become the one that edits while the browser asked.)
+    if (!app._canWrite()) return true
     await app._write(true)
     const f = app.openFile
     // (Another file is on its way to the screen, or is there by now.)
@@ -224,10 +244,9 @@ async function saveInFolder(app, { top, name }, again) {
       const files = /\.py$/i.test(top) ? [top] : await filesUnder(browser, top)
       const texts = []
       for (const path of files) texts.push(path === f.path ? text : await browser.read(path))
-      const free = await app._freePath(folder, '', name)
-      const at = (path) => free + path.slice(top.length)
+      to = await app._freePath(folder, '', name)
+      const at = (path) => to + path.slice(top.length)
       for (const path of files) app._moveLayout({ store: 'browser', folder: null, path }, { store: 'folder', folder: place, path: at(path) }, true)
-      to = free
       for (const [i, path] of files.entries()) await folder.write(at(path), texts[i])
       app._saveFailed = false
       app._setOpenFile({ store: 'folder', folder: place, path: at(f.path), saved: text })
@@ -235,7 +254,10 @@ async function saveInFolder(app, { top, name }, again) {
       return false
     } catch (err) {
       // Half of it is no use.
-      if (to) await folder.remove(to).catch(() => {})
+      if (to) {
+        await folder.remove(to).catch(() => {})
+        app._moveFromLink({ store: 'folder', folder: place, path: to }, null)
+      }
       toast({ kind: 'error', title: t('files.saveFailed', { file: name }), detail: err.message })
       return true
     }

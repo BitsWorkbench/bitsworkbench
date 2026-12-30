@@ -2810,6 +2810,7 @@ export class App {
     const folder = this.stores.folder
     const name = again ? await folder.reopen() : await folder.pickFolder()
     if (!name) return
+    this.sharedOffer?.draw()
     this._warnUnread()
     const f = this.openFile
     if (f?.store === 'browser') {

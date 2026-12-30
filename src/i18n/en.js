@@ -332,6 +332,7 @@ export default {
   'shared.saveIn': 'Save in {folder}',
   'shared.saveInFolder': 'Save in a folder',
   'shared.notNow': 'Not now',
+  'shared.notAllowed': 'This browser is not allowed to use {folder}. Your copy is still in this browser.',
   'shared.savedDetail': 'It is {file}, in {folder}. Changes you make now are saved there.',
   'shared.failedTitle': 'Could not open the shared project',
   'shared.failedDetail': 'Check your connection, then open the link again.',
