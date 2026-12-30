@@ -28,6 +28,7 @@
  * - `remembered()`            the name of a folder that can be reopened, or null
  * - `pickFolder()`            ask the student for a folder; its name, or null if they cancelled
  * - `reopen()`                reopen the remembered folder (call from a click); its name, or null
+ * - `allow()`                 ask to allow the open folder again if need be (call from a click); its name, or null
  *
  * A class store also has:
  * - `listing(dir)`            { entries, listed }: what `list` gives, and whether it is the class's list as it is now

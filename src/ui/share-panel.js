@@ -220,7 +220,7 @@ async function sayOpened(app, kept) {
 async function saveInFolder(app, { top, name }, used) {
   if (!app._canWrite()) return true
   const { folder } = app.stores
-  const place = used ? await folder.reopen() : await folder.pickFolder()
+  const place = folder.name ? await folder.allow() : used ? await folder.reopen() : await folder.pickFolder()
   if (!place) {
     if (used) toast({ kind: 'warn', title: t('files.saveFailed', { file: name }), detail: t('shared.notAllowed', { folder: used }) })
     return true
