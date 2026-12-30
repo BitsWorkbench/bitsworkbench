@@ -218,6 +218,8 @@ export default {
   'files.copyWhole': 'Todo lo que hay en {dir} va con él.',
   'files.onlyThis': 'Los otros archivos de aquí no se pueden leer ahora, así que solo se copia este.',
   'files.stillOpening': 'Todavía se está abriendo. Inténtalo otra vez en un momento.',
+  'files.notCopiedTitle': '{file} no se copió',
+  'files.notCopiedDetail': 'Se abrió otro archivo antes de poder copiarlo. Abre {file} y elige la carpeta otra vez.',
   'files.apartTitle': 'Dos archivos se llaman {file}',
   'files.apartDetail': 'Solo cambian las mayúsculas, y para muchas computadoras es el mismo nombre. Este se guarda como {copy}, para que no se pierda ninguno.',
   'files.copyConfirm': 'Copiarlo ahí',

@@ -6,7 +6,8 @@
  * dropdown of every palette block, in a program typed with that block: each
  * choice must write what the block from the palette writes. Programs are the
  * same when every name in them means the same thing and, run, they do the same.
- * Run after `npm run build`. SEED and COUNT try others; SHOW prints more of what fails.
+ * Run after `npm run build`. SEED and COUNT try others; SHOW prints more of what fails;
+ * OCB_SLOW makes the browser that many times slower, as a busy machine is.
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { chromium } from 'playwright'
@@ -16,6 +17,7 @@ const SEED = process.env.SEED || '1'
 const COUNT = process.env.COUNT || '400'
 const SHOW = Number(process.env.SHOW || 1)
 const PAGES = 4
+const SLOW = Number(process.env.OCB_SLOW || 1) // the browser this many times slower: a busy machine
 
 const python = (args, input) => {
   const run = spawnSync('python3', [new URL('typed-changes.py', import.meta.url).pathname, ...args], { input: input && JSON.stringify(input), encoding: 'utf8', maxBuffer: 1 << 29 })
@@ -44,7 +46,28 @@ const check = (ok, label) => {
 async function editInPage({ board, text, steps }) {
   const { Blockly } = window.openCodeBotInternals
   const app = window.openCodeBot
-  const rest = () => new Promise((r) => setTimeout(r, 40)) // Blockly's events come a moment later
+  // Blockly tells of an edit a moment later, a long one on a busy machine. The mark ask() fires comes
+  // after all it has to tell; then finish() has the edit checked, as Run does.
+  const rest = async () => {
+    const { workspace } = app
+    const { check, workspace: ws } = workspace
+    const until = performance.now() + 30000
+    if (check._on && check.good) {
+      await new Promise((resolve) => {
+        const end = () => {
+          clearTimeout(late)
+          ws.removeChangeListener(told)
+          resolve()
+        }
+        const told = (e) => e.type === 'ocb_told' && end()
+        const late = setTimeout(end, 30000)
+        ws.addChangeListener(told)
+        check.ask()
+      })
+    }
+    do await workspace.finish()
+    while (!check.isDone && performance.now() < until)
+  }
   if (app.workspace.targetId !== board) await app._pickTarget(board)
   window.__file = (window.__file ?? 0) + 1
   const path = `t${window.__file}.py`
@@ -134,6 +157,7 @@ async function open() {
   await page.goto(`${BASE}?device=loopback`, { waitUntil: 'networkidle' })
   await page.waitForFunction(() => !!window.openCodeBot?.openFile)
   await page.evaluate(() => window.openCodeBot.loadConverter())
+  if (SLOW > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: SLOW })
   return page
 }
 const pages = await Promise.all(Array.from({ length: PAGES }, open))
