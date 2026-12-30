@@ -15,8 +15,8 @@
  * first, and a part runs its tests in the suite's order. At the end the
  * runner prints how long each test took; --times takes the longest of those
  * in the runs it is given. Bring the numbers up to date when a part comes near
- * CI's 30-minute limit: it is cut off there, whatever has passed. A test new to the suite goes in this list, not in
- * package.json.
+ * CI's 30-minute limit: it is cut off there, whatever has passed. A test new
+ * to the suite goes in this list, not in package.json.
  */
 import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -134,7 +134,8 @@ function takeTimes(log) {
 }
 
 function main(args) {
-  if (args.includes('--times')) return takeTimes(readFileSync(0, 'utf8'))
+  // (Read whole, then decoded: readFileSync(0, 'utf8') crashes Node 24.23 on a long, slow pipe.)
+  if (args.includes('--times')) return takeTimes(readFileSync(0).toString())
   let k = 1
   let n = 1
   const at = args.indexOf('--shard')
