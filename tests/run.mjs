@@ -4,7 +4,9 @@
  * `npm run build` first.
  *
  *   npm test                    every test, in the order below
- *   npm test -- --shard 2/4     the second of four parts, as CI runs them side by side
+ *   npm test -- --shard 2/5     the second of five parts, as CI runs them side by side
+ *   npm test -- --again         the first test that fails is run once more: if it passes then, the rest go
+ *                               on, and the run's summary names what failed first and its error
  *   npm test -- --list          the files, one a line, with the part each falls in
  *   npm test -- --times         new seconds for the list below, from CI logs on stdin:
  *                               for r in <run ids>; do gh run view $r --log; done | npm test -- --times
@@ -18,8 +20,10 @@
  * CI's 30-minute limit: it is cut off there, whatever has passed. A test new
  * to the suite goes in this list, not in package.json.
  */
-import { spawnSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { appendFileSync, closeSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // [file, seconds on CI's runner (--times)]
@@ -133,7 +137,54 @@ function takeTimes(log) {
   console.log(`${longest.size} tests timed${missing.length ? `; not in these logs, left as they were: ${missing.join(', ')}` : ''}`)
 }
 
-function main(args) {
+/** Runs a test file, its output shown as it comes. { why: how it failed, or null; errors: the checks that failed, or its last lines } */
+async function runTest(f) {
+  // (By way of a file: a test that ends at once after printing much would lose its last lines in a pipe.)
+  const dir = mkdtempSync(join(tmpdir(), 'ocb-test-'))
+  const path = join(dir, 'out')
+  const to = openSync(path, 'a')
+  const from = openSync(path, 'r')
+  const chunks = []
+  const show = () => {
+    const chunk = Buffer.alloc(1 << 16)
+    for (let n; (n = readSync(from, chunk)); ) {
+      chunks.push(Buffer.from(chunk.subarray(0, n)))
+      process.stdout.write(chunks.at(-1))
+    }
+  }
+  const child = spawn(process.execPath, [`tests/${f}.mjs`], { stdio: ['inherit', to, to] })
+  const showing = setInterval(show, 200)
+  const [code, signal] = await new Promise((done) => child.on('exit', (...how) => done(how)))
+  clearInterval(showing)
+  show()
+  closeSync(to)
+  closeSync(from)
+  rmSync(dir, { recursive: true })
+  const out = Buffer.concat(chunks).toString()
+  if (code === 0) return { why: null }
+  const lines = out.split('\n').map((l) => l.trimEnd()).filter(Boolean)
+  const checks = lines.filter((l) => /^\s*FAIL\s/.test(l)).map((l) => l.trim())
+  return { why: signal ? `was stopped (${signal})` : `failed (exit ${code})`, errors: checks.length ? checks : lines.slice(-12) }
+}
+
+/** A test that failed and is run once more: a warning on the run at once, there even if the run is cut off before the second try ends. */
+function sayFailed(f, { why, errors }) {
+  console.log(`\ntests/${f}.mjs ${why}. Once more:\n`)
+  if (!process.env.GITHUB_ACTIONS) return
+  const escaped = errors.join('\n').replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
+  console.log(`::warning title=tests/${f}.mjs ${why} and is run once more::${escaped}`)
+}
+
+/** One that passed then, with its first error: on the run's own page, where a green run still shows it. */
+function sayPassed(f, { why, errors }) {
+  const title = `tests/${f}.mjs passed on the second try`
+  console.log(`\n${title}. The first ${why}:\n${errors.map((l) => `  ${l}`).join('\n')}\n`)
+  if (!process.env.GITHUB_STEP_SUMMARY) return
+  const indented = errors.map((l) => `    ${l}`).join('\n')
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${title}\n\nThe first ${why}:\n\n${indented}\n\n`)
+}
+
+async function main(args) {
   // (Read whole, then decoded: readFileSync(0, 'utf8') crashes Node 24.23 on a long, slow pipe.)
   if (args.includes('--times')) return takeTimes(readFileSync(0).toString())
   let k = 1
@@ -142,7 +193,7 @@ function main(args) {
   if (at >= 0) {
     const m = /^(\d+)\/(\d+)$/.exec(args[at + 1] ?? '')
     if (!m || +m[1] < 1 || +m[1] > +m[2]) {
-      console.error('run.mjs: --shard takes a part and a count, like 2/4')
+      console.error('run.mjs: --shard takes a part and a count, like 2/5')
       process.exit(2)
     }
     ;[k, n] = [+m[1], +m[2]]
@@ -155,23 +206,37 @@ function main(args) {
   const { files, seconds } = all[k - 1]
   if (n > 1) console.log(`Part ${k} of ${n}: ${files.length} tests, about ${Math.round(seconds / 60)} minutes on CI\n`)
   const took = []
+  const timed = async (f) => {
+    const start = Date.now()
+    const r = await runTest(f)
+    took.push([f, (Date.now() - start) / 1000])
+    return r
+  }
+  let again = args.includes('--again') // one second try, for the whole part
   let failed = null
   for (const f of files) {
-    const start = Date.now()
-    const r = spawnSync(process.execPath, [`tests/${f}.mjs`], { stdio: 'inherit' })
-    took.push([f, (Date.now() - start) / 1000])
-    if (r.status !== 0) {
-      failed = `tests/${f}.mjs ${r.signal ? `was stopped (${r.signal})` : `failed (exit ${r.status})`}`
-      break
+    const first = await timed(f)
+    if (!first.why) continue
+    let last = first
+    if (again) {
+      again = false
+      sayFailed(f, first)
+      last = await timed(f)
+      if (!last.why) {
+        sayPassed(f, first)
+        continue
+      }
     }
+    failed = `tests/${f}.mjs ${last.why}${last === first ? '' : ', twice'}`
+    break
   }
   console.log(`\nSeconds each test took${n > 1 ? ` (part ${k} of ${n})` : ''}:`)
   for (const [f, s] of took) console.log(`  ${f.padEnd(16)} ${Math.round(s)}`)
   console.log(`  ${'all'.padEnd(16)} ${Math.round(took.reduce((a, [, s]) => a + s, 0))}`)
   if (failed) {
     console.error(`\n${failed}`)
-    process.exit(1)
+    process.exitCode = 1
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main(process.argv.slice(2))
+if (import.meta.url === `file://${process.argv[1]}`) await main(process.argv.slice(2))

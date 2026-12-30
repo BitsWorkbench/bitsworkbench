@@ -524,7 +524,8 @@ const cases = {
         await said(page, 'it ran')
         await isUp(page)
         const n = await times(page, 'it ran')
-        check(was === 'connecting' && busy === 'true' && shows && free && n === 1, `${how} gives up a Run ${what} (${was}; Run busy ${busy}, Stop shown ${shows}, then free ${free}): it ran only when Run was pressed again (${n})`)
+        const saw = n === 1 ? '' : `; the board ${await state(page)}, the terminal ${JSON.stringify(await page.evaluate(() => window.__out.slice(-400)))}`
+        check(was === 'connecting' && busy === 'true' && shows && free && n === 1, `${how} gives up a Run ${what} (${was}; Run busy ${busy}, Stop shown ${shows}, then free ${free}): it ran only when Run was pressed again (${n}${saw})`)
         await close()
       }
     }
