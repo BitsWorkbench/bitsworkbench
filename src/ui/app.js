@@ -2816,9 +2816,16 @@ export class App {
     const f = this.openFile
     if (f?.store === 'browser') {
       const file = baseName(f.path)
+      // The program is still on its way to the screen (_openRef): what is on show is not yet it.
+      const opening = () => this._holdSaves || this.workspace.holdsSave
+      for (let i = 0; opening() && i < 50; i++) await new Promise((r) => setTimeout(r, 100))
+      if (opening()) {
+        toast({ kind: 'warn', title: t('files.saveFailed', { file }), detail: t('files.stillOpening') })
+        return this._renderFiles()
+      }
       const project = await projectAround(this)
       const others = project.files.filter((x) => x.path !== f.path).map((x) => x.as)
-      const more = !others.length ? '' : f.path.includes('/') ? tHtml('files.copyWhole', { dir: project.name }) : tHtml('share.files', { files: listOf(others) })
+      const more = project.unread ? tHtml('files.onlyThis') : !others.length ? '' : f.path.includes('/') ? tHtml('files.copyWhole', { dir: project.name }) : tHtml('share.files', { files: listOf(others) })
       const copy = await showModal({
         title: t('files.copyTitle', { file, folder: name }),
         bodyHtml: t('files.copyBodyHtml', { file, folder: name }) + (more && `<p>${more}</p>`),
