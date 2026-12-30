@@ -137,24 +137,27 @@ function takeTimes(log) {
   console.log(`${longest.size} tests timed${missing.length ? `; not in these logs, left as they were: ${missing.join(', ')}` : ''}`)
 }
 
-/** What went wrong, from a test's output: each check that failed, with the reason under it, and the error it crashed with. */
+/** What went wrong, from a test's output: each check that failed, with the reason under it, then the crash, the test's own list of failures, or its last lines. */
 function errorsIn(out) {
-  const lines = out.replace(/\x1b\[[\d;]*m/g, '').split('\n').map((l) => l.trimEnd().slice(0, 500)).filter(Boolean)
-  const isOk = (l) => /^\s*(ok|✓)\s/.test(l)
+  const lines = out.replace(/\x1b\[[\d;]*m/g, '').split('\n').map((l) => l.trimEnd().slice(0, 1000)).filter(Boolean)
   const isFail = (l) => /^\s*FAIL\s/.test(l)
+  const isList = (l) => /^FAILURES/.test(l)
+  // (Node begins a crash with where it happened. The tests print what passes each in its own way.)
+  const isCrash = (l) => /^(node:|file:\/\/|\/).*:\d+$/.test(l)
   const kept = []
   lines.forEach((l, i) => {
     if (!isFail(l)) return
-    const after = lines.slice(i + 1, i + 7)
-    const end = after.findIndex((x) => isOk(x) || isFail(x) || /^FAILURES/.test(x))
+    const after = lines.slice(i + 1, i + 13)
+    const end = after.findIndex((x) => /^\s*ok\s/.test(x) || isFail(x) || isList(x) || isCrash(x))
     kept.push(l, ...(end < 0 ? after : after.slice(0, end)))
   })
-  // (Node ends a crash with its version. The error's own words come first, where it happened after.)
-  if (!kept.length || /^Node\.js v/.test(lines.at(-1))) {
-    const tail = lines.slice(lines.findLastIndex((l) => isOk(l) || isFail(l)) + 1)
-    kept.push(...(tail.length > 40 ? [...tail.slice(0, 30), '...', ...tail.slice(-10)] : tail))
-  }
-  return kept.length > 200 ? [...kept.slice(0, 200), `... and ${kept.length - 200} lines more, in the log`] : kept
+  const from = lines.findLastIndex((l) => isCrash(l) || isList(l))
+  const tail = from < 0 ? (kept.length ? [] : lines.slice(-40)) : lines.slice(from)
+  // (Not twice what is above already.)
+  const fresh = tail.filter((l) => !(l.startsWith(' - ') && kept.some((k) => k.includes(l.slice(3)))))
+  const more = fresh.length === 1 && isList(fresh[0]) ? [] : fresh
+  const cut = (all, n) => (all.length > n ? [...all.slice(0, n - 10), `... ${all.length - n} lines more, in the log ...`, ...all.slice(-10)] : all)
+  return [...cut(kept, 100), ...cut(more, 60)]
 }
 
 /** Runs a test file, its output shown as it comes. { why: how it failed, or null; errors: what it said of it } */
