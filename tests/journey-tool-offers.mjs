@@ -1,7 +1,7 @@
 /**
  * A step that offers several tools keeps them in reach once one is opened
- * (Jill's review, CodeX mission 2: "click one of those to learn more", and
- * after one click the others were gone). With CodeX's parts step:
+ * (CodeX mission 2 says "click one of those to learn more": after one click
+ * the others must not be gone). With CodeX's parts step:
  *
  *   - opening one tool meets the step, and the green bubble still shows the
  *     chips of the others;

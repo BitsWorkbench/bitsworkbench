@@ -135,7 +135,7 @@ await rowAct('main.py', 'item')
 await page.waitForFunction(() => window.openCodeBot.openFile?.path === 'proj/main_codex.py', null, { timeout: 5000 }).catch(() => {})
 check((await page.evaluate(() => window.openCodeBot.openFile?.path)) === 'proj/main_codex.py', 'opening main.py copies it beside the open file and opens the copy')
 
-// Again (Kathy, Dec 15: six clicks made six copies, none opened): the copy
+// Again (six clicks once made six copies, none opened): the copy
 // made before, unchanged, is the one opened or kept; no other is made.
 const proj = () => page.evaluate(async () => (await window.openCodeBot.stores.browser.list('proj')).map((e) => e.name).sort())
 const projHas = async (name) => {

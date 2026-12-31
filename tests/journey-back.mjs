@@ -1,5 +1,5 @@
 /**
- * ‹ Back in the guide (Jill's review: "always have a back option"): the
+ * ‹ Back in the guide, there whenever there is a step to go back to: the
  * step before, in the same chapter, again, as it was left: done, with Next.
  * Neither the program nor progress changes. A chapter's first step has no
  * Back (each chapter can start a program of its own).

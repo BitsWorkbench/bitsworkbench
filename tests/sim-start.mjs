@@ -24,8 +24,12 @@ const STARTS = 60000 // for the simulator to start
 
 /** Whether it comes true on the page in that time. */
 const comes = (page, fn, arg, timeout = SOON) => page.waitForFunction(fn, arg, { timeout, polling: 50 }).then(() => true, () => false)
-const isUp = (page, board = 'codebot', timeout = STARTS) =>
-  comes(page, (b) => window.openCodeBot?.device.simulating && window.openCodeBot.device.state === 'ready' && window.openCodeBot.device.targetId === b, board, timeout)
+// Ready, and its room drawn once: with no GPU that first picture can hold the page still for longer than SOON, and nothing pressed meanwhile is answered.
+const isUp = async (page, board = 'codebot', timeout = STARTS) => {
+  const ready = await comes(page, (b) => window.openCodeBot?.device.simulating && window.openCodeBot.device.state === 'ready' && window.openCodeBot.device.targetId === b, board, timeout)
+  if (ready) await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))))
+  return ready
+}
 const said = (page, what, n = 1, timeout = SOON) => comes(page, ([what, n]) => window.__out.split(what).length > n, [what, n], timeout)
 const times = (page, what) => page.evaluate((what) => window.__out.split(what).length - 1, what)
 const state = (page) => page.evaluate(() => window.openCodeBot.device.state)
