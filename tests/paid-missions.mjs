@@ -16,6 +16,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { inflateSync } from 'node:zlib'
 import { chromium } from 'playwright'
 import { readPack, readIndex, readMission, joinPaid, PackError } from '../src/learn/pack.js'
 import { checkBody } from '../src/learn/goals.js'
@@ -265,6 +266,16 @@ check(!!sent && sent.program.includes(TYPED) && Array.isArray(sent.runs) && Arra
 const typed = checks('TESTP_B_1').length
 check(typed <= 3, `a pause in typing is one check, not one a key: ${typed}`)
 
+await page.click('#btn-share')
+await page.waitForSelector('#modal[open]')
+const link = await page.evaluate(() => document.querySelector('.share-link')?.value)
+const shared = JSON.parse(inflateSync(Buffer.from(/#share=1\.([\w-]+)\.end$/.exec(link)[1], 'base64url')).toString())
+check(Object.keys(shared).sort().join() === 'b,f,m' && shared.f.length === 1 && shared.f[0].length === 2 && shared.f[0][1].includes(TYPED), "a paid mission's program is shared as its code")
+check(!/TESTP|Objective|Light the|Ana|instructions/.test(JSON.stringify(shared)), 'with nothing of the lesson, the pack, the class or the student')
+await page.evaluate(() => document.getElementById('modal').close())
+await page.click('#python-editor .cm-content')
+await page.keyboard.press('Control+End')
+
 console.log('too many checks')
 fake.state.checkFails.push(429)
 await page.keyboard.type('# still going\n')
@@ -433,13 +444,13 @@ await learnOpen()
 await page.click('#class-section [data-class-leave]')
 await page.click('#modal button[value="ok"]')
 await until(() => !window.openCodeBot.classroom.session)
-// The session ends first; the student's paid missions go after it.
-const paidKeys = () => page.evaluate(() => new Promise((resolve) => {
+const paid = () => page.evaluate(() => new Promise((resolve) => {
   const q = indexedDB.open('opencodebot-learn')
-  q.onsuccess = () => { q.result.transaction('paid').objectStore('paid').getAllKeys().onsuccess = (e) => { q.result.close(); resolve(e.target.result) } }
+  q.onsuccess = () => { q.result.transaction('paid').objectStore('paid').getAllKeys().onsuccess = (e) => (q.result.close(), resolve(e.target.result)) }
 }))
-let left = []
-await untilAsync(async () => !(left = await paidKeys()).some((k) => k.startsWith('@class/s-ben/')))
+// (They go just after the session does.)
+let left = await paid()
+for (const end = Date.now() + 5000; Date.now() < end && left.some((k) => k.startsWith('@class/s-ben/')); await page.waitForTimeout(100)) left = await paid()
 check(!left.some((k) => k.startsWith('@class/s-ben/')) && left.some((k) => k.startsWith('@class/s-ana/')), 'leaving a shared computer takes that student\'s paid missions with them')
 
 await browser.close()

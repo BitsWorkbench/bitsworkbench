@@ -12,7 +12,9 @@
 // out: ready { snapshot, props, vm } | props { props } (as placed, to draw)
 //      frame { snapshot } | output { bytes }
 //      camera { id, w, h, gray, snapshot }   (draw this frame for CodeAIR's camera)
-//      state { state, line } (line: main.py's, when paused) | done { result } | error { message }
+//      state { state, line } (line: main.py's, when paused) | done { result }
+//      moved   (a room, or props with restart, is done with, laid or not, or a newer room takes its place: one for each asked)
+//      error { message, during, name }   (during: the message that failed, by its t; name: a file's)
 import { loadMicroPython } from './mp/micropython.mjs'
 import { Engine } from './engine.js'
 import { World } from '../world/world.js'
@@ -167,6 +169,7 @@ function putSdFiles() {
 }
 
 function build(kind, seed) {
+  const last = engine
   world = new World(env, { seed })
   device = world.add(createDevice(kind, env, world.rng.fork(), spawn))
   presses = new HandPress(world, device)
@@ -182,13 +185,14 @@ function build(kind, seed) {
     loadMicroPython: vm.loadMicroPython, wasmUrl: vm.wasmUrl, world, files: pythonFiles(kind), drive: driveFiles(kind, CODEX_SOUNDS),
     bridge: device.bridge,
     stopGraceUs: device.stopGraceUs,
-    speed: engine?.speed ?? 1,
+    speed: last?.speed ?? 1,
     trace: true,                  // main.py's lines, for stepping by line
     // as the program wrote it: the page takes out the data pipe's records, then mends line endings (sim-device.js)
     onOutput: (bytes) => post({ t: 'output', bytes }, [bytes.buffer]),
     onFrame: () => frame(true),
     onState: (state, line) => post({ t: 'state', state, line: line ?? null }),
   })
+  // The files saved on the board's drive stay through a reset, as on a board.
   if (saved) engine.userFiles = saved
   if (sd) engine.sd = sd
   engine.sd.in = sdIn
@@ -196,10 +200,16 @@ function build(kind, seed) {
 }
 
 // A move: a 'room' message (a new room), or a 'props' message that moves
-// the board (a mission's line course): the board at its start there.
-async function place(m) {
+// the board (a mission's line course): the board at its start there. A room
+// is not waited for once another is asked for (`given`, a promise): only the
+// last one is built.
+async function place(m, given) {
   // (a move's props were taken when it came: a later change of them wins)
-  if (m.t === 'room') env = await loadEnv(m.env, assetsBase)
+  if (m.t === 'room') {
+    const room = await Promise.race([loadEnv(m.env, assetsBase), given])
+    if (!room) return
+    env = room
+  }
   await lay(device.kind)
   build(device.kind, m.seed ?? 1)
   screenVersion = -1
@@ -219,14 +229,20 @@ let waitingRuns = 0
 let stopWaiting = false
 // A move cuts off a program running where the board was, at once, as a reset
 // does (a mission's `sim` can arrive while one runs); the move follows when
-// it has ended.
-function move(m) {
+// it has ended. `arrived`: told once it is done with, laid or not.
+let giveUpRoom = null // ends the wait for the room that loads now, or is to load
+function move(m, arrived) {
   if (engine.running) {
     engine.stop()
     engine.stop()
   }
   if (waitingRuns) stopWaiting = true   // a program still on its way would start in the old place
-  inTurn(() => place(m))
+  let given = null
+  if (m.t === 'room') {
+    giveUpRoom?.()
+    given = new Promise((r) => (giveUpRoom = () => r(null)))
+  }
+  inTurn(() => place(m, given).finally(arrived))
 }
 
 let screenVersion = -1
@@ -261,6 +277,15 @@ function idle(on) {
 
 self.onmessage = async (e) => {
   const m = e.data
+  // Still starting: a key typed or a button pressed has no board to go to yet.
+  // (A program or a file never comes this early: the page holds it.)
+  if (!engine && !['init', 'room', 'props'].includes(m.t)) return
+  // The page waits for it, to run a program: told once (moved).
+  let moves = m.t === 'room' || (m.t === 'props' && !!(m.restart || m.move))
+  const arrived = () => {
+    if (moves) post({ t: 'moved' })
+    moves = false
+  }
   try {
     switch (m.t) {
       case 'init':
@@ -278,11 +303,17 @@ self.onmessage = async (e) => {
         // a room asked for while this started: now
         if (roomWanted) { const r = roomWanted; roomWanted = null; self.onmessage({ data: r }) }
         break
-      case 'room':
+      case 'room': {
         // A new room puts the robot back at its start; while starting, once started.
-        if (!device) { roomWanted = m; break }
-        move(m)
+        if (!device) {
+          moves = !!roomWanted     // (one that waited gives way to it; it is done with once it is laid)
+          roomWanted = m
+          break
+        }
+        moves = false              // (told once it is laid, in its turn)
+        move(m, () => post({ t: 'moved' }))
         break
+      }
       case 'props': {
         // Props moved, added or taken away: the world changes round the
         // board, which stays where it is; asked to (a line course laid, a
@@ -292,7 +323,11 @@ self.onmessage = async (e) => {
         props = m.props ?? []
         // still starting (init): it lays them when it gets there
         if (!device) break
-        if (m.move) { move(m); break }
+        if (m.move) {
+          moves = false            // (told once it is laid, in its turn)
+          move(m, () => post({ t: 'moved' }))
+          break
+        }
         await lay(device.kind)
         const restart = m.restart && !engine.running && !waitingRuns
         if (restart) {
@@ -319,14 +354,13 @@ self.onmessage = async (e) => {
             result = await engine.run(m.source, { seed: m.seed ?? (Math.random() * 2 ** 32) >>> 0, stepFirst: !!m.stepFirst })
             device.programEnded()     // what the device does when a program ends
           } catch (err) {
-            // It could not start: the page hears it ended, or its Stop and Run wait for good.
-            post({ t: 'error', message: String(err?.stack || err) })
-            result = { ok: false, stopped: false, error: { name: 'Error', message: String(err?.message || err), line: null } }
+            // It could not start (Python did not load): the page hears so, or its Stop and Run wait for good.
+            post({ t: 'error', message: String(err?.stack || err), during: 'run' })
           } finally {
             frame(true)
             idle(true)
           }
-          post({ t: 'done', result })
+          if (result) post({ t: 'done', result })
         })
         break
       case 'stdin':
@@ -404,6 +438,8 @@ self.onmessage = async (e) => {
         break
     }
   } catch (err) {
-    post({ t: 'error', message: String(err?.stack || err) })
+    post({ t: 'error', message: String(err?.stack || err), during: m.t, name: m.name })
+  } finally {
+    arrived()
   }
 }

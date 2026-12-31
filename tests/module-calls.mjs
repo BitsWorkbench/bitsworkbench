@@ -146,7 +146,7 @@ check(pair.python.indexOf('from helpers import *') < pair.python.indexOf('from s
 
 const later = await open('fly/later.py')
 check(!later.calls.length, `a name a later import gives another meaning: the calls stay as typed (${JSON.stringify(later.calls)})`)
-check(/^time\.sleep\(1\)$/m.test(later.python) && /^from safety import \*$/m.test(later.python), `meaning what it did: time's sleep, and safety.py still imported (${JSON.stringify(later.python)})`)
+check(/^from safety import \*\nfrom time import sleep as beep_twice$/m.test(later.python) && /^beep_twice\(1\)$/m.test(later.python), `meaning what it did: time's sleep, imported after safety.py (${JSON.stringify(later.python)})`)
 
 const own = await open('fly/own.py')
 check(own.types.includes('procedures_callreturn') && !own.calls.some((c) => c.name === 'ready'), `a ready() the program defines is its own function's call (${own.types.join(', ')})`)
@@ -170,6 +170,13 @@ const listed = offered.blocks.filter((b) => b.module === 'safety').map((b) => b.
 check(/From safety\.py/.test(offered.text), `the category says the file (${offered.text.slice(0, 200)})`)
 check(JSON.stringify(listed) === '["ready","beep_twice","double","example"]', `and offers its functions, in its order, not a private one, one with a default or a def in a docstring (${JSON.stringify(listed)})`)
 check(!offered.blocks.some((b) => b.module === 'square'), 'not the open program itself')
+await open('fly/own.py')
+const beside = await page.evaluate(() => {
+  const toolbox = window.openCodeBot.workspace.workspace.getToolbox()
+  toolbox.setSelectedItem(toolbox.getToolboxItemById('functions'))
+  return toolbox.getFlyout().getWorkspace().getTopBlocks(false).map((b) => b.saveExtraState?.()).filter((x) => x?.module === 'safety').map((x) => x.name)
+})
+check(beside.includes('beep_twice') && !beside.includes('ready'), `nor one the program has a function of its own for, which the call would reach (${beside})`)
 
 console.log('From the palette')
 // In a new file of the same folder: the palette block for beep_twice, as a drag out of the palette makes it, with a 5 plugged in.

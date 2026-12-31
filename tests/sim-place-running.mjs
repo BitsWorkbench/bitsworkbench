@@ -111,16 +111,21 @@ check(await stops(), 'Stop stops a program sent while the room loaded')
 const classroomStart = await pose()
 check(!near(classroomStart, gymAgain), `that program ran in the classroom, not the gym (${JSON.stringify(classroomStart)})`)
 
-// A room, Run, then another room before the first has loaded: the program on its way never starts in the room left behind.
+// A room, Run, then another room before the first has loaded: the program waits for the last room asked for, and never starts in the room left behind.
 await page.evaluate((src) => {
   const sim = window.openCodeBot.device.sim
+  window.__starts = []
+  sim.addEventListener('state', (e) => { if (e.detail.state === 'running') window.__starts.push(!!sim._moving) })
   sim.setRoom('auditorium')
   sim.run(src)
   sim.setRoom('gym')
   sim.setCourse(null)
 }, ENDLESS)
-await page.waitForTimeout(2500)
-check((await state()) !== 'running', `a program sent before a second move does not run on (${await state()})`)
+await page.waitForFunction(() => window.openCodeBot.device.sim.state === 'running', null, { timeout: 10000 }).catch(() => {})
+await page.waitForTimeout(1000)
+const starts = await page.evaluate(() => window.__starts)
+check((await state()) === 'running' && starts.length && !starts.includes(true), `a program sent before a second move starts once the board is there (${await state()}, ${JSON.stringify(starts)})`)
+check(await stops(), 'and Stop stops it')
 check(near(await pose(), gymAgain), 'the board is in the room asked for last')
 
 // Files saved on the board's drive stay on it through a move.

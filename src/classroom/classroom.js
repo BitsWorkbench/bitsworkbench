@@ -513,7 +513,7 @@ export class Classroom extends EventTarget {
 
   /** The class's version of a file this computer last read or saved, or null. */
   seenOf(path) {
-    return read(this.local, SEEN)?.[this.who]?.[path] ?? null
+    return own(read(this.local, SEEN)?.[this.who], path)
   }
 
   see(path, version) {
@@ -525,7 +525,12 @@ export class Classroom extends EventTarget {
 
   /** A short sum of the text this computer last saved to `path` (not the text: the sums only tell its own save apart). */
   _sentSum(path) {
-    return read(this.local, SEEN)?.[`${this.who}#sent`]?.[path] ?? null
+    return own(read(this.local, SEEN)?.[`${this.who}#sent`], path)
+  }
+
+  /** Whether this computer has sent the class a save of `path` (it may have arrived though its answer did not). */
+  hasSent(path) {
+    return this._sentSum(path) !== null
   }
 
   _sent(path, text) {
@@ -920,6 +925,11 @@ function safeStorage(name) {
   } catch {
     return null
   }
+}
+
+/** What `map` itself has under `key` (a file may be called `constructor`), or null. */
+function own(map, key) {
+  return map && Object.hasOwn(map, key) ? map[key] : null
 }
 
 function read(storage, key) {

@@ -50,7 +50,7 @@ export class GoalWatcher extends EventTarget {
     this.run = null // { started, failed, pressed } while a program runs
     this.line = ''
     this.decoder = new TextDecoder()
-    device.addEventListener('state', (e) => this._state(e.detail.state))
+    device.addEventListener('state', (e) => this._state(e.detail))
     device.addEventListener('program-error', () => this.run && (this.run.failed = true))
     device.addEventListener('data', (e) => this._data(e.detail))
   }
@@ -176,7 +176,7 @@ export class GoalWatcher extends EventTarget {
     this.run = { forgotten: true }
   }
 
-  _state(state) {
+  _state({ state, neverRan }) {
     if (this.run?.forgotten) {
       if (state !== State.RUNNING) this.run = null
       return
@@ -192,7 +192,7 @@ export class GoalWatcher extends EventTarget {
     else if (state !== State.RUNNING && this.run) {
       const { started, failed, pressed } = this.run
       this.run = null
-      if (!this.goals) return
+      if (!this.goals || neverRan) return
       this.seen.runs.push({ ok: !failed, seconds: (performance.now() - started) / 1000, pressed: pressed && [...pressed].sort((a, b) => a - b) })
       this._check()
       this._remoteSoon()

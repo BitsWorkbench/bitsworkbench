@@ -220,8 +220,9 @@ console.log('Repl.writeFile')
   const fakeLink = {
     send(data) {
       sent.push(data)
-      // Every raw-REPL submission is answered with a prompt.
-      queueMicrotask(() => repl.feed('\r\nOK\x04\x04>'))
+      // Every raw-REPL submission is answered with a prompt; Ctrl-A and Ctrl-B as a board answers them.
+      const answer = data === '\x01' ? 'raw REPL; CTRL-B to exit\r\n>' : data === '\x02' ? '\r\n>>> ' : 'OK\x04\x04>'
+      queueMicrotask(() => repl.feed(answer))
       return Promise.resolve()
     },
   }

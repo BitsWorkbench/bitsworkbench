@@ -206,7 +206,8 @@ for (const [i, old] of programs.entries()) {
     }
     await plugIn('codeair', 0)
     const code = await sent()
-    check(/# Device: Code(Bot|X)/.test(under) && /is_pressed[^]*speaker\.beep[^]*take_off/.test(code), `the starter of ${old.from} (${old.lang}), on USB ${way}, then CodeAIR: saved as ${/# Device: .*/.exec(under)?.[0]}, Run sends today's`)
+    // (Python the blocks of today spell another way is kept as it was typed, whatever board is on USB: docs/typed-programs.md.)
+    check((/# Device: Code(Bot|X)/.test(under) || under === old.python) && /is_pressed[^]*speaker\.beep[^]*take_off/.test(code), `the starter of ${old.from} (${old.lang}), on USB ${way}, then CodeAIR: saved as ${/# Device: .*/.exec(under)?.[0]}, Run sends today's`)
     toRun.add(code)
   }
 }

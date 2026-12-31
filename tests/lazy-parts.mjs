@@ -301,7 +301,7 @@ const until = (page, fn, timeout = 10000) => page.waitForFunction(fn, null, { ti
   check(urls.some((u) => CONVERTER.test(u)), 'showing Python loads Python to blocks')
   await page.click('#btn-view')
   await until(page, () => window.openCodeBot.workspace.mode === 'blocks')
-  check((await page.evaluate(() => window.openCodeBot._blocksPython())).includes("print('kept')"), 'and the typed Python becomes blocks')
+  check((await mode(page)) === 'blocks' && (await page.evaluate(() => window.openCodeBot._blocksPython())).includes('print("kept")'), 'and the typed Python becomes blocks')
   check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join('; ')}` : ''}`)
   await context.close()
 }
@@ -335,7 +335,7 @@ const until = (page, fn, timeout = 10000) => page.waitForFunction(fn, null, { ti
   await online()
   await page.click('#btn-view')
   await until(page, () => window.openCodeBot.workspace.mode === 'blocks')
-  check((await page.evaluate(() => window.openCodeBot._blocksPython())).includes("print('kept')"), 'back online, the same switch makes it blocks')
+  check((await mode(page)) === 'blocks' && (await page.evaluate(() => window.openCodeBot._blocksPython())).includes('print("kept")'), 'back online, the same switch makes it blocks')
   check(!errors.some((e) => !/dynamically imported module|Importing a module script failed/i.test(e)), `no other page errors${errors.length ? `: ${errors.join('; ')}` : ''}`)
   await context.close()
 }
