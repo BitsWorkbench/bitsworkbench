@@ -2,6 +2,7 @@
 // floor, from the shape world/courses.js gives. World (x east, y north) is
 // Three's (x, -z), as in view.js.
 import * as THREE from 'three'
+import { overFloor, ON_PROP } from './over-floor.js'
 
 const MAT_Y = 0.001, TAPE_Y = 0.002
 
@@ -13,13 +14,13 @@ export function courseMesh({ mat, tapes, width, z = 0 }) {
   const [x0, y0, x1, y1] = mat
   const sheet = new THREE.Mesh(
     new THREE.PlaneGeometry(x1 - x0, y1 - y0),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }),
+    overFloor(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 })),
   )
   sheet.rotation.x = -Math.PI / 2
   sheet.position.set((x0 + x1) / 2, MAT_Y, -(y0 + y1) / 2)
   group.add(sheet)
 
-  const tape = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.5, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })
+  const tape = overFloor(new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.5, side: THREE.DoubleSide }), ON_PROP)
   for (const pts of tapes) group.add(new THREE.Mesh(ribbon(pts, width / 2), tape))
   return group
 }

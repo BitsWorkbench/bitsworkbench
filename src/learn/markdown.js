@@ -2,13 +2,18 @@
  * A pack's Markdown as HTML, for the tutorial pane. A pack comes from outside,
  * so no HTML of its own gets through: markdown-it escapes it, links go only
  * to http(s) and open in a new tab, and an image is only one of the pack's
- * own, by name. On top of Markdown, the format's sections
+ * own, by name. A demo (--Demo name={threshold}/--) is one of the app's own
+ * (demos/index.js): a pack names it and carries no code. On top of Markdown, the format's sections
  * (docs/mission-packs.md): --Blocks-- and --Python-- keep what is for the
  * mode the student is in; the others become panels.
  */
 import MarkdownIt from 'markdown-it'
 import { BRAND } from '../brand.js'
 import { esc } from './esc.js'
+import { DEMOS, demoHtml, watch } from './demos/index.js'
+
+// A demo's placeholder is filled where it lands on the page (demos/index.js).
+if (typeof document !== 'undefined') watch(document)
 
 // The tutorial loads this module when a pack first opens (tutorial.js
 // loadMarkdown); anything needed before then imports esc from esc.js.
@@ -29,6 +34,17 @@ md.renderer.rules.image = (tokens, i, options, env) => {
   const src = env.assets?.[token.attrGet('src')]
   if (!src) return ''
   return `<img src="${esc(src)}" alt="${esc(token.content)}">`
+}
+
+// `code` in a pack's words: a chip of its own, so it reads as code (a mono font alone does not).
+md.renderer.rules.code_inline = (tokens, i) => `<code class="md-code">${esc(tokens[i].content)}</code>`
+
+// **▶ Run**, **📄+**, **✨ Lights**: bold words that start with a symbol name a button on screen, and look
+// like one (plain, 📄+ reads as text, not as something to press).
+md.renderer.rules.strong_open = (tokens, i, options, env, self) => {
+  const next = tokens[i + 1]
+  if (next?.type === 'text' && /^[^\p{L}\p{N}\s"'“”‘’«»¡¿\-+.,:;!?(@{[*_`]/u.test(next.content)) return '<strong class="md-ui">'
+  return self.renderToken(tokens, i, options)
 }
 
 // ==a term== names a tool of the pack's toolbox (toolbox.js): a chip that opens it, or
@@ -75,6 +91,11 @@ export function renderMarkdown(text, { mode, assets = {}, label = (name) => name
     const [whole, close, name, args] = m
     rest = rest.slice(m.index + whole.length)
     if (close) continue // a stray close: the reader refuses these, so nothing to show
+    if (name === 'Demo') {
+      const demo = /name=\{([^}]+)\}/.exec(args)?.[1]
+      if (demo && Object.hasOwn(DEMOS, demo)) html += demoHtml(demo)
+      continue
+    }
     if (name === 'File') {
       const title = /title=\{([^}]+)\}/.exec(args)?.[1] ?? ''
       html += `<p class="lsec lsec-file"><span aria-hidden="true">📄</span> ${esc(label('File', title))}</p>`

@@ -12,9 +12,11 @@ import { t } from '../../i18n/index.js'
 import { getTarget } from '../../device/targets.js'
 import { esc } from '../esc.js'
 import { Coach } from './coach.js'
+import { simOnly } from '../checks.js'
 
 export const FINISHED = '$done' // in a journey's progress: the finish was reached
 const PAN_TIP = 'opencodebot.journey.panTip.v1' // set once the tip on sliding the blocks area has shown
+const SIM_BUTTONS = ['step', 'pause'] // the bar's buttons only the simulator has: a program on a board runs on
 const DROP_ROOM = 56 // px under where a block goes: the block, and the hand dropping it
 
 /** A title as a Python file's stem: "Light Show" is light_show. */
@@ -65,7 +67,7 @@ export class Journey extends EventTarget {
   /**
    * `places`: a Places; `md(text, mode)`: Markdown to HTML; `watcher`: a
    * GoalWatcher of its own; `library`: where progress is kept; `side()`:
-   * { sim, terminal } boxes on the page (either may be null);
+   * { sim, terminal, strip } boxes on the page (any may be null), `strip` what the strip lies over: the simulator, or the goals' row while there is none;
    * `useFile({ folder, file, code, ours, carry })`: work in a journey's file
    * (fileOf), opened; made from `code` when it is new, or, with no code, from
    * the program on show when `carry`. Given `code` and a file of that name
@@ -82,9 +84,14 @@ export class Journey extends EventTarget {
    * or a question that says `"correct": "server"`), send the class what the
    * student did or picked (classroom.js `judge`); its answer comes back
    * through `judged`.
+   * `boardInstead()`: the name of the board on USB that programs run on
+   * instead of the simulator, or null; `useSim()`: to the simulator from it,
+   * for a step only the simulator can meet.
    */
-  constructor({ places, md, watcher, library, side, useFile, effects = null, stage = null, judge = () => false }) {
+  constructor({ places, md, watcher, library, side, useFile, effects = null, stage = null, judge = () => false, boardInstead = () => null, useSim = () => {} }) {
     super()
+    this.boardInstead = boardInstead
+    this.useSim = useSim
     this.judge = judge
     this.stage = stage
     this.places = places
@@ -106,13 +113,14 @@ export class Journey extends EventTarget {
    * said what it is). False when the student, asked about a file of that
    * name, chose neither: nothing changed.
    */
-  async start(pack, item, mode, { chapter = null, now = false } = {}) {
+  async start(pack, item, mode, { chapter = null, now = false, fromStart = false } = {}) {
     if (chapter !== null && !(await this.useFile({ ...fileOf(item, chapter), code: codeOf(item.chapters[chapter], mode), ours: startsOf(item.chapters[chapter]), carry: true }))) return false
     this.stop()
     this.pack = pack
     this.item = item
     this.mode = mode
     this.paused = false
+    this.revisit = false // a finished journey walked through again (fromStart)
     this._shownChapter = null
     this.coach = new Coach({ md: (text) => this.md(text, this.mode), menuOpen: () => !!this.places?.menuOpen?.() })
     this.coach.addEventListener('action', (e) => this._action(e.detail))
@@ -130,8 +138,13 @@ export class Journey extends EventTarget {
     }
     const next = this.steps.findIndex((s) => !this.done.has(s.id))
     // Carrying on: in the file of the chapter the student is in (made from the program on show, for work from before journeys had files).
-    if (next !== 0) await this.useFile({ ...fileOf(item, next === -1 ? item.chapters.length - 1 : this.steps[next].chapter), carry: true })
-    if (next === -1) await this._finish()
+    const again = next === -1 && fromStart
+    if (next !== 0 && !again) await this.useFile({ ...fileOf(item, next === -1 ? item.chapters.length - 1 : this.steps[next].chapter), carry: true })
+    // A finished journey picked again (its end alone would leave the rest out of reach): its first step, done, with Next.
+    if (again && (await this.useFile({ ...fileOf(item, 0), carry: true }))) {
+      this.revisit = true
+      this._go(0)
+    } else if (next === -1) await this._finish()
     else if (next === 0 && now) await this._begin()
     else if (next === 0) this._opening()
     else this._go(next)
@@ -299,6 +312,11 @@ export class Journey extends EventTarget {
     this.coach.card(null)
     const s = this.steps[i]
     if (!s) return this._finish()
+    // Done before it is shown (Back, or a chapter played again): Next is its one action, so no ghost
+    // to follow and no meeting it again to rush on.
+    this.shownDone = this.done.has(s.id)
+    // A question answered before (Back, or a chapter played again): its right answers picked, with Next.
+    if (s.ask && s.correct !== 'server' && this.done.has(s.id)) s.answers.forEach((a, j) => a.correct && this.picked.add(j))
     this.dispatchEvent(new CustomEvent('place'))
     // Into another chapter (or the journey's first): a program held paused from before is not this chapter's.
     if (s.chapter !== this._shownChapter) {
@@ -312,6 +330,8 @@ export class Journey extends EventTarget {
     // And where its block goes, so the student can reach it (on a phone the categories can cover it).
     if (!s.ask && s.to) this.places.reveal?.(s.to)
     this._strip()
+    // ‹ Back while the step before is in this chapter (each chapter can start a program of its own).
+    this.coach.back = i > 0 && this.steps[i - 1].chapter === s.chapter
     // Its card shows with the bubble (a picture is often the help the step needs), all but
     // a compare on a step to do, which shows the program the student made once it is met.
     if (s.show && (!s.do || s.show.card !== 'compare')) this.coach.card(this._card(s.show), this.side().terminal)
@@ -319,7 +339,7 @@ export class Journey extends EventTarget {
     this.coach.step({ ...this._view(s), tip: this._panTip(s), fresh })
     // A step to read plays its effects with it: there is nothing to meet first.
     if (!s.do) this.effects?.met?.(s)
-    if (fresh) this.coach.announce(`${t('journey.stepOf', { n: i + 1, m: this.steps.length })}. ${this._plain(s.say)}${!s.do && s.cheer ? ` ${this._plain(s.cheer)}` : ''}`)
+    if (fresh) this.coach.announce(`${this._where(s).where}. ${this._plain(s.say)}${!s.do && s.cheer ? ` ${this._plain(s.cheer)}` : ''}`)
     // A block in a category: open it, so the ring lands on the block itself.
     // (Not in Python: its palette's cards cover the code a step may ask to click first; the ring is on the category instead.)
     if (s.palette && !this.places.resolve(s.point) && !this.places.python?.()) {
@@ -330,9 +350,11 @@ export class Journey extends EventTarget {
       if (s.to) this.places.reveal?.(s.to)
     }
     if (!s.do) return
-    this.effects?.waiting?.(s)
+    if (!this.shownDone) this.effects?.waiting?.(s)
     this.places.sim?.()?.resetTurn?.()
     this.watcher.start([{ md: '', check: s.do }], [], { remote: (body) => this.judge(this.pack, { ...body, item: s.id }) })
+    // A variable made before the step opened (made, then a reload): there already, as if just made.
+    if (this.mode === 'blocks') for (const name of this.places.variables?.() ?? []) this.watcher.event('variable', name)
   }
 
   /**
@@ -362,20 +384,49 @@ export class Journey extends EventTarget {
     this._ask()
   }
 
+  /**
+   * The board on USB in the way of step `s`, by name: one only the simulator
+   * can meet, or that asks for a button only it has (stepping to the end is
+   * met by a run, but a board has no Step), not met yet. Null when there is
+   * none. (A paid step's `do` is the class's: not known here.)
+   */
+  _inTheWay(s) {
+    return s?.do && !this.done.has(s.id) && (SIM_BUTTONS.includes(s.point) || simOnly(s.do)) ? this.boardInstead() : null
+  }
+
+  /** The side changed size: the strip over it follows. */
+  sideResized() {
+    if (this.running && this.steps && this.index !== undefined) this._strip()
+  }
+
+  /** The simulator came on show, or gave way to a board on USB: the strip follows, and the step on show offers the way to it, or no longer does. */
+  boardChanged() {
+    const s = this.running && !this.paused ? this.steps?.[this.index] : null
+    if (!s) return
+    const focused = this.coach.focused // its button pressed from the keyboard goes with the words drawn again
+    this._strip() // over the simulator, or the goals' row while there is none
+    if (s.ask || this.coach.good || this._inTheWay(s) === this._offered) return
+    this.coach.step({ ...this._view(s), hintShown: this.hint ? this.md(s.hints[0], this.mode) : null, fresh: false })
+    if (focused) this.coach.focus()
+  }
+
   /** The coach's view of the step on show. */
   _view(s) {
+    this._offered = this._inTheWay(s)
     return {
+      ...this._where(s),
       doneBefore: this.done.has(s.id),
       index: this.index,
-      count: this.steps.length,
       // A step to read has its cheer with it (no meeting to wait for), and any step its `more`, folded.
       html: this.md(s.say, this.mode) + (!s.do && s.cheer ? `<div class="journey-read-cheer">${this.md(s.cheer, this.mode)}</div>` : '') + this._more(s),
       locate: () => this._locate(s),
       also: () => (s.also ?? []).map((p) => this.places.resolve(p)?.box).filter(Boolean),
-      avoid: () => this._keepClear(s),
+      // A copy the student has just made, too: they must be able to take hold of it.
+      avoid: () => [...this._keepClear(s), this.places.looseBox?.()].filter(Boolean),
       over: () => this.side().sim,
       hints: s.hints?.length ?? 0,
       skippable: !!s.skippable,
+      toSim: this._offered && t('journey.toSim', { device: this._offered }),
       showMe: !!this.effects?.hasHelp?.(s),
       // A step with nothing to do is one to read: Next, at once.
       read: !s.do,
@@ -496,8 +547,8 @@ export class Journey extends EventTarget {
     // A paid question: right or wrong only once the class has judged it (undefined while it judges).
     const paid = s.correct === 'server'
     this.coach.ask({
+      ...this._where(s),
       index: this.index,
-      count: this.steps.length,
       html: this.md(s.ask, this.mode) + this._more(s),
       answers: s.answers.map((a, i) => ({ ...a, correct: paid ? this.right.get(i) : !!a.correct, html: this.md(a.a, this.mode) })),
       solved: paid ? this.done.has(s.id) : undefined,
@@ -515,17 +566,23 @@ export class Journey extends EventTarget {
     this.done.add(s.id)
     await this._save()
     // A step that only opens the way to the next: on to it, no Next to press.
-    if (s.onward && this.index + 1 < this.steps.length) return this._action({ action: 'next' })
+    if (s.onward && !this.shownDone && this.index + 1 < this.steps.length) return this._action({ action: 'next' })
     this._strip()
-    this.coach.met({ html: (s.cheer ? this.md(s.cheer, this.mode) : '') + this._more(s) })
+    // A step that offers several tools, met by opening one, keeps its words above the cheer: the others
+    // stay a click away until Next, not gone at the first click.
+    const say = s.do?.event === 'tool' && !s.do.name ? this.md(s.say, this.mode) : ''
+    const offers = (say.match(/class="tool-chip"/g) || []).length > 1
+    const cheer = s.cheer ? this.md(s.cheer, this.mode) : ''
+    this.coach.met({ html: offers ? say + (cheer && `<div class="journey-read-cheer">${cheer}</div>`) + this._more(s) : cheer + this._more(s) })
     this.coach.announce(`${t('journey.done')}. ${this._plain(s.cheer || '')}`)
     this.effects?.met?.(s)
     if (s.show) this.coach.card(this._card(s.show), this.side().terminal)
   }
 
-  /** A step's `more`: Markdown to read, folded until the student opens it. */
+  /** A step's `more`: Markdown to read, folded until the student opens it; nothing when it has no words for this mode. */
   _more(s) {
-    return s.more ? `<details class="journey-more-read"><summary>${esc(t('journey.readMore'))}</summary>${this.md(s.more, this.mode)}</details>` : ''
+    const words = s.more ? this.md(s.more, this.mode).trim() : ''
+    return words ? `<details class="journey-more-read"><summary>${esc(t('journey.readMore'))}</summary>${words}</details>` : ''
   }
 
   _card(show) {
@@ -556,7 +613,20 @@ export class Journey extends EventTarget {
 
   _strip() {
     const done = new Set(this.steps.map((s, i) => (this.done.has(s.id) ? i : -1)).filter((i) => i >= 0))
-    this.coach.strip({ title: this.item.title, index: this.index, count: this.steps.length, done, over: this.side().sim })
+    const s = this.steps[this.index]
+    this.coach.strip({ title: this.item.title, index: this.index, count: this.steps.length, done, over: this.side().strip, where: s ? this._where(s).where : '' })
+  }
+
+  /**
+   * Where a step sits, as the student sees it: the objective it serves, by
+   * the number and name the mission bar and the goals over the simulator give
+   * it (a chapter is an objective, its steps the goals). Never a count of
+   * steps the student cannot see.
+   */
+  _where(s) {
+    const n = s.chapter + 1
+    const title = this.item.chapters[s.chapter]?.title ?? ''
+    return { where: t('journey.where', { n, title }), chip: t('journey.whereShort', { n }) }
   }
 
   async _save() {
@@ -585,6 +655,14 @@ export class Journey extends EventTarget {
         if (s && s.chapter !== this.steps[this.index]?.chapter && !(await this._enterChapter(s.chapter))) return
         return this._go(this.index + 1)
       }
+      case 'back': {
+        // The step before, in this chapter, as it was left: done, with Next. Neither the program nor progress changes.
+        if (!(this.index > 0 && this.steps[this.index - 1].chapter === s?.chapter)) return
+        this.watcher.stop()
+        this._go(this.index - 1)
+        // The Back pressed is gone with the bubble drawn again: Next has the focus, as on a step met.
+        return this.coach.focusNext()
+      }
       case 'skip':
         this.done.add(s.id)
         await this._save()
@@ -592,6 +670,8 @@ export class Journey extends EventTarget {
       case 'hint':
         this.hint = true
         return this.coach.step({ ...this._view(s), hintShown: this.md(s.hints[0], this.mode), fresh: false })
+      case 'to-sim':
+        return this.useSim()
       case 'show-me':
         // The ghost flies from the block in its category: open it first (a drop elsewhere closed it).
         if (s.palette && !this.places.resolve(s.point)) {

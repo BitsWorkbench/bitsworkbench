@@ -13,6 +13,8 @@ import { Speaker } from './sound.js'
 import { reloadIfStale } from '../ui/new-build.js'
 import { ConsoleFilter } from '../device/console-filter.js'
 import { crlf } from './crlf.js'
+import { PROP_KINDS, PROP_TILES, MAX_PROPS, newProp, cleanProp, startsBoard } from './props.js'
+import { loadWorking, saveWorking } from './props-store.js'
 
 const enc = new TextEncoder()
 
@@ -30,8 +32,12 @@ export class SimDevice extends EventTarget {
     this.viewHost = null
     this.cameraMode = 'rotate'     // view/camera-rig.js CAMERA_MODES
     this.cameraOpts = {}           // and where it starts: { turn } for chase
-    this.course = null             // a line course on the floor (world/courses.js)
+    this.props = loadWorking()     // the props in the room (src/sim/props.js), as the student left them
+    this.mission = false           // the room is a mission's (setCourse): changes to it are not kept
+    this.placed = []               // and as the world placed them (world/props.js)
+    this.courseAt = { x: 0, y: 0, z: 0 }   // where props are measured from in this room
     this.room = null               // a room from kinds.js ROOMS; null: the board's own
+    this.tryAgain = 'sim.startFailedDetail'   // what to do when it will not start (a string key): the page's own way to start it
     this.supported = 'WebAssembly' in globalThis && typeof Worker !== 'undefined'
     // The program's output, as a board's would reach the page: the embedded
     // data pipe's records out (no acks: nothing here waits for them), then
@@ -78,22 +84,35 @@ export class SimDevice extends EventTarget {
       this._notice('warn', ...SimDevice.whyNot(targetId))
       return false
     }
+    // Closed before it is done (a board on USB took over, or it could not start), it ends then,
+    // whatever it still waits on: the next one can start.
+    const closed = new Promise((resolve) => (this._closed = () => resolve(false)))
+    return Promise.race([this._start(targetId), closed])
+  }
+
+  async _start(targetId) {
     this._setState(State.CONNECTING, t('sim.starting'))
+    // The worker up: its first snapshot, or null if it failed or closed first.
+    this._starting = new Promise((resolve) => (this._started = resolve))
+    this._up = false
     const assetsBase = new URL('sim-assets/', document.baseURI).href
-    this.worker = new Worker(new URL('./runtime/worker.js', import.meta.url), { type: 'module' })
+    const worker = (this.worker = new Worker(new URL('./runtime/worker.js', import.meta.url), { type: 'module' }))
+    const gone = () => this.worker !== worker
     this.worker.onmessage = (e) => this._onMessage(e.data)
     this.worker.onerror = async (e) => {
       console.error(e)
       // A worker whose script would not load, on a page a deploy left behind:
       // the page reloads onto the new build instead.
       if (!e.message && (await reloadIfStale())) return
+      if (gone()) return
+      if (!this._up) return this._startFailed()
+      this._giveUp()
       this._notice('error', t('sim.stoppedTitle'), e.message || t('sim.stoppedDetail'))
     }
     this.targetId = targetId
     const kind = KINDS[targetId]
     const room = kind.view === '3d' ? (this.room ?? kind.env) : kind.env
-    const ready = new Promise((resolve) => (this._ready = resolve))
-    this.worker.postMessage({ t: 'init', kind: targetId, env: room, assetsBase, course: this.course, vm: simulatorVm() })
+    this.worker.postMessage({ t: 'init', kind: targetId, env: room, assetsBase, props: this.props, vm: simulatorVm(), sdIn: this._sdIn ?? true, sdFiles: this._sdFiles ?? null })
     this.speaker = new Speaker()
     this._roomMusic(room)
 
@@ -101,8 +120,9 @@ export class SimDevice extends EventTarget {
     // the part under it first (view.js partsAt).
     const onPick = (names) => this.dispatchEvent(new CustomEvent('pick', { detail: names }))
     try {
-      await this._openView(kind, room, assetsBase, onPick)
+      await this._openView(kind, room, assetsBase, onPick, gone)
     } catch (err) {
+      if (gone()) return false
       // No WebGL (turned off, or a machine without a GPU that allows it): the
       // view cannot be drawn, so say so rather than starting forever.
       console.error(err)
@@ -110,42 +130,56 @@ export class SimDevice extends EventTarget {
       this._notice('warn', t('sim.noViewTitle'), t('sim.noViewDetail'))
       return false
     }
-    if (this.view) {
+    if (gone()) return false
+    const view = this.view
+    if (view) {
       const keys = kind.view === 'codex'
         ? t('sim.keysCodex')
         : t('sim.keys3d')
-      this.describer = new Describer(this.viewHost, this.view.focusEl, t('sim.viewLabel', { device: this.target?.name, keys }))
+      this.describer = new Describer(this.viewHost, view.focusEl, t('sim.viewLabel', { device: this.target?.name, keys }))
     }
-    const snap = await ready
-    for (const d of snap.devices) await this.view?.addDevice(d)
-    this.view?.setCourse?.(this._course)
-    this.view?.push(snap)
+    const snap = await this._starting
+    for (const d of snap?.devices ?? []) await view?.addDevice(d).catch((err) => console.warn('model', err))
+    if (gone()) return false
+    view?.setProps?.(this.placed)
+    view?.push(snap)
 
     this.firmware = { version: 'simulator', date: '' }
     this.dispatchEvent(new CustomEvent('device', { detail: { targetId, target: this.target } }))
+    // (A program asked for meanwhile runs already: the worker is up before the picture is.)
+    if (this.state !== State.CONNECTING) return true
     this._setState(State.READY, t('sim.ready'))
     this._prompt()
     return true
   }
 
-  async _openView(kind, room, assetsBase, onPick) {
+  // gone: whether the simulator closed meanwhile, and wants no view.
+  async _openView(kind, room, assetsBase, onPick, gone) {
     // The student turning the camera 45 degrees: a mission journey can ask for it (the `orbit` event).
     const onOrbit = () => this.dispatchEvent(new CustomEvent('orbit'))
     if (this.viewHost) {
       if (kind.view === 'codex') {
         // CodeX is held over the showroom's floor; the view presses its keys and turns it
         const [{ SimView }, { CODEX_KEYS }] = await Promise.all([import('./view/view.js'), import('./view/codex-figure.js')])
+        if (gone()) return
         this.view = new SimView(this.viewHost, { assetsBase, onPick, onOrbit, buttons: { keys: CODEX_KEYS, fullScreen: true, onButton: (n, down) => this.press(n, down), onOrient: (q) => this.orient(q) } })
         await this.view.loadRoom(kind.room).catch((err) => console.warn('room', err))
       } else {
         // a robot in a room: a click on its buttons presses them; the arrow
         // keys stay the camera's
         const { SimView } = await import('./view/view.js')
+        if (gone()) return
         // CodeAIR a hand can take, and its ranger card (view/handles.js)
         const hand = kind.view === '3d' && this.targetId === 'codeair'
           ? { hold: (pose) => this.hold(pose), release: () => this.release(), card: (c) => this.setCard(c) }
           : null
-        this.view = new SimView(this.viewHost, { assetsBase, onPick, onOrbit, hand, buttons: { keys: {}, onButton: (n, down) => this.press(n, down) } })
+        // the props a student places, by hand while the props panel is open
+        const propHand = {
+          select: (id) => this.dispatchEvent(new CustomEvent('prop-picked', { detail: id })),
+          edit: (id, patch, done) => this.updateProp(id, patch, { done }),
+          remove: (id) => this.removeProp(id),
+        }
+        this.view = new SimView(this.viewHost, { assetsBase, onPick, onOrbit, hand, propHand, buttons: { keys: {}, onButton: (n, down) => this.press(n, down) } })
         this.view.setCamera(this.cameraMode, this.cameraOpts)
         await this.view.loadRoom(room).catch((err) => console.warn('room', err))
       }
@@ -155,10 +189,13 @@ export class SimDevice extends EventTarget {
   async disconnect() {
     this.worker?.terminate()
     this.worker = null
-    // Its drive goes with it: main.py, and asks still on their way.
-    this._source = null
+    // Asks for its drive's files still on their way.
     for (const answer of this._drive?.values() ?? []) answer(null)
     this._drive?.clear()
+    this._giveUp()
+    this._ended()
+    this._source = null              // the next board has no program on it yet
+    this._closed?.()
     this.view?.dispose()
     this.view = null
     this.describer?.dispose()
@@ -171,44 +208,107 @@ export class SimDevice extends EventTarget {
     // A program held when the simulator closed is gone with it.
     this._held = false
     this.dispatchEvent(new CustomEvent('device', { detail: { targetId: null, target: null } }))
-    this._setState(State.OFFLINE, t('sim.closed'))
+    // (Closed while Python still loads for a Run: that program never ran.)
+    this._setState(State.OFFLINE, t('sim.closed'), { neverRan: this._ran === false })
   }
 
   // stepFirst: pause at the program's first line, to step it by line.
   async run(source, { stepFirst = false } = {}) {
     if (!this.worker) return false
+    // Asked for while it starts, moves to another room, or runs another, once it can: the last one asked for, and none if it was stopped.
+    const mine = (this._next = {})
+    if ((this.state === State.CONNECTING || this._moving) && (!(await this.whenUp()) || this._next !== mine)) return false
     if (this.state === State.RUNNING) {
-      await this.stop()
+      const { worker } = this
+      await this._halt()
+      if (this.worker !== worker || this._next !== mine) return false     // closed meanwhile, or no longer wanted
+      // (another room, asked for as that program ended)
+      if (this._moving && (!(await this.whenUp()) || this._next !== mine)) return false
     }
     this._source = source             // the board's program, run again after a reset
     // A program's output starts on a line of its own, not after the prompt.
     if (this._atPrompt) this._emitText('\r\n')
     this._atPrompt = false
     this._pipe.reset()                // a record the last program left part way is gone with it
+    this._ran = false                // until its worker says it runs
     this._post({ t: 'run', source, stepFirst })
     // A new program starts running, not held, until the engine says otherwise.
     this._held = false
-    this._setState(State.RUNNING, t('sim.running'))
+    this._setState(State.RUNNING, t('sim.running'), { starting: true })
     return true
   }
 
   // hard: cut the program off at once, with no time to clean up (as a reset
   // does; a CodeAIR does not land first)
   async stop({ hard = false } = {}) {
+    this._next = null
+    return this._halt(hard)
+  }
+
+  async _halt(hard = false) {
     if (!this.worker || this.state !== State.RUNNING) return true
-    const done = new Promise((r) => (this._stopped = r))
+    // One wait for all who stop it: a second Stop, or the board's reset button, may come before the program ends.
+    this._stopping ??= new Promise((r) => (this._stopped = r))
     this._post({ t: 'stop', hard })
-    await done
+    await this._stopping
     return true
   }
 
-  // Save a file on the simulated board's drive; programs run after can open it.
+  // Its program ended, or the simulator closed under it: nobody waits for it to stop any more.
+  _ended() {
+    this._stopped?.()
+    this._stopping = this._stopped = null
+  }
+
+  // Save a file on the simulated board's drive; programs run after can open it. False if the simulator failed or closed first.
   async writeFile(name, contents) {
-    if (!this.worker) return false
+    if (!this.worker || (this.state === State.CONNECTING && !(await this.whenUp()))) return false
     const saved = new Promise((r) => ((this._saved ??= new Map()).set(name, r)))
     this._post({ t: 'file', name, contents })
-    await saved
-    return true
+    return saved
+  }
+
+  // For what is asked while it starts, or while the board moves to another room: true once its worker is up and the board is there, false if it failed or closed.
+  async whenUp() {
+    const { worker } = this
+    if (!worker || !(await this._starting)) return false
+    await this._moving
+    return this.worker === worker
+  }
+
+  // To the worker: something that starts the board again somewhere else once it has loaded. A program waits for it
+  // (whenUp), or it would begin in the place the board is about to leave.
+  _move(m) {
+    if (!this.worker) return
+    this._moves = (this._moves ?? 0) + 1
+    this._moving ??= new Promise((r) => (this._arrived = r))
+    this._post(m)
+  }
+
+  // Every move is done with, or will not be.
+  _moved() {
+    this._moves = 0
+    this._arrived?.()
+    this._moving = this._arrived = null
+  }
+
+  _saveEnded(name, ok) {
+    this._saved?.get(name)?.(ok)
+    this._saved?.delete(name)
+  }
+
+  // It will not start: closed, so that it can be started again.
+  _startFailed() {
+    this.disconnect()
+    this._notice('error', t('sim.stoppedTitle'), t(this.tryAgain))
+  }
+
+  // It failed or closed: the files still being saved, and what waits for it to start, will not be done.
+  _giveUp() {
+    this._started?.(null)
+    this._moved()
+    for (const end of this._saved?.values() ?? []) end(false)
+    this._saved?.clear()
   }
 
   // The simulated board's files, for the file browser (docs/device-targets.md):
@@ -235,6 +335,35 @@ export class SimDevice extends EventTarget {
   async deleteFile(name) {
     if (!this.worker || this.state === State.RUNNING) return false
     return !!(await this._askDrive({ op: 'remove', name }))
+  }
+
+  // The SD card in the slot (a CodeAIR's): { in, files: [{ name, size }] },
+  // files by path under /sd, or null where the board has no slot. Not while
+  // a program runs: it may be writing to the card.
+  async listSd() {
+    if (!this.worker || this.state === State.RUNNING || !KINDS[this.targetId]?.sd) return null
+    const files = await this._askDrive({ op: 'sd-list' })
+    return { in: files !== null, files: files ?? [] }
+  }
+
+  async readSd(name) {
+    if (!this.worker || this.state === State.RUNNING) return null
+    return this._askDrive({ op: 'sd-read', name })
+  }
+
+  async deleteSd(name) {
+    if (!this.worker || this.state === State.RUNNING) return false
+    return !!(await this._askDrive({ op: 'sd-remove', name }))
+  }
+
+  // Put an SD card in the slot, or take it out (a mission's `sim.sd`). What
+  // is on it stays with it; `files` ({ path: bytes }) are put on it, each
+  // replacing a file of its name.
+  insertSd(inserted, files = null) {
+    this._sdIn = !!inserted
+    // kept for a new worker (another board and back), whose card starts empty
+    if (files) this._sdFiles = { ...this._sdFiles, ...files }
+    this._post({ t: 'sd', in: this._sdIn, ...(files ? { files } : {}) })
   }
 
   _askDrive(msg) {
@@ -269,8 +398,9 @@ export class SimDevice extends EventTarget {
   _reset(down) {
     this._resetting = (this._resetting ?? Promise.resolve()).then(async () => {
       if (down) {
+        const { worker } = this
         await this.stop({ hard: true })
-        this._post({ t: 'input', what: 'reset', down: true })
+        if (this.worker === worker) this._post({ t: 'input', what: 'reset', down: true })
       } else {
         this._post({ t: 'input', what: 'reset', down: false })
         if (this._source != null) await this.run(this._source)
@@ -291,12 +421,102 @@ export class SimDevice extends EventTarget {
   // The ranger card: { x, y, z, q: [w, x, y, z] }, or null to take it out.
   setCard(card) { this._post({ t: 'input', what: 'card', card }) }
   reset() { this._post({ t: 'reset' }) }
-  // Lay a line course (an id from world/courses.js, or null for none); the
-  // robot starts again on it.
+  // A room with only this line course (an id from world/courses.js), or
+  // nothing; the robot starts again on it. A mission's sim names one
+  // (src/learn/pack.js): the room is then the mission's, and nothing done in
+  // it is kept, so the student's own props are there again after a reload,
+  // or at once with ownRoom().
   setCourse(id) {
-    this.course = id || null
-    this._post({ t: 'course', course: this.course })
+    this.mission = true
+    // as a new room does: even a running program is stopped for it
+    this.setProps(id && PROP_KINDS[id]?.course ? [newProp(id)] : [], { restart: true, move: true })
     this.dispatchEvent(new CustomEvent('place'))
+  }
+
+  /** The student's own props back in the room (after a mission's), kept again from here. */
+  ownRoom() {
+    if (!this.mission) return
+    this.mission = false
+    this.setProps(loadWorking(), { restart: true, keep: false })
+  }
+
+  /** The line course laid (its kind's id), or null. */
+  get course() {
+    return this.props.find((p) => PROP_KINDS[p.kind]?.course)?.kind ?? null
+  }
+
+  // The props in the room (src/sim/props.js records): kept in the browser,
+  // and laid by the world. `restart`: the board starts again where they put
+  // it (on a line course, a helipad), unless a program runs. The `props`
+  // event tells the panel.
+  setProps(list, { restart = false, keep = true, move = false } = {}) {
+    this.props = list.map(cleanProp).filter(Boolean).slice(0, MAX_PROPS)
+    const kept = keep && !this.mission ? saveWorking(this.props) : true
+    const lay = { t: 'props', props: this.props, restart, move }
+    if (restart || move) this._move(lay)
+    else this._post(lay)
+    this.dispatchEvent(new CustomEvent('props', { detail: this.props }))
+    if (!kept) this.dispatchEvent(new Event('props-unsaved'))
+  }
+
+  /**
+   * A prop of this kind, put where the camera looks (a line course where
+   * the room lays one, if none is laid yet). Returns its record. A line
+   * course for a CodeBot, a helipad for a CodeAIR, starts it there.
+   */
+  addProp(tile) {
+    const k = PROP_KINDS[PROP_TILES[tile]?.kind]
+    if (!k || this.props.length >= MAX_PROPS) return null
+    let [x, y, yaw] = [0, 0, 0]
+    const firstCourse = k.course && !this.course
+    const d = this.lastFrame?.devices[0]
+    if (!firstCourse && d) {
+      // in front of the board, where it would meet it; from where props are measured
+      const ahead = 0.4 + (k.model ? 0.1 : k.course ? 1.4 : (k.size[0] ?? 0.3) / 2)
+      x = d.x + ahead * Math.cos(d.heading) - this.courseAt.x
+      y = d.y + ahead * Math.sin(d.heading) - this.courseAt.y
+      // facing the board: a hoop to fly through, a card's face toward it
+      if (!k.course) yaw = Math.atan2(Math.sin(d.heading - (k.card ? Math.PI / 2 : 0)), Math.cos(d.heading - (k.card ? Math.PI / 2 : 0)))
+    }
+    const p = newProp(tile, x, y, yaw)
+    // the first line course for a CodeBot, helipad for a CodeAIR: it starts there
+    const starts = startsBoard(p) === this.targetId && !this.props.some((q) => startsBoard(q) === this.targetId)
+    this.setProps([...this.props, p], { restart: starts })
+    return p
+  }
+
+  /** Change a prop: any of { x, y, yaw, size, color } and a card's { tilt, image, text, font, textColor, textBg } ('' takes one away). `done`: the end of a drag (until then the browser is not written). */
+  updateProp(id, patch, { done = true } = {}) {
+    const list = this.props.map((p) => {
+      if (p.id !== id) return p
+      const q = { ...p }
+      for (const f of ['x', 'y', 'yaw', 'size', 'color', 'tilt', 'image', 'text', 'font', 'textColor', 'textBg', 'immovable']) if (patch[f] !== undefined) q[f] = patch[f]
+      // a mass cleared (null): its kind's again
+      if (patch.mass === null) delete q.mass
+      else if (patch.mass !== undefined) q.mass = patch.mass
+      return q
+    })
+    this.setProps(list, { keep: done })
+  }
+
+  removeProp(id) {
+    this.setProps(this.props.filter((p) => p.id !== id))
+    this.dispatchEvent(new CustomEvent('prop-picked', { detail: null }))
+  }
+
+  /** The same prop again, a little to the side. Returns its record. */
+  duplicateProp(id) {
+    const p = this.props.find((q) => q.id === id)
+    if (!p || this.props.length >= MAX_PROPS) return null
+    const copy = { ...p, ...newProp(p.kind, p.x + 0.15, p.y - 0.15, p.yaw), size: [...p.size] }
+    for (const f of ['color', 'tilt', 'image', 'text', 'font', 'textColor', 'textBg']) if (p[f] !== undefined) copy[f] = p[f]
+    this.setProps([...this.props, copy])
+    return copy
+  }
+
+  /** Placing props by hand on or off, and the prop picked. */
+  placeProps(on, picked = null) {
+    this.view?.placeProps?.(on, picked)
   }
   // Move a 3D board to another room (an id from kinds.js ROOMS); it starts
   // again at the room's start, on the course if one is laid.
@@ -306,7 +526,7 @@ export class SimDevice extends EventTarget {
     this.room = id
     this.dispatchEvent(new CustomEvent('place'))
     if (!this.worker || KINDS[this.targetId]?.view !== '3d') return
-    this._post({ t: 'room', env: id })
+    this._move({ t: 'room', env: id })
     this.view?.loadRoom(id).catch((err) => console.warn('room', err))
     this._roomMusic(id)
   }
@@ -365,14 +585,21 @@ export class SimDevice extends EventTarget {
   _onMessage(m) {
     switch (m.t) {
       // vm: which MicroPython build runs ('jspi' or 'asyncify'), for support.
-      case 'ready': this._course = m.course; this.vm = m.vm; this._ready?.(m.snapshot); break
-      // The robot back at its start, in a new room or on a new course: the
-      // camera goes with it, at the frame that follows (the worker's first
-      // there; frames still on their way from the old room come before).
-      case 'course': this.view?.setCourse?.(m.course); this._moved = true; break
+      case 'ready': this.placed = m.props; this.courseAt = m.at ?? this.courseAt; this.vm = m.vm; this._up = true; this._started?.(m.snapshot); break
+      // The props as placed; with `moved`, the robot back at its start (a new
+      // room, a line course laid): the camera goes with it, at the frame that
+      // follows (the worker's first there; frames still on their way from the
+      // old room come before).
+      case 'props':
+        this.placed = m.props
+        this.courseAt = m.at ?? this.courseAt
+        this.view?.setProps?.(m.props)
+        if (m.moved) this._newPlace = true
+        this.dispatchEvent(new CustomEvent('props-placed', { detail: m.props }))
+        break
       case 'frame': {
         this.view?.push(m.snapshot)
-        if (this._moved) { this._moved = false; this.view?.setCamera?.(this.cameraMode, this.cameraOpts) }
+        if (this._newPlace) { this._newPlace = false; this.view?.setCamera?.(this.cameraMode, this.cameraOpts); this.dispatchEvent(new Event('restarted')) }
         this.describer?.frame(m.snapshot, this._roomName())
         this.lastFrame = m.snapshot
         // For a mission's checks of what the board shows (`pixel`).
@@ -381,6 +608,7 @@ export class SimDevice extends EventTarget {
         this._measurePace(m.snapshot.t)
         break
       }
+      case 'moved': if (this._moves && !--this._moves) this._moved(); break
       case 'screen': this.view?.screen?.(m.px); break
       // CodeAIR's camera.take(): its frame drawn here, at the drone's pose
       // then (view.js capture); none, and the worker takes the floor's
@@ -390,7 +618,7 @@ export class SimDevice extends EventTarget {
         this.worker?.postMessage({ t: 'camera', id: m.id, px }, px ? [px.buffer] : [])
         break
       }
-      case 'saved': this._saved?.get(m.name)?.(); this._saved?.delete(m.name); break
+      case 'saved': this._saveEnded(m.name, true); break
       case 'drive': this._drive?.get(m.id)?.(m.value); this._drive?.delete(m.id); break
       case 'output': {
         const shown = this._crlf(this._pipe.push(m.bytes))
@@ -405,7 +633,10 @@ export class SimDevice extends EventTarget {
         this._held = m.state === 'paused'
         this.view?.hold?.(this._held)
         if (m.state === 'paused') this._setState(State.RUNNING, m.line ? t('sim.pausedAt', { line: m.line }) : t('sim.paused'))
-        else if (m.state === 'running') this._setState(State.RUNNING, t('sim.running'))
+        else if (m.state === 'running') {
+          this._ran = true
+          this._setState(State.RUNNING, t('sim.running'))
+        }
         this._line(m.state === 'paused' ? m.line : null)
         break
       case 'done': {
@@ -415,8 +646,7 @@ export class SimDevice extends EventTarget {
         this.view?.hold?.(false)
         this.slow = false
         this._line(null)
-        this._stopped?.()
-        this._stopped = null
+        this._ended()
         if (r.error) {
           this.dispatchEvent(new CustomEvent('program-error', { detail: r.error }))
           this._setState(State.READY, t('sim.stoppedWithError'))
@@ -432,7 +662,18 @@ export class SimDevice extends EventTarget {
       }
       case 'error':
         console.error(m.message)
-        this._notice('error', t('sim.problemTitle'), m.message.split('\n')[0])
+        // Only what failed is given up: the worker still answers the rest.
+        if (m.during === 'init') return this._startFailed()
+        if (m.during === 'file') this._saveEnded(m.name, false)
+        // Python itself did not load (offline, a blocked download): there is no program, and Run can be pressed again.
+        if (m.during === 'run') {
+          this._ended()
+          this._setState(State.READY, t('sim.ready'), { neverRan: true })
+          this._prompt()
+        }
+        // (Nor can the terminal's keys be answered without it.)
+        const words = { run: 'sim.runFailedDetail', stdin: 'sim.typeFailedDetail' }[m.during]
+        this._notice('error', t('sim.problemTitle'), words ? t(words) : m.message.split('\n')[0])
         break
     }
   }
@@ -450,7 +691,7 @@ export class SimDevice extends EventTarget {
     const slow = this.pace < 0.85 * (this.speed ?? 1)
     if (slow === !!this.slow) return
     this.slow = slow
-    this._setState(State.RUNNING, slow ? t('sim.runningSlow', { percent: Math.round((100 * this.pace) / (this.speed ?? 1)) }) : t('sim.running'))
+    this._setState(State.RUNNING, slow ? t('sim.runningSlow', { percent: Math.round((100 * this.pace) / (this.speed ?? 1)) }) : t('sim.running'), { starting: !this._ran })
   }
 
   _line(line) {
@@ -461,9 +702,9 @@ export class SimDevice extends EventTarget {
     this.dispatchEvent(new CustomEvent('data', { detail: enc.encode(s) }))
   }
 
-  _setState(state, message) {
+  _setState(state, message, more) {
     this.state = state
-    this.dispatchEvent(new CustomEvent('state', { detail: { state, message } }))
+    this.dispatchEvent(new CustomEvent('state', { detail: { state, message, ...more } }))
   }
 
   _notice(kind, title, detail) {

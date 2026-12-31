@@ -22,6 +22,7 @@ export class FilesPanel {
    * @param {{ stores: { browser: object, folder: object | null, class?: object },
    *           open: (ref) => Promise<void>,
    *           create: (store: string, path: string, kind: 'file' | 'dir') => Promise<string | null>,
+   *           view: (ref: { store: string, path: string }) => Promise<void>,
    *           rename: (store: string, from: string, to: string) => Promise<string | null>,
    *           remove: (store: string, path: string, kind: 'file' | 'dir') => Promise<void>,
    *           attach: () => Promise<void>, reopen: () => Promise<void>,
@@ -113,10 +114,11 @@ export class FilesPanel {
     return this.current?.store === store && this.current.path === path
   }
 
-  async _fill(list, store, dir) {
+  /** `kept`: a folder drawn with the one it is in, whose list was asked for just now. */
+  async _fill(list, store, dir, kept = false) {
     let entries
     try {
-      entries = await this.stores[store].list(dir)
+      entries = await this.stores[store].list(dir, { kept })
     } catch {
       entries = []
     }
@@ -138,7 +140,7 @@ export class FilesPanel {
           <div class="files-row">
             <button type="button" class="files-item${py || e.kind === 'dir' ? '' : ' is-other'}${current ? ' is-current' : ''}"
               data-store="${store}" data-path="${attr(e.path)}" data-kind="${e.kind}"
-              ${e.kind === 'dir' ? `aria-expanded="${open}"` : ''}${py || e.kind === 'dir' ? '' : ' aria-disabled="true"'}
+              ${e.kind === 'dir' ? `aria-expanded="${open}"` : ''}${py || e.kind === 'dir' ? '' : ` title="${attr(t('files.viewNamed', { name: e.name }))}"`}
               ${current ? 'aria-current="true"' : ''}><span aria-hidden="true">${icon}</span> ${esc(e.name)}</button>
             <span class="files-actions">
               ${e.kind === 'dir' ? a('new-file', '📄', 'files.newFileHere') : ''}
@@ -150,7 +152,7 @@ export class FilesPanel {
       })
       .join('')
     for (const sub of list.querySelectorAll(':scope > li > .files-sub:not([hidden])')) {
-      await this._fill(sub, store, sub.parentElement.querySelector('.files-item').dataset.path)
+      await this._fill(sub, store, sub.parentElement.querySelector('.files-item').dataset.path, true)
     }
   }
 
@@ -177,7 +179,9 @@ export class FilesPanel {
     const item = e.target.closest('.files-item')
     if (!item || item.getAttribute('aria-disabled') === 'true') return
     if (item.dataset.kind === 'dir') await this._expand(item, !this.expanded.has(`${item.dataset.store}:${item.dataset.path}`))
-    else await this.open({ store: item.dataset.store, path: item.dataset.path })
+    // A program opens in the editor; any other file (a log copied off the board) is shown as it is.
+    else if (/\.py$/i.test(item.dataset.path)) await this.open({ store: item.dataset.store, path: item.dataset.path })
+    else await this.view({ store: item.dataset.store, path: item.dataset.path })
   }
 
   async _expand(item, open) {

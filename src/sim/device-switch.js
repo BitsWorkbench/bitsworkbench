@@ -60,4 +60,8 @@ export class DeviceSwitch extends EventTarget {
   readFile(name) { return this.active.readFile?.(name) ?? Promise.resolve(null) }
   renameFile(from, to) { return this.active.renameFile?.(from, to) ?? Promise.resolve(false) }
   deleteFile(name) { return this.active.deleteFile?.(name) ?? Promise.resolve(false) }
+  // The SD card's files ({ in, files }), where a board has a slot the page can read: the simulator's CodeAIR.
+  listSd() { return this.active.listSd?.() ?? Promise.resolve(null) }
+  readSd(name) { return this.active.readSd?.(name) ?? Promise.resolve(null) }
+  deleteSd(name) { return this.active.deleteSd?.(name) ?? Promise.resolve(false) }
 }

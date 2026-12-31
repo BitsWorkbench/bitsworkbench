@@ -35,6 +35,7 @@ class Board {
   constructor({ kind, code }) {
     this.kind = kind
     this.sim = new SimDevice()
+    this.sim.tryAgain = 'boards.startFailedDetail'   // here Run starts a board
     this.el = document.createElement('section')
     this.el.className = 'bd-card'
     this.el.innerHTML = `
@@ -130,7 +131,7 @@ class Board {
       this.el.querySelector('.bd-buttons').hidden = this.kind === 'codex'   // CodeX has its own keys
       this.el.querySelector('.bd-cx-buttons').hidden = this.kind !== 'codex'
     }
-    this.terminal.say(t('boards.running'))
+    this.terminal.say(t('boards.running'), { now: true })
     await this.sim.run(this.code.value)
   }
 

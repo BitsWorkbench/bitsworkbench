@@ -75,6 +75,17 @@ for (const action of ['help', 'about']) {
   await page.waitForTimeout(300)
 }
 
+// Save code as PDF, with an emoji in the code so a second font is fetched too.
+const savePdf = async () => {
+  await page.evaluate(() => window.openCodeBot.workspace.workspace.getTopBlocks(false)[0]?.setCommentText?.('a comment 🎉'))
+  await page.click('#btn-menu')
+  await page.click('#app-menu [data-action="pdf"]')
+  await page.waitForSelector('#modal[open] .pdf-files li')
+  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.click('#modal button[value="ok"]')])
+  return download.suggestedFilename()
+}
+check(/-code\.pdf$/.test(await savePdf()), 'a code PDF is saved')
+
 // A run, and the Python tab.
 await page.click('#btn-conn')
 await page.click('#btn-connect')
@@ -121,6 +132,7 @@ const offline = await page
   .then(() => true)
   .catch(() => false)
 check(offline, 'with no network, the app still opens')
+if (offline) check(/-code\.pdf$/.test(await savePdf().catch((e) => e.message)), 'and still saves a code PDF')
 await context.setOffline(false)
 
 // ------------------------------------------------------------ a build with a class service

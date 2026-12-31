@@ -41,10 +41,11 @@ await page.waitForFunction(() => !!window.openCodeBot)
 await page.click('#btn-conn')
 await page.click('#btn-sim')
 await page.waitForFunction(() => window.openCodeBot.device.sim.isConnected && !document.querySelector('.sim-room').closest('[hidden]'), null, { timeout: 30000 })
-const shown = () => page.evaluate(() => ({ room: document.querySelector('.sim-room').value, course: document.querySelector('.sim-course').value }))
+// The room in its dropdown; the line course is a prop (the props panel shows it), so the board's own.
+const shown = () => page.evaluate(() => ({ room: document.querySelector('.sim-room').value, course: window.openCodeBot.device.sim.course ?? '' }))
 
 check((await shown()).room === 'gym', 'CodeBot starts in the gymnasium, and the room dropdown says so')
-const course = await page.evaluate(() => [...document.querySelector('.sim-course').options].map((o) => o.value).find(Boolean))
+const course = 'oval'   // a line course (props.js), as a mission's sim names one
 
 // As a guided mission's `sim` does (app.js startSim): a room and a course.
 await page.evaluate((course) => {
@@ -55,7 +56,7 @@ await page.evaluate((course) => {
 await page.waitForTimeout(300)
 let now = await shown()
 check(now.room === 'classroom', `a mission's room shows in the room dropdown (${now.room})`)
-check(now.course === course, `a mission's course shows in the course dropdown (${now.course})`)
+check(now.course === course, `a mission's course is laid as the board's course (${now.course})`)
 
 await page.evaluate(() => window.openCodeBot.device.sim.setCourse(null))
 await page.waitForTimeout(300)

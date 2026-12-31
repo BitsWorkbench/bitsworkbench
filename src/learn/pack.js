@@ -9,21 +9,26 @@ import { BRAND } from '../brand.js'
 import { CAMERA_MODES } from '../sim/kinds.js'
 import { libraryOf } from '../blocks/libraries.js'
 import { judgedThere, COLORS } from './checks.js'
+import { DEMOS } from './demos/index.js'
+import { FRAMEWORKS, FITS } from './standards.js'
 
 /**
  * The newest format this build reads. A pack says the format it is written
  * in, and a pack in a newer one is refused with "needs a newer" by builds
  * before it, rather than with a field they do not know. 2 added `palette`,
- * 3 the `toolbox`, SVG pictures in `assets` and a place's `field:2:`.
+ * 3 the `toolbox`, SVG pictures in `assets` and a place's `field:2:`, 4 a
+ * chapter's `camera`, 5 a mission's `sim.sd`, 6 a `--Demo--` in an
+ * objective's instructions, 7 files on the SD card (`sim.sd.files`) and
+ * files in `assets` that are not pictures, 8 `standards`.
  */
-export const FORMAT = 3
+export const FORMAT = 8
 /** The format each later field needs, for a pack that says an older one. */
-const SINCE = { palette: 2, toolbox: 3, svg: 3, fieldNth: 3 }
+const SINCE = { palette: 2, toolbox: 3, svg: 3, fieldNth: 3, chapterCamera: 4, sd: 5, demo: 6, sdFiles: 7, standards: 8 }
 export const BOARDS = ['codebot', 'codex', 'codeair']
 export const SECTIONS = ['Blocks', 'Python', 'Concept', 'Caution', 'Peek', 'Remix', 'Run', 'Debug', 'Touch', 'ConsoleData', 'CheckTheTrek']
-export const EVENTS = ['edited', 'file-created', 'trek-used', 'stepped', 'switched', 'orbit', 'palette', 'toolbox', 'tool', 'goals', 'sim-tool', 'started']
+export const EVENTS = ['edited', 'file-created', 'trek-used', 'stepped', 'switched', 'orbit', 'palette', 'toolbox', 'tool', 'goals', 'sim-tool', 'started', 'variable']
 /** Events that may name what they are about (`"name"`); file-created must. */
-const NAMED_EVENTS = ['file-created', 'palette', 'tool', 'sim-tool']
+const NAMED_EVENTS = ['file-created', 'palette', 'tool', 'sim-tool', 'variable']
 /** A toolbox entry's kinds, each a heading of the toolbox (docs/mission-packs.md, "The toolbox"). */
 export const TOOL_KINDS = ['python', 'board', 'computing', 'app']
 
@@ -61,6 +66,7 @@ export function readPack(text) {
     assets: [c.assets, false],
     palette: [c.palette, false],
     toolbox: [c.toolbox, false],
+    standards: [c.standards, false],
     missions: (v, at) => c.list(v, at, c.mission),
   })
   // Images are checked once every asset name is known.
@@ -190,7 +196,27 @@ function parse(text) {
 }
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+
+/**
+ * The files a mission's `sim` puts on the SD card, from the pack's `assets`:
+ * { path on the card: bytes }, or null when it puts none.
+ */
+export function cardFiles(sim, assets) {
+  const files = isObject(sim?.sd) && isObject(sim.sd.files) ? Object.entries(sim.sd.files) : []
+  const out = {}
+  for (const [path, name] of files) {
+    const url = assets?.[name]
+    if (typeof url !== 'string' || !url.includes(';base64,')) continue
+    const bin = atob(url.slice(url.indexOf(';base64,') + 8))
+    out[path] = Uint8Array.from(bin, (c) => c.charCodeAt(0))
+  }
+  return Object.keys(out).length ? out : null
+}
 const IMAGE = /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*$/
+// A file that is not a picture, such as a model a mission puts on the SD card.
+const FILE = /^data:application\/octet-stream;base64,[A-Za-z0-9+/]+=*$/
+// A path on the SD card: folders and a name, each of letters, digits, _ - and .
+const CARD_PATH = /^(?!.*(^|\/)\.\.?(\/|$))[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)*$/
 // A pack's pictures are only ever shown as <img>, where an SVG's scripts never
 // run and it loads nothing from elsewhere. Even so an SVG that carries a
 // script or an event handler is refused, so a pack that does is caught here
@@ -223,6 +249,8 @@ class Checker {
     this.problems = []
     this.ids = new Map()
     this.images = [] // [name, at]: checked in finish(), once the assets are known
+    this.cardFiles = [] // [name, at]: files for the SD card, checked likewise
+    this.fileAssets = new Set() // the assets that are files, not pictures
     this.assetNames = null
     // Each check is (value, where); the methods are bound so tables can name them.
     for (const name of Object.getOwnPropertyNames(Checker.prototype)) {
@@ -238,6 +266,10 @@ class Checker {
     if (this.assetNames) {
       for (const [name, at] of this.images) {
         if (!this.assetNames.has(name)) this.problem(at, `no image ${name} in assets`)
+        else if (this.fileAssets.has(name)) this.problem(at, `${name} in assets is a file, not a picture`)
+      }
+      for (const [name, at] of this.cardFiles) {
+        if (!this.assetNames.has(name)) this.problem(at, `no file ${name} in assets`)
       }
     }
     if (this.problems.length) throw new PackError(this.problems)
@@ -254,7 +286,8 @@ class Checker {
       } else check(value[key], where)
     }
     for (const key of Object.keys(value)) {
-      if (!(key in spec)) this.problem(at ? `${at}.${key}` : key, 'not a field of the format')
+      // Own keys only: `constructor` or `toString` is no field of the format.
+      if (!Object.hasOwn(spec, key)) this.problem(at ? `${at}.${key}` : key, 'not a field of the format')
     }
   }
 
@@ -335,7 +368,10 @@ class Checker {
   assets(v, at) {
     if (!isObject(v)) return this.problem(at, 'should be an object of images by name')
     for (const [name, url] of Object.entries(v)) {
-      if (typeof url !== 'string' || !IMAGE.test(url)) this.problem(`${at}.${name}`, 'should be a data: URL of a PNG, JPEG, GIF, WebP or SVG image')
+      if (typeof url === 'string' && FILE.test(url)) {
+        this.fileAssets.add(name)
+        if (Number.isInteger(this.version) && this.version < SINCE.sdFiles) this.problem(`${at}.${name}`, `a file that is not a picture needs format ${SINCE.sdFiles} or later (the pack says ${this.version})`)
+      } else if (typeof url !== 'string' || !IMAGE.test(url)) this.problem(`${at}.${name}`, 'should be a data: URL of a PNG, JPEG, GIF, WebP or SVG image, or of a file (data:application/octet-stream)')
       else {
         const svg = svgProblem(url)
         if (svg) this.problem(`${at}.${name}`, svg)
@@ -346,11 +382,24 @@ class Checker {
     }
   }
 
+  /** An objective's instructions: Markdown, where a demo may go. */
+  instructions(v, at) {
+    this.md(v, at, { demo: true })
+  }
+
   /** Markdown: sections known and closed in order, images from the pack. */
-  md(v, at) {
+  md(v, at, { demo = false } = {}) {
     if (typeof v !== 'string') return this.problem(at, 'should be Markdown, as text')
     const open = []
     for (const [, close, name, rest, selfClosed] of v.matchAll(/--(\/?)([A-Za-z]+)([^\n]*?)(\/?)--/g)) {
+      if (name === 'Demo') {
+        const which = /^\s*name=\{([^}]+)\}\s*$/.exec(rest)?.[1]
+        if (!demo) this.problem(at, 'a --Demo-- goes in an objective\'s instructions')
+        else if (!selfClosed || !which) this.problem(at, 'place a demo as --Demo name={threshold}/--')
+        else if (!Object.hasOwn(DEMOS, which)) this.problem(at, `no demo ${which} (there are ${Object.keys(DEMOS).join(', ')})`)
+        else if (Number.isInteger(this.version) && this.version < SINCE.demo) this.problem(at, `a demo needs format ${SINCE.demo} or later (the pack says ${this.version})`)
+        continue
+      }
       if (name === 'File') {
         if (!selfClosed || !/^\s*title=\{[^}]+\}\s*$/.test(rest)) this.problem(at, 'write a new file as --File title={name}/--')
         continue
@@ -375,11 +424,16 @@ class Checker {
     this.fields(v, at, {
       id: this.id,
       title: this.text,
-      brief: [this.text, false],
+      // shown as Markdown when there is no overview (tutorial.js), where a demo has no place
+      brief: [(b, where) => {
+        this.text(b, where)
+        if (typeof b === 'string' && /--Demo\b/.test(b)) this.problem(where, 'a --Demo-- goes in an objective\'s instructions')
+      }, false],
       overview: [this.md, false],
       complete: [this.md, false],
       avatar: [this.asset, false],
       palette: [this.palette, false],
+      standards: [this.standards, false],
       flow: (f, where) => this.list(f, where, this.step),
     })
   }
@@ -439,7 +493,7 @@ class Checker {
       title: this.text,
       xp: [this.whole, false],
       board: [(b, where) => this.oneOf(b, where, BOARDS), false],
-      instructions: this.md,
+      instructions: this.instructions,
       code: [this.python, false],
       solution: [this.python, false],
       trek: [(t, where) => this.list(t, where, (chunk, w) => this.fields(chunk, w, { md: this.md, python: this.python })), false],
@@ -449,6 +503,7 @@ class Checker {
       blocks: [this.yes, false],
       sim: [this.sim, false],
       palette: [this.palette, false],
+      standards: [this.standards, false],
     })
     if (Array.isArray(v.hints) && v.hints.length > 3) this.problem(`${at}.hints`, 'three at most')
   }
@@ -460,16 +515,43 @@ class Checker {
    */
   /** Where the simulated board starts: its room, a course, and the camera ({ mode, turn, height, distance }). */
   sim(v, at) {
-    const metres = (n, w) => (typeof n === 'number' && n > 0 && n <= 5) || this.problem(w, 'should be metres, more than 0 and at most 5')
     this.fields(v, at, {
       room: [this.text, false],
       course: [this.text, false],
-      camera: [(c, where) => this.fields(c, where, {
-        mode: (m, w) => this.oneOf(m, w, CAMERA_MODES),
-        turn: [(n, w) => (typeof n === 'number' && n >= -360 && n <= 360) || this.problem(w, 'should be degrees, -360 to 360'), false],
-        height: [metres, false],
-        distance: [metres, false],
-      }), false],
+      // whether an SD card is in a CodeAIR's slot as the mission begins (left
+      // out, one is), or the files the mission puts on it: { files: { path: asset } }
+      sd: [(b, where) => {
+        if (Number.isInteger(this.version) && this.version < SINCE.sd) this.problem(where, `needs format ${SINCE.sd} or later (the pack says ${this.version})`)
+        if (isObject(b)) {
+          if (Number.isInteger(this.version) && this.version < SINCE.sdFiles) this.problem(where, `files on the card need format ${SINCE.sdFiles} or later (the pack says ${this.version})`)
+          this.fields(b, where, { files: this.cardFilesOf })
+        } else if (typeof b !== 'boolean') this.problem(where, 'should be true, false or { "files": { path: asset } }')
+      }, false],
+      camera: [this.camera, false],
+    })
+  }
+
+  /** Files for the SD card: each its path on the card and the name of a file in `assets`. */
+  cardFilesOf(v, at) {
+    if (!isObject(v) || !Object.keys(v).length) return this.problem(at, 'should name at least one file: { path on the card: name in assets }')
+    for (const [path, name] of Object.entries(v)) {
+      if (!CARD_PATH.test(path) || path.length > 255) this.problem(`${at}.${path}`, 'should be a path on the card, such as model.tflite or data/model.tflite')
+      if (typeof name !== 'string' || !name) this.problem(`${at}.${path}`, 'should be the name of a file in assets')
+      else this.cardFiles.push([name, `${at}.${path}`])
+    }
+    // a file cannot also be a folder of another
+    const paths = Object.keys(v)
+    for (const p of paths) for (const q of paths) if (q.startsWith(p + '/')) this.problem(`${at}.${q}`, `is in ${p}, which is a file`)
+  }
+
+  /** A camera for the simulator: { mode, turn, height, distance }. */
+  camera(v, at) {
+    const metres = (n, w) => (typeof n === 'number' && n > 0 && n <= 5) || this.problem(w, 'should be metres, more than 0 and at most 5')
+    this.fields(v, at, {
+      mode: (m, w) => this.oneOf(m, w, CAMERA_MODES),
+      turn: [(n, w) => (typeof n === 'number' && n >= -360 && n <= 360) || this.problem(w, 'should be degrees, -360 to 360'), false],
+      height: [metres, false],
+      distance: [metres, false],
     })
   }
 
@@ -487,6 +569,7 @@ class Checker {
       complete: [this.md, false],
       sim: [this.sim, false],
       palette: [this.palette, false],
+      standards: [this.standards, false],
     })
   }
 
@@ -498,6 +581,10 @@ class Checker {
       pyCode: [this.python, false],
       fresh: [this.yes, false],
       file: [this.pyFile, false],
+      camera: [(c, where) => {
+        if (Number.isInteger(this.version) && this.version < SINCE.chapterCamera) this.problem(where, `needs format ${SINCE.chapterCamera} or later (the pack says ${this.version})`)
+        this.camera(c, where)
+      }, false],
       steps: (s, where) => this.list(s, where, this.journeyStep),
     })
     if (v?.fresh && !v.code) this.problem(`${at}.fresh`, 'needs the chapter\'s code to start from')
@@ -546,11 +633,11 @@ class Checker {
     if (typeof v !== 'string') return this.problem(at, 'should be a place')
     let [kind, arg] = v.split(/:(.*)/s)
     if (!PLACES.includes(kind)) return this.problem(at, `should start with one of ${PLACES.join(', ')}`)
-    // field:2:pattern, the block's second value (src/learn/journey/places.js placeParts).
-    const nth = kind === 'field' && /^(\d+):(.*)$/s.exec(arg ?? '')
+    // field:2:pattern, the block's second value; block:2: and after:2:, the second block that matches (src/learn/journey/places.js placeParts).
+    const nth = ['field', 'block', 'after'].includes(kind) && /^(\d+):(.*)$/s.exec(arg ?? '')
     if (nth) {
-      if (Number(nth[1]) < 1) this.problem(at, 'field: counts its values from 1')
-      if (Number.isInteger(this.version) && this.version < SINCE.fieldNth) this.problem(at, `field:${nth[1]}: needs format ${SINCE.fieldNth} or later (the pack says ${this.version})`)
+      if (Number(nth[1]) < 1) this.problem(at, `${kind}: counts its ${kind === 'field' ? 'values' : 'matches'} from 1`)
+      if (Number.isInteger(this.version) && this.version < SINCE.fieldNth) this.problem(at, `${kind}:${nth[1]}: needs format ${SINCE.fieldNth} or later (the pack says ${this.version})`)
       arg = nth[2]
     }
     if (['palette', 'palette-item', 'block', 'field', 'after', 'part', 'sim-tool'].includes(kind) && !arg) return this.problem(at, `${kind} needs what it names, after a colon`)
@@ -565,6 +652,7 @@ class Checker {
       title: this.text,
       overview: [this.md, false],
       complete: [this.md, false],
+      standards: [this.standards, false],
       questions: (q, where) => this.list(q, where, this.question),
     })
   }
@@ -575,6 +663,7 @@ class Checker {
       q: this.md,
       xp: [this.whole, false],
       answers: this.answers,
+      standards: [this.standards, false],
       ...this.judged(),
     })
     this.someCorrect(v, at)
@@ -592,6 +681,49 @@ class Checker {
 
   someCorrect(v, at) {
     if (!this.paid && Array.isArray(v?.answers) && !v.answers.some((a) => a?.correct === true)) this.problem(`${at}.answers`, 'none is correct')
+  }
+
+  /**
+   * What a piece of work teaches, by a framework's codes (docs/mission-packs.md,
+   * "Standards"): [{ framework, lo, ek?, skills?, fit }]. Each code must be one
+   * the framework has, and each essential knowledge code one of its learning
+   * objective's.
+   */
+  standards(v, at) {
+    if (Number.isInteger(this.version) && this.version < SINCE.standards) this.problem(at, `needs format ${SINCE.standards} or later (the pack says ${this.version})`)
+    const tagged = new Set()
+    this.list(v, at, (tag, w) => {
+      // Text and own keys only: a framework named `constructor`, or an object that can't be
+      // made text ({ "toString": 1 }), is no framework, and is never put into a message.
+      const fw = isObject(tag) && typeof tag.framework === 'string' && Object.hasOwn(FRAMEWORKS, tag.framework) ? FRAMEWORKS[tag.framework] : null
+      const lo = isObject(tag) && typeof tag.lo === 'string' ? tag.lo : null
+      if (fw && lo !== null && Object.hasOwn(fw.objectives, lo)) {
+        if (tagged.has(`${tag.framework} ${lo}`)) this.problem(`${w}.lo`, `${lo} is tagged twice: one tag per learning objective`)
+        tagged.add(`${tag.framework} ${lo}`)
+      }
+      const codes = (list, where, known, what) => {
+        const seen = new Set()
+        this.list(list, where, (code, cw) => {
+          if (typeof code !== 'string') this.problem(cw, 'should be a code, as text')
+          else if (fw && !known(code)) this.problem(cw, `${code} is not ${what}`)
+          else if (seen.has(code)) this.problem(cw, `${code} is listed twice`)
+          seen.add(code)
+        })
+      }
+      this.fields(tag, w, {
+        framework: (f, where) => this.oneOf(f, where, Object.keys(FRAMEWORKS)),
+        lo: (lo, where) => {
+          if (typeof lo !== 'string') this.problem(where, 'should be a learning objective\'s code, as text')
+          else if (fw && !Object.hasOwn(fw.objectives, lo)) this.problem(where, `${lo} is not a learning objective of ${tag.framework}`)
+        },
+        ek: [(ek, where) => codes(ek, where, (code) => {
+          const n = lo !== null && code.startsWith(`${lo}.`) ? code.slice(lo.length + 1) : ''
+          return /^[1-9]\d*$/.test(n) && Object.hasOwn(fw.objectives, lo) && Number(n) <= fw.objectives[lo]
+        }, `essential knowledge of ${lo ?? 'its learning objective'}`), false],
+        skills: [(s, where) => codes(s, where, (code) => fw.skills.includes(code), `a skill of ${fw ? tag.framework : 'its framework'}`), false],
+        fit: (f, where) => this.oneOf(f, where, FITS),
+      })
+    })
   }
 
   /** A goal's check: exactly one kind, with that kind's fields; in a paid mission, only `{ "server": n }`. */

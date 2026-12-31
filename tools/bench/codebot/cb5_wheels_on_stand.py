@@ -16,23 +16,31 @@ def wait_for_btn0(what):
 
 def count_changes(seconds):
     # As tight a loop as Python allows: each check must see every slot and gap.
-    is_slot = enc.is_slot
+    # enc.is_slot switches the wheel's emitter light on and off around every
+    # reading, two writes to the lights' shift register that cost more than
+    # the reading itself. So both emitters stay on while counting, and the
+    # sensors are read directly: 2000 on the 12-bit scale is_slot uses.
+    left = enc.sensor[0]
+    right = enc.sensor[1]
+    slot = enc.thresh << 4
     clock = monotonic
+    leds.enc_emit(3)
     n0 = n1 = 0
-    l0 = is_slot(0)
-    l1 = is_slot(1)
+    l0 = left.value > slot
+    l1 = right.value > slot
     checks = 0
     end = clock() + seconds
     while clock() < end:
-        s = is_slot(0)
+        s = left.value > slot
         if s != l0:
             n0 += 1
             l0 = s
-        s = is_slot(1)
+        s = right.value > slot
         if s != l1:
             n1 += 1
             l1 = s
         checks += 1
+    leds.enc_emit(0)
     return [n0, n1], checks
 
 def run_both(power):

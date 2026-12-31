@@ -213,13 +213,14 @@ const airFill = (name, bright = 40) => b('codeair_pixels_fill', { BRIGHT: bright
 const beep = (freq, ms) => b('codeair_beep', {}, { FREQ: freq, MS: ms })
 const flight = (steps) => b('codeair_safe_flight', {}, { DO: steps })
 const takeOff = (height) => b('codeair_take_off', {}, { HEIGHT: height })
-// A program that flies waits for button 0 first, lit blue meanwhile, as one that drives does.
-const airGo = () => [
-  airFill('BLUE'),
-  say(t('example.text.pressToGo')),
-  until(b('codeair_button_was', { NUM: 'BTN_0' }), [wait(0.05)]),
-  b('codeair_pixels_off'),
-]
+// A program that flies waits for button 0 first, lit blue meanwhile, as one that drives does. It
+// reads the button as it is now (is_pressed), not the press the board remembers (was_pressed):
+// one flicker on the button's wire counts as a press there, and CodeAIR's motors pulse a moment
+// after Run while the program waits. Then it counts down, so fingers are clear of the propellers.
+const airPressed = () => until(b('codeair_button', { NUM: 'BTN_0' }), [wait(0.05)])
+const airCountdown = () => countWith('count', 3, 1, 1, [beep(660, 100), wait(1)])
+const airGo = () => [airFill('BLUE'), say(t('example.text.pressToGo')), airPressed(), airCountdown(), b('codeair_pixels_off')]
+const airVars = () => ({ count: t('example.var.count') })
 
 const codeair = [
   {
@@ -251,6 +252,7 @@ const codeair = [
     id: 'hop',
     blocks: () =>
       program({
+        variables: airVars(),
         start: [...airGo(), flight([takeOff(0.4), b('codeair_hover', {}, { SECS: 2 }), b('codeair_land')])],
       }),
   },
@@ -258,6 +260,7 @@ const codeair = [
     id: 'square',
     blocks: () =>
       program({
+        variables: airVars(),
         start: [
           ...airGo(),
           flight([
@@ -287,11 +290,11 @@ const codeair = [
     id: 'button',
     blocks: () =>
       program({
-        variables: { count: t('example.var.count') },
+        variables: airVars(),
         start: [
           airFill('BLUE'),
-          until(b('codeair_button_was', { NUM: 'BTN_0' }), [wait(0.05)]),
-          countWith('count', 3, 1, 1, [beep(660, 100), wait(1)]),
+          airPressed(),
+          airCountdown(),
           flight([takeOff(0.5), b('codeair_circle', { DIR: 'circle_left' }, { RADIUS: 0.5 }), b('codeair_land')]),
           b('codeair_pixels_off'),
         ],

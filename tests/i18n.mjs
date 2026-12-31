@@ -10,6 +10,9 @@ import { t, listOf, pseudo, LANGUAGES } from '../src/i18n/index.js'
 import en from '../src/i18n/en.js'
 import es from '../src/i18n/es.js'
 import { KINDS } from '../src/sim/kinds.js'
+import starterWords from '../src/i18n/starter-words.js'
+import { PROP_TILES } from '../src/sim/props.js'
+import { CARD_PRESETS, CARD_FONTS } from '../src/sim/cards.js'
 
 let failed = 0
 function test(name, fn) {
@@ -35,6 +38,14 @@ test('an Html key escapes its placeholders', () => {
 })
 test('a missing key shows as itself', () => assert.equal(t('no.such.key'), 'no.such.key'))
 test('a list joins as the language does', () => assert.equal(listOf(['CodeX', 'CodeAIR']), 'CodeX and CodeAIR'))
+// "Press − to fold this guide away" reads as a dash. The tip calls − a button
+// and names the chip's own word that brings the guide back.
+test('the guide tip says how to hide the guide and bring it back', () => {
+  for (const [lang, words] of [['en', en], ['es', es]]) {
+    assert.ok(words['journey.panTip'].includes(words['journey.unhide']), `${lang}: the tip names ${words['journey.unhide']}`)
+    assert.ok(/ − (button|botón)|(button|botón) − /.test(words['journey.panTip']), `${lang}: the tip calls − a button`)
+  }
+})
 
 // A part that loads on demand (src/blocks/libraries.js) brings its own words.
 const { LIBRARIES, DRAWERS } = await import('../src/blocks/libraries.js')
@@ -90,6 +101,12 @@ test('every key the code uses is in English', () => {
     ...['motors', 'speaker', 'effects', 'music'].flatMap((b) => [`settings.${b}`, `settings.${b}Hint`]),
     ...['low', 'medium', 'high', 'ultra'].map((l) => `settings.level.${l}`),
     'music.creditKidFears',
+    // The props panel (src/sim/props-panel.js): its groups, tiles, sizes, presets and fonts.
+    ...['lines', 'air', 'shapes', 'cards', 'things', 'saved'].map((g) => `props.group.${g}`),
+    ...Object.keys(PROP_TILES).map((k) => `props.kind.${k}`), 'props.kind.card',
+    ...['w', 'd', 'h', 'middle', 'scale', 'cardH', 'lift'].map((d) => `props.dim.${d}`),
+    ...CARD_PRESETS.map((n) => `props.preset.${n}`),
+    ...CARD_FONTS.map((f) => `props.font.${f}`),
     'example.remote', 'example.listener', 'example.codeairRemote', 'example.xfly', 'example.lights',
     // The class service's refusals (classroom/ui.js, ERROR_CODES).
     ...['door_closed', 'not_found', 'rate_limited', 'not_on_roster', 'pin_required', 'pin_wrong', 'session_expired', 'offline', 'unavailable', 'statement_timeout', 'invalid_request', 'invalid_params', 'not_allowed', 'no_such_endpoint', 'no_such_pack', 'not_open', 'endpoint_failed', 'too_large', 'path_too_long', 'bad_pack', 'other'].map((c) => `classroom.error.${c}`),
@@ -165,6 +182,11 @@ test('the sound file block names a sound the simulated CodeX has, and says it ha
     assert.ok(KINDS.codex.sounds.includes(named), `${named} is one of the simulated CodeX's sounds`)
     assert.doesNotMatch(tip, /no sound files|no tiene archivos/)
   }
+})
+
+test('the starters\' words are in every language', () => {
+  assert.deepEqual(Object.keys(starterWords).sort(), [...LANGUAGES].sort())
+  for (const lang of LANGUAGES) assert.deepEqual(Object.keys(starterWords[lang]), Object.keys(starterWords.en), lang)
 })
 
 test('the pseudo-language accents letters and keeps what the code fills in', () => {

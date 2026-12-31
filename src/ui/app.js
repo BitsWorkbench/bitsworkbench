@@ -7,12 +7,14 @@ import { SUPPORTED_TARGETS, getTarget } from '../device/targets.js'
 import { FLAVORS, flavorEvents, genericFlavor, setGenericFlavor } from '../device/flavor.js'
 import * as Blockly from 'blockly/core'
 import { BlockWorkspace, STARTER_PROJECTS, fileNameFor } from '../workspace/workspace.js'
-import { generatePython, generateWithLines, devicesUsed, boardOfPython } from '../blocks/index.js'
+import { generatePython, generateWithLines, savedBlocks, devicesUsed, boardOfPython } from '../blocks/index.js'
+import { loading, typedOf, settle } from '../blocks/typed.js'
 import { TerminalPanel } from './terminal.js'
 import { DataPanel } from './data-panel.js'
-import { toast, showModal, choose } from './notify.js'
+import { toast, showModal, choose, notice } from './notify.js'
+import { fliesWithNoBeep } from './take-off.js'
 import { examplesFor, exampleProject, EXAMPLE_DEVICES } from '../examples/index.js'
-import { t, listOf, LANGUAGES, SOON_LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
+import { t, tHtml, listOf, LANGUAGES, SOON_LANGUAGES, language, languageName, setLanguage } from '../i18n/index.js'
 import { DeviceSwitch } from '../sim/device-switch.js'
 import { SimDevice } from '../sim/sim-device.js'   // registers the 'sim' kind
 import { SimPanel } from '../sim/sim-panel.js'
@@ -20,12 +22,16 @@ import { LazyPythonEditor } from '../editor/lazy-editor.js'
 import { SnippetPalette } from '../editor/palette.js'
 import { pythonToBlocks, loadConverter, converterLoaded, converterLoads } from '../convert/load.js'
 import { createFileStores } from '../files/store.js'
-import { companionsOf, CopiedFiles, copyable, isPython } from '../files/companions.js'
-import { copyName, isLibrary, libraryName, boardNameProblem } from '../files/board-files.js'
+import { companionsOf, CopiedFiles, copyable, importsOf, isPython } from '../files/companions.js'
+import { programFiles } from '../files/program-files.js'
+import { pdfDialog } from './pdf-dialog.js'
+import { setModules } from '../blocks/modules.js'
+import { copyName, earlierCopies, isLibrary, libraryName, boardNameProblem } from '../files/board-files.js'
 import { createMyBlocksStore } from '../my-blocks/store.js'
 import { installMyBlocks } from '../my-blocks/blocks.js'
 import { FilesPanel } from './files-panel.js'
 import { BoardSection } from './board-section.js'
+import { isShared } from '../share/link.js'
 import { Learn, DEMO_PACK, DEMO_BOARD, comingSoon } from '../learn/learn.js'
 import { packOpens } from '../learn/open-packs.js'
 import { fileOf } from '../learn/journey/journey.js'
@@ -37,6 +43,7 @@ import { installPaletteSize } from './palette-size.js'
 import { HelpDrawer } from './help-drawer.js'
 import { installValuePrompt } from './value-prompt.js'
 import { esc } from '../learn/esc.js'
+import { copyIntoFolder, projectAround } from './into-folder.js'
 import { BANNER, HEADER_COMMENT } from '../blocks/generate.js'
 import { CLASSROOM_URL } from '../classroom/config.js'
 import { updaterOffered, canUpdate, firmwareList, newerFor, openUpdater } from '../updater/dialog.js'
@@ -53,6 +60,7 @@ const TERMINAL_PANEL = 'opencodebot.terminalPanel.v1'
 const DATA_SPLIT = 'opencodebot.dataSplit.v1' // 'on': the terminal and the data side by side, when there is room
 const OPEN_FILE = 'opencodebot.openFile.v1'
 const LAYOUTS = 'opencodebot.layouts.v1'
+const FROM_LINKS = 'opencodebot.fromLinks.v1'
 /** The panels as the student left them: { sim: was the simulator on, sideW / sideH: the side's width, or height on a narrow screen }. */
 const PANELS = 'opencodebot.panels.v1'
 /**
@@ -70,6 +78,15 @@ const APP_BUILD = typeof __APP_BUILD__ === 'string' ? __APP_BUILD__ : 'dev'
 
 /** A path's last part: its file name. */
 const baseName = (path) => path.split('/').pop()
+const escHtml = (text) => String(text).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
+const escAttr = (text) => escHtml(text).replace(/"/g, '&quot;')
+/** A text file is shown up to this many characters (a long log's start). */
+const VIEW_MAX = 100_000
+/** A picture file's type, by its ending, for the browser to draw it. */
+const pictureType = (name) => {
+  const end = name.slice(name.lastIndexOf('.') + 1).toLowerCase()
+  return end === 'jpg' ? 'image/jpeg' : `image/${end}`
+}
 /**
  * Are two programs the same, but for the header blocks write at a program's
  * top (the banner, the device), blank lines and spaces at line ends? Anything
@@ -80,6 +97,12 @@ const sameProgram = (a, b) => {
   const generated = (l) => l === BANNER || l.startsWith('# Device: ')
   const plain = (py) => py.split('\n').map((l) => l.trimEnd()).filter((l) => l && !generated(l)).join('\n')
   return plain(a) === plain(b)
+}
+
+/** Whether two programs are the same text, under whatever header the blocks wrote (a banner, a board's name in either language). */
+const sameUnderHeader = (a, b) => {
+  const under = (py) => py.replace(/\r\n/g, '\n').replace(/^(# (Made with|Device: )[^\n]*\n+)+/, '').trimEnd()
+  return a === b || under(a) === under(b)
 }
 
 const $ = (id) => document.getElementById(id)
@@ -135,14 +158,45 @@ export class App {
       switchMode: (mode) => ((mode === 'python') !== (this.workspace.mode === 'text') ? this._toggleView() : null),
       prepare: (how) => this._prepareRun(how),
       stage: (step, how) => this._stage(step, how),
-      startSim: ({ room, course, camera }) => {
+      startSim: (mission) => {
         const sim = this.device.sim
+        // an SD card in a CodeAIR's slot, unless the mission has none in it
+        // (`sim.sd`: false), with the files the mission puts on it
+        sim.insertSd(mission?.sd !== false, mission?.sdFiles)
+        // the board's files, if shown, read again: the card may have gone in or come out
+        if (this.boardSection?.open) this.boardSection.refresh()
+        if (!mission) return
+        const { room, course, camera } = mission
         if (room) sim.setRoom(room)
+        // a mission's course makes the room the mission's; one with none gives the student theirs back
         if (course !== undefined) sim.setCourse(course)
-        if (camera) sim.setCamera(camera.mode, { turn: camera.turn ?? null, height: camera.height ?? null, distance: camera.distance ?? null })
+        else sim.ownRoom()
+        if (camera) this._simCamera(camera)
       },
-      onOpen: (open) => this._showLearnOpen(open),
-      simStage: () => document.querySelector('#sim-host .sim-stage'),
+      simCamera: (camera) => this._simCamera(camera),
+      onDemoDone: () => this._pointToLearn({ demoDone: true }),
+      openStore: () => this._kindBeside(this.openFile),
+      onOpen: (open) => {
+        this._showLearnOpen(open)
+        // the pack closed: the student's own props back in the room, and an SD card in the slot
+        if (this.learn?.pane.hidden) {
+          this.device.sim?.ownRoom?.()
+          this.device.sim?.insertSd?.(true)
+        }
+      },
+      simStage: () => ($('panel-sim').hidden ? null : document.querySelector('#sim-host .sim-stage')),
+      goalsDock: () => $('goals-dock'),
+      boardInstead: (board) => {
+        const { isConnected, simulating, targetId } = this.device
+        return isConnected && !simulating && SimDevice.canSimulate(board) ? getTarget(targetId)?.name || t('device.generic') : null
+      },
+      // The step says the board disconnects, and the student pressed its button: asked again only while a program runs or is being sent.
+      useSim: async (board) => {
+        await this._useSim({ agreed: this.device.state === State.READY })
+        // The mission's board, where another one was on USB.
+        if (this.device.simulating && this.device.targetId !== board) await this._pickTarget(board)
+        return this.device.simulating && this.device.targetId === board
+      },
     })
     // A class, where this build has a class service to join (classroom/config.js): loaded only then.
     this.classroom = null
@@ -180,6 +234,12 @@ export class App {
     this.device.sim.addEventListener('orbit', () => this.learn.event('orbit'))
     // One of the simulator's own tools shown (CodeX's rotate, light and buttons, its screen alone): the `sim-tool` event.
     $('sim-host').addEventListener('sim-tool', (e) => this.learn.event('sim-tool', e.detail))
+    // Making a variable (Create variable, or renaming one): a journey's `variable` event, named for it.
+    // Its own step, since a variable no block sets yet writes no Python for a check to see.
+    this.workspace.workspace.addChangeListener((e) => {
+      if (e.type === Blockly.Events.VAR_CREATE) this.learn.event('variable', e.varName)
+      else if (e.type === Blockly.Events.VAR_RENAME) this.learn.event('variable', e.newName)
+    })
     this.workspace.workspace.addChangeListener((e) => {
       if (e.type !== Blockly.Events.TOOLBOX_ITEM_SELECT || !e.newItem) return
       // The event names the category by its words; a journey names it by its id (`lights`).
@@ -193,6 +253,9 @@ export class App {
 
     // A saved program this version cannot open: kept, nothing written from this page, and the student told what to do.
     this.workspace.addEventListener('unopened', (e) => this._showUnopened(e.detail))
+    this.workspace.addEventListener('notkept', ({ detail: { why, name } }) => toast({ kind: 'info', title: t('edit.undoneTitle'), detail: t(why === 'name' ? 'edit.undoneName' : 'edit.undoneProgram', { name }) }))
+    this.workspace.addEventListener('toomuch', () => toast({ kind: 'info', title: t('text.tooMuchTitle'), detail: t('text.tooMuchDetail') }))
+    this.workspace.addEventListener('notrenamed', ({ detail: { why, ...names } }) => toast({ kind: 'info', title: t('rename.keptTitle', names), detail: t(`rename.${why}Detail`, names) }))
     this.workspace.addEventListener('startover', () => {
       $('save-unopened').hidden = true
       this._refreshLock()
@@ -208,7 +271,12 @@ export class App {
     if (!restored && !fromFile) starter()
     // After the restore: bringing back the saved project does not close the open file.
     this._bindFiles()
-    if (fromFile) this._openFromFile(starter)
+    if (fromFile) this._fileStarted = this._openFromFile(starter)
+    else if (restored) {
+      this._fileStarted = Promise.all([this._fileStarted, this._fromEarlier()])
+    }
+    // (Its own program found: from here on, what changes is the student's.)
+    Promise.resolve(this._fileStarted).catch(() => {}).then(() => { this._started = true })
     this._secureUnopened()
     this._showMode()
 
@@ -217,12 +285,20 @@ export class App {
     this._renderLanguages()
     this._refreshDeviceChip()
     this._checkBrowser()
-    // The welcome first; then the demo, or the mission pack the student was in, if any.
-    this._welcome()
-      .then(async (demo) => {
+    // A shared project's link, if the page was opened with one, is asked about in place of the
+    // welcome. Else the welcome first; then the demo, or the mission pack the student was in, if any.
+    this._openShared()
+      .then(async (opened) => {
+        if (opened) return
+        const demo = await this._welcome()
         // A class pack reopens with its student's progress, not the computer's.
         await this._classReady
-        if (!demo) return this.learn.restore()
+        if (!demo) {
+          await this.learn.restore()
+          const learning = this.learn.isOpen || $('learn-drawer').dataset.open === 'true'
+          if (this._welcomedFirst && !learning && !this.classroom?.joined) this._pointToLearn()
+          return
+        }
         await this.learn.openDemo()
         try {
           sessionStorage.removeItem(DEMO_ASKED)
@@ -233,6 +309,9 @@ export class App {
       .catch((err) => console.warn('learn', err))
       // With the welcome answered, and the demo or the mission begun: nothing on USB means the simulator.
       .then(() => this._ensureConnection())
+
+    // A link opened in a tab that is here already only changes the address.
+    window.addEventListener('hashchange', () => this._openShared())
 
     // A board that is already plugged in and paired can just come back.
     this._autoConnecting = this.device.autoConnect().catch(() => false)
@@ -268,8 +347,10 @@ export class App {
     this._bindData()
 
     device.addEventListener('state', (e) => {
-      const { state, message } = e.detail
+      const { state, message, neverRan } = e.detail
       this._setStatus(state, message)
+      // (A Step whose program never started has not landed.)
+      if (neverRan) this._stepPending = false
       // A board on USB that goes (unplugged, or no longer answering): the simulator takes over.
       if (this.device.active === this.device.board) {
         const was = this._usbOn
@@ -296,6 +377,8 @@ export class App {
       // Nor is a program stepped to its end there: Step starts one.
       this._steppedToEnd = false
       const { targetId, target, firmware } = e.detail
+      const run = this._readying
+      if (run && (run.kind !== this.device.kind || (run.targetId && run.targetId !== targetId))) this._readying = null
       if (targetId && target?.supported) {
         this._adoptConnectedTarget(targetId)
         if (firmware) {
@@ -367,6 +450,14 @@ export class App {
     } else {
       toast({ kind: 'info', title: t('adopted.connectedTitle', { device }), detail: t('adopted.connectedDetail') })
     }
+    // A program is judged for the board it is on: one opened under another board is judged now.
+    this._beforeRun(this._judgeOpen())
+  }
+
+  /** Work a Run waits for, never long: an old starter giving way to today's, a take off with no beep being told. Resolves as `work` does. */
+  _beforeRun(work) {
+    this._opening = Promise.allSettled([this._opening, work])
+    return work
   }
 
   /**
@@ -374,21 +465,22 @@ export class App {
    * it brings a hidden side back, since it is what the student came to see;
    * `show: false` leaves the side as it is and `quiet` says nothing of a board
    * that cannot be simulated, for the simulator coming back by itself (after
-   * a reload, a board switch, or a board on USB unplugged).
+   * a reload, a board switch, or a board on USB unplugged). `agreed`: the
+   * student has said already that a board on USB may give way.
    */
-  _useSim({ show = true, quiet = false } = {}) {
+  _useSim({ show = true, quiet = false, agreed = false } = {}) {
     if (this.device.simulating) {
       if (show && this.sideOpen === false) this._setSideOpen(true)
       return Promise.resolve()
     }
-    this._simStarting ??= this._startSim({ show, quiet }).finally(() => {
+    this._simStarting ??= this._startSim({ show, quiet, agreed }).finally(() => {
       this._simStarting = null
       this._refreshConnButton()
     })
     return this._simStarting
   }
 
-  async _startSim({ show, quiet }) {
+  async _startSim({ show, quiet, agreed }) {
     if (show && this.sideOpen === false) this._setSideOpen(true)
     const target = this.pickedTarget || this.workspace.targetId || 'codebot'
     if (!SimDevice.canSimulate(target)) {
@@ -398,7 +490,7 @@ export class App {
       return
     }
     // A board on USB gives way to the simulator, once the student agrees.
-    if (this.device.isConnected && !quiet && !(await this._confirmLeave(t('leave.toSim')))) return
+    if (this.device.isConnected && !quiet && !agreed && !(await this._confirmLeave(t('leave.toSim')))) return
     this._roomForSim()
     await this.device.simulate(target)
   }
@@ -483,15 +575,71 @@ export class App {
     else await this._ensureConnection()
   }
 
-  // stepFirst: in the simulator, the program starts paused at its first line (Step at rest).
+  /**
+   * Run the program: one at a time. Getting it ready can take a while (a
+   * simulator still starting, a class that is slow to give its files), and Run pressed again meanwhile
+   * does nothing: the program would start, and a moment later start again.
+   * Stop, Escape, and a board that goes or changes give up a Run still getting
+   * ready. `stepFirst`: in the simulator, the program starts paused at its
+   * first line (Step at rest).
+   */
   async _run({ stepFirst = false } = {}) {
+    if (this._readying) return
     this._steppedToEnd = false
+    const mine = (this._readying = { long: false, kind: this.device.kind, targetId: this.device.targetId })
+    this._refreshButtons()
+    // Stop shows only once it takes a while: a second press of Run must not land on it.
+    const long = setTimeout(() => ((mine.long = true), this._refreshButtons()), 1000)
+    let program = null
+    try {
+      program = await this._readyRun(mine)
+    } finally {
+      clearTimeout(long)
+      // (Stopped meanwhile, there may be a newer Run getting ready.)
+      if (this._readying === mine) this._readying = null
+      else program = null
+      this._refreshButtons()
+    }
+    if (!program) return
+    // A library is copied to the board, not run.
+    if (program.library) return void (await this._copyLibrary())
+    // `live` until the run is over (the 'state' listener): its error is shown where it is (_showError).
+    // Its line endings as the editor has them, which marks a line only while it still holds this program.
+    this._ran = { ...program, code: program.code.replace(/\r\n?/g, '\n'), importsEnd: importsEnd(program.code), live: true }
+    // The last run's error (_showError) is lit no longer.
+    this.workspace.workspace.highlightBlock?.(null)
+    this.pythonEditor.showLine(null)
+    this._runOn = 0
+    // a new run clears a Step still pending; Step at rest's own run is one
+    this._stepPending = stepFirst
+    // The mission drawer gets out of the way of the simulator and the terminal; the rail brings it back.
+    this.learn.collapse()
+    // Run sends class work on: saved now, not after the usual pause.
+    if (this.classroom && this.openFile?.store === 'class') this._save(false).then(() => this.classroom.flush())
+    return this.device.run(program.code, stepFirst && this.device.simulating ? { stepFirst: true } : undefined)
+  }
+
+  /** What Run does before the program starts: { code, blockAt, text }, the files it imports on the board, or { library: true }; null if it is not to run. `mine`: which Run this is (`_readying`, until it is given up). */
+  async _readyRun(mine) {
     // Not from a page that could not open the saved program: it would put another program on the board.
-    if (this.workspace.unopened && !this._canWrite()) return
+    if (this.workspace.unopened && !this._canWrite()) return null
+    // Nor before a simulator still starting, or moving to another room, can take it: Stop and Escape reach the Run while it waits.
+    // It runs the program as it is then, edits and all; another file opened meanwhile was not asked to run.
+    await this._opening
+    mine.file = this.openFile // (renamed meanwhile, it is still the one asked for: _renameEntry)
+    if (this.device.simulating && !(await this.device.sim.whenUp())) return null
+    if (mine.file && (mine.file.store !== this.openFile?.store || mine.file.path !== this.openFile.path)) return null
+    // Nor an old starter still giving way to today's (_beforeRun).
+    await this._opening
+    await this.workspace.finish()
+    // Nor before a take off is told of, if its files could not be read as it opened.
+    this._warnUnread()
+    await this._opening
+    if (this._readying !== mine) return null
     // A run is to be watched: the side comes back if it was hidden.
     if (this.sideOpen === false) this._setSideOpen(true)
-    // A library is copied to the board, not run.
-    if (this._library) return this._copyLibrary()
+    // (A library is copied to the board, not run.)
+    if (this._library) return { library: true }
     const textMode = this.workspace.mode === 'text'
     if (textMode ? !this.workspace.pythonText.trim() : this.workspace.isEmpty) {
       toast({
@@ -499,7 +647,7 @@ export class App {
         title: t('run.emptyTitle'),
         detail: t(textMode ? 'run.emptyTextDetail' : 'run.emptyDetail'),
       })
-      return
+      return null
     }
     const target = this.device.targetId
     const used = textMode ? new Set() : devicesUsed(this.workspace.workspace)
@@ -510,30 +658,18 @@ export class App {
         title: t('run.wrongTitle'),
         detail: t('run.wrongDetail', { names: deviceNames(wrong), device: getTarget(target)?.name }),
       })
-      return
+      return null
     }
 
     // A MicroPython / CircuitPython board says which it is before its program is written.
     if (!this.device.simulating) await this.device.board.identify?.()
+    if (this._readying !== mine) return null
     // Typed Python runs as typed, with no blocks behind its lines (line n is
     // the editor's line n); the blocks' Python knows which block made each line.
     const { code, blockAt } = textMode
       ? { code: this.workspace.pythonText, blockAt: {} }
       : generateWithLines(this.workspace.workspace, this.workspace.targetId)
-    // `live` until the run is over (the 'state' listener): its error is shown where it is (_showError).
-    this._ran = { code, blockAt, text: textMode, importsEnd: importsEnd(code), live: true }
-    // The last run's error (_showError) is lit no longer.
-    this.workspace.workspace.highlightBlock?.(null)
-    this.pythonEditor.showLine(null)
-    this._runOn = 0
-    // a new run clears a Step still pending; Step at rest's own run is one
-    this._stepPending = stepFirst
-    if (!(await this._copyCompanions(code))) return
-    // The mission drawer gets out of the way of the simulator and the terminal; the rail brings it back.
-    this.learn.collapse()
-    // Run sends class work on: saved now, not after the usual pause.
-    if (this.classroom && this.openFile?.store === 'class') this._save(false).then(() => this.classroom.flush())
-    return this.device.run(code, stepFirst && this.device.simulating ? { stepFirst: true } : undefined)
+    return (await this._copyCompanions(code, mine)) ? { code, blockAt, text: textMode } : null
   }
 
   /**
@@ -541,9 +677,11 @@ export class App {
    * or the simulator's drive, before it runs: the other .py files in its
    * folder that `code` imports, the ones changed since they were last copied
    * there. Says what it copied and what it would not. False if a copy failed
-   * (the run waits). Nothing else copies files to a board.
+   * (the run waits), or the Run `mine` was given up meanwhile. Nothing else
+   * copies files to a board.
    */
-  async _copyCompanions(code) {
+  async _copyCompanions(code, mine) {
+    const givenUp = () => this._readying !== mine
     const f = this.openFile
     const store = f && this.stores[f.store]
     // With no board, Run itself says so.
@@ -565,25 +703,31 @@ export class App {
     try {
       found = await companionsOf(store, f.path, code)
     } catch (err) {
+      if (givenUp()) return false
       // The folder cannot be read (a folder on the computer not allowed again yet): the
       // program runs, but say its other files were not copied.
       console.warn('companions', err)
       toast({ kind: 'warn', title: t('run.folderUnreadTitle'), detail: t('run.folderUnreadDetail') })
       return true
     }
+    if (givenUp()) return false
+    // One it imports could not be read, or may be in the class, which did not answer; or it may have changed there.
+    if (found.missing || found.old) toast({ kind: 'warn', title: t('run.someUnreadTitle'), detail: t('run.someUnreadDetail') })
     if (found.refused.length) {
       toast({ kind: 'warn', title: t('run.notCopiedTitle'), detail: t('run.notCopiedDetail', { files: found.refused.join(', ') }) })
     }
     const board = `${this.device.kind}:${this.device.targetId}`
     const changed = this.copiedFiles.changed(board, found.files)
     for (const file of changed) {
-      if (!(await this.device.writeFile(file.name, file.text))) {
+      const written = await this.device.writeFile(file.name, file.text)
+      if (givenUp()) return false
+      if (!written) {
         toast({ kind: 'error', title: t('run.copyFailedTitle', { file: file.name }), detail: t('run.copyFailedDetail') })
         return false
       }
       this.copiedFiles.copied(board, [file])
     }
-    if (changed.length) this.terminal.say(t('run.copied', { files: changed.map((x) => x.name).join(', ') }))
+    if (changed.length) this.terminal.say(t('run.copied', { files: changed.map((x) => x.name).join(', ') }), { now: true })
     return true
   }
 
@@ -634,6 +778,8 @@ export class App {
   async _stop() {
     // a Step stopped before it landed is not met
     this._stepPending = false
+    this._readying = null
+    this._refreshButtons()
     await this.device.stop()
   }
 
@@ -704,7 +850,10 @@ export class App {
     })
     const conn = $('btn-conn')
     const connMenu = $('conn-menu')
-    conn.addEventListener('click', () => this._togglePopover(conn, connMenu))
+    conn.addEventListener('click', () => {
+      this._togglePopover(conn, connMenu)
+      this._refreshUpdateItem() // the firmware list may not have come yet: the page opened offline
+    })
     $('btn-connect').addEventListener('click', () => {
       this._togglePopover(conn, connMenu, false)
       this._useUsb()
@@ -806,7 +955,7 @@ export class App {
       true,
     )
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.device.state === State.RUNNING && !$('python-editor').contains(e.target)) {
+      if (e.key === 'Escape' && (this._readying || this.device.state === State.RUNNING) && !$('python-editor').contains(e.target)) {
         this._stop()
       }
     })
@@ -855,6 +1004,11 @@ export class App {
     if (board && (this.workspace.targetId !== board || (this.device.simulating && this.device.targetId !== board))) await this._pickTarget(board)
     await this._useSim()
     return this.device.simulating
+  }
+
+  /** A pack's camera ({ mode, turn, height, distance }, src/learn/pack.js) on the simulator. */
+  _simCamera({ mode, turn, height, distance }) {
+    this.device.sim?.setCamera(mode, { turn: turn ?? null, height: height ?? null, distance: distance ?? null })
   }
 
   /**
@@ -909,6 +1063,7 @@ export class App {
     const title = $('btn-term-title')
     title.setAttribute('aria-expanded', String(!sim || this.termOpen))
     title.title = sim ? label : ''
+    this.learn?.sideChanged()
     // After the simulator's own panel has caught up (its bar shows once it is ready).
     requestAnimationFrame(() => this._fitTerm())
   }
@@ -1243,6 +1398,7 @@ export class App {
   }
 
   async _pickTarget(targetId) {
+    await this.workspace.finish()
     // A simulator on its way finishes loading first, so the swap below sees it.
     if (this._simStarting) await this._simStarting
     // In the simulator another board just takes the place of the one loaded
@@ -1283,6 +1439,8 @@ export class App {
         detail: t('switched.detail', { names: deviceNames(strays) }),
       })
     }
+    if (startFresh) this._newOpen()
+    else this._beforeRun(this._judgeOpen()) // opened under another board, judged for this one now
     this._renderDevicePicker()
     this._refreshDeviceChip()
     // The simulator loads the new board; with nothing connected it starts, if it can.
@@ -1312,7 +1470,8 @@ export class App {
 
   /**
    * At rest Run shows, and in the simulator Step, which starts the program
-   * paused at its first line. Running: Stop, and in the simulator Pause. Once
+   * paused at its first line; and Stop beside them while a Run is long getting
+   * ready. Running: Stop, and in the simulator Pause. Once
    * paused, Pause says Resume and Step shows too; both stay until the
    * program stops. A button that hides while it has the keyboard hands it to
    * the one now in its place.
@@ -1344,7 +1503,9 @@ export class App {
     if (library) run.title = t('libfile.copyTitle', { where: this._libraryWhere() })
     else run.removeAttribute('title')
     this._libraryNote()
-    stop.hidden = !running
+    // (Not disabled, which would take the keyboard off it.)
+    run.setAttribute('aria-disabled', String(!!this._readying))
+    stop.hidden = !(running || this._readying?.long)
     pause.hidden = !sim
     step.hidden = library || !((sim && this._stepping) || restSim)
     step.title = t(restSim ? 'btn.stepStartTitle' : 'btn.stepTitle')
@@ -1386,10 +1547,13 @@ export class App {
       // Another board, another palette (rebuilt only when the board changed).
       if (this.view === 'python') this.palette.render(this.workspace.targetId)
       clearTimeout(timer)
-      timer = setTimeout(() => {
+      this._saveSoon = () => {
+        clearTimeout(timer)
+        this._saveSoon = null
         this.workspace.save()
         this._fileChanged()
-      }, 250)
+      }
+      timer = setTimeout(this._saveSoon, 250)
     })
   }
 
@@ -1417,11 +1581,11 @@ export class App {
     const tops = ws.getTopBlocks(false)
     const loose = new Set(tops.filter((b) => b.previousConnection || b.outputConnection).map((b) => b.id))
     if (!loose.size || loose.size === tops.length) return this._currentPython()
-    const state = Blockly.serialization.workspaces.save(ws)
+    const state = savedBlocks(ws)
     state.blocks.blocks = state.blocks.blocks.filter((b) => !loose.has(b.id))
     const scratch = new Blockly.Workspace()
     try {
-      Blockly.serialization.workspaces.load(state, scratch, { recordUndo: false })
+      loading(() => Blockly.serialization.workspaces.load(state, scratch, { recordUndo: false }))
       return generatePython(scratch, this.workspace.targetId)
     } catch {
       return this._currentPython()
@@ -1474,8 +1638,13 @@ export class App {
     this.workspace.addEventListener('mode', () => this._showMode())
   }
 
-  /** The Python view: the program as Python, there to edit. */
+  /** The Python view: the program as Python, there to edit, once what is being typed on a block is typed. */
   _toText() {
+    if (!this.workspace.check.isDone) return this.workspace.finish().then(() => this.workspace.mode === 'text' || this._converterWaits || this._showText())
+    return this._showText()
+  }
+
+  _showText() {
     // Python that came to blocks and was only looked at comes back exactly
     // as it was typed; once the blocks change, the blocks' Python it is.
     const back = this._typedBack
@@ -1504,6 +1673,7 @@ export class App {
 
   async _missionFileNow({ folder, file, code = null, ours = [], carry = false }) {
     if (!this._canWrite()) return false
+    await this.workspace.finish()
     if (code !== null) await Promise.all([this._librariesFor(code), loadConverter()])
     // A program blocks cannot show (or with no way to blocks, offline) is not loaded in blocks: nothing changes.
     if (code !== null && this.workspace.mode !== 'text') {
@@ -1512,7 +1682,7 @@ export class App {
         toast({ kind: 'error', title: t('text.noConverterTitle'), detail: t('library.unavailableDetail') })
         return false
       }
-      if (!result.ok) {
+      if (!result.ok && !result.differs) { // (one that differs opens as its Python)
         toast({ kind: 'error', title: t('missionFile.failed', { name: file }) })
         return false
       }
@@ -1647,10 +1817,13 @@ export class App {
       this.pythonEditor.value = python
     } else {
       const result = this.blocksFromPython(python)
-      if (!result.ok) return false
-      this.workspace.replaceBlocks(result.state)
+      if (!result.ok && !result.differs) return false
+      if (result.differs) this._showPython(python)
+      else this.workspace.replaceBlocks(result.state)
     }
     this._fileChanged?.()
+    this._newOpen()
+    this._beforeRun(this._warnTakeOff())
     return true
   }
 
@@ -1666,10 +1839,36 @@ export class App {
 
   /**
    * Python as blocks for the picked board: { ok, state } or { ok: false, line },
-   * or { ok: false, unavailable: true } until the converter is in (loadConverter).
+   * or { ok: false, differs: true } for a program blocks cannot say,
+   * or { ok: false, unavailable: true } until the converter is in (loadConverter),
+   * or { ok: false, tooMuch: true } for a file from a link with a lot to draw.
+   * Anyone can make a link, so its files are held to that until they have been
+   * on show as blocks once; then they are the student's own, at any length.
    */
   blocksFromPython(text) {
-    return pythonToBlocks(text, this.workspace.targetId)
+    const board = this.workspace.targetId
+    if (!this._isFromLink(this.openFile)) return pythonToBlocks(text, board)
+    if (text.length > LINKED_LENGTH) return { ok: false, tooMuch: true }
+    try {
+      return pythonToBlocks(text, board, { most: LINKED_COST })
+    } catch (err) {
+      console.warn('blocks', err)
+      return { ok: false, tooMuch: true } // nested deeper than the page can follow
+    }
+  }
+
+  /** A program no blocks say, on show as the Python it is. */
+  _showPython(text) {
+    this._typedBack = null
+    this.workspace.emptyCanvas()
+    this.workspace.setMode('text', text)
+    this.pythonEditor.value = text
+    toast({ kind: 'info', title: t('text.differsTitle'), detail: t('text.differsDetail') })
+  }
+
+  /** The open file is on show as blocks: from a link or not, it is the student's own from here on. */
+  _drawn() {
+    if (this._isFromLink(this.openFile)) this._changeFromLinks((marks) => marks.delete(this._layoutKey(this.openFile)))
   }
 
   /** Bring the converter in (convert/load.js): true once it is, false when it cannot load. */
@@ -1684,7 +1883,11 @@ export class App {
    * added or Python typed now would be lost.
    */
   async _converterIn() {
-    if (converterLoaded()) return true
+    return converterLoaded() || this._locked(() => loadConverter())
+  }
+
+  /** `job` done with the blocks read-only and the switch to Python off, and the sign over the blocks. */
+  async _locked(job) {
     const sign = $('blocks-loading')
     const ws = this.workspace.workspace
     if (!this._converterWaits) {
@@ -1695,7 +1898,7 @@ export class App {
     this._converterWaits = (this._converterWaits || 0) + 1
     this._refreshLock()
     try {
-      return await loadConverter()
+      return await job()
     } finally {
       if (--this._converterWaits === 0) {
         ws.setIsReadOnly(this._wasReadOnly)
@@ -1719,6 +1922,14 @@ export class App {
         toast({ kind: 'error', title: t('text.noConverterTitle'), detail: t('text.noConverterDetail') })
         return false
       }
+      if (result.differs) {
+        toast({ kind: 'info', title: t('text.differsTitle'), detail: t('text.differsDetail') })
+        return false
+      }
+      if (result.tooMuch) {
+        toast({ kind: 'info', title: t('text.tooMuchTitle'), detail: t('text.tooMuchDetail') })
+        return false
+      }
       if (!result.ok) {
         this.pythonEditor.showLine(result.line)
         this.pythonEditor.focus()
@@ -1729,8 +1940,18 @@ export class App {
         })
         return false
       }
-      this.workspace.replaceBlocks(result.state)
-      this._typedBack = { text: typed, python: this._blocksPython() }
+      try {
+        this.workspace.replaceBlocks(result.state)
+        this._typedBack = { text: typed, python: this._blocksPython() }
+      } catch (err) {
+        if (!this._isFromLink(this.openFile)) throw err
+        console.warn('blocks', err)
+        this._typedBack = null
+        this.workspace.emptyCanvas()
+        toast({ kind: 'info', title: t('text.tooMuchTitle'), detail: t('text.tooMuchDetail') })
+        return false
+      }
+      this._drawn()
     }
     this.workspace.setMode('blocks')
     return true
@@ -1833,6 +2054,7 @@ export class App {
     this.filesPanel = new FilesPanel($('files-panel'), {
       stores: this.stores,
       open: (ref) => this._openRef(ref),
+      view: (ref) => this._viewEntry(ref),
       create: (store, path, kind) => this._createEntry(store, path, kind),
       rename: (store, from, to) => this._renameEntry(store, from, to),
       remove: (store, path, kind) => this._removeEntry(store, path, kind),
@@ -1844,6 +2066,7 @@ export class App {
       board: this._boardSection(),
     })
     $('btn-files').addEventListener('click', () => this._toggleFiles())
+    $('btn-share').addEventListener('click', () => this._share())
     $('btn-save-again').addEventListener('click', async () => {
       // A class file whose session ended: join again, then save.
       if (this.openFile?.store === 'class' && this.classroom && !this._classStore(this.openFile) && !(await this.classUi.join())) return
@@ -1852,12 +2075,14 @@ export class App {
     // Leaving the page: the open file saved, and class work sent while the page can still send it.
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'hidden') return
+      // (A change a moment ago, at once: the page may be gone before a file is written. Not while the page is still finding the program there was.)
+      if (this._started) this._saveSoon?.()
       const saved = this.openFile && !this._blocked() ? this._save(false) : Promise.resolve()
       saved.then(() => this.classroom?.flush({ keepalive: true }))
     })
     $('btn-use-tab').addEventListener('click', () => this._claimTab(true))
     if (!this.openFile) {
-      if (!this.workspace.unopened) this._startFile()
+      if (!this.workspace.unopened) this._fileStarted = this._startFile()
     } else this._setOpenFile(this.openFile)
     this._claimTab()
   }
@@ -1874,10 +2099,13 @@ export class App {
       newLibrary: () => this._newLibrary(),
       place: () => (this.openFile ? this._placeName(this.openFile) : t('files.thisBrowser')),
       copyOff: (name, bytes, open) => this._copyFromBoard(name, bytes, open),
+      view: (name, bytes) => this._viewBoardFile(name, bytes),
+      picture: (name, bytes) => this._showPicture(name, bytes),
       confirmDelete: (name) =>
         showModal({
           title: t('boardFiles.deleteTitle', { name, device: this.device.target?.name || t('device.generic') }),
-          bodyHtml: t(isPython(name) ? 'boardFiles.deleteBodyHtml' : 'boardFiles.deleteOtherBodyHtml', { name, module: name.replace(/\.py$/i, '') }),
+          // a file on the SD card (/sd/...) is no module a program imports
+          bodyHtml: t(isPython(name) && !name.startsWith('/sd/') ? 'boardFiles.deleteBodyHtml' : 'boardFiles.deleteOtherBodyHtml', { name, module: name.replace(/\.py$/i, '') }),
           confirmText: t('files.deleteConfirm'),
           cancelText: t('files.cancel'),
         }),
@@ -1934,6 +2162,7 @@ export class App {
     let found
     try {
       found = await companionsOf(store, f.path, code)
+      if (found.missing) throw new Error('a file it imports could not be read')
     } catch (err) {
       console.warn('companions', err)
       toast({ kind: 'warn', title: t('run.folderUnreadTitle'), detail: t('libfile.folderUnreadDetail') })
@@ -1990,31 +2219,98 @@ export class App {
   }
 
   /** A file off the board, into the student's files under a free name; opened too, for a program. */
-  async _copyFromBoard(name, bytes, open) {
-    if (!this._canWrite()) return
-    let text
+  /** A board's file as text, or null (said in a toast) when it is not text. */
+  _boardText(name, bytes) {
     try {
-      text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
     } catch {
       toast({ kind: 'warn', title: t('boardFiles.notTextTitle', { name }), detail: t('boardFiles.notTextDetail') })
-      return
+      return null
     }
+  }
+
+  /**
+   * A file that is not a program (a log a program wrote) shown as it is, with
+   * a way to copy it. `copy` is the place a copy would go, or none to offer.
+   * Resolves true when the student chose to copy it.
+   */
+  _showFileText(name, text, place) {
+    const cut = text.length > VIEW_MAX
+    const body = text
+      ? `${cut ? `<p>${tHtml('fileView.cut', { name })}</p>` : ''}<pre class="file-view">${escHtml(cut ? text.slice(0, VIEW_MAX) : text)}</pre>`
+      : `<p>${tHtml('fileView.empty', { name })}</p>`
+    return showModal({
+      title: name,
+      bodyHtml: body,
+      confirmText: place ? t('fileView.copy', { place }) : t('fileView.close'),
+      cancelText: place ? t('fileView.close') : undefined,
+    }).then((ok) => !!place && ok)
+  }
+
+  async _viewBoardFile(name, bytes) {
+    const text = this._boardText(name, bytes)
+    if (text === null) return
+    // Where a copy would go, by name only: no folder is asked for until one is made.
+    const f = this.openFile
+    const there = f && f.store !== 'browser' && this.stores[f.store]
+    const place = this._placeName({ store: there ? f.store : 'browser', folder: there ? f.folder : null })
+    // (a file on the SD card, /sd/log.txt, is copied by its own name)
+    if (await this._showFileText(name, text, place)) await this._copyFromBoard(baseName(name), bytes, false)
+  }
+
+  /** A picture from the board (a BMP a program saved on the SD card), shown, with a way to download it. */
+  async _showPicture(name, bytes) {
+    const url = URL.createObjectURL(new Blob([bytes], { type: pictureType(name) }))
+    try {
+      await showModal({
+        title: name,
+        bodyHtml: `<img class="file-picture" src="${url}" alt="${escAttr(t('fileView.pictureAlt', { name }))}" />
+          <p><a class="btn btn-small btn-ghost" href="${url}" download="${escAttr(baseName(name))}">${tHtml('fileView.download')}</a></p>`,
+        confirmText: t('fileView.close'),
+      })
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  }
+
+  async _viewEntry({ store, path }) {
+    try {
+      const text = await this._inTurn(() => this.stores[store].read(path))
+      await this._showFileText(baseName(path), text, null)
+    } catch (err) {
+      toast({ kind: 'error', title: t('files.openFailed', { file: baseName(path) }), detail: err.message })
+    }
+  }
+
+  async _copyFromBoard(name, bytes, open) {
+    if (!this._canWrite()) return
+    const text = this._boardText(name, bytes)
+    if (text === null) return
     const f = this.openFile
     const there = f && (await this._storeFor(f, true))
     const store = there || this.stores.browser
     const storeKind = there ? f.store : 'browser'
     const dir = there && f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : ''
     try {
-      const path = await this._inTurn(async () => {
-        const taken = (await store.list(dir)).map((e) => e.name)
-        const copy = copyName(name, this.device.targetId, taken)
-        const path = dir ? `${dir}/${copy}` : copy
+      const at = (n) => (dir ? `${dir}/${n}` : n)
+      const { path, same } = await this._inTurn(async () => {
+        const entries = (await store.list(dir)).filter((e) => e.kind === 'file')
+        const taken = entries.map((e) => e.name)
+        // A copy made before and not changed since is this copy: each click
+        // does not make another (log_codebot2.txt, log_codebot3.txt ...).
+        // (Not in a class: each read there is a request, and marks the file seen.)
+        for (const n of storeKind === 'class' ? [] : earlierCopies(name, this.device.targetId, taken)) {
+          if ((await store.read(at(n)).catch(() => null)) === text) return { path: at(n), same: true }
+        }
+        const path = at(copyName(name, this.device.targetId, taken))
         await store.write(path, text)
-        return path
+        return { path, same: false }
       })
       if (!$('files-panel').hidden) await this._renderFiles()
+      const place = this._placeName({ store: storeKind, folder: there ? f.folder : null })
       if (open && isPython(path)) await this._openRef({ store: storeKind, path })
-      else toast({ kind: 'info', title: t('boardFiles.copiedTitle', { file: baseName(path) }), detail: t('boardFiles.copiedDetail', { file: baseName(path), place: this._placeName({ store: storeKind, folder: there ? f.folder : null }) }) })
+      else if (same) toast({ kind: 'info', title: t('boardFiles.sameTitle', { file: baseName(path) }), detail: t('boardFiles.sameDetail', { file: baseName(path), name, place }) })
+      else toast({ kind: 'info', title: t('boardFiles.copiedTitle', { file: baseName(path) }), detail: t('boardFiles.copiedDetail', { file: baseName(path), place }) })
     } catch (err) {
       toast({ kind: 'error', title: t('boardFiles.copyFailed', { name }), detail: err.message })
     }
@@ -2052,8 +2348,9 @@ export class App {
     const folder = this.stores.folder
     if (!folder) return null
     if (folder.name === f.folder) return folder
-    if (ask && (await folder.remembered()) === f.folder && (await folder.reopen()) === f.folder) return folder
-    return null
+    if (!ask || (await folder.remembered()) !== f.folder || (await folder.reopen()) !== f.folder) return null
+    this._warnUnread()
+    return folder
   }
 
   /** The program changed: save it to its file a moment later. */
@@ -2081,12 +2378,18 @@ export class App {
     // (Nor from a page that could not open the saved project: its file holds that program, kept.)
     if (this._blocked()) return false
     // The open file's program is still on its way to the screen (_openRef): nothing is written over it.
-    if (this._holdSaves) return false
+    if (this._holdSaves || this.workspace.holdsSave) return false
     const f = this.openFile
     if (!f) return true
+    // Half typed, and the student saves or leaves: it is typed.
+    if (ask) {
+      await this.workspace.finish()
+      if (this.openFile !== f) return false
+    }
+    // (In the middle of a change, a drag or a name half typed, what was done before it is saved, and the change once it is done.)
     const text = this._currentPython()
     this._rememberLayout(f, text)
-    if (text === f.saved && !this._saveFailed) return true
+    if (text === f.saved && !this._saveFailed) return this.workspace.inFile(), true
     const store = await this._storeFor(f, ask)
     let problem = store ? null : f.store === 'class' ? t('classroom.joinAgainToSave') : t('files.reopenDetail', { folder: f.folder })
     if (store) {
@@ -2103,6 +2406,7 @@ export class App {
     } else {
       this._saveFailed = false
       this._setOpenFile({ ...f, saved: text })
+      this.workspace.inFile()
     }
     this._refreshFile()
     return !problem
@@ -2130,6 +2434,7 @@ export class App {
    */
   async reloadCosts() {
     const costs = []
+    await this.workspace.finish()
     const d = this.device
     if (d.isConnected && d.state === State.RUNNING) costs.push(t('update.costRunning'))
     if (d.isConnected && !d.simulating) costs.push(t('update.costBoard', { device: getTarget(d.targetId)?.name ?? t('update.board') }))
@@ -2137,7 +2442,6 @@ export class App {
     return costs
   }
 
-  /** Ctrl+S, or the bar's button after a failed save: save now, and say so. */
   /** A copy of a file, to the computer's Downloads: the open one as it is now, saved first. */
   async _downloadEntry(store, path) {
     if (this.openFile?.store === store && this.openFile.path === path) await this._save(true)
@@ -2148,11 +2452,47 @@ export class App {
     }
   }
 
+  /** Ctrl+S, or the bar's button after a failed save: save now, and say so. */
   async _saveNow() {
     if (await this._save(true)) {
       const f = this.openFile
       toast({ kind: 'info', title: t('files.savedTitle'), detail: t('files.savedDetail', { file: f.path, folder: this._placeName(f) }) })
     }
+  }
+
+  /** Share: a panel with a link that holds the program and the files it imports (share-panel.js). */
+  async _share() {
+    try {
+      await this.workspace.finish()
+      const { sharePanel } = await import('./share-panel.js')
+      await sharePanel(this)
+    } catch (err) {
+      console.warn('share', err)
+      toast({ kind: 'error', title: t('share.failedTitle'), detail: t('share.failedDetail') })
+    }
+  }
+
+  /**
+   * A shared project, where the address holds one: shown, and opened as a new
+   * copy if the student says so (share-panel.js). True once it is open.
+   * One at a time, and only once the page's own file is on show.
+   */
+  _openShared() {
+    if (!isShared(location.hash)) return Promise.resolve(false)
+    const run = (this._sharing || Promise.resolve()).then(async () => {
+      if (!isShared(location.hash)) return false
+      try {
+        await Promise.allSettled([this._fileStarted, this._tabKnown, this._classReady])
+        const { openShared } = await import('./share-panel.js')
+        return await openShared(this)
+      } catch (err) {
+        console.warn('shared', err)
+        toast({ kind: 'error', title: t('shared.failedTitle'), detail: t('shared.failedDetail') })
+        return false
+      }
+    })
+    this._sharing = run
+    return run
   }
 
   _placeName(f) {
@@ -2178,19 +2518,39 @@ export class App {
    * instead, which takes the lock (the first tab then only shows).
    */
   _claimTab(take = false) {
-    if (!navigator.locks) return this._settleCopies()
+    // Settled once it is known whether this tab is the one editing.
+    let known
+    this._tabKnown = new Promise((resolve) => (known = resolve))
+    // An old starter gives way in either tab, and before a Run: the one that only shows runs programs too.
+    let opened
+    this._beforeRun(new Promise((resolve) => (opened = resolve)))
+    const renew = () => this._judgeOpen().finally(opened)
+    if (!navigator.locks) {
+      known()
+      return renew().then(() => this._settleCopies())
+    }
     navigator.locks
       .request(TAB_LOCK, take ? { steal: true } : { ifAvailable: true }, (lock) => {
-        if (!lock) return this._setReadOnly(true)
+        if (!lock) {
+          this._setReadOnly(true)
+          known()
+          renew()
+          return
+        }
         // Taken from another tab: start again from what that tab saved.
         if (take) location.reload()
         else {
           this._setReadOnly(false)
-          this._settleCopies()
+          known()
+          renew().then(() => this._settleCopies())
         }
         return new Promise(() => {}) // held while this tab is open
       })
-      .catch(() => this._setReadOnly(true)) // another tab took it
+      .catch(() => {
+        this._setReadOnly(true) // another tab took it
+        known()
+        opened()
+      })
   }
 
   /**
@@ -2275,6 +2635,106 @@ export class App {
     starter()
     if (typeof text === 'string' && blankProgram(text)) return // blank: the starter is its program
     await this._startFile()
+  }
+
+  /**
+   * The first visit after a version that kept only the blocks of a typed file:
+   * they may say something else than it does. The file is then the program, as
+   * it was last saved, and blocks changed since are kept as a file beside it.
+   * Until that is written and read back nothing else is, and where it cannot
+   * be, the blocks stay the program, as that version had them. All of it is one
+   * job in turn: a save, or a file opened, asked for meanwhile comes after it.
+   */
+  async _fromEarlier() {
+    const ws = this.workspace
+    const f = this.openFile
+    if (!ws.fromEarlier || ws.mode === 'text' || !f || typeof f.saved !== 'string' || blankProgram(f.saved) || this._blocked()) return
+    if (sameUnderHeader(this._blocksPython(), f.saved)) return
+    ws.holdsSave = true
+    return this._inTurn(() => this._settleEarlier(f))
+  }
+
+  /** _fromEarlier's work, for a job already in turn. */
+  async _settleEarlier(f) {
+    const ws = this.workspace
+    try {
+      // (The switch to Python is off meanwhile: it would leave the blocks' program to be saved over the file.)
+      if (!(await this._locked(() => this._fileWins(f)))) return
+      ws.emptyCanvas()
+      ws.setMode('text', f.saved)
+      await this._toggleView()
+    } catch (err) {
+      console.warn('blocks', err)
+    } finally {
+      ws.holdsSave = false
+      ws.save()
+    }
+  }
+
+  /** Whether the open file is the program, and not the blocks an earlier version left on show: with what only those say kept beside it. */
+  async _fileWins(f) {
+    const ws = this.workspace
+    // A file blocks wrote: those on show are the same program, worked on since.
+    // (Only blocks that version kept say what it knew: this one's own are made from the file.)
+    const kept = this._layouts()[this._layoutKey(f)]
+    const layout = kept?.python === f.saved ? this._pythonOf(kept.blocks) : null
+    if (layout !== null && sameUnderHeader(layout, f.saved)) return false
+    if (!(await loadConverter().then(() => converterLoaded(), () => false))) {
+      // No way to blocks from the file (offline): the blocks stay, and the file as it was typed is kept.
+      await this._keepBeside(f, f.saved, 'files.typedKept')
+      return false
+    }
+    const file = this.blocksFromPython(f.saved)
+    if (file.ok && (!file.state.typedProgram || this._blocksWrote(f.saved, file.state))) return false
+    for (let theirs = null; theirs !== this._blocksPython(); ) {
+      // (Changed while it was being kept: kept again.)
+      theirs = this._blocksPython()
+      if (layout !== this._pythonOf(Blockly.serialization.workspaces.save(ws.workspace)) && !(await this._keepBeside(f, theirs))) return false
+      if (this.openFile?.path !== f.path || ws.mode === 'text') return false
+    }
+    return true
+  }
+
+  /** Whether blocks wrote a file, all but its blank lines: with a stack loose on the canvas, its blocks are not laid out as those they come back as. */
+  _blocksWrote(python, { typedProgram, ...state }) {
+    const lines = (text) => text.split(/\r?\n/).map((line) => line.trimEnd()).filter(Boolean).join('\n')
+    const made = HEADER_COMMENT(python.split(/\r?\n/, 1)[0].replace(/^#\s?/, '')) ? this._pythonOf(state) : null
+    return made !== null && sameUnderHeader(lines(made), lines(python))
+  }
+
+  /** The Python a file's kept blocks write once on show (typed.js settle), or null where they do not load. */
+  _pythonOf(state) {
+    const ws = new Blockly.Workspace()
+    try {
+      loading(() => Blockly.serialization.workspaces.load(state, ws))
+      settle(ws)
+      return generatePython(ws, this.workspace.targetId)
+    } catch {
+      return null
+    } finally {
+      ws.dispose()
+    }
+  }
+
+  /** `python` as a file of its own in this browser, for the student to compare with the open one: true once it is there. For a job already in turn. */
+  async _keepBeside(f, python, said = 'files.blocksKept') {
+    const { browser } = this.stores
+    const name = fileNameFor(t('unopened.recoveredName', { name: baseName(f.path).replace(/\.py$/i, '') }), 'py')
+    const read = (path) => browser.read(path).catch(() => null)
+    let over = false
+    const keep = async () => {
+      // (There already, from a visit that ended before this was settled.)
+      if ((await read(name)) === python) return name
+      const path = await this._freePath(browser, '', name)
+      if (over) return null // no longer in turn: the name may be another file's by now
+      await browser.write(path, python)
+      return (await read(path)) === python ? path : null
+    }
+    // A write that never answers (storage in trouble) counts as not written.
+    const path = await Promise.race([keep().catch(() => null), new Promise((no) => setTimeout(() => no(null), 5000))])
+    over = true
+    if (path) toast({ kind: 'info', title: t(`${said}Title`), detail: t(`${said}Detail`, { name: baseName(f.path), file: path }) })
+    return !!path
   }
 
   /**
@@ -2394,19 +2854,32 @@ export class App {
     }
   }
 
-  _setOpenFile(file) {
+  _setOpenFile(file, { remember = true } = {}) {
     this.openFile = file
-    if (this._blocked()) return this._refreshFile()
-    try {
-      if (file) localStorage.setItem(OPEN_FILE, JSON.stringify(file))
-      else localStorage.removeItem(OPEN_FILE)
-    } catch {
-      // storage blocked: the file is forgotten on reload, nothing worse
+    // The offer to save a shared project in a folder is about the one on show (share-panel.js).
+    const shared = this.sharedOffer
+    if (shared && !(file?.store === 'browser' && (file.path === shared.top || file.path.startsWith(`${shared.top}/`)))) {
+      shared.close()
+      this.sharedOffer = null
     }
+    if (this._blocked()) return this._refreshFile()
+    if (remember) this._rememberOpenFile()
     if (file) this.workspace.rename(baseName(file.path).replace(/\.py$/i, ''))
     this.filesPanel.setCurrent(file)
     this._refreshFile()
     this._libraryNote()
+    this._refreshModules()
+  }
+
+  /** The next visit begins with the open file. */
+  _rememberOpenFile() {
+    if (this._blocked()) return
+    try {
+      if (this.openFile) localStorage.setItem(OPEN_FILE, JSON.stringify(this.openFile))
+      else localStorage.removeItem(OPEN_FILE)
+    } catch {
+      // storage blocked: the file is forgotten on reload, nothing worse
+    }
   }
 
   /** The open file's name in the bar, with a dot while the program differs from it, and a loud button while saving fails. */
@@ -2431,6 +2904,42 @@ export class App {
 
   async _renderFiles() {
     await this.filesPanel.render()
+    this._refreshModules()
+  }
+
+  /**
+   * The functions of the other Python files beside the open program
+   * (blocks/modules.js), for the Functions category and for Python back to
+   * blocks: the ones a program could import (safety.py, not main.py or a
+   * name the board keeps for itself). None with no file open, or when the
+   * folder cannot be read.
+   */
+  _refreshModules(f = this._modulesFile ?? this.openFile, store = f && this.stores[f.store]) {
+    const done = this._readModules(f, store).finally(() => {
+      if (this._modulesPending === done) this._modulesPending = null
+    })
+    this._modulesPending = done
+    return done
+  }
+
+  /** _refreshModules's work: the folder's files read, and the newest ask's given to blocks/modules.js. */
+  async _readModules(f, store) {
+    const asked = (this._modulesAsked = (this._modulesAsked || 0) + 1)
+    let files = []
+    try {
+      if (f && store) {
+        const dir = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : ''
+        const own = baseName(f.path)
+        // A class's files: only what this computer has already, since a read there marks the file seen; so its list is not asked for again.
+        const entries = (await store.list(dir, { kept: true })).filter((e) => e.kind === 'file' && copyable(e.name) && e.name !== own)
+        const text = (e) => (store.peek ? store.peek(e.path) : store.read(e.path))
+        files = (await Promise.all(entries.map(async (e) => ({ name: e.name, text: await text(e) })))).filter((x) => typeof x.text === 'string')
+      }
+    } catch (err) {
+      console.warn('modules', err)
+    }
+    // A later ask (another file opened meanwhile) has the last word.
+    if (asked === this._modulesAsked) setModules(files)
   }
 
   /** A name like `name` that is not yet taken in `dir`: blink.py, then blink-2.py. */
@@ -2446,7 +2955,10 @@ export class App {
    * Work on another file: this one is saved first; the other opens in the
    * view the student is in (as blocks, the way it was left when its Python is
    * unchanged; else from its Python, which stays Python at a line that does
-   * not parse). A file whose imports name another board switches to it.
+   * not parse). A file whose imports name another board switches to it, and
+   * one that names none to the board on USB (_followBoard). `view`: open it in
+   * that view instead ('blocks' or 'python'); `board`: the board it is for,
+   * where its imports name none.
    */
   async _openRef(ref, options = {}) {
     // The page already names this file as open (the last visit's), but its
@@ -2458,10 +2970,12 @@ export class App {
       return await this._openRefNow(ref, options)
     } finally {
       if (ahead) this._holdSaves--
+      // (Whatever went wrong on the way, the file open is the one the next visit begins with.)
+      this._rememberOpenFile()
     }
   }
 
-  async _openRefNow(ref, { text, left = false } = {}) {
+  async _openRefNow(ref, { text, left = false, view = null, board = null } = {}) {
     if (!this._canWrite()) return false
     const f = { store: ref.store, folder: ref.store === 'browser' ? null : (this.stores[ref.store]?.name ?? null), path: ref.path }
     // In blocks, the file may become blocks from its Python: the way back comes
@@ -2469,7 +2983,7 @@ export class App {
     // where edits made meanwhile would miss its save (offline, it opens as
     // Python). An empty file needs none.
     // In blocks, or in a library opened from blocks (Python only for it): the file opens as blocks.
-    const wantBlocks = this.view !== 'python' || !!this._libraryLeftBlocks
+    const wantBlocks = view ? view !== 'python' : this.view !== 'python' || !!this._libraryLeftBlocks
     if (wantBlocks && !(typeof text === 'string' && !text.trim()) && !isLibrary(text)) {
       await this._converterIn()
       // Left already by the caller: what changed in the open file during the wait is saved to it.
@@ -2484,32 +2998,46 @@ export class App {
       toast({ kind: 'error', title: t('files.openFailed', { file: baseName(f.path) }), detail: err.message })
       return false
     }
-    const followed = this._followBoard(text)
+    const followed = this._followBoard(text, board)
     this._typedBack = null
     this._saveFailed = false
     const ws = this.workspace
     const kept = this._layoutFor(f, text)
     const missing = await this._librariesFor(`${text}\n${JSON.stringify(kept || null)}`)
+    // Its folder's other files first, so a call of one of their functions comes back as its block.
+    // (A refresh meanwhile, from the files list, reads this file's folder too.)
+    this._modulesFile = f
+    try {
+      await this._refreshModules(f, store)
+      while (this._modulesPending) await this._modulesPending
+    } finally {
+      if (this._modulesFile === f) this._modulesFile = null
+    }
     // Blocks of a library whose part did not load cannot be laid out: the file opens from its Python instead.
     let layout = kept && !librariesIn(JSON.stringify(kept)).some((id) => missing.includes(id)) ? kept : null
     // The blocks as the file was left; on a layout that will not load, none: never a half-loaded canvas under an open file.
     const laidOut = () => {
       try {
-        Blockly.serialization.workspaces.load(layout, ws.workspace)
-        return true
+        loading(() => Blockly.serialization.workspaces.load(layout, ws.workspace))
+        // (Blocks an earlier version kept for a typed file may say something else than it does.)
+        if (sameUnderHeader(this._blocksPython(), text)) {
+          ws.check.start()
+          return true
+        }
       } catch (err) {
         console.warn('layout', err)
-        ws.workspace.clear()
-        layout = null
-        return false
       }
+      ws.emptyCanvas()
+      layout = null
+      return false
     }
-    this._setOpenFile({ ...f, saved: text })
+    // Kept for the next visit only once it is on show: one the page could not open must not meet it again.
+    this._setOpenFile({ ...f, saved: text }, { remember: false })
     // A library is always Python: as blocks its first line would go (libfile.noBlocks).
     this._libraryLeftBlocks = isLibrary(text) && wantBlocks
     if (!wantBlocks || isLibrary(text)) {
       // The blocks behind it, for the way back: as it was left, or none yet.
-      if (!layout || !laidOut()) ws.workspace.clear()
+      if (!layout || !laidOut()) ws.emptyCanvas()
       ws.setMode('text', text)
       this.pythonEditor.value = text
       this.pythonEditor.focus()
@@ -2517,17 +3045,36 @@ export class App {
       ws.setMode('blocks')
       this._typedBack = { text, python: this._blocksPython() }
     } else {
-      // An empty file needs no converter to be no blocks.
-      const result = text.trim() || converterLoaded() ? this.blocksFromPython(text) : { ok: true, state: { blocks: { languageVersion: 0, blocks: [] } } }
+      let result
+      try {
+        // An empty file needs no converter to be no blocks.
+        result = text.trim() || converterLoaded() ? this.blocksFromPython(text) : { ok: true, state: { blocks: { languageVersion: 0, blocks: [] } } }
+        if (result.ok) {
+          ws.setMode('blocks')
+          ws.emptyCanvas()
+          ws.replaceBlocks(result.state)
+          ws.workspace.cleanUp()
+          this._typedBack = { text, python: this._blocksPython() }
+          this._drawn()
+        }
+      } catch (err) {
+        // The file is the open one by now: its own program is shown, whatever went wrong, never the last one's.
+        console.warn('blocks', err)
+        result = { ok: false, tooMuch: true }
+      }
       if (result.ok) {
-        ws.setMode('blocks')
-        ws.workspace.clear()
-        ws.replaceBlocks(result.state)
-        ws.workspace.cleanUp()
-        this._typedBack = { text, python: this._blocksPython() }
+        // as blocks
+      } else if (result.differs) {
+        this._showPython(text)
+      } else if (result.tooMuch) {
+        this._typedBack = null
+        ws.emptyCanvas()
+        ws.setMode('text', text)
+        this.pythonEditor.value = text
+        toast({ kind: 'info', title: t('text.tooMuchTitle'), detail: t('text.tooMuchDetail') })
       } else if (result.unavailable) {
         // No way to blocks (offline): the file opens as its Python, as it is.
-        ws.workspace.clear()
+        ws.emptyCanvas()
         ws.setMode('text', text)
         this.pythonEditor.value = text
         toast({ kind: 'info', title: t('text.noConverterTitle'), detail: t('files.openedAsPython') })
@@ -2537,10 +3084,107 @@ export class App {
         toast({ kind: 'error', title: t('text.notParsedTitle'), detail: t('text.notParsedDetail', { line: result.line }) })
       }
     }
+    this._rememberOpenFile()
+    this._newOpen()
+    if (!this._renewStarter(text)) this._beforeRun(this._warnTakeOff())
     ws.save()
     this._refreshFile()
     // The simulator loads the file's board, now that its program is in.
     if (followed) await this._simFollowsBoard()
+    return true
+  }
+
+  /** The program on show, as this visit began or once its board is the one: an old starter gives way, or its take off is told. */
+  async _judgeOpen() {
+    if (!(await this._renewOpenStarter())) await this._warnTakeOff()
+  }
+
+  /** Another program is open: what was said of the last one goes, and this one may be told of once. */
+  _newOpen() {
+    this.takeOffNotice?.close()
+    this.takeOffNotice = null
+    this._opened = { told: false }
+  }
+
+  /**
+   * A CodeAIR program that can start the propellers and has no beep in it
+   * (take-off.js), wherever its file is: said once each time it opens, before
+   * a Run, and nothing of it is changed. Its own files that it imports are
+   * read too, as Run would copy them; a Run waits a second for them at the
+   * most, since a folder can be slow. While one it imports cannot be read (after
+   * a reload, a folder not allowed again, or a class not loaded, not joined or
+   * out of reach), nothing is said: it is looked at again once they are back,
+   * and at a Run (_warnUnread).
+   */
+  async _warnTakeOff() {
+    const opened = (this._opened ??= { told: false })
+    const look = async () => {
+      const code = this._currentPython()
+      const f = this.openFile
+      let files = []
+      let unread = false
+      try {
+        if (f) {
+          const found = await companionsOf(await this._storeFor(f, false), f.path, code)
+          files = found.files
+          unread = found.missing || found.old
+        }
+      } catch {
+        unread = [...importsOf(code)].some((name) => copyable(`${name}.py`)) // one may be the student's own
+      }
+      // Another program meanwhile, or told already: nothing to say of this one.
+      if (opened !== this._opened || opened.told || this.workspace.targetId !== 'codeair') return
+      opened.unread = unread
+      if (unread || !fliesWithNoBeep(this._currentPython(), ...files.map((x) => x.text))) return
+      opened.told = true
+      this.takeOffNotice = notice({ kind: 'warn', title: t('takeOff.noBeepTitle'), detail: t('takeOff.noBeepDetail'), actions: [{ label: t('modal.ok') }] })
+    }
+    if (this.workspace.targetId !== 'codeair') this.takeOffNotice?.close()
+    if (this.workspace.targetId !== 'codeair' || this.workspace.unopened || opened.told) return
+    const looked = look().catch((err) => console.warn('take off', err)) // never in the way of the program
+    await Promise.race([looked, new Promise((resolve) => setTimeout(resolve, 1000))])
+  }
+
+  /** The open program's folder or class is back, or it is about to run: its take off is looked at again, if its files could not be read. */
+  _warnUnread() {
+    if (this._opened?.unread) this._beforeRun(this._warnTakeOff())
+  }
+
+  /** The same, for the program this visit began with: judged with its file's own text, and left alone if that cannot be read. True if it was replaced. */
+  async _renewOpenStarter() {
+    const f = this.openFile
+    if (!f) return this._renewStarter()
+    if (f.store !== 'browser') return false
+    try {
+      const text = await this._inTurn(() => this.stores.browser.read(f.path))
+      if (typeof text === 'string' && this.openFile?.path === f.path && this.openFile.store === f.store) return this._renewStarter(text)
+    } catch {
+      // not read: the program stays as it is
+    }
+    return false
+  }
+
+  /**
+   * A starter program from before starters waited for button 0, untouched, gives
+   * way to today's, and the student is told (workspace renewStarter). Only in
+   * this browser's own files: one in a folder on the computer or in a class is
+   * left as it is. In a tab that only shows, the program on show is replaced and
+   * nothing is written. `fileText`: what the open file holds, a new one having none.
+   * True if it was replaced.
+   */
+  _renewStarter(fileText = null) {
+    if (this.workspace.unopened || (this.openFile && this.openFile.store !== 'browser')) return false
+    if (!this.workspace.renewStarter(fileText)) return false
+    if (this.workspace.mode === 'text') this.pythonEditor.value = this.workspace.pythonText
+    this._typedBack = null
+    // It stays until read: a page still loading its simulator would outlast a toast.
+    this.starterNotice?.close()
+    this.starterNotice = notice({
+      kind: 'info',
+      title: t('starter.renewedTitle'),
+      detail: t('starter.renewedDetail', { device: getTarget(this.workspace.targetId)?.name }),
+      actions: [{ label: t('modal.ok') }],
+    })
     return true
   }
 
@@ -2559,16 +3203,25 @@ export class App {
     await this._useSim({ show: false })
   }
 
+  /** The board on USB, which is the one a Run goes to; null with none, on the simulator, or for one the editor has no blocks for. */
+  _boardOnUsb() {
+    const id = this.device.isConnected && !this.device.simulating && this.device.targetId
+    return id && getTarget(id)?.supported ? id : null
+  }
+
   /**
-   * The board a program's imports name, if it is not the one picked: switch to
-   * it (not while another board is on USB). Returns the board switched to, for
-   * the simulator to load once the file is open; else null.
+   * The board a program's imports name, or else `said` (a shared project's own), or else the one on USB, if
+   * it is not the one picked: switch to it (not while another board is on USB).
+   * Returns the board switched to, for the simulator to load once the file is
+   * open; else null.
    */
-  _followBoard(text) {
-    const board = boardOfPython(text)
+  _followBoard(text, said = null) {
+    const named = boardOfPython(text) || said
+    const usb = this._boardOnUsb()
+    const board = named || usb
     if (!board || board === this.workspace.targetId) return null
     const name = getTarget(board)?.name
-    if (this.device.isConnected && !this.device.simulating) {
+    if (usb && usb !== board) {
       toast({ kind: 'warn', title: t('files.otherBoardTitle', { device: name }), detail: t('pick.otherDetail', { device: getTarget(this.device.targetId)?.name }) })
       return null
     }
@@ -2577,7 +3230,7 @@ export class App {
     this.workspace.setTarget(board)
     this._renderDevicePicker()
     this._refreshDeviceChip()
-    toast({ kind: 'info', title: t('switched.title', { device: name }), detail: t('files.boardFromFile', { device: name }) })
+    toast({ kind: 'info', title: t('switched.title', { device: name }), detail: named ? t('files.boardFromFile', { device: name }) : undefined })
     return board
   }
 
@@ -2636,7 +3289,10 @@ export class App {
         const path = to + f.path.slice(from.length)
         this._moveLayout(f, { ...f, path })
         this._setOpenFile({ ...f, path })
+        const run = this._readying
+        if (run?.file?.store === storeKind && run.file.path === f.path) run.file = this.openFile
       }
+      this._moveFromLink(this._refIn(storeKind, from), this._refIn(storeKind, to))
       return null
     })
   }
@@ -2660,6 +3316,7 @@ export class App {
         toast({ kind: 'error', title: t('files.deleteFailed', { name: baseName(path) }), detail: err.message })
         return false
       }
+      this._moveFromLink(this._refIn(storeKind, path), null)
       const f = this.openFile
       const open = f?.store === storeKind && (f.path === path || f.path.startsWith(`${path}/`))
       if (open) {
@@ -2679,19 +3336,34 @@ export class App {
 
   /**
    * Use a folder on the computer (or the one used before, allowed again).
-   * The program open in this browser can be copied into it, to go on there.
+   * The project open in this browser can be copied into it, whole, to go on there.
    */
   async _attachFolder(again) {
     if (!this._canWrite()) return
     const folder = this.stores.folder
     const name = again ? await folder.reopen() : await folder.pickFolder()
     if (!name) return
+    this.sharedOffer?.draw()
+    this._warnUnread()
+    if (this.openFile?.store === 'browser') {
+      // The program is still on its way to the screen (_openRef): what is on show is not yet it.
+      const opening = () => this._holdSaves || this.workspace.holdsSave
+      for (let i = 0; opening() && i < 50; i++) await new Promise((r) => setTimeout(r, 100))
+      if (opening()) {
+        toast({ kind: 'warn', title: t('files.saveFailed', { file: baseName(this.openFile?.path ?? '') }), detail: t('files.stillOpening') })
+        return this._renderFiles()
+      }
+    }
+    // (Another file may be the open one by now.)
     const f = this.openFile
     if (f?.store === 'browser') {
       const file = baseName(f.path)
+      const project = await projectAround(this)
+      const others = project.files.filter((x) => x.path !== f.path).map((x) => x.as)
+      const more = project.unread ? tHtml('files.onlyThis') : !others.length ? '' : f.path.includes('/') ? tHtml('files.copyWhole', { dir: project.name }) : tHtml('share.files', { files: listOf(others) })
       const copy = await showModal({
         title: t('files.copyTitle', { file, folder: name }),
-        bodyHtml: t('files.copyBodyHtml', { file, folder: name }),
+        bodyHtml: t('files.copyBodyHtml', { file, folder: name }) + (more && `<p>${more}</p>`),
         confirmText: t('files.copyConfirm'),
         cancelText: t('files.copyKeep'),
       })
@@ -2699,15 +3371,10 @@ export class App {
         clearTimeout(this._saveTimer)
         await this._inTurn(async () => {
           await this._write(true)
-          const path = await this._freePath(folder, '', file)
-          const text = this._currentPython()
-          try {
-            await folder.write(path, text)
-            this._moveLayout(f, { store: 'folder', folder: name, path }, true)
-            this._setOpenFile({ store: 'folder', folder: name, path, saved: text })
-          } catch (err) {
-            toast({ kind: 'error', title: t('files.saveFailed', { file: path }), detail: err.message })
-          }
+          // (Another tab became the one that edits, which _canWrite says, or another file opened, meanwhile.)
+          if (!this._canWrite()) return
+          if (this.openFile?.store === 'browser' && this.openFile.path === f.path) await copyIntoFolder(this, project)
+          else toast({ kind: 'warn', title: t('files.notCopiedTitle', { file }), detail: t('files.notCopiedDetail', { file }) })
         })
       }
     } else if (f?.store === 'folder' && f.folder === name && this._saveFailed) {
@@ -2744,16 +3411,65 @@ export class App {
   _rememberLayout(f, text) {
     if (this.workspace.mode === 'text' || this.workspace.hasNoBlocks) return
     const all = this._layouts()
-    all[this._layoutKey(f)] = { python: text, blocks: Blockly.serialization.workspaces.save(this.workspace.workspace), at: Date.now() }
+    // (Typed Python's blocks under a name of their own: a version that does not know what they keep makes its own from the file.)
+    const typed = typedOf(this.workspace.workspace)
+    all[this._layoutKey(f)] = { [typed ? 'typed' : 'python']: text, blocks: savedBlocks(this.workspace.workspace), at: Date.now() }
     this._keepLayouts(all)
   }
 
   _layoutFor(f, text) {
     const kept = this._layouts()[this._layoutKey(f)]
-    return kept && kept.python === text ? kept.blocks : null
+    return kept && (kept.python === text || kept.typed === text) ? kept.blocks : null
+  }
+
+  _refIn(store, path) {
+    return { store, folder: store === 'browser' ? null : (this.stores[store]?.name ?? null), path }
+  }
+
+  // The files a link brought that have not yet been shown to be quick to draw
+  // as blocks (blocksFromPython), by their layout's key.
+  _fromLinks() {
+    if (this._linkMarks) return this._linkMarks
+    try {
+      return new Set(JSON.parse(localStorage.getItem(FROM_LINKS)) || [])
+    } catch {
+      return new Set()
+    }
+  }
+
+  _isFromLink(f) {
+    return !!f && this._fromLinks().has(this._layoutKey(f))
+  }
+
+  _changeFromLinks(change) {
+    const marks = this._fromLinks()
+    change(marks)
+    try {
+      localStorage.setItem(FROM_LINKS, JSON.stringify([...marks]))
+    } catch {
+      this._linkMarks = marks // storage blocked: for this visit
+    }
+  }
+
+  /** These files come from a link: said before they are written. */
+  markFromLink(refs) {
+    this._changeFromLinks((marks) => refs.forEach((f) => marks.add(this._layoutKey(f))))
+  }
+
+  /** A file, or a folder and all in it, is at `to` now, or (null) gone. */
+  _moveFromLink(from, to, copy = false) {
+    const at = this._layoutKey(from)
+    this._changeFromLinks((marks) => {
+      for (const key of [...marks]) {
+        if (key !== at && !key.startsWith(`${at}/`)) continue
+        if (!copy) marks.delete(key)
+        if (to) marks.add(this._layoutKey(to) + key.slice(at.length))
+      }
+    })
   }
 
   _moveLayout(from, to, copy = false) {
+    if (this._isFromLink(from)) this._moveFromLink(from, to, copy)
     const all = this._layouts()
     const kept = all[this._layoutKey(from)]
     if (!kept) return
@@ -2766,6 +3482,9 @@ export class App {
 
   async _menuAction(action) {
     switch (action) {
+      case 'pdf':
+        this._savePdf()
+        break
       case 'help':
         this.help.open()
         break
@@ -2778,6 +3497,53 @@ export class App {
       default:
         if (action.startsWith('lang:') && action.slice(5) !== language) setLanguage(action.slice(5))
     }
+  }
+
+  /**
+   * Save code as PDF (the ⋯ menu): the open program and the files it imports
+   * (files/program-files.js), with any other file of its folder the student
+   * ticks, as one PDF (files/code-pdf.js, loaded now), made in this page and
+   * sent nowhere. A program with an error still prints, and says so.
+   */
+  async _savePdf() {
+    const f = this.openFile
+    const path = f?.path || FIRST_FILE
+    const code = this._currentPython()
+    const store = f && this.stores[f.store]
+    const alone = { files: [{ path, name: baseName(path), text: code }], others: [] }
+    const found = store ? await programFiles(store, path, code).catch(() => alone) : alone
+    const choice = await pdfDialog(found)
+    if (!choice) return
+    let made
+    try {
+      const extra = await Promise.all(choice.extra.map(async (e) => ({ path: e.path, text: await store.read(e.path) })))
+      const files = [...found.files, ...extra]
+      const [{ codePdf, paperFor, pdfName, readable }, { pdfFonts }, { tree }] = await Promise.all([import('../files/code-pdf.js'), import('../files/pdf-fonts.js'), import('../convert/tree.js')])
+      const { bytes, missing, offline } = await codePdf(files, pdfFonts(), {
+        size: choice.size,
+        numbers: choice.numbers,
+        paper: paperFor(navigator.language),
+        title: baseName(path),
+        pageOf: (n, m) => t('pdf.pageOf', { n, m }),
+        empty: t('pdf.empty'),
+      })
+      const lines = files.reduce((sum, file) => sum + (file.text ? file.text.replace(/\n$/, '').split('\n').length : 0), 0)
+      const broken = files.filter((file) => isPython(file.path)).map((file) => ({ file, error: tree(file.text).root.error })).find((x) => x.error)
+      made = { name: pdfName(baseName(path)), bytes, missing, offline, lines, broken, readable }
+    } catch (err) {
+      console.warn('pdf', err)
+      toast({ kind: 'error', title: t('pdf.failedTitle'), detail: t('pdf.failedDetail') })
+      return
+    }
+    const { name } = made
+    download(name, made.bytes, 'application/pdf')
+    toast({ kind: 'info', title: t('pdf.savedTitle'), detail: [t('saved.detail', { file: name }), made.lines > 2000 ? t('pdf.long', { lines: made.lines }) : ''].join(' ').trim() })
+    if (made.missing.length) {
+      const first = made.missing[0]
+      const detail = t(first.line == null ? 'pdf.missingNameDetail' : 'pdf.missingDetail', { file: made.readable(baseName(first.path)), path: made.readable(first.path), line: first.line, chars: first.chars, count: made.missing.length })
+      toast({ kind: 'warn', title: t('pdf.missingTitle'), detail: made.offline ? `${detail} ${t('pdf.missingOffline')}` : detail })
+    }
+    if (made.broken) toast({ kind: 'warn', title: t('pdf.errorTitle'), detail: t('pdf.errorDetail', { file: made.readable(baseName(made.broken.file.path)), line: made.broken.error.line }) })
   }
 
   /** One item per language in the ⋯ menu, each named in its own language. */
@@ -2866,6 +3632,7 @@ export class App {
   /** Forget the blocks' layouts kept for a class student's files (they hold the student's program). */
   _forgetLayouts(who) {
     this._keepLayouts(Object.fromEntries(Object.entries(this._layouts()).filter(([k]) => !k.startsWith(`class:${who}:`))))
+    this._changeFromLinks((marks) => marks.forEach((k) => k.startsWith(`class:${who}:`) && marks.delete(k)))
   }
 
   /** Draw again what shows the class: My class in Learn, the files panel, the file's bar. */
@@ -2873,6 +3640,7 @@ export class App {
     if (this._learnOn && $('learn-drawer').dataset.open === 'true') this._renderLearn(!!$('learn-drawer-body').querySelector('.ex-more')?.open)
     if (!$('files-panel').hidden) this._renderFiles()
     this._refreshFile()
+    this._warnUnread()
   }
 
   /** An assignment from My class: its pack, at its mission, with the student's progress in it. */
@@ -2973,6 +3741,8 @@ export class App {
    * from a file, marked in the list) say where to open it.
    */
   async _openLearn({ device = null, fresh = null } = {}) {
+    this._learnHint?.close()
+    this._learnHint = null
     device ??= this.workspace.targetId || this.pickedTarget
     if (!EXAMPLE_DEVICES.includes(device)) device = EXAMPLE_DEVICES[0]
     const [kept, builtins] = await Promise.all([this.learn.packs().catch((err) => (console.warn('learn', err), [])), this.learn.builtins()])
@@ -3131,11 +3901,35 @@ export class App {
     this._saveFailed = false
     this._typedBack = null
     this._setOpenFile({ store: kind, folder: kind === 'browser' ? null : store.name, path })
+    this._newOpen()
     ws.loadProject({ ...project, name: undefined, mode: undefined, python: undefined })
     ws.workspace.cleanUp()
     if (this.view === 'python') ws.setMode('text', this._blocksPython())
     await this._save(true)
     if (!$('files-panel').hidden) await this._renderFiles()
+    return true
+  }
+
+  /** A project file's program as a new file, an old starter given way to today's; false if the open file was not left. */
+  async _openProject(project, name) {
+    if (!(await this._openAsNewFile(project, name))) return false
+    // A board on USB is the one it will run on, whatever board the file was saved for.
+    const board = this._boardOnUsb() || project.device
+    if (board) {
+      const strays = [...devicesUsed(this.workspace.workspace)].filter((id) => id !== board)
+      if (board !== this.workspace.targetId && strays.length && project.mode !== 'text')
+        toast({ kind: 'info', title: t('switched.title', { device: getTarget(board)?.name }), detail: t('switched.detail', { names: deviceNames(strays) }) })
+      this.workspace.setTarget(board)
+      this.pickedTarget = board
+      localStorage.setItem(PICKED_DEVICE, board)
+    }
+    if (project.mode === 'text' && typeof project.python === 'string') {
+      this.workspace.setMode('text', project.python)
+      this._fileChanged()
+    }
+    // With the project's own Python in place, if it had any: that is what is judged.
+    if (this._renewStarter()) await this._save(true)
+    else await this._warnTakeOff()
     return true
   }
 
@@ -3158,15 +3952,7 @@ export class App {
       } else {
         const project = JSON.parse(text)
         if (!project?.blocks) throw new Error(t('openFailed.notProject'))
-        if (!(await this._openAsNewFile(project, fileNameFor(project.name || file.name.replace(/\.\w+$/, ''), 'py')))) return
-        if (project.device) {
-          this.pickedTarget = project.device
-          localStorage.setItem(PICKED_DEVICE, project.device)
-        }
-        if (project.mode === 'text' && typeof project.python === 'string') {
-          this.workspace.setMode('text', project.python)
-          this._fileChanged()
-        }
+        if (!(await this._beforeRun(this._openProject(project, fileNameFor(project.name || file.name.replace(/\.\w+$/, ''), 'py'))))) return
         this._renderDevicePicker()
         this._refreshDeviceChip()
       }
@@ -3226,6 +4012,7 @@ export class App {
       setLanguage(how.slice(5))
       return new Promise(() => {})
     }
+    this._welcomedFirst = !back && how === 'go'
     if (how === 'demo') {
       try {
         sessionStorage.setItem(DEMO_ASKED, String(Date.now()))
@@ -3234,6 +4021,26 @@ export class App {
       }
     }
     return how === 'demo'
+  }
+
+  /**
+   * After Let's go! on a first visit, with no mission pack open: a notice that
+   * stays until the student picks one, pointing at Learn and the demo, so a
+   * beginner is never left with a program and nothing saying what to do.
+   * Learn opened any way puts it away.
+   */
+  _pointToLearn({ demoDone = false } = {}) {
+    this._learnHint?.close()
+    this._learnHint = notice({
+      kind: 'info',
+      title: t(demoDone ? 'demo.nextTitle' : 'welcome.nextTitle'),
+      detail: t(demoDone ? 'demo.nextDetail' : 'welcome.nextDetail'),
+      actions: [
+        { label: t('welcome.nextLearn'), primary: true, run: () => this._openLearn() },
+        ...(demoDone ? [] : [{ label: t('welcome.demo'), run: () => this.learn.openDemo() }]),
+        { label: t('welcome.nextLater') },
+      ],
+    })
   }
 }
 
@@ -3357,6 +4164,10 @@ function blankProgram(text) {
   return text.split('\n').every((line) => !line.trim() || (/^#/.test(line.trim()) && HEADER_COMMENT(line.trim().replace(/^#\s?/, ''))))
 }
 
+/** A file from a link becomes blocks up to this long, and this much to draw (convert/to-blocks.js, costOf): tests/share-dense.mjs measures the slowest that do. */
+const LINKED_LENGTH = 20_000
+const LINKED_COST = 2_500
+
 /** Whether a file is open (remembered from the last visit): the program is saved into it. */
 function hasOpenFile() {
   try {
@@ -3366,7 +4177,7 @@ function hasOpenFile() {
   }
 }
 
-function download(filename, contents, type) {
+export function download(filename, contents, type) {
   const url = URL.createObjectURL(new Blob([contents], { type }))
   const link = document.createElement('a')
   link.href = url

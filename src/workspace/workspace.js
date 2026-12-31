@@ -3,11 +3,18 @@
  * the student's work safe in localStorage between visits.
  */
 import * as Blockly from 'blockly/core'
+import { pythonGenerator } from 'blockly/python'
 import { toolboxFor, cuteTheme, generatePython } from '../blocks/index.js'
+import { HEADER_COMMENT, markedPython, savedBlocks, writtenPython } from '../blocks/generate.js'
 import { t } from '../i18n/index.js'
+import starterWords from '../i18n/starter-words.js'
 import { librariesIn, loadedLibrary } from '../blocks/libraries.js'
 import { docstringUnwritten } from '../blocks/comments.js'
 import { MIN_CLEAR } from '../learn/journey/places.js'
+import { functionsFlyout } from '../blocks/module-calls.js'
+import { onModulesChange } from '../blocks/modules.js'
+import { TypedCheck, TOLD, halfTyped } from '../blocks/check.js'
+import { loading, typedOf, followRename, whyNotRename } from '../blocks/typed.js'
 
 const STORAGE_KEY = 'opencodebot.project.v1'
 /**
@@ -19,6 +26,28 @@ const STORAGE_KEY = 'opencodebot.project.v1'
 const COPY_PREFIX = 'opencodebot.project.unopened.'
 /** At most this many copies: past them a new one is not kept (the saved project is still not written over). */
 const MAX_COPIES = 8
+
+/**
+ * Every name a program's `# Device:` line has given a board, in either
+ * language. The blocks write the line for the board picked, so a program saved
+ * under another board than its own carries that one's.
+ */
+const BOARD_NAMES = [
+  'CodeBot CB3', 'CodeBot CB2 (older model)', 'CodeBot CB2 (modelo anterior)', 'CodeX handheld', 'CodeX de mano', 'CodeAIR drone', 'Dron CodeAIR',
+  'Other Python board', 'Otra placa Python', 'MicroPython / CircuitPython board', 'Placa MicroPython / CircuitPython',
+]
+
+/**
+ * A program without the header the blocks wrote on it: the banner, then a
+ * board by its name. Null if it does not start with exactly that. Line
+ * endings are as Windows writes them or not, the last one there or not: a file
+ * can lose either on its way through another program, unchanged by anyone.
+ */
+function unheaded(python) {
+  const [banner, device, ...program] = python.replace(/\r\n/g, '\n').replace(/([^\n])$/, '$1\n').split('\n')
+  const ours = banner.startsWith('# Made with ') && HEADER_COMMENT(banner.slice(2)) && BOARD_NAMES.some((name) => device === `# Device: ${name}`)
+  return ours ? program.join('\n') : null
+}
 
 function readStorage(key) {
   try {
@@ -173,10 +202,69 @@ export class BlockWorkspace extends EventTarget {
       move: { scrollbars: true, drag: true, wheel: true },
       plugins: { metricsManager: ClearOfFlyout },
     })
+    // Variables: Blockly's own, with a number in **set x to** (as **change x by** has), so the
+    // value is there to click and type: an empty slot writes `x = 0`, and plugging a 0 in changes nothing a guide could see.
+    this.workspace.registerToolboxCategoryCallback(Blockly.VARIABLE_CATEGORY_NAME, (ws) =>
+      Blockly.Variables.flyoutCategory(ws).map((item) =>
+        item.kind === 'block' && item.type === 'variables_set' && !item.inputs?.VALUE ? { ...item, inputs: { ...item.inputs, VALUE: { shadow: { type: 'math_number', fields: { NUM: 0 } } } } } : item,
+      ),
+    )
 
+    // Functions: Blockly's own, then a block for each function of the program's other files (safety.py).
+    this.workspace.registerToolboxCategoryCallback(Blockly.PROCEDURE_CATEGORY_NAME, functionsFlyout)
+    onModulesChange(() => this.workspace?.refreshToolboxSelection())
+
+    // A typed program's variable takes no name its Python has for something else: the app says so.
+    const variables = this.workspace.getVariableMap()
+    const rename = variables.renameVariable
+    variables.renameVariable = (variable, name) => {
+      const from = variable.getName()
+      if (from === name || !typedOf(this.workspace)) return rename.call(variables, variable, name)
+      const why = Blockly.Events.getRecordUndo() ? whyNotRename(this.workspace, from, name, generatePython(this.workspace, this.targetId)) : null
+      if (why) {
+        this.dispatchEvent(new CustomEvent('notrenamed', { detail: { why, from, name } }))
+        return variable
+      }
+      // Another of that name (one nothing uses, or one a function's input made as it was undone) gives way
+      // to this one: left there, Blockly would keep that and drop this, which the blocks were typed with.
+      const other = variables.getAllVariables().find((v) => v.getName() === name)
+      if (other && other !== variable) {
+        // (A function and its calls keep their inputs' variables in lists of their own.)
+        const mine = (model) => (model.getId() === other.getId() ? variable : model)
+        for (const block of this.workspace.getAllBlocks(false)) {
+          if (block.argData_) for (const input of block.argData_) input.model = mine(input.model)
+          else if (block.argumentVarModels_) block.argumentVarModels_ = block.argumentVarModels_.map(mine)
+          else block.renameVarById(other.getId(), variable.getId())
+        }
+        variables.deleteVariable(other)
+      }
+      // Blockly takes `b` and `B` for one name and would make them one variable: a typed program can have both.
+      if (!variables.getAllVariables().some((v) => v !== variable && v.getName().toLowerCase() === name.toLowerCase())) return rename.call(variables, variable, name)
+      Blockly.Events.fire(new (Blockly.Events.get(Blockly.Events.VAR_RENAME))(variable, name))
+      variable.setName(name)
+      for (const block of this.workspace.getAllBlocks(false)) block.updateVarName(variable)
+      return variable
+    }
+
+    // A typed program's blocks change only what the student changed: anything else is undone, and the app says why.
+    this.check = new TypedCheck(this.workspace, {
+      write: (ws) => markedPython(ws, this.targetId, { aside: halfTyped }),
+      program: (ws) => writtenPython(ws, this.targetId),
+      follow: (event) => followRename(this.workspace, event, pythonGenerator),
+      undone: (detail) => this.dispatchEvent(new CustomEvent('notkept', { detail })),
+      changed: () => this.dispatchEvent(new CustomEvent('change')),
+      tooMuch: (python) => {
+        this.setMode('text', python)
+        this.dispatchEvent(new CustomEvent('toomuch'))
+      },
+    })
     this.workspace.addChangeListener((event) => {
-      if (event.isUiEvent) return
-      this.dispatchEvent(new CustomEvent('change'))
+      if (event.isUiEvent) {
+        // (Told before what the drop moved.)
+        if (event.type === TOLD || (event.type === Blockly.Events.BLOCK_DRAG && !event.isStart)) this.check.soon()
+        return
+      }
+      this.check.saw(event)
     })
   }
 
@@ -194,22 +282,25 @@ export class BlockWorkspace extends EventTarget {
    * replace or clear the project checks this, so typed code counts as work.
    */
   get isEmpty() {
-    return this.hasNoBlocks && !(this.mode === 'text' && this.pythonText.trim())
+    // (A typed program may have no blocks: its imports alone, which can run a module of the student's.)
+    const typed = this.mode === 'text' ? this.pythonText : this.workspace.typedProgram?.text ?? ''
+    return this.hasNoBlocks && !typed.trim()
   }
 
   /**
    * The canvas holds its board's starter program as it came: nothing of the
    * student's yet. A starter this version retired, kept from an earlier visit,
-   * counts too, so it is replaced as today's would be.
+   * counts too, so it is replaced as today's would be, and so does either one
+   * saved in another language.
    */
   get isStarter() {
     const starters = [STARTER_PROJECTS[this.targetId], ...(RETIRED_STARTERS[this.targetId] ?? [])].filter(Boolean)
     if (this.mode === 'text' || !starters.length) return false
     const mine = generatePython(this.workspace, this.targetId)
-    return starters.some((starter) => {
+    return starters.flatMap((starter) => inEachLanguage(starter.blocks)).some((blocks) => {
       const scratch = new Blockly.Workspace()
       try {
-        Blockly.serialization.workspaces.load(starter.blocks, scratch)
+        Blockly.serialization.workspaces.load(blocks, scratch)
         return generatePython(scratch, this.targetId) === mine
       } finally {
         scratch.dispose()
@@ -217,17 +308,61 @@ export class BlockWorkspace extends EventTarget {
     })
   }
 
+  /**
+   * Put today's starter in place of one this version retired, kept from an
+   * earlier visit: the old ones moved the board as soon as they ran. Only one
+   * exactly as it came. The blocks (those behind Python too) must be the old
+   * starter's and nothing more, not a loose or disabled block, an unused
+   * variable or a note; the Python on show, and `fileText`, the open file's
+   * own, must be what the blocks wrote for it, header included. Anything else
+   * is the student's, and stays. Its name and view are kept. True if it was
+   * put there.
+   */
+  renewStarter(fileText = null) {
+    const ws = this.workspace
+    const starter = STARTER_PROJECTS[this.targetId]
+    const retired = RETIRED_STARTERS[this.targetId] ?? []
+    if (!starter || !retired.length || ws.getTopComments(false).length) return false
+    const text = this.mode === 'text'
+    const texts = [text ? this.pythonText : null, fileText].filter((python) => python !== null)
+    const parts = (w) => `${w.getAllBlocks(false).length} ${w.getVariableMap().getAllVariables().length}`
+    // Python opened with no blocks behind it yet (a file with no layout kept) is judged by its text.
+    const drawn = !text || parts(ws) !== '0 0'
+    const everyWay = retired.flatMap((starter) => inEachLanguage(starter.blocks).map((blocks) => ({ ...starter, blocks })))
+    const old = everyWay.some(({ blocks, spelled }) => {
+      const scratch = new Blockly.Workspace()
+      try {
+        Blockly.serialization.workspaces.load(blocks, scratch)
+        const bare = (w) => generatePython(w, this.targetId).split('\n').slice(2).join('\n') // the header is today's, whatever the language calls the board
+        const written = [bare(scratch)]
+        for (const [now, was] of spelled) written.push(written.at(-1).replace(now, was))
+        // Blocks made from an older file's Python keep its spelling, so any of them will do here too.
+        const mine = [bare(ws), unheaded(generatePython(ws, this.targetId))]
+        if (drawn && (parts(ws) !== parts(scratch) || !mine.some((python) => written.includes(python)))) return false
+        return texts.every((t) => written.includes(unheaded(t)))
+      } finally {
+        scratch.dispose()
+      }
+    })
+    if (!old) return false
+    this.loadProject(starter)
+    if (text) this.setMode('text', generatePython(ws, this.targetId))
+    return true
+  }
+
   /** Swap the toolbox when the teacher (or a plugged-in board) picks a device. */
   setTarget(targetId) {
     if (targetId === this.targetId) return
     this.targetId = targetId
     this._updateToolbox()
+    this.check.again()
     this.dispatchEvent(new CustomEvent('change'))
   }
 
   /** Build the toolbox again for the same board (its flavor changed: device/flavor.js). */
   refreshToolbox() {
     this._updateToolbox()
+    this.check.again()
     this.dispatchEvent(new CustomEvent('change'))
   }
 
@@ -257,8 +392,22 @@ export class BlockWorkspace extends EventTarget {
     this.dispatchEvent(new CustomEvent('toolbox'))
   }
 
+  /** No blocks, nothing kept of the program they were (blocks/typed.js), and nothing of it to undo to. */
+  emptyCanvas() {
+    const undo = Blockly.Events.getRecordUndo()
+    Blockly.Events.setRecordUndo(false)
+    try {
+      this.workspace.clear()
+    } finally {
+      Blockly.Events.setRecordUndo(undo)
+    }
+    this.workspace.typedProgram = null
+    this.workspace.clearUndo()
+    this.check.start()
+  }
+
   clear() {
-    this.workspace.clear()
+    this.emptyCanvas()
     this.setMode('blocks')
     this.dispatchEvent(new CustomEvent('replace'))
     this.dispatchEvent(new CustomEvent('change'))
@@ -272,6 +421,9 @@ export class BlockWorkspace extends EventTarget {
     const before = this._places()
     Blockly.serialization.workspaces.load(state, this.workspace)
     this._keepPlaces(before, state)
+    // (What was undone to would be the blocks of another program.)
+    this.workspace.clearUndo()
+    this.check.start()
     this.showProgram()
     this.dispatchEvent(new CustomEvent('change'))
   }
@@ -375,16 +527,27 @@ export class BlockWorkspace extends EventTarget {
     this.dispatchEvent(new CustomEvent('rename'))
   }
 
-  /** A project is the blocks plus the board they were written for. */
+  /**
+   * A project is the blocks plus the board they were written for. Typed Python
+   * on show as blocks (blocks/typed.js) is saved as its Python, in text mode
+   * with no blocks behind it, and its blocks apart (`shown`): a version that
+   * does not know those opens the program as the Python it is.
+   */
   toProject() {
+    const blocks = savedBlocks(this.workspace)
+    const python = this.mode === 'text' ? this.pythonText : typedOf(this.workspace) ? generatePython(this.workspace, this.targetId) : null
+    const shown = this.mode !== 'text' && python !== null
     return {
       format: 'opencodebot',
       version: 1,
       formatVersion: PROJECT_FORMAT_VERSION,
       name: this.name,
       device: this.targetId,
-      blocks: Blockly.serialization.workspaces.save(this.workspace),
-      ...(this.mode === 'text' ? { mode: 'text', python: this.pythonText } : {}),
+      // (Saved by a version that knows typed programs: App _fromEarlier.)
+      knowsTyped: true,
+      blocks: shown ? {} : blocks,
+      ...(python !== null ? { mode: 'text', python } : {}),
+      ...(shown ? { shown: blocks } : {}),
     }
   }
 
@@ -395,11 +558,37 @@ export class BlockWorkspace extends EventTarget {
     // Starter programs carry no name; keep whatever the student called it.
     if (project.name) this.name = cleanProjectName(project.name)
     this.dispatchEvent(new CustomEvent('rename'))
-    Blockly.serialization.workspaces.load(project.blocks, this.workspace)
-    this.setMode(project.mode, typeof project.python === 'string' ? project.python : '')
+    if (this._loadShown(project)) this.setMode('blocks')
+    else {
+      loading(() => Blockly.serialization.workspaces.load(project.blocks, this.workspace))
+      this.setMode(project.mode, typeof project.python === 'string' ? project.python : '')
+    }
+    this.workspace.clearUndo()
+    this.check.start()
     // Another project in place of this one (a file the app had open is no longer it).
     this.dispatchEvent(new CustomEvent('replace'))
     this.dispatchEvent(new CustomEvent('change'))
+  }
+
+  /** The blocks a typed program was on show as (toProject), if they write that program again; else its Python is the program. */
+  _loadShown(project) {
+    if (!project.shown || project.mode !== 'text' || typeof project.python !== 'string') return false
+    try {
+      loading(() => Blockly.serialization.workspaces.load(project.shown, this.workspace))
+      return !!typedOf(this.workspace) && generatePython(this.workspace, this.targetId) === project.python
+    } catch (err) {
+      console.warn('blocks', err)
+      return false
+    }
+  }
+
+  /**
+   * What the student is typing on a block is typed, and checked: before they do
+   * something with the program (run it, save it, share it, turn it into Python).
+   * Without it they would have the program from before (generate.js).
+   */
+  async finish() {
+    if (this.mode !== 'text') await this.check.finish()
   }
 
   save() {
@@ -407,10 +596,28 @@ export class BlockWorkspace extends EventTarget {
     if (this.readOnly) return
     // Nor may a version that could not open the saved project (restore).
     if (this.unopened) return
+    // (In the middle of a change it is the program from before that is saved, and this one once it is done and checked: generate.js.)
+    // Nor before what an earlier version left is safe beside the file (App _fromEarlier).
+    if (this.holdsSave) return
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.toProject()))
+      this.older = false
     } catch {
-      // Private browsing, or a full quota — not worth interrupting a lesson.
+      // Private browsing, or a full quota: not worth interrupting a lesson.
+      this.older = true
+    }
+  }
+
+  /**
+   * The open file holds the program. An older one left in this browser, where
+   * it could not be saved, would be put over the file's on the next visit: it goes.
+   */
+  inFile() {
+    if (!this.older) return
+    try {
+      localStorage.removeItem(STORAGE_KEY)
+    } catch {
+      // storage blocked: nothing is there
     }
   }
 
@@ -432,12 +639,13 @@ export class BlockWorkspace extends EventTarget {
       const why = this.tryLoad(raw)
       // (Its text as it was: a copy of it, kept by an older visit, can go.)
       if (!why) this.openedRaw = raw
+      if (!why) this.fromEarlier = !JSON.parse(raw).knowsTyped
       if (!why) return true
       // `unopenedRaw`: the text kept; `copyKept`: whether a copy of it is stored for sure.
       this.unopenedRaw = raw
       this.copyKept = this.keepCopy(raw)
       this.unopened = why
-      this.workspace.clear()
+      this.emptyCanvas()
       this.dispatchEvent(new CustomEvent('unopened', { detail: why }))
       return false
     }
@@ -527,7 +735,7 @@ export class BlockWorkspace extends EventTarget {
       const project = JSON.parse(raw)
       // A newer format may hold what this version would drop: the copy waits for a version that knows it.
       if (Number(project.formatVersion) > PROJECT_FORMAT_VERSION) return null
-      Blockly.serialization.workspaces.load(project.blocks, ws)
+      loading(() => Blockly.serialization.workspaces.load(project.blocks, ws))
       const device = project.device || this.targetId
       const python = project.mode === 'text' && typeof project.python === 'string' ? project.python : generatePython(ws, device)
       return { python, name: cleanProjectName(project.name), device }
@@ -568,10 +776,54 @@ const prompt = (block) => ({
   next: { block },
 })
 
-// The starters before they waited for a button (Dec 2026): one kept from an
-// earlier visit, as it came, is still the starter (isStarter).
+const number = (n) => ({ shadow: { type: 'math_number', fields: { NUM: n } } })
+const airFlight = {
+  type: 'codeair_safe_flight',
+  inputs: { DO: { block: {
+    type: 'codeair_take_off', inputs: { HEIGHT: number(0.4) },
+    next: { block: { type: 'codeair_hover', inputs: { SECS: number(2) }, next: { block: { type: 'codeair_land' } } } },
+  } } },
+}
+// CodeAIR's starter: lit blue, it waits for button 0 as CodeBot's does (`was`, the block that
+// reads it), then does `then`.
+const airStarter = (was, then) => ({
+  languageVersion: 0,
+  blocks: [{
+    type: 'ocb_on_start', x: 60, y: 60,
+    inputs: { DO: { block: {
+      type: 'codeair_pixels_fill', fields: { BRIGHT: 40 },
+      inputs: { COLOR: { shadow: { type: 'ocb_color', fields: { COLOR: 'BLUE' } } } },
+      next: { block: prompt({ ...pressToGo(was, { NUM: 'BTN_0' }), next: { block: then } }) },
+    } } },
+  }],
+})
+// Three beeps, a second apart, before the propellers turn.
+const airCountdown = (next) => ({
+  type: 'controls_for', fields: { VAR: { id: 'starter-count' } },
+  inputs: {
+    FROM: number(3), TO: number(1), BY: number(1),
+    DO: { block: {
+      type: 'codeair_beep', inputs: { FREQ: number(660), MS: number(100) },
+      next: { block: { type: 'ocb_wait', inputs: { SECS: number(1) } } },
+    } },
+  },
+  next: { block: next },
+})
+
+// Earlier starters (Dec 2026): before they waited for a button, and CodeAIR's before it
+// counted down. One kept from an earlier visit, as it came, is still the starter (isStarter), and
+// is replaced when it opens (renewStarter), in whatever language it was saved, known by the Python
+// saved for it: `spelled` is how the blocks wrote it
+// before, newest first: [what they wrote after, what they wrote then], each on top of the last.
+const WAS_CODEAIR = {
+  spelled: [
+    ['with recorder as rec:', 'with recorder:'], // to Dec 4, 0.1.0 with it
+    ['from codeair import *\n', 'from codeair import *\nfrom colors import *\n'], // to Nov 17
+  ],
+}
 const RETIRED_STARTERS = {
   codebot: [{
+    spelled: [['leds.user(0b11111111)', 'leds.user(0xFF)']],
     blocks: { blocks: { languageVersion: 0, blocks: [{
       type: 'ocb_on_start', x: 60, y: 60,
       inputs: { DO: { block: {
@@ -581,21 +833,19 @@ const RETIRED_STARTERS = {
       } } },
     }] } },
   }],
-  codeair: [{
-    blocks: { blocks: { languageVersion: 0, blocks: [{
-      type: 'ocb_on_start', x: 60, y: 60,
-      inputs: { DO: { block: {
-        type: 'codeair_safe_flight',
-        inputs: { DO: { block: {
-          type: 'codeair_take_off', inputs: { HEIGHT: { shadow: { type: 'math_number', fields: { NUM: 0.4 } } } },
-          next: { block: {
-            type: 'codeair_hover', inputs: { SECS: { shadow: { type: 'math_number', fields: { NUM: 2 } } } },
-            next: { block: { type: 'codeair_land' } },
-          } },
-        } } },
-      } } },
-    }] } },
-  }],
+  codeair: [
+    { ...WAS_CODEAIR, blocks: { blocks: { languageVersion: 0, blocks: [{ type: 'ocb_on_start', x: 60, y: 60, inputs: { DO: { block: airFlight } } }] } } },
+    { ...WAS_CODEAIR, spelled: [], blocks: { blocks: airStarter('codeair_button_was', airFlight) } }, // Dec 13 to 22: only ever written as now
+  ],
+}
+
+/** A starter's blocks as they are now, then with its words in each language (i18n/starter-words.js). */
+function inEachLanguage(blocks) {
+  const translated = Object.values(starterWords).map((words) => {
+    const word = new Map(Object.entries(words).map(([key, text]) => [t(key), text]))
+    return JSON.parse(JSON.stringify(blocks), (_, value) => word.get(value) ?? value)
+  })
+  return [blocks, ...translated]
 }
 
 export const STARTER_PROJECTS = {
@@ -679,51 +929,9 @@ export const STARTER_PROJECTS = {
   codeair: {
     device: 'codeair',
     blocks: {
-      blocks: {
-        languageVersion: 0,
-        blocks: [
-          {
-            type: 'ocb_on_start',
-            x: 60,
-            y: 60,
-            inputs: {
-              DO: {
-                // Waits for button 0, lit blue meanwhile, as CodeBot's does.
-                block: {
-                  type: 'codeair_pixels_fill',
-                  fields: { BRIGHT: 40 },
-                  inputs: { COLOR: { shadow: { type: 'ocb_color', fields: { COLOR: 'BLUE' } } } },
-                  next: {
-                    block: prompt({
-                      ...pressToGo('codeair_button_was', { NUM: 'BTN_0' }),
-                      next: {
-                        block: {
-                  type: 'codeair_safe_flight',
-                  inputs: {
-                    DO: {
-                      block: {
-                        type: 'codeair_take_off',
-                        inputs: { HEIGHT: { shadow: { type: 'math_number', fields: { NUM: 0.4 } } } },
-                        next: {
-                          block: {
-                            type: 'codeair_hover',
-                            inputs: { SECS: { shadow: { type: 'math_number', fields: { NUM: 2 } } } },
-                            next: { block: { type: 'codeair_land' } },
-                          },
-                        },
-                      },
-                    },
-                  },
-                },
-                      },
-                    }),
-                  },
-                },
-              },
-            },
-          },
-        ],
-      },
+      // The button as it is now, not a press the board remembers (examples/index.js says why).
+      blocks: airStarter('codeair_button', airCountdown(airFlight)),
+      variables: [{ name: t('example.var.count'), id: 'starter-count' }],
     },
   },
 }

@@ -7,9 +7,11 @@
 // LED); BTN_0 and BTN_1, low while pressed, latched by an ISR; the speaker a
 // PWM on SPK; the battery through a halving divider on BATT_MON; USB_PGOODN
 // low on USB power; D33 the flight controller's reset line. The flight
-// controller itself is the simulated Crazyflie, reached through crtp.
+// controller itself is the simulated Crazyflie, reached through crtp. The
+// camera's C modules are in codeair-camera.js and codeair-tflite.js.
 import { fromHex } from './chips.js'
 import { cameraCalls } from './codeair-camera.js'
+import { tfliteCalls } from './codeair-tflite.js'
 
 const PINS = [
   'CAMERA_DATA', 'CAMERA_DATA2', 'CAMERA_DATA3', 'CAMERA_DATA4', 'CAMERA_DATA5', 'CAMERA_DATA6', 'CAMERA_DATA7',
@@ -59,6 +61,7 @@ export function codeairBridge(air) {
     consoleOut = false
     return {
       ...cameraCalls(air, engine),
+      ...tfliteCalls(engine),
       pins: () => PINS,
       temp_c: () => 32.0,
       runtime_us: () => engine.world.timeUs,

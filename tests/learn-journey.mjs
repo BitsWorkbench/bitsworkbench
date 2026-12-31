@@ -209,7 +209,7 @@ for (const [name, width, height, touch, motion = 'no-preference'] of SIZES) {
   await page.reload({ waitUntil: 'networkidle' })
   await page.waitForFunction(() => !document.getElementById('learn-pane').hidden)
   await page.waitForSelector('.journey-bubble:not([hidden])', { timeout: 10000 }).catch(() => {})
-  check((await page.locator('.journey-n').first().innerText().catch(() => '')).includes('4'), 'after a reload, the guide comes back at step 4')
+  check((await page.locator('.journey-n').first().textContent().catch(() => '')) === 'Objective 2: Light it', 'after a reload, the guide comes back at step 4, headed by its objective')
   await page.click('#btn-conn')
   await page.click('#btn-sim')
 
@@ -316,7 +316,7 @@ for (const [name, width, height, touch, motion = 'no-preference'] of SIZES) {
   const py = await python()
   check(py.includes("Hi, I'm Sam!") && !py.includes('pixels.fill'), 'saving theirs starts chapter 2 from its program')
   check((await page.evaluate(() => window.openCodeBot.openFile.path)) === 'hello/hello.py', 'in the journey\'s file')
-  check((await page.locator('.journey-n').first().innerText()).includes('4'), 'and points at its first step')
+  check((await page.locator('.journey-n').first().textContent()) === 'Objective 2: Light it', 'and points at its first step, headed by its objective')
   const files = await browserFiles()
   const kept = Object.keys(files).filter((p) => !filesBefore.includes(p))
   check(kept.join() === 'hello/my_lights.py' && files[kept[0]].includes('pixels.fill(RED)'), `theirs is saved under the name they gave, made one a board takes (${kept.join(', ')})`)

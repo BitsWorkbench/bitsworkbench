@@ -11,7 +11,7 @@ import { getTarget } from '../device/targets.js'
 import { isGuided, speaksPython, journeyOf, chapterStates, missionStates, firstToDo, runOn, setRunOn, runChoice, missionsHtml, unlockWarning, chapterUnlocked, MISSION_UNLOCKED } from './guide.js'
 import { Library } from './library.js'
 import { packWords } from './words.js'
-import { PackError, named, missionPalette } from './pack.js'
+import { PackError, named, missionPalette, cardFiles } from './pack.js'
 import { librariesIn, loadLibraries } from '../blocks/libraries.js'
 import { loadConverter, converterLoaded, converterLoads } from '../convert/load.js'
 import { Tutorial, loadMarkdown } from './tutorial.js'
@@ -57,14 +57,24 @@ export class Learn {
    * For guided packs (guide.js): `prepare({ board, runOn })`, the board up in
    * the simulator or on USB (false when the board on USB did not connect);
    * `stage(step, { board, runOn })`, what a step points at put on screen;
-   * `startSim(sim)`, a mission's `sim` ({ room, course, camera }) applied
-   * to the simulator as the mission begins;
+   * `startSim(sim)`, a mission's `sim` ({ room, course, camera, sd }, and
+   * `sdFiles`, the files it puts on the SD card as { path: bytes }; or null
+   * for a mission with none) applied to the simulator as it begins;
+   * `simCamera(camera)`, a chapter's camera ({ mode, turn, height,
+   * distance }), the view alone;
    * `onOpen(open)` when a pack opens or closes (the Learn button follows).
-   * `simStage()`: the simulator's stage, for the goals HUD (hud.js).
+   * `simStage()`: the simulator's stage while it is on show, for the goals
+   * HUD, and `goalsDock()`, where the HUD goes while it is not (hud.js);
+   * `boardInstead(board)`: the name of the board on USB that programs run on
+   * instead of the simulator of `board`, or null; `useSim(board)`: from it to
+   * that simulator, true once it is on.
    */
-  constructor({ pane, rail, workarea, onResize, device, program, connectedProgram = program, onTrek, onPalette = () => {}, blocksFromPython, toPython, blocks, simView, pythonView = () => null, useFile, switchMode, prepare = async () => true, stage = () => {}, startSim = () => {}, onOpen = () => {}, simStage = () => null }) {
+  constructor({ pane, rail, workarea, onResize, device, program, connectedProgram = program, onTrek, onPalette = () => {}, blocksFromPython, toPython, blocks, simView, pythonView = () => null, useFile, switchMode, prepare = async () => true, stage = () => {}, startSim = () => {}, simCamera = () => {}, onOpen = () => {}, simStage = () => null, goalsDock = () => null, boardInstead = () => null, useSim = async () => false, onDemoDone = () => {}, openStore = () => null }) {
     this.prepare = prepare
+    this.onDemoDone = onDemoDone
     this.startSim = startSim
+    this.useSim = useSim
+    this.simCamera = simCamera
     this.onOpen = onOpen
     this.toPython = toPython
     this.switchMode = switchMode
@@ -134,7 +144,7 @@ export class Learn {
       const r = document.querySelector(sel)?.getBoundingClientRect()
       return r && r.width > 0 && r.height > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null
     }
-    const places = new Places({ blocks, sim: simView, python: pythonView })
+    const places = new Places({ blocks, sim: simView, python: pythonView, openStore })
     this.journey = new Journey({
       places,
       effects: new Effects({ places }),
@@ -142,15 +152,20 @@ export class Learn {
       // A step is met by blocks snapped in, not by one still being dragged or dropped loose.
       watcher: new GoalWatcher({ device, program: connectedProgram, tester }),
       library: this.library,
-      side: () => ({ sim: box('#panel-sim'), terminal: box('#panel-terminal') }),
+      side: () => ({ sim: box('#panel-sim'), terminal: box('#panel-terminal'), strip: workarea.dataset.side === 'closed' ? null : box('#panel-sim') ?? box('#goals-dock') }),
       useFile,
       // In a guided pack the controller has the screen: what each step points at comes back into view.
       stage: (step) => this.guided && stage(step, { board: this._board(), runOn: this.runOn }),
       judge: (pack, body) => this._judge(pack, body),
+      boardInstead: () => boardInstead(this._board()),
+      useSim: () => this._toSim(),
     })
+    // The strip lies over the simulator or the goals' row: placed again as the side changes size or hides.
+    const sized = new ResizeObserver(() => this.journey.sideResized())
+    for (const sel of ['#side-pane', '#panel-sim', '#goals-dock']) sized.observe(document.querySelector(sel))
     this.tutorial.addEventListener('journey', (e) => this._startJourney(e.detail.chapter))
     // Folding the goals and opening them again is the `goals` event.
-    this.hud = new GoalsHud(simStage, { toggled: () => this.event('goals') })
+    this.hud = new GoalsHud(simStage, { dock: goalsDock, toggled: () => this.event('goals') })
 
     // The toolbox (toolbox.js): the pack's tools, opened from the rail or from a tool's chip in any of its words.
     this.tutorial.tools = new Tools()
@@ -195,6 +210,11 @@ export class Learn {
       if (this.guided) this._drawRail()
       this._hud()
     })
+    // Into a chapter (docs/mission-packs.md): the simulator's view is the camera of the nearest chapter
+    // at or before it that names one, else the journey's `sim` camera, however the student got there
+    // (straight on, a resume, back on the rail). Only the view changes: the room, its course and the
+    // board stay as they are. A view already that camera is left as the student turned it.
+    this.journey.addEventListener('chapter', (e) => this._chapterView(e.detail))
     this.journey.addEventListener('exit', () => {
       this._save({ journey: false })
       // Leaving the guide of a guided pack leaves the tutorial: there is no drawer to go back to.
@@ -204,6 +224,7 @@ export class Learn {
     this.journey.addEventListener('switch-mode', (e) => switchMode(e.detail))
     this.journey.addEventListener('finished', () => {
       this._save({ journey: false })
+      if (this.guided && this.journey.revisit) return this._afterRevisit()
       if (this.guided) return this._nextMission()
       this.tutorial.go({ ...this.tutorial.place, step: this.tutorial.place.step + 1 })
       this.expand()
@@ -234,7 +255,7 @@ export class Learn {
    * the coach, at its opening card or where the student left off (`now`:
    * past the opening card, into the first step).
    */
-  async _beginMission(mi, { now = false } = {}) {
+  async _beginMission(mi, { now = false, fromStart = false } = {}) {
     const pack = this.tutorial.pack
     if (mi === null || !pack.missions[mi]) mi = firstToDo(await this._missionStates(pack))
     this.journey.stop()
@@ -255,11 +276,48 @@ export class Learn {
     }
     this.runOn = how
     if (!(await this._prepare(device))) return
-    if (this.tutorial.pack !== pack || this.tutorial.place?.mission !== mi) return
-    if (this.runOn === 'sim' && this.tutorial.objective?.sim) this.startSim(this.tutorial.objective.sim)
-    if (!(await this.journey.start(pack, this.tutorial.objective, this.tutorial.mode, { now }))) return
+    // another mission, or the pack closed, while the board got ready: this one does not start
+    if (this.tutorial.pack !== pack || this.tutorial.place?.mission !== mi || !this.isOpen) return
+    if (this.runOn === 'sim') this._simSetup()
+    // the view the mission began with, in the simulator: a first chapter with no camera of its own keeps it
+    this._chapterCamera = this.runOn === 'sim' ? this.tutorial.objective?.sim?.camera : null
+    if (!(await this.journey.start(pack, this.tutorial.objective, this.tutorial.mode, { now, fromStart }))) return
     this._save({ journey: true })
     this._drawRail()
+  }
+
+  /** The mission's room, course, camera and SD card, in the simulator. */
+  _simSetup() {
+    const sim = this.tutorial.objective?.sim ?? null
+    const files = cardFiles(sim, this.tutorial.pack.assets)
+    this.startSim(files ? { ...sim, sdFiles: files } : sim)
+  }
+
+  /**
+   * From the board on USB to the simulator, for a step only it can meet: the
+   * mission's board there, set up as if the mission had begun in it. The pack
+   * runs there from now on; the choice remembered for it stays the student's.
+   */
+  async _toSim() {
+    const { pack, objective } = this.tutorial
+    if (!(await this.useSim(this._board()))) return
+    if (this.tutorial.pack !== pack || this.tutorial.objective !== objective || !this.isOpen) return
+    this._simSetup()
+    if (!this.guided) return
+    this.runOn = 'sim'
+    this._chapterCamera = objective?.sim?.camera
+    this._chapterView(this.journey.chapter)
+  }
+
+  /** The simulator's view for chapter `i`: the camera of the nearest chapter at or before it that names one, else the journey's. */
+  _chapterView(i) {
+    if (!this.guided || this.runOn !== 'sim') return
+    const item = this.journey.item
+    const before = (item?.chapters ?? []).slice(0, i + 1).reverse().find((c) => c.camera)
+    const camera = before?.camera ?? item?.sim?.camera
+    if (!camera || camera === this._chapterCamera) return
+    this._chapterCamera = camera
+    this.simCamera(camera)
   }
 
   /** The board up as the student chose; a board that would not connect offers the simulator. False if they gave up. */
@@ -320,8 +378,10 @@ export class Learn {
       await this.library.setGoals(pack.id, j.id, [...(await this.library.goals(pack.id, j.id)), MISSION_UNLOCKED])
       picked = k
     }
-    if (picked === current && this.journey.running) return
-    await this._beginMission(picked)
+    // (The one on show, unless it stands at its finish: picked again, it opens at its start.)
+    if (picked === current && this.journey.running && this.journey.index < this.journey.steps.length) return
+    // Picked from the list, a mission done before opens at its start (done, with Next), not at its finish.
+    await this._beginMission(picked, { fromStart: true })
   }
 
   /** A chapter from the rail: played from its start, progress kept; a locked one asks first, then only the next one unlocks. */
@@ -339,6 +399,19 @@ export class Learn {
       i = k
     }
     await this.journey.goChapter(i)
+  }
+
+  /**
+   * A mission done before, walked through again, at its finish: back to the
+   * first mission not done (the one the student was on); all done, out of the
+   * tutorial. Not the next mission (perhaps finished too, at its finish), nor
+   * the pack's last words with their offer to start it all again in Python.
+   */
+  async _afterRevisit() {
+    const states = await this._missionStates(this.tutorial.pack)
+    const i = states.findIndex((s) => s !== 'done')
+    if (i === -1) return this.close()
+    return this._beginMission(i)
   }
 
   /** A guided mission finished: the next one begins; after the last, the pack's own words, then out of the tutorial. */
@@ -360,11 +433,13 @@ export class Learn {
     if (how === 'again') {
       // From the first mission, in Python: progress starts over, the program is the student's to keep or replace.
       for (const m of pack.missions) if (!m.locked) await this.library.setGoals(pack.id, journeyOf(m).id, [])
-      this.toPython()
+      await this.toPython()
       return this._beginMission(0)
     }
     this.close()
-    if (how === 'python') this.toPython()
+    if (how === 'python') await this.toPython()
+    // The demo done: where to go next (a student who went straight to the demo has not been told of Learn).
+    if (pack.id === DEMO_PACK) this.onDemoDone()
   }
 
   /**
@@ -831,6 +906,12 @@ export class Learn {
       title: w.objective.title,
       goals: w.objective.goals.map((g, i) => ({ text: plain(g.md), html: this.tutorial.mdFor(g.md, mode), done: !!w.done?.[i] })),
     })
+  }
+
+  /** The simulator came on show, or gave way to a board on USB: the goals, and a step only the simulator can meet, follow. */
+  sideChanged() {
+    this.hud.refresh()
+    this.journey.boardChanged()
   }
 
   /** 'blocks' or 'python': the tutorial shows that mode's text. A change is the `switched` event. */

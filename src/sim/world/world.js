@@ -16,6 +16,8 @@ export class World {
     this.stepped = 0          // ticks stepped
     this.epochMs = Date.UTC(2026, 0, 1)   // what time.time() reports at t = 0
     this.listeners = []
+    // the props that move, where they were placed
+    env.movers?.reset()
   }
 
   add(device) {
@@ -30,6 +32,7 @@ export class World {
       this.stepped++
       this.timeUs = this.stepped * TICK_US
       for (const d of this.devices) d.step(TICK_US / 1e6)
+      this.env.movers?.step(TICK_US / 1e6, this.devices)
       for (const f of this.listeners) f(this)
     }
     this.timeUs = target
@@ -41,6 +44,8 @@ export class World {
   }
 
   snapshot() {
-    return { t: this.timeUs, devices: this.devices.map((d) => d.snapshot()) }
+    const snap = { t: this.timeUs, devices: this.devices.map((d) => d.snapshot()) }
+    if (this.env.movers) snap.movers = this.env.movers.snapshot()
+    return snap
   }
 }

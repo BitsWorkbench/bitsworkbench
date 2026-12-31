@@ -68,6 +68,8 @@ export class Coach extends EventTarget {
       <section class="journey-centre" role="dialog" aria-modal="false" hidden></section>
       <div class="journey-live sr-only" aria-live="polite"></div>`
     document.body.append(this.layer)
+    // While there is a strip, the goals' row makes room for it (app.css, .goals-dock).
+    document.documentElement.dataset.journeyStrip = ''
     this.$ = (s) => this.layer.querySelector(s)
     this.layer.addEventListener('click', (e) => {
       const b = e.target.closest('[data-journey]')
@@ -160,23 +162,25 @@ export class Coach extends EventTarget {
     setTimeout(() => (live.textContent = text), 60)
   }
 
-  /** The strip over the simulator: the journey's title, a dot per step, the count. */
-  strip({ title, index, count, done, over }) {
+  /** The strip over the simulator, or heading the goals' row while there is none: the journey's title, a dot per step, and the objective the step serves. */
+  strip({ title, index, count, done, over, where = '' }) {
     const s = this.$('.journey-strip')
     s.hidden = !over
     if (!over) return
     Object.assign(s.style, { left: `${over.x}px`, top: `${over.y}px`, width: `${over.w}px` })
     const dots = Array.from({ length: count }, (_, i) => `<i class="${done.has(i) ? 'done' : i === index ? 'here' : ''}"></i>`).join('')
-    s.innerHTML = `<span class="journey-strip-title">${esc(title)}</span><span class="journey-dots" aria-hidden="true">${dots}</span><span>${index >= 0 && index < count ? esc(t('journey.stepOf', { n: index + 1, m: count })) : ''}</span>`
+    s.innerHTML = `<span class="journey-strip-title">${esc(title)}</span><span class="journey-dots" aria-hidden="true">${dots}</span><span class="journey-strip-where">${index >= 0 && index < count ? esc(where) : ''}</span>`
+    // As tall as its dots need (a long mission's wrap): the goals' row leaves it this much (app.css, .goals-dock).
+    document.documentElement.style.setProperty('--strip-h', `${s.offsetHeight}px`)
   }
 
-  /** The bubble shown, unfolded, its chip saying which step it is. */
-  _open(index, count) {
+  /** The bubble shown, unfolded, its chip naming the objective the step serves (`chip`). */
+  _open(chip) {
     const b = this.$('.journey-bubble')
     b.hidden = false
     this.folded = false
     b.classList.remove('folded')
-    b.querySelector('.journey-chip-n').textContent = `💬 ${t('journey.stepOf', { n: index + 1, m: count })}`
+    b.querySelector('.journey-chip-n').textContent = `💬 ${chip}`
     return b
   }
 
@@ -187,23 +191,28 @@ export class Coach extends EventTarget {
    * bubble staying by the first; `avoid()` the boxes the bubble must keep
    * clear of besides the place (where the step's block is dropped); `over()`
    * the simulator's box, where the bubble goes when no room beside the place
-   * is clear; `tip`, a line of help under the words.
+   * is clear; `tip`, a line of help under the words. `where` heads the
+   * bubble with the objective the step serves ("Objective 4: Name that
+   * number"), and `chip` says it short on the folded bubble. `toSim`, for a
+   * step a board on USB cannot meet: why, over a button to the simulator.
    */
-  step({ index, count, html, locate, also = null, avoid = null, over = null, tip = '', hints = 0, hintShown = null, skippable = false, showMe = false, read = false, fresh = true, doneBefore = false }) {
+  step({ index, where, chip, html, locate, also = null, avoid = null, over = null, tip = '', toSim = null, hints = 0, hintShown = null, skippable = false, showMe = false, read = false, fresh = true, doneBefore = false }) {
     this.locate = locate
     this.also = also
     this.avoid = avoid
     this.over = over
     this.lastBox = null
     this.good = false
-    const b = this._open(index, count)
+    const b = this._open(chip)
     b.classList.remove('good')
     b.classList.toggle('pop', fresh && !this.reduced)
-    this._body(b, index, `<p class="journey-n">${esc(t('journey.stepOf', { n: index + 1, m: count }))}</p>
+    this._body(b, index, `<p class="journey-n">${esc(where)}</p>
       <div class="journey-say">${html}</div>
+      ${toSim ? `<div class="journey-to-sim"><p>${esc(toSim)}</p><button type="button" class="btn btn-small" data-journey="to-sim">${esc(t('leave.toSim'))}</button></div>` : ''}
       ${tip ? `<p class="journey-tip">${tip}</p>` : ''}
       ${hintShown ? `<div class="journey-hint">💡 ${hintShown}</div>` : ''}
       <div class="journey-row">
+        ${this._back()}
         ${showMe ? `<button type="button" class="btn-plain journey-link" data-journey="show-me">${esc(t('journey.showMe'))}</button>` : ''}
         ${hints && !hintShown ? `<button type="button" class="btn-plain journey-link" data-journey="hint">${esc(t('journey.hint'))}</button>` : ''}
         ${skippable && !doneBefore ? `<button type="button" class="btn-plain journey-link" data-journey="skip">${esc(t('journey.skip'))}</button>` : ''}
@@ -226,7 +235,7 @@ export class Coach extends EventTarget {
     b.classList.add('good')
     this._body(b, this._bodyAt, `<p class="journey-n">✓ ${esc(t('journey.done'))}</p>
       <div class="journey-say">${html || ''}</div>
-      <div class="journey-row"><button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>`)
+      <div class="journey-row">${this._back()}<button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>`)
     this.$('.journey-ring').hidden = true
     this.$('.journey-ring').classList.remove('dim')
     this.follow()
@@ -240,7 +249,7 @@ export class Coach extends EventTarget {
    * question is answered (else: once a correct one is picked). `order`, the
    * answers' indexes in the order shown; each answer keeps its own index.
    */
-  ask({ index, count, html, answers, picked, over, cheer, solved = undefined, order = answers.map((_, i) => i) }) {
+  ask({ index, where, chip, html, answers, picked, over, cheer, solved = undefined, order = answers.map((_, i) => i) }) {
     this.locate = () => over && { box: { x: over.x + over.w / 2 - 1, y: over.y + 40, w: 2, h: 2 } }
     this.also = null
     this.avoid = null
@@ -250,19 +259,42 @@ export class Coach extends EventTarget {
     // What the last pick says, while it is not solved: try again, or right and there are more.
     const last = answers[[...picked].at(-1)]
     this.good = solved
-    const b = this._open(index, count)
+    const b = this._open(chip)
     b.classList.toggle('good', solved)
     const mark = (a) => (a.correct === true ? 'data-right' : a.correct === false ? 'data-wrong' : 'data-waiting')
-    this._body(b, index, `<p class="journey-n">${esc(t('journey.stepOf', { n: index + 1, m: count }))}</p>
+    this._body(b, index, `<p class="journey-n">${esc(where)}</p>
       <div class="journey-say">${html}</div>
       <div class="journey-answers">${order.map((i) => [answers[i], i]).map(([a, i]) => `<button type="button" data-journey="answer" data-value="${i}" ${picked.has(i) ? mark(a) : ''} ${solved ? 'disabled' : ''}>${a.html}</button>`).join('')}</div>
       ${!solved && last?.correct === false ? `<p class="journey-again" role="status">${esc(t('journey.wrong'))}</p>` : ''}
       ${!solved && last?.correct === true ? `<p class="journey-more" role="status">${esc(t('journey.more'))}</p>` : ''}
-      ${solved ? `<div class="journey-say">${cheer || ''}</div><div class="journey-row"><button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>` : ''}`)
+      ${solved ? `<div class="journey-say">${cheer || ''}</div><div class="journey-row">${this._back()}<button type="button" class="btn btn-small journey-next" data-journey="next">${esc(t('journey.next'))}</button></div>` : this.back ? `<div class="journey-row">${this._back()}</div>` : ''}`)
     this.$('.journey-ring').hidden = true
     this.$('.journey-centre').hidden = true
     this.follow()
     if (solved && !typing()) b.querySelector('.journey-next').focus({ preventScroll: true })
+  }
+
+  /** Is the focus in the bubble? */
+  get focused() {
+    return this.$('.journey-bubble').contains(document.activeElement)
+  }
+
+  /** The bubble itself takes the focus. */
+  focus() {
+    this.$('.journey-bubble').focus({ preventScroll: true })
+  }
+
+  /** Next takes the focus, if the bubble has one (not from typing). */
+  focusNext() {
+    if (!typing()) this.$('.journey-bubble:not([hidden]) .journey-next')?.focus({ preventScroll: true })
+  }
+
+  /**
+   * ‹ Back, to the step before, while there is one in the same chapter (the
+   * journey sets `back` for each step it shows): to read it again, done, with Next.
+   */
+  _back() {
+    return this.back ? `<button type="button" class="btn-plain journey-link journey-back" data-journey="back">${esc(t('journey.back'))}</button>` : ''
   }
 
   /**
@@ -326,6 +358,7 @@ export class Coach extends EventTarget {
       c.style.left = `${Math.max(from + 12, Math.min((from + to) / 2 - w / 2, to - w - 12))}px`
       c.style.maxHeight = `${Math.max(120, innerHeight - 24)}px`
       c.style.top = `${Math.max(12, Math.min(want, innerHeight - c.offsetHeight - 12))}px`
+      c.toggleAttribute('data-scrolls', c.scrollHeight > c.clientHeight + 1)
     }
     this._centreFit = fit
     fit()
@@ -474,5 +507,6 @@ export class Coach extends EventTarget {
     for (const [type, fn] of Object.entries(this._menuEvents)) document.removeEventListener(type, fn, true)
     clearTimeout(this._menuLater)
     this.layer.remove()
+    delete document.documentElement.dataset.journeyStrip
   }
 }

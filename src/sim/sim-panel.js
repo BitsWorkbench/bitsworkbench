@@ -2,11 +2,11 @@
 // the board's buttons). Pause and Step are the app's run controls, in the top
 // bar. It builds its own DOM inside `host`.
 import './sim.css'
-import { COURSES } from './world/courses.js'
 import { KINDS, ROOMS, CAMERA_MODES } from './kinds.js'
 import { holdButton } from './hold-button.js'
 import { SettingsPanel } from './settings-panel.js'
 import { settings } from './settings.js'
+import { PropsPanel } from './props-panel.js'
 import { AXIS_COLORS } from './view/axis-colors.js'
 import { t, tHtml } from '../i18n/index.js'
 
@@ -27,6 +27,8 @@ const PHOTO_ICON = icon('M12 8.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 1 0 0-6.4zM9 2L7.
 // CodeAIR in a hand, and its ranger card (Material Icons, Apache License 2.0: open_with, crop_landscape).
 const MOVE_ICON = icon('M10 9h4V6h3l-5-5-5 5h3v3zm-1 1H6V7l-5 5 5 5v-3h3v-4zm14 2l-5-5v3h-3v4h3v3l5-5zm-9 3h-4v3H7l5 5 5-5h-3v-3z')
 const CARD_ICON = icon('M19 5H5c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 12H5V7h14v10z')
+// The props panel (Material Icons, Apache License 2.0: category).
+const PROPS_ICON = icon('M12 2l-5.5 9h11L12 2zm0 3.84L13.93 9h-3.87L12 5.84zM17.5 13c-2.49 0-4.5 2.01-4.5 4.5s2.01 4.5 4.5 4.5 4.5-2.01 4.5-4.5-2.01-4.5-4.5-4.5zm0 7c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5zM3 21.5h8v-8H3v8zm2-6h4v4H5v-4z')
 const CENTER_ICON = icon('M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm-7 7H3v4c0 1.1.9 2 2 2h4v-2H5v-4zM5 5h4V3H5c-1.1 0-2 .9-2 2v4h2V5zm14-2h-4v2h4v4h2V5c0-1.1-.9-2-2-2zm0 16h-4v2h4c1.1 0 2-.9 2-2v-4h-2v4z')
 // CodeX's overlays (rotation, ambient light, its buttons) and its screen alone
 // (Material Icons, Apache License 2.0: 360, wb_sunny, gamepad, desktop_windows).
@@ -103,8 +105,8 @@ export class SimPanel {
           <button type="button" class="icon-btn sim-hands" aria-pressed="false" ${both('simPanel.handsShow')}>${MOVE_ICON}</button>
           <button type="button" class="icon-btn sim-cardtog" aria-pressed="false" ${both('simPanel.cardShow')}>${CARD_ICON}</button>
         </span>
-        <span class="sim-group" data-for="codebot">
-          <label title="${tHtml('simPanel.courseTitle')}"><span aria-hidden="true">〰️</span> <select class="sim-course" aria-label="${tHtml('simPanel.course')}"></select></label>
+        <span class="sim-group" data-for="codebot codeair">
+          <button type="button" class="sim-chip sim-props-btn" aria-pressed="false" title="${tHtml('simPanel.propsTitle')}">${PROPS_ICON}<span>${tHtml('simPanel.props')}</span></button>
         </span>
         <span class="sim-group sim-toggles" data-for="codex">
           <button type="button" class="icon-btn sim-tog" data-ov="rotate" aria-pressed="false" ${both('simPanel.rotateShow')}>${ROTATE_ICON}</button>
@@ -128,6 +130,7 @@ export class SimPanel {
     this.bar = q('.sim-bar')
     sim.attachView(q('.sim-view'))
     this.settings = new SettingsPanel(this.stage, q('.sim-gear'), sim)
+    this.props = new PropsPanel(this.stage, q('.sim-props-btn'), sim)
 
     // the camera menu; its title says how the one chosen moves
     const camera = (this.cameraSelect = q('.sim-camera'))
@@ -140,11 +143,6 @@ export class SimPanel {
     sim.addEventListener('camera', (e) => shown(e.detail))
     shown(sim.cameraMode)
     q('.sim-center').addEventListener('click', () => sim.setCamera(sim.cameraMode))
-
-    const course = (this.courseSelect = q('.sim-course'))
-    course.add(new Option(t('simPanel.noCourse'), ''))
-    for (const [id, c] of Object.entries(COURSES)) course.add(new Option(c.name, id))
-    course.addEventListener('change', () => sim.setCourse(course.value))
 
     const room = (this.roomSelect = q('.sim-room'))
     for (const [id, name] of Object.entries(ROOMS)) room.add(new Option(name, id))
@@ -357,10 +355,10 @@ export class SimPanel {
     this.more.setAttribute('aria-expanded', String(!!this.barOpen))
   }
 
-  // The room and course the board is in, as their dropdowns show them.
+  // The room the board is in, as its dropdown shows it (a line course is a
+  // prop, shown in the props panel).
   showPlace() {
     this.roomSelect.value = this.sim.room ?? KINDS[this.sim.targetId]?.env
-    this.courseSelect.value = this.sim.course ?? ''
   }
 
   refresh() {
@@ -368,9 +366,12 @@ export class SimPanel {
     this.stage.dataset.off = String(!on)
     this.bar.hidden = !on
     for (const el of [...this.bar.querySelectorAll('[data-for]'), this.stage.querySelector('.sim-ovs')]) el.hidden = !el.dataset.for.split(' ').includes(this.sim.targetId)
-    this.courseSelect.disabled = this.roomSelect.disabled = this.sim.state === 'running'
+    this.roomSelect.disabled = this.sim.state === 'running'
     if (on) this.showPlace()
     if (!on) this.settings.close({ focus: false })
+    // props are a 3D room's: gone with it
+    if (!on || !['codebot', 'codeair'].includes(this.sim.targetId)) this.props.close({ focus: false })
+    else if (this.props.isOpen) this.sim.placeProps(true, this.props.picked)
     this.settings.refresh()
     this.showCameraView()
     this.showHands()

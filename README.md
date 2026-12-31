@@ -33,6 +33,7 @@ examples for each board and the first missions of Firia Labs' courses, free.
 | 💬 **A real terminal** | A full REPL to the device: tab completion, arrow-key history and colour all work, because bytes pass straight through. |
 | ✈️ **Works offline** | Once the page has loaded it keeps working with no internet at all. Nothing is uploaded anywhere. When a new version is out while it is open, in a tab or as an installed app, a small notice says so, and Update moves to it when you choose; your program is kept. |
 | 💾 **Nothing to lose** | Every program is a Python `.py` file, even one made of blocks, and it saves itself as you go. Click its name over the program for your files: open another, make files and folders, rename or delete them. Files are kept in this browser, or in Chrome and Edge in a folder on your computer. A file made of blocks opens again just as you left it. Run also puts the `.py` files in your program's folder that it imports on the board (or the simulator), so `import safety` finds your `safety.py`; never a name the board needs itself, such as `boot.py` or a library module. Connecting copies nothing. |
+| 🔗 **Share with a link** | Share, beside the program's name, makes a link that holds the program and the files it imports, compressed into the part of the address after the `#`, which a browser never sends to a server. Opened, it asks first, then opens as a new copy; nothing runs by itself. Where the browser can open a folder on the computer, one button saves the copy there, with all its files. A link is at most 8,000 characters, about 400 to 600 lines of Python: longer ones are cut by some mail programs. |
 | 🧭 **Learn** | The top bar's first button: a drawer from the right. Two quick starts for each board, then more examples folded beneath: five or six short programs per board, easiest first, each with a goal. Open one and it becomes a new file; the one you had stays. Then mission packs ([the format](docs/mission-packs.md)): open a pack file and it shows a mission at a time, kept in this browser for next time. While a pack is open, a narrow rail at the right edge shows the mission and its steps (green once their goals are met); 🧭 on the rail, or a step, slides the mission out as a drawer over the simulator and terminal, and Run puts it away so the simulator is in view. Made for small screens: Chromebooks and iPads. |
 
 ## No device? Simulate one
@@ -157,6 +158,9 @@ npm run preview  # serve dist/ locally
   joined from the class, packs by ETag, the outbox offline and after a
   lapsed session, and a shared computer keeping nothing of one student for
   the next.
+- **`tests/retired-starters.mjs`**: opens every retired CodeAIR starter program
+  in each language and flies what Run then sends: three beeps, then the
+  propellers.
 - **`tests/examples.mjs`**: opens every starter project from Learn, in
   English and Spanish, checks it is a tidy block program for its board with a
   goal, turns its Python back into blocks without losing a line, and runs its
@@ -179,9 +183,9 @@ npm run preview  # serve dist/ locally
   after a reload, and a slow regex stopped without hanging the page.
 
 The suite's list is in `tests/run.mjs`, which runs it; a new test goes there.
-`npm test -- --shard 2/7` runs one of seven parts of about the same length,
+`npm test -- --shard 2/11` runs one of eleven parts of about the same length,
 as CI runs them side by side, and the run ends with how long each test took.
-`npm test -- --plan 7` prints each part's planned minutes; a part may plan no
+`npm test -- --plan 11` prints each part's planned minutes; a part may plan no
 more than 22, so a test that takes more than a few minutes gives its time in
 `tests/run.mjs`.
 
@@ -230,7 +234,7 @@ the whole suite on the live commit afterwards: a fix is live in about a
 minute, and a failure turns the run red and says so in its summary. Unset, or
 anything else, and it tests before publishing. CI gives each pull request from a
 branch of this repository a preview address, posted on the pull request and
-kept a week, or until the pull request closes (`preview-cleanup.yml`, which
+kept 30 days, or until the pull request closes (`preview-cleanup.yml`, which
 also sweeps every closed pull request's channel when run by hand: Firebase
 allows a site 50). Both run only in `BitsWorkbench/bitsworkbench`, so a fork never tries to
 deploy as Firia, and only once the repository has:
@@ -274,6 +278,7 @@ src/
     targets.js         which boards exist, and their USB ids
     serial-link.js     Web Serial: open, read, write, notice unplugs
     repl.js            the raw REPL: send a command, write a file
+    upload-gate.js     keeps an upload's own talk with the board off the terminal
     console-filter.js  strips the debugger's out-of-band bytes
     device-manager.js  connect → detect → load → run → stop, as events
   blocks/      the blocks and the Python they make
@@ -308,7 +313,8 @@ src/
 
 Running a program interrupts to a prompt, drops into the
 raw REPL, writes `main.py` a kilobyte at a time, then soft-reboots so the board
-runs it. On boards whose firmware halts at a debug prompt, it then says "go".
+runs it. The board's replies to the upload stay off the terminal; an error it
+raises shows there and in a message. On boards whose firmware halts at a debug prompt, it then says "go".
 
 ## Strings and languages
 
@@ -351,7 +357,9 @@ picked in `src/blocks/locale.js`.
 and leave the keys, then add it to `OFFERED` and `LOAD` in `src/i18n/index.js`, and Blockly's own
 messages for it (`blockly/msg/fr`) to `src/blocks/locale.js`. Each loads only when
 it is the language in use, so the first visit carries English alone. A key the new table
-leaves out falls back to English, so a partial translation works. The language comes
+leaves out falls back to English, so a partial translation works. The starter programs' few
+words go in `starter-words.js`, in every language, so a starter saved in one is still known
+in another. The language comes
 from `?lang=fr` in the address, then the one picked in the ⋯ menu (saved in the
 browser), then the browser's own languages. Changing it reloads the page.
 
@@ -386,4 +394,5 @@ This project uses three kinds of terms:
 | **Artwork, 3D models and environments** (the simulator's assets live in `sim/assets/`, with their own `LICENSE`) | [Creative Commons Attribution-NonCommercial 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (CC BY-NC 4.0) |
 | **Mission packs**: the curriculum text, code and pictures in `public/learn/packs/` (not `index.json`) | CC BY-NC 4.0, copyright Firia Labs. See that folder's `LICENSE`. |
 | **Firia Labs names, logos and the mascot** (including everything in `brand/`, the `firia-bot` icons in `public/icons/` and `public/social-card.png`) | Trademarks of Firia Labs. Neither licence above covers them. See [TRADEMARKS.md](TRADEMARKS.md). |
-| **Others' code** the repository or the site carries: MicroPython (MIT); and, only in a site built with CodeAIR flight, part of Bitcraze's Crazyflie library as CodeAIR's firmware carries it, fetched at build time and not in the repository (**GPL-2.0-or-later**, not MIT; `sim/README.md`, "CodeAIR flight") | See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The built site serves the notices and licence texts at `licenses/`. |
+| **Others' code** the repository or the site carries: MicroPython (MIT); and, only in a site built with CodeAIR flight, part of Bitcraze's Crazyflie library as CodeAIR's firmware carries it, fetched at build time (**GPL-2.0-or-later**, not MIT; `sim/README.md`, "CodeAIR flight") | See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The built site serves the notices and licence texts at `licenses/`. |
+| **Firmware images** in `public/firmware/`, which the updater offers (CodeAIR's, CodeBot's and CodeX's are listed, the last two for previews only): whole-flash images Firia Labs built, each carrying CircuitPython (MIT), Espressif's ESP-IDF (Apache-2.0) and lwIP (BSD-3-Clause); in CodeBot's and CodeX's, Firia Labs' own modules (MIT) and the Helix MP3 decoder (**RPSL-1.0**, with Firia Labs' change in `licenses/helix-mp3-firia.patch`); in CodeAIR's, its flight library (**GPL-2.0-or-later**), the module that talks to its flight controller (`mod_crtp.c`, with Bitcraze's code, **GPL-3.0**) and the flight controller's firmware (**GPL-3.0**), with its complete source at [firialabs/codeair-circuitpython](https://github.com/firialabs/codeair-circuitpython/tree/CodeAIR-12092026) | Not wholly MIT. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), "In a CodeBot or CodeX firmware image" and "In a CodeAIR firmware image", for each part's terms and source. |

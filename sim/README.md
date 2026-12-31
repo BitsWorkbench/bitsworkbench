@@ -52,8 +52,10 @@ duty and frequency, an I2C register, an SPI write. A device's C modules
 get small Python stand-ins beside its modules: `cb3_drivers` on the CB3;
 `bitmap`, `canvas`, `tft`, `codex_drivers` (with `funcgen`), `radio` and the
 CircuitPython audio modules on CodeX; `crtp`, `codeair_drivers`, `img_utils`,
-`stm_fw` and CircuitPython's `espcamera` (sees nothing), `sdcardio` and
-`storage` (no card), `supervisor` and `traceback` on CodeAIR. Adafruit's
+`tflite_detect` (its models run by `src/sim/tflite.js`, with the drone's
+8-bit arithmetic), `stm_fw` and CircuitPython's `espcamera` (the simulated
+drone's view), `sdcardio` and `storage` (a simulated card), `supervisor` and
+`traceback` on CodeAIR. Adafruit's
 `neopixel` is replaced by a small equivalent.
 
 CodeAIR's flight controller is not Python: the device's `crtp` module talks
@@ -135,12 +137,14 @@ under `sim/assets/LICENSE` (CC BY-NC 4.0), and name it in that file.
 ## Testing
 
 ```bash
-npm run test:sim       # headless programs (tests/sim.mjs), then the simulator in the app (tests/sim-ui.mjs)
+npm run test:sim       # headless programs (tests/sim.mjs), the colliders (tests/sim-colliders.mjs), then the simulator in the app (tests/sim-ui.mjs)
 ```
 
 `tests/sim.mjs` runs real programs against the world in Node, far faster than
 real time, and checks timing, driving, walls, sensors, determinism, errors,
-stopping, pausing, the REPL and the radio between boards. `tests/sim-ui.mjs`
+stopping, pausing, the REPL and the radio between boards. `tests/sim-colliders.mjs`
+checks that props meet ramps, boxes and each other as drawn, that CodeBot meets
+things by its parts, and that the water bottle stands and tips. `tests/sim-ui.mjs`
 starts the simulator in the built app in headless Chromium, runs every block's
 Python on its device, the starter project with the Run button and the REPL,
 flies CodeAIR, and has a CodeX remote on the boards page reach a CodeAIR there

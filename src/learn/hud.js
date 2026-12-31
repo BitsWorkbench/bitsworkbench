@@ -5,6 +5,8 @@
  * in its tooltip; open, the goals in full: open where the view has room for
  * it, folded where it is short, and not there at all where the view is
  * shorter still (a phone, with the coach up). The student's choice is kept.
+ * With no simulator on show (a board on USB), it has a row of its own over
+ * the terminal, by the same rules for the side's height.
  */
 import { t } from '../i18n/index.js'
 import { esc } from './esc.js'
@@ -14,9 +16,14 @@ const ROOMY = 300 // px: a view this tall has room for the goals in full
 const SHORT = 160 // px: a view shorter than this has no room for the HUD
 
 export class GoalsHud {
-  /** `host()`: the simulator's stage, while it is on the page (null when not); `toggled(open)` when the student folds or opens it. */
-  constructor(host, { toggled = () => {} } = {}) {
+  /**
+   * `host()`: the simulator's stage, while it is on show (null when not);
+   * `dock()`: where the HUD goes then, in the side pane; `toggled(open)` when
+   * the student folds or opens it.
+   */
+  constructor(host, { dock = () => null, toggled = () => {} } = {}) {
     this.host = host
+    this.dock = dock
     this.toggled = toggled
     this.el = document.createElement('section')
     this.el.className = 'goals-hud'
@@ -52,20 +59,28 @@ export class GoalsHud {
     this._draw()
   }
 
+  /** The simulator came on show, or went: the HUD to where it goes now. */
+  refresh() {
+    if (this.shown) this._draw()
+  }
+
   _draw() {
-    const host = this.host()
+    const stage = this.host()
+    const host = stage ?? this.dock()
+    // The dock is as tall as the HUD in it: the room it has is the side's.
+    const room = stage ?? host?.parentElement
     if (host && this.el.parentElement !== host) {
       host.append(this.el)
       // Folded, open or gone with the view's height, as the side is resized.
       this.resized?.disconnect()
       this.resized = new ResizeObserver(() => this.shown && this._draw())
-      this.resized.observe(host)
+      this.resized.observe(room)
     }
     const o = this.shown
     // A view too short to show the robot beside it (a phone's, with the coach up): no HUD.
-    this.el.hidden = !o || !host || host.clientHeight < SHORT
+    this.el.hidden = !o || !host || room.clientHeight < SHORT
     if (this.el.hidden) return
-    this.open = this.choice ?? host.clientHeight >= ROOMY
+    this.open = this.choice ?? room.clientHeight >= ROOMY
     const done = o.goals.filter((g) => g.done).length
     const toggle = esc(t(this.open ? 'hud.fold' : 'hud.unfold'))
     const box = (g) => `<span class="goals-hud-box" data-done="${!!g.done}" aria-hidden="true">${g.done ? '✓' : ''}</span>`

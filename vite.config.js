@@ -1,4 +1,6 @@
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -56,9 +58,12 @@ const simAssetRevs = () => ({
     if (id !== '\0virtual:sim-asset-revs') return null
     const root = `${publicDir}/sim-assets/`
     const revs = {}
-    for (const room of fs.existsSync(root + 'env') ? fs.readdirSync(root + 'env') : []) {
-      for (const file of fs.readdirSync(`${root}env/${room}`)) {
-        const p = `env/${room}/${file}`
+    const dirs = (fs.existsSync(root + 'env') ? fs.readdirSync(root + 'env') : []).map((room) => `env/${room}`)
+    // and the props' models and pictures (sim/tools/build-props.mjs)
+    if (fs.existsSync(root + 'props')) dirs.push('props')
+    for (const dir of dirs) {
+      for (const file of fs.readdirSync(`${root}${dir}`)) {
+        const p = `${dir}/${file}`
         revs[p] = createHash('sha256').update(fs.readFileSync(root + p)).digest('hex').slice(0, 10)
       }
     }
@@ -69,7 +74,29 @@ const simAssetRevs = () => ({
 // The site carries code under other licenses (THIRD_PARTY_NOTICES.md), so it
 // serves the notices at licenses/, and with CodeAIR flight the GPL's text for
 // its library. Without it, the notices' flight section (between the
-// <!-- flight --> markers) is left out, as the library is.
+// <!-- flight --> markers) is left out, as the library is. When the updater
+// lists a CodeAIR image, the GPL's version 3 text goes with it, for the flight
+// controller's firmware the image carries.
+const LISTED = JSON.parse(fs.readFileSync('public/firmware/firmware.json', 'utf8')).boards ?? {}
+const CODEAIR_IMAGE = !!LISTED.codeair
+// The listed CodeAIR image's complete source (CircuitPython for CodeAIR, with its GPL parts), at
+// the tag it was built from, which the licenses page links whenever the updater lists the image.
+// A new CodeAIR image in firmware.json comes with its own tag here.
+const CODEAIR_SOURCE = 'https://github.com/firialabs/codeair-circuitpython/tree/CodeAIR-12092026'
+// A CodeBot or CodeX image carries CircuitPython's MP3 decoder, RealNetworks' Helix code under
+// RPSL 1.0: its text, and Firia Labs' change to the decoder, go with the image.
+const DEVICE_IMAGE = !!(LISTED.codebot || LISTED.codex)
+// The updater's list as this build serves it (docs/firmware-updater.md): a preview's whole; the
+// site's without the boards on trial; empty with the updater turned off. In the list itself, not
+// only in the page, so an older page a browser kept for offline use offers no more than it should.
+const updaterList = {
+  name: 'updater-list',
+  generateBundle() {
+    if (process.env.VITE_UPDATER === '1') return
+    const boards = process.env.VITE_UPDATER === '0' ? {} : Object.fromEntries(Object.entries(LISTED).filter(([, e]) => !e.trial))
+    this.emitFile({ type: 'asset', fileName: 'firmware/firmware.json', source: `${JSON.stringify({ boards }, null, 2)}\n` })
+  },
+}
 const licenses = {
   name: 'licenses',
   generateBundle() {
@@ -77,7 +104,13 @@ const licenses = {
     if (FLIGHT) notices = notices.replace('{flight-source}', `, for this build <${flightLib.source.url.replace(/\.git$/, '')}/tree/${flightLib.source.commit}>`)
     else notices = notices.replace(/<!-- flight -->[\s\S]*?<!-- \/flight -->\n*/g, '')
     this.emitFile({ type: 'asset', fileName: 'licenses/THIRD_PARTY_NOTICES.md', source: notices })
-    if (FLIGHT) this.emitFile({ type: 'asset', fileName: 'licenses/GPL-2.0.txt', source: flightLib.license })
+    // CodeAIR's image carries the flight library too, so its GPL text comes with the image, flight or not.
+    if (FLIGHT || CODEAIR_IMAGE) this.emitFile({ type: 'asset', fileName: 'licenses/GPL-2.0.txt', source: FLIGHT ? flightLib.license : fs.readFileSync('licenses/GPL-2.0.txt') })
+    if (CODEAIR_IMAGE) this.emitFile({ type: 'asset', fileName: 'licenses/GPL-3.0.txt', source: fs.readFileSync('licenses/GPL-3.0.txt') })
+    if (DEVICE_IMAGE) {
+      this.emitFile({ type: 'asset', fileName: 'licenses/RPSL-1.0.txt', source: fs.readFileSync('licenses/RPSL-1.0.txt') })
+      this.emitFile({ type: 'asset', fileName: 'licenses/helix-mp3-firia.patch', source: fs.readFileSync('licenses/helix-mp3-firia.patch') })
+    }
     this.emitFile({ type: 'asset', fileName: 'licenses/LICENSE.txt', source: fs.readFileSync('LICENSE') })
     // An index, so licenses/ (linked from About) is a page and not a missing one. It is also
     // what the offline app's service worker serves there, in place of the app itself.
@@ -112,7 +145,11 @@ function licensesPage() {
 ${[
     item('LICENSE.txt', 'licenses.code'),
     item('THIRD_PARTY_NOTICES.md', 'licenses.notices'),
-    FLIGHT ? item('GPL-2.0.txt', 'licenses.gpl') : '',
+    FLIGHT || CODEAIR_IMAGE ? item('GPL-2.0.txt', 'licenses.gpl') : '',
+    CODEAIR_IMAGE ? item('GPL-3.0.txt', 'licenses.gpl3') : '',
+    CODEAIR_IMAGE ? item(CODEAIR_SOURCE, 'licenses.codeairSource') : '',
+    DEVICE_IMAGE ? item('RPSL-1.0.txt', 'licenses.rpsl') : '',
+    DEVICE_IMAGE ? item('helix-mp3-firia.patch', 'licenses.rpslChange') : '',
     item('../learn/packs/LICENSE', 'licenses.packs'),
     item('https://creativecommons.org/licenses/by-nc/4.0/', 'licenses.art'),
     item(BRAND.source, 'licenses.source'),
@@ -201,6 +238,20 @@ ${body}</main>
   },
 }
 
+// The service worker's builder (workbox-build) writes sw.js to a new temporary
+// folder at each build and leaves it there. It asks the temp-dir package where,
+// which keeps its answer under this symbol: here, a folder that goes with the
+// build.
+const swScratch = {
+  name: 'sw-scratch',
+  apply: 'build',
+  configResolved() {
+    const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'bitsworkbench-build-'))
+    globalThis[Symbol.for('__RESOLVED_TEMP_DIRECTORY__')] = dir
+    process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }))
+  },
+}
+
 // Relative base so the built app can be dropped in any sub-path of an
 // HTTPS host (Web Serial requires a secure context; file:// will not work).
 export default defineConfig({
@@ -224,10 +275,12 @@ export default defineConfig({
   // The simulator's worker is a module (MicroPython's loader uses top-level await).
   worker: { format: 'es', plugins: () => [flight(), codexSoundsModule(), simAssetRevs()] },
   plugins: [
+    swScratch,
     flight(),
     codexSoundsModule(),
     simAssetRevs(),
     licenses,
+    updaterList,
     brandName,
     pages,
     VitePWA({
@@ -245,8 +298,13 @@ export default defineConfig({
         // JSPI (src/sim/support.js): fetched the first time one starts the
         // simulator, and kept from then on, so a browser with JSPI never
         // downloads or stores it.
+        // The Chinese, Japanese and Korean fonts for a code PDF come in a
+        // hundred parts each: a part is fetched when a PDF first needs it,
+        // and kept from then on (src/files/pdf-fonts.js).
         // The link preview picture is for other sites to fetch, never the app.
-        globIgnores: ['**/sim-assets/env/!(gym)/**', '**/learn/packs/!(index).json', '**/*asyncify*', 'social-card.png'],
+        // The updater's list is fetched afresh, never kept: it names what this
+        // deploy serves, and its images are fetched only to update a board.
+        globIgnores: ['**/sim-assets/env/!(gym)/**', '**/learn/packs/!(index).json', '**/*asyncify*', 'social-card.png', 'firmware/**', '**/noto-sans-{sc,jp,kr}-*.woff'],
         runtimeCaching: [{
           urlPattern: /\/sim-assets\/env\//,
           handler: 'CacheFirst',
@@ -255,6 +313,10 @@ export default defineConfig({
           urlPattern: /\/assets\/micropython-asyncify-[^/]*\.(js|wasm)$/,
           handler: 'CacheFirst',
           options: { cacheName: 'sim-asyncify', expiration: { maxEntries: 4 } },
+        }, {
+          urlPattern: /\/assets\/noto-sans-(sc|jp|kr)-[^/]*\.woff$/,
+          handler: 'CacheFirst',
+          options: { cacheName: 'pdf-cjk-fonts', expiration: { maxEntries: 400 } },
         }],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         // boards.html?boards=codex,codeair (or ?lang=es) is still boards.html,

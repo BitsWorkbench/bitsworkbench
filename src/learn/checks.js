@@ -73,6 +73,16 @@ export function met(check, seen) {
   return false
 }
 
+/** Things done that only the simulator has: its Step button, its view, its own tools. */
+const SIM_EVENTS = ['stepped', 'orbit', 'sim-tool']
+
+/** Whether `check` can be met only in the simulator, never with a board on USB. */
+export function simOnly(check) {
+  if ('all' in check) return check.all.some(simOnly)
+  if ('any' in check) return check.any.every(simOnly)
+  return 'pick' in check || SIM_EVENTS.includes(check.event)
+}
+
 /**
  * Has a statement matching `pattern` a comment with words in it: at the end
  * of its first line, or among the comment lines just above it (where a

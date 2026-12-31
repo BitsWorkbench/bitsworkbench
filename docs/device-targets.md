@@ -55,6 +55,8 @@ page in the simulator.
 | `readFile(name)` | `Promise<Uint8Array \| null>` | Optional. A file's bytes, or null. |
 | `renameFile(from, to)` | `Promise<boolean>` | Optional. False if `from` is not there, or another file already has the name `to` in any capitals. A MicroPython or CircuitPython board's files are its own: false there. |
 | `deleteFile(name)` | `Promise<boolean>` | Optional. False if it is not there, and on a MicroPython or CircuitPython board. |
+| `listSd()` | `Promise<{ in, files: { name, size }[] } \| null>` | Optional. The SD card in the board's slot: `in` false with the slot empty, `files` by path under `/sd` (`pics/cody_1.bmp`). Null where the board has no card the page can read, and while a program runs. The simulator's CodeAIR has one. |
+| `readSd(name)`, `deleteSd(name)` | `Promise<Uint8Array \| null>`, `Promise<boolean>` | Optional. A card file's bytes, or null; delete it, false if it is not there. |
 
 ### Events
 
@@ -62,7 +64,7 @@ All are `CustomEvent`s with the payload in `detail`.
 
 | Event | `detail` | When |
 | ----- | -------- | ---- |
-| `state` | `{ state, message }` | Every state change. `message` is shown in the status bar, so keep it short and friendly. |
+| `state` | `{ state, message, neverRan? }` | Every state change. `message` is shown in the status bar, so keep it short and friendly. `neverRan`: leaving `running`, the program never started, so a mission does not count it as a run. |
 | `device` | `{ targetId, target, firmware? }` | Identity known or changed. `target` is `getTarget(targetId)`. |
 | `data` | `Uint8Array` | Bytes for the terminal (REPL output, `print`). |
 | `progress` | number from 0 to 1 | While a program or file is being sent. |

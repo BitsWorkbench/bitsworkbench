@@ -8,6 +8,7 @@ import * as THREE from 'three'
 import { CB3_BODY, CB3_PITCH } from '../world/codebot.js'
 import { Led, reflect, wear } from './led.js'
 import { Keys } from './keys.js'
+import { SHADOW, SHADOW_Y, overFloor } from './over-floor.js'
 import { Parts, loadParts } from './parts.js'
 
 const U = 0.1                 // model units to metres
@@ -28,6 +29,10 @@ const USER = [18.9, 13.8, 8.7, 3.6, -3.6, -8.7, -13.8, -18.9].map((x) => [x / 10
 const LS = [19.1, 9.7, 0, -9.7, -19.1].map((x) => [x / 100, 0.61])
 const PROX = [[0.358, 0.596], [-0.358, 0.596]]
 const PWR = [0.333, -0.386]
+// The wheel encoders' slotted discs, in model units: they are part of the
+// wheel's model (they turn with it), so the body's parts do not name them.
+const disc = (x0, x1) => new THREE.Box3(new THREE.Vector3(x0, -0.2575, -0.4853), new THREE.Vector3(x1, 0.0033, -0.2245))
+const DISCS = { ENCODER_L: disc(0.1117, 0.1639), ENCODER_R: disc(-0.1639, -0.1117) }
 // The CB3's colours: red user LEDs, green line sensor and battery LEDs, and
 // CodeSpace's amber for the proximity emitters.
 const RED = 0xff1a10, GREEN = 0x22ff33, AMBER = 0xffb040
@@ -54,7 +59,7 @@ export class CodeBotFigure {
   // The part of the body a ray meets, by the CAD's name, or null (parts.js).
   // The LEDs are the figure's own, not the model's: one the ray passes within
   // 3 mm of is LED_<group>_<n> (LED_user_0 to 7, LED_ls_0 to 4, LED_prox_0 and 1,
-  // LED_pwr_0), the nearest first.
+  // LED_pwr_0), the nearest first. A wheel encoder's disc is ENCODER_L or ENCODER_R.
   partAt(raycaster) {
     let best = null
     let nearest = 0.003
@@ -68,7 +73,19 @@ export class CodeBotFigure {
         }
       })
     }
-    return best ?? this.parts?.at(raycaster) ?? null
+    return best ?? this._discAt(raycaster) ?? this.parts?.at(raycaster) ?? null
+  }
+
+  // The encoder disc a ray meets before the body, or null.
+  _discAt(raycaster) {
+    if (!this.parts || !this.wheels) return null
+    const [hit] = raycaster.intersectObjects(this.wheels, true)
+    if (!hit) return null
+    const at = this.parts.model.worldToLocal(hit.point.clone())
+    const name = Object.keys(DISCS).find((n) => DISCS[n].clone().expandByScalar(this.parts.slack).containsPoint(at))
+    if (!name) return null
+    const [body] = raycaster.intersectObject(this.parts.model, true)
+    return !body || hit.distance <= body.distance ? name : null
   }
 
   // What partAt names, each with its box (parts.js pickables): an LED's is
@@ -80,7 +97,9 @@ export class CodeBotFigure {
       box: new THREE.Box3().setFromCenterAndSize(led.mesh.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(0.0034, 0.0034, 0.0034)),
       space: null,
     })))
-    return [...leds, ...(this.parts?.pickables() ?? [])]
+    if (!this.parts) return leds
+    const discs = Object.entries(DISCS).map(([name, box]) => ({ name, box, space: this.parts.model }))
+    return [...leds, ...discs, ...this.parts.pickables()]
   }
 
   // env: studio light for the metal to reflect (view.js)
@@ -144,17 +163,22 @@ export class CodeBotFigure {
     g.fillRect(0, 0, 64, 64)
     const shadow = new THREE.Mesh(
       new THREE.PlaneGeometry(0.22, 0.16),
-      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }),
+      overFloor(new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }), SHADOW),
     )
     shadow.rotation.x = -Math.PI / 2
-    shadow.position.set(0.045, 0.0015, 0)
+    shadow.position.set(0.045, SHADOW_Y, 0)
     shadow.userData.realism = 'shadows'   // drawn at the levels that have them (realism.js)
     this.root.add(shadow)
+    this.shadow = shadow
   }
 
   update(s) {
+    // falling off an edge, its soft shadow (which turns with it) is left out
+    // (shrunk away: realism.js decides whether it is shown at all)
+    this.shadow.scale.setScalar(s.falling ? 0 : 1)
     this.root.position.set(s.x, s.z ?? 0, -s.y)
-    this.root.rotation.y = s.heading
+    // its heading, then nose up on a ramp
+    this.root.rotation.set(0, s.heading, s.pitch ?? 0, 'YZX')
     if (this.wheels && s.wheelAngle) {
       this.wheels[0].rotation.z = -s.wheelAngle[0]
       this.wheels[1].rotation.z = -s.wheelAngle[1]

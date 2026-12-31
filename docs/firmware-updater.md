@@ -1,10 +1,16 @@
 # The firmware updater
 
 BitsWorkbench can put new firmware on a CodeBot CB3, CodeX or CodeAIR over
-Web Serial, from the connection menu ("Update my CodeX"). It is offered only on
-pull request previews (`VITE_UPDATER=1`, set in `.github/workflows/ci.yml`), in
-a browser with `opencodebot.updater.v1` set to `on`, or with the loopback board
-below, and only for a board listed in `public/firmware/firmware.json`.
+Web Serial, from the connection menu ("Update my CodeX"). It is offered for a board listed in
+`public/firmware/firmware.json` and not marked `trial` there, in a browser that has Web Serial.
+
+To turn it off on the site, set the repository variable `UPDATER` to `0` and run
+the Deploy workflow again: the build is made with `VITE_UPDATER=0` and offers the
+updater only with the loopback board below, and the site's `firmware.json` is
+empty. The empty list is what reaches a returning visitor first: their browser
+may open the page it kept for offline use once more, and that page asks the site
+for the list. Deleting the variable and running it once more turns the updater
+back on. A page already open keeps what it loaded until it is reloaded.
 
 ## What it writes, and what it never does
 
@@ -66,6 +72,44 @@ A connected board whose startup message gives an older date sees "Newer
 firmware is available" under the menu item. A CodeAIR image must update the
 flight controller as the drone starts, since the
 updater leaves the drive, and the factory `main.py` on it, alone.
+
+A CodeAIR image also carries the flight controller's firmware (the STM32 build
+the drone writes at startup), which is GPLv3. Its source is public at
+[firialabs/codeair-flight-firmware](https://github.com/firialabs/codeair-flight-firmware),
+one tag per release (`CodeAIR-1.1.1` is in the Dec 9, 2026 image). An image goes
+in the list only once the release it carries is tagged there; that repository's
+README shows how to build a release and compare it with an image, which matches
+apart from the commit id in its version stamp. The image's own source, CircuitPython for
+CodeAIR with its frozen flight library, is public at
+[firialabs/codeair-circuitpython](https://github.com/firialabs/codeair-circuitpython), one tag
+per image (`CodeAIR-12092026` for the Dec 9, 2026 image), whose `CODEAIR.md` names the image the
+tag builds, its SHA-256 and how to rebuild it. A CodeAIR image goes in the list only once its
+source is tagged there, and the licenses page links that tag. While the
+list names a CodeAIR image, every build serves the GPL's version 3 text at `licenses/GPL-3.0.txt`, and its version 2
+text at `licenses/GPL-2.0.txt` for the flight library frozen into CircuitPython (both from
+`licenses/` in this repository), and links them from the licenses page. THIRD_PARTY_NOTICES.md
+says what else the image carries, and under which terms. The offline app keeps neither the list
+nor the images: the list is fetched afresh, so it always names what the site serves.
+
+CodeBot and CodeX are marked `trial` in the list: they are offered only on pull request previews
+(`VITE_UPDATER=1`, set in `.github/workflows/ci.yml`), so testers can try the updater on real ones.
+The site's own copy of the list leaves them out.
+The mark comes off a board once this updater has put its image on a real one, and the board started
+as itself with its files kept.
+
+The list names CodeAIR's Dec 9, 2026 image, CodeBot's Oct 20, 2021 image and CodeX's May 21,
+2024 image, the latest builds CodeSpace serves for each. CodeAIR's is byte for byte CodeSpace's;
+it ends inside its app slot, so it carries no drive. It leaves the boot choice blank, so the
+updater refuses a CodeAIR whose factory slot (`uf2`, at 0x2d0000) holds an app. A real CodeAIR has
+been updated with it. CodeBot's is byte for byte CodeSpace's.
+CodeX's is the start of CodeSpace's, up to the end of its app slot (0x180000):
+CodeSpace's copy goes on to carry a factory drive, which the updater never
+writes, so it is left out. CodeBot's leaves the boot choice blank, so the updater refuses a CodeBot whose
+factory slot holds an app. CodeX's sets it. Neither carries GPL code, but both
+carry CircuitPython's MP3 decoder, under RPSL 1.0: while either is listed, every
+build serves the RPSL's text at `licenses/RPSL-1.0.txt` and Firia Labs' change to
+the decoder at `licenses/helix-mp3-firia.patch`, and the licenses page links
+both. THIRD_PARTY_NOTICES.md says what each image carries, and under which terms.
 
 ## Writing, and the loopback board
 

@@ -17,6 +17,7 @@
 // front ranger is along one arrow.
 import * as THREE from 'three'
 import { AXIS_COLORS } from './axes.js'
+import { cardMesh } from './card-mesh.js'
 
 // The handles' size on the page, CSS pixels: the rings' radius, the arrows'
 // reach out from the middle, and how thick the part a finger takes is. With
@@ -61,7 +62,7 @@ export class Handles {
     this.frame.rotation.x = -Math.PI / 2
     view.scene.add(this.frame)
 
-    this.cardMesh = cardMesh()
+    this.cardMesh = rangerCard()
     this.cardMesh.visible = false
     this.frame.add(this.cardMesh)
 
@@ -476,14 +477,10 @@ const HAND_KEYS = {
   PageDown: { move: ['Z', -1], turn: ['X', -1] },
 }
 
-// The ranger card: a thin, pale card, its width along its own x, its height
-// along its own y, edged so it shows against a pale floor.
-function cardMesh() {
-  const geo = new THREE.BoxGeometry(...CARD)
-  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xfff3d6, roughness: 0.8 }))
-  const edge = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0xc08a2e }))
-  edge.raycast = () => {}
-  m.add(edge)
+// The ranger card: a thin, pale card (card-mesh.js), its width along its
+// own x, its height along its own y.
+function rangerCard() {
+  const m = cardMesh(CARD[0], CARD[1])
   m.name = 'RangerCard'
   return m
 }

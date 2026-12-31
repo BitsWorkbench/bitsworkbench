@@ -4,7 +4,7 @@
  * pack split in two joins back into one.
  */
 import { readFileSync } from 'node:fs'
-import { readPack, readRest, joinRest, PackError, FORMAT, missionPalette } from '../src/learn/pack.js'
+import { readPack, readRest, joinRest, readMission, PackError, FORMAT, missionPalette, cardFiles } from '../src/learn/pack.js'
 import { paletteWarnings as warningsWith } from '../src/learn/palette-warnings.js'
 import { categoriesOf } from '../src/blocks/toolbox.js'
 const paletteWarnings = (pack) => warningsWith(pack, categoriesOf)
@@ -12,6 +12,7 @@ import { renderMarkdown } from '../src/learn/markdown.js'
 import { Tools, missionTools } from '../src/learn/tools.js'
 import { BRAND } from '../src/brand.js'
 import { offersBlocks, greyShare, codeLines, MOST_GREY } from '../src/learn/offer.js'
+import { missionStandards, FRAMEWORKS } from '../src/learn/standards.js'
 
 let failures = 0
 const check = (name, condition, detail = '') => {
@@ -161,6 +162,18 @@ const mistakes = [
   ['a journey step with an unknown effect', 'should start with one of ghost', (p) => (p.missions[0].flow.push(journey({ fx: ['sparkle'] })), p)],
   ['a journey question with no right answer', 'answers: none is correct', (p) => (p.missions[0].flow.push(journey({ say: undefined, do: undefined, ask: 'Which?', answers: [{ a: 'x' }, { a: 'y' }] })), p)],
 ]
+// A field named as something every object inherits is no field of the format either.
+for (const name of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) {
+  const text = JSON.stringify(good()).replace('"title":"Test pack"', `"title":"Test pack","${name}":1`).replace('"title":"A"', `"title":"A","${name}":1`)
+  let problems
+  try {
+    readPack(text)
+    problems = []
+  } catch (err) {
+    problems = err instanceof PackError ? err.problems : [`threw ${err.message}`]
+  }
+  check(`a field named ${name} is not a field of the format, on the pack or a mission`, problems.includes(`${name}: not a field of the format`) && problems.includes(`missions[0].${name}: not a field of the format`), JSON.stringify(problems))
+}
 // A journey (docs/mission-packs.md, "Journeys") reads, with its defaults.
 {
   const raw = good()
@@ -189,6 +202,8 @@ const mistakes = [
   check('field: with no count still reads in format 1', at('field:pixels.set(...)', 1).length === 0, JSON.stringify(at('field:pixels.set(...)', 1)))
   check('field:2: in a format 2 pack is told it needs format 3', has(at('field:2:pixels.set(...)', 2), 'field:2: needs format 3 or later (the pack says 2)'), JSON.stringify(at('field:2:pixels.set(...)', 2)))
   check('field:0: is a problem: values count from 1', has(at('field:0:pixels.set(...)'), 'field: counts its values from 1'), JSON.stringify(at('field:0:pixels.set(...)')))
+  check('block:2: and after:2: read in a format 3 pack', at('block:2:pixels.set(...)').length === 0 && at('after:2:pixels.set(...)').length === 0, JSON.stringify([at('block:2:pixels.set(...)'), at('after:2:pixels.set(...)')]))
+  check('block:0: is a problem: matches count from 1', has(at('block:0:pixels.set(...)'), 'block: counts its matches from 1'), JSON.stringify(at('block:0:pixels.set(...)')))
   check('field:2: still needs a pattern after it', has(at('field:2:'), 'field needs what it names'), JSON.stringify(at('field:2:')))
   check('and its pattern is checked', has(at('field:2:pixels.set('), 'steps[0].point'), JSON.stringify(at('field:2:pixels.set(')))
 }
@@ -312,7 +327,7 @@ console.log('A pack\'s Markdown, as HTML')
 {
   const assets = { 'leds.png': PNG }
   const html = (text, mode = 'blocks') => renderMarkdown(text, { mode, assets, label: (name, title) => (title ? `${name}:${title}` : name) })
-  check('Markdown renders', html('**bold** and `code`') === '<p><strong>bold</strong> and <code>code</code></p>\n')
+  check('Markdown renders', html('**bold** and `code`') === '<p><strong>bold</strong> and <code class="md-code">code</code></p>\n')
   const both = 'Now --Blocks--drag the block--/Blocks----Python--type the line--/Python-- please.'
   check('blocks mode keeps the Blocks text, inline', html(both) === '<p>Now drag the block please.</p>\n', html(both))
   check('Python mode keeps the Python text', html(both, 'python') === '<p>Now type the line please.</p>\n', html(both, 'python'))
@@ -382,13 +397,178 @@ console.log('A palette: libraries, drawers, only')
 }
 {
   const old = { ...good(), format: 1 }
-  check('format 3 is this build\'s', FORMAT === 3)
+  check('format 8 is this build\'s', FORMAT === 8)
   check('an SVG picture needs format 3: a pack that says 2 is told so', has(problemsOf({ ...good(), format: 2, assets: { ...good().assets, 'hue.svg': DIAGRAM } }), 'assets.hue.svg: an SVG picture needs format 3 or later (the pack says 2)'))
   check('a format 2 pack of PNGs still reads', problemsOf({ ...good(), format: 2 }).length === 0)
   check('a format 1 pack with no palette still reads', problemsOf(old).length === 0, JSON.stringify(problemsOf(old)))
   check('a palette needs format 2: a pack that says 1 is told so', has(problemsOf({ ...old, palette: { libraries: ['random'] } }), 'palette: needs format 2 or later (the pack says 1)'))
   const objective1 = { ...old, missions: [{ ...old.missions[0], flow: [{ ...old.missions[0].flow[0], palette: { libraries: ['random'] } }] }] }
   check('wherever it is', has(problemsOf(objective1), 'flow[0].palette: needs format 2'))
+}
+{
+  // Standards (format 8): what a piece of work teaches, by a framework's codes.
+  const tag = (lo, more = {}) => ({ framework: 'AP-CSP-2027', lo, skills: ['2.A'], fit: 'direct', ...more })
+  const tagged = (format = FORMAT) => {
+    const raw = { ...good(), format }
+    raw.standards = [tag('1.5.B', { fit: 'partial' })]
+    const [m] = raw.missions
+    m.standards = [tag('2.1.A', { fit: 'lab' })]
+    m.flow[0].standards = [tag('1.6.A', { ek: ['1.6.A.1', '1.6.A.7'], skills: ['2.A', '3.E'] }), tag('4.7.A', { fit: 'partial' })]
+    m.flow[1].standards = [tag('1.6.A', { fit: 'lab' })]
+    m.flow[1].questions[0].standards = [tag('4.7.A')]
+    m.flow[2].standards = [tag('1.7.B', { fit: 'lab' }), tag('1.6.A', { fit: 'partial' })]
+    raw.missions[1].flow = [journey(), objective('T_B_1')]
+    raw.missions[1].flow[0].standards = [tag('2.4.B')]
+    return raw
+  }
+  const bad = (change) => {
+    const raw = tagged()
+    change(raw.missions[0].flow[0].standards[0])
+    return problemsOf(raw)
+  }
+  check('a pack tagged on itself, a mission, objectives, a quiz, a question and a journey reads', problemsOf(tagged()).length === 0, JSON.stringify(problemsOf(tagged())))
+  const pack = readPack(JSON.stringify(tagged()))
+  check('and keeps its tags as written', pack.missions[0].flow[0].standards[0].ek.join() === '1.6.A.1,1.6.A.7' && pack.standards[0].lo === '1.5.B')
+  check('the framework has 62 learning objectives, 395 essential knowledge statements and 22 skills',
+    Object.keys(FRAMEWORKS['AP-CSP-2027'].objectives).length === 62 && Object.values(FRAMEWORKS['AP-CSP-2027'].objectives).reduce((a, b) => a + b, 0) === 395 && FRAMEWORKS['AP-CSP-2027'].skills.length === 22)
+  check('a learning objective the framework does not have is named', has(bad((t) => (t.lo = '4.8.A')), 'missions[0].flow[0].standards[0].lo: 4.8.A is not a learning objective of AP-CSP-2027'))
+  check('essential knowledge of another learning objective is named', has(bad((t) => (t.lo = '4.7.A', t.ek = ['4.5.A.3'])), 'missions[0].flow[0].standards[0].ek[0]: 4.5.A.3 is not essential knowledge of 4.7.A'))
+  check('and so is a statement past its objective\'s last', has(bad((t) => (t.ek = ['1.6.A.8'])), 'standards[0].ek[0]: 1.6.A.8 is not essential knowledge of 1.6.A'))
+  check('a skill the framework does not have is named', has(bad((t) => (t.skills = ['6.A'])), 'missions[0].flow[0].standards[0].skills[0]: 6.A is not a skill of AP-CSP-2027'))
+  check('a fit outside the three is named', has(bad((t) => (t.fit = 'strong')), 'missions[0].flow[0].standards[0].fit: should be one of direct, partial, lab'))
+  check('an unknown framework is named', has(bad((t) => (t.framework = 'CSTA-2017')), 'missions[0].flow[0].standards[0].framework: should be one of AP-CSP-2027'))
+  for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    let problems
+    try {
+      problems = bad((t) => (t.framework = name))
+    } catch (e) {
+      problems = [`threw ${e.message}`]
+    }
+    check(`a framework named ${name} is no framework, and named as one would be`, has(problems, 'missions[0].flow[0].standards[0].framework: should be one of AP-CSP-2027'), JSON.stringify(problems))
+  }
+  {
+    const raw = tagged()
+    const tags = raw.missions[0].flow[0].standards
+    tags.push({ ...tags[0], fit: 'lab' })
+    check('a learning objective tagged twice in one place is named', has(problemsOf(raw), 'missions[0].flow[0].standards[2].lo: 1.6.A is tagged twice: one tag per learning objective'), JSON.stringify(problemsOf(raw)))
+  }
+  {
+    // Whatever a field holds, the checker names the problem: it never throws past it.
+    const odd = [null, undefined, 7, true, [], ['1.6.A'], {}, { toString: 1 }, { toString: 1, valueOf: 1 }, 'constructor', '__proto__', '']
+    const thrown = []
+    for (const field of ['framework', 'lo', 'ek', 'skills', 'fit']) {
+      for (const value of odd) {
+        for (const ek of [undefined, ['null.1'], ['undefined.1'], ['7.1'], ['constructor.1'], ['x']]) {
+          try {
+            bad((t) => {
+              if (ek) t.ek = ek
+              if (value === undefined) delete t[field]
+              else t[field] = value
+            })
+          } catch (e) {
+            thrown.push(`${field}=${JSON.stringify(value)} ek=${JSON.stringify(ek)}: ${e.message}`)
+          }
+        }
+      }
+    }
+    check('an odd value in any field of a tag is named as a problem, never thrown past the checker', thrown.length === 0, thrown.slice(0, 3).join('; '))
+  }
+  check('a code listed twice in a tag is named', has(bad((t) => (t.ek = ['1.6.A.1', '1.6.A.1'])), 'standards[0].ek[1]: 1.6.A.1 is listed twice'))
+  check('a misspelt field in a tag is named', has(bad((t) => (t.skill = ['2.A'])), 'standards[0].skill: not a field of the format'))
+  check('a tag without its learning objective is named', has(bad((t) => delete t.lo), 'standards[0].lo: missing'))
+  check('standards need format 8: a pack that says 7 is told so', has(problemsOf(tagged(7)), 'missions[0].flow[0].standards: needs format 8 or later (the pack says 7)'))
+  check('a format 7 pack with no tags still reads', problemsOf({ ...good(), format: 7 }).length === 0)
+  const paid = JSON.stringify({ format: FORMAT, id: 'T', mission: { ...tagged().missions[0], flow: [{ ...tagged().missions[0].flow[0], goals: [{ md: 'On', check: { server: 0 } }] }] } })
+  check('a paid mission\'s file carries tags under the same checks', readMission(paid).mission.flow[0].standards.length === 2)
+  const covered = missionStandards(pack.missions[0])
+  const fitOf = (lo) => covered.find((c) => c.lo === lo)?.fit
+  check('a mission covers every learning objective its work and itself are tagged with, once each',
+    covered.map((c) => c.lo).sort().join() === '1.6.A,1.7.B,2.1.A,4.7.A', JSON.stringify(covered))
+  check('each with the strongest fit any of them has', fitOf('1.6.A') === 'direct' && fitOf('4.7.A') === 'direct' && fitOf('1.7.B') === 'lab', JSON.stringify(covered))
+  check('a journey\'s tags count toward its mission', missionStandards(pack.missions[1]).map((c) => c.lo).join() === '2.4.B')
+}
+{
+  // An SD card in a CodeAIR's slot (format 5): a mission can start with none.
+  const withSd = (sd, format = FORMAT) => {
+    const raw = { ...good(), format, board: 'codeair' }
+    raw.missions[0].flow[0].sim = { sd }
+    return raw
+  }
+  check('a mission\'s sim.sd reads', problemsOf(withSd(false)).length === 0, JSON.stringify(problemsOf(withSd(false))))
+  check('it is read as given', readPack(JSON.stringify(withSd(false))).missions[0].flow[0].sim?.sd === false)
+  check('sim.sd needs format 5: a pack that says 4 is told so', has(problemsOf(withSd(false, 4)), 'flow[0].sim.sd: needs format 5 or later (the pack says 4)'), JSON.stringify(problemsOf(withSd(false, 4))))
+  check('it is true or false, or the files it puts on the card', has(problemsOf(withSd('no')), 'flow[0].sim.sd: should be true, false or { "files": { path: asset } }'))
+}
+{
+  // Files a mission puts on the SD card (format 7), carried in the pack's assets.
+  const MODEL = 'data:application/octet-stream;base64,' + Buffer.from([0x1c, 0, 0, 0, 0x54, 0x46, 0x4c, 0x33]).toString('base64')
+  const withFiles = (files, { format = FORMAT, assets = { 'firia.tflite': MODEL } } = {}) => {
+    const raw = { ...good(), format, board: 'codeair', assets: { ...good().assets, ...assets } }
+    raw.missions[0].flow[0].sim = { sd: { files } }
+    return raw
+  }
+  const ok = withFiles({ 'firia.tflite': 'firia.tflite', 'models/also.tflite': 'firia.tflite' })
+  check('a mission\'s files for the SD card read', problemsOf(ok).length === 0, JSON.stringify(problemsOf(ok)))
+  const read = readPack(JSON.stringify(ok))
+  const files = cardFiles(read.missions[0].flow[0].sim, read.assets)
+  check('they come as their bytes, by their paths on the card', JSON.stringify(Object.keys(files)) === '["firia.tflite","models/also.tflite"]' && files['firia.tflite'] instanceof Uint8Array && Buffer.from(files['firia.tflite']).toString('hex') === '1c00000054464c33')
+  check('a mission with no files puts none', cardFiles({ sd: false }, read.assets) === null && cardFiles(null, read.assets) === null && cardFiles({ room: 'gym' }, read.assets) === null)
+  check('files on the card need format 7: a pack that says 6 is told so', has(problemsOf(withFiles({ 'firia.tflite': 'firia.tflite' }, { format: 6 })), 'flow[0].sim.sd: files on the card need format 7 or later (the pack says 6)'))
+  check('and so does a file in assets that is not a picture', has(problemsOf(withFiles({ 'firia.tflite': 'firia.tflite' }, { format: 6 })), 'assets.firia.tflite: a file that is not a picture needs format 7 or later (the pack says 6)'))
+  check('a file named must be in assets', has(problemsOf(withFiles({ 'firia.tflite': 'nothere.tflite' })), 'flow[0].sim.sd.files.firia.tflite: no file nothere.tflite in assets'))
+  for (const bad of ['/firia.tflite', '../firia.tflite', 'a/../b.tflite', 'a//b', 'models/', 'two words.tflite', ''])
+    check(`a path on the card is a path: ${JSON.stringify(bad)} is not`, has(problemsOf(withFiles({ [bad]: 'firia.tflite' })), 'should be a path on the card'))
+  check('at least one file', has(problemsOf(withFiles({})), 'should name at least one file'))
+  check('a file is not also a folder of another', has(problemsOf(withFiles({ models: 'firia.tflite', 'models/m.tflite': 'firia.tflite' })), 'flow[0].sim.sd.files.models/m.tflite: is in models, which is a file'))
+  check('sd as an object has only files', has(problemsOf((() => { const r = withFiles({ 'a.bin': 'firia.tflite' }); r.missions[0].flow[0].sim.sd.extra = 1; return r })()), 'flow[0].sim.sd.extra'))
+  check('a file is not a picture: Markdown cannot show one', has(problemsOf((() => { const r = withFiles({ 'a.bin': 'firia.tflite' }); r.missions[0].flow[0].instructions = '![a model](firia.tflite)'; return r })()), 'firia.tflite in assets is a file, not a picture'))
+  check('an asset is a picture or a file, nothing else', has(problemsOf(withFiles({ 'a.bin': 'firia.tflite' }, { assets: { 'firia.tflite': 'data:text/html;base64,PGI+' } })), 'should be a data: URL of a PNG, JPEG, GIF, WebP or SVG image, or of a file'))
+  // a paid mission's file carries its own model
+  const paid = JSON.stringify({ format: FORMAT, id: 'P', mission: { ...withFiles({ 'firia.tflite': 'firia.tflite' }).missions[0] }, assets: { 'firia.tflite': MODEL } })
+  let paidProblems = []
+  try { readMission(paid, []) } catch (e) { paidProblems = e instanceof PackError ? e.problems : [e.message] }
+  check('a paid mission\'s file may carry the file it puts on the card', !paidProblems.some((p) => /sim\.sd|firia\.tflite/.test(p)), JSON.stringify(paidProblems))
+}
+{
+  // A chapter's camera (format 4): the simulator's view as the chapter begins.
+  const withCamera = (camera, format = FORMAT) => {
+    const j = journey({})
+    j.chapters[0].camera = camera
+    return { ...good(), format, missions: [{ id: 'T_A', title: 'A', flow: [j] }] }
+  }
+  check('a chapter\'s camera reads', problemsOf(withCamera({ mode: 'chase', turn: 180, height: 0.2 })).length === 0, JSON.stringify(problemsOf(withCamera({ mode: 'chase', turn: 180, height: 0.2 }))))
+  check('it is read as given', readPack(JSON.stringify(withCamera({ mode: 'chase', turn: 180 }))).missions[0].flow[0].chapters[0].camera?.turn === 180)
+  check('a chapter\'s camera needs format 4: a pack that says 3 is told so', has(problemsOf(withCamera({ mode: 'chase' }, 3)), 'chapters[0].camera: needs format 4 or later (the pack says 3)'))
+  check('its mode is a camera mode', problemsOf(withCamera({ mode: 'sideways' })).some((p) => p.includes('chapters[0].camera.mode')))
+  check('its turn is degrees', has(problemsOf(withCamera({ mode: 'chase', turn: 720 })), 'should be degrees'))
+  check('a journey\'s sim camera reads as before', problemsOf({ ...good(), missions: [{ id: 'T_A', title: 'A', flow: [{ ...journey({}), sim: { room: 'gym', camera: { mode: 'chase', turn: 155 } } }] }] }).length === 0)
+}
+{
+  // A demo of the app's own (format 6), placed in an objective's instructions by name.
+  const withDemo = (marker, format = FORMAT, field = 'instructions') => {
+    const raw = { ...good(), format }
+    raw.missions[0].flow[0][field] = `Try it.\n\n${marker}\n`
+    return raw
+  }
+  check('a demo in the instructions reads', problemsOf(withDemo('--Demo name={threshold}/--')).length === 0, JSON.stringify(problemsOf(withDemo('--Demo name={threshold}/--'))))
+  check('a demo needs format 6: a pack that says 5 is told so', has(problemsOf(withDemo('--Demo name={threshold}/--', 5)), 'a demo needs format 6 or later (the pack says 5)'))
+  check('a demo the app does not have is named', has(problemsOf(withDemo('--Demo name={wobble}/--')), 'no demo wobble (there are threshold)'))
+  check('it is written --Demo name={...}/--', has(problemsOf(withDemo('--Demo--')), 'place a demo as --Demo name={threshold}/--'))
+  check('it goes only in instructions', has(problemsOf(withDemo('--Demo name={threshold}/--', FORMAT, 'complete')), 'a --Demo-- goes in an objective\'s instructions'))
+  const html = renderMarkdown('Look.\n\n--Demo name={threshold}/--\n\nThen code it.', { mode: 'python' })
+  check('it renders as the app\'s demo, with no code from the pack', html.includes('<div class="pack-demo" data-demo="threshold"></div>') && !html.includes('Demo name'), html)
+  const unknown = renderMarkdown('--Demo name={x"><script>/--', { mode: 'python' })
+  check('a name the app does not have renders as nothing', !/pack-demo|lsec-demo|<script>/.test(unknown), unknown)
+  // `from codex import *` in a mono font alone is hard to tell as code. It is a chip of its own.
+  const inline = renderMarkdown('come with `from codex import *` and `<b>`', { mode: 'blocks' })
+  check('`code` in a pack\'s words is drawn as code, escaped', inline.includes('<code class="md-code">from codex import *</code>') && inline.includes('<code class="md-code">&lt;b&gt;</code>'), inline)
+  // 📄+ in the words reads as text. A button named in bold, starting with its symbol, looks like one.
+  const ui = (text) => renderMarkdown(text, { mode: 'blocks' })
+  check('**📄+** and **▶ Run** are drawn as buttons', ui('Click **📄+**, then **▶ Run**.').match(/<strong class="md-ui">/g)?.length === 2, ui('Click **📄+**, then **▶ Run**.'))
+  check('bold words, numbers and quotes stay bold', !/md-ui/.test(ui('**Tool acquired!** **-0.2** **"sweep"** **100** **¡Hola!** **¿Listo?**')), ui('**Tool acquired!** **-0.2** **"sweep"** **100** **¡Hola!** **¿Listo?**'))
+  const inBrief = { ...good(), format: FORMAT }
+  inBrief.missions[0].brief = '--Demo name={threshold}/--'
+  check('nor in a mission\'s brief, which shows as Markdown', has(problemsOf(inBrief), 'a --Demo-- goes in an objective\'s instructions'))
 }
 {
   const bad = (palette) => problemsOf({ ...good(), palette })

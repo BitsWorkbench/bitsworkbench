@@ -18,8 +18,9 @@ export const KINDS = {
     ],
   },
   // and the flight library, which only a build with CodeAIR flight carries
-  // (sim/tools/flight-library.mjs): without it CodeAIR is not offered
-  codeair: { env: 'gym', view: '3d', python: ['common', 'radio', 'codeair'], needsFlight: true },
+  // (sim/tools/flight-library.mjs): without it CodeAIR is not offered.
+  // `sd`: a slot for an SD card, which the simulator keeps (runtime/engine.js).
+  codeair: { env: 'gym', view: '3d', python: ['common', 'radio', 'codeair'], needsFlight: true, sd: true },
 }
 
 /**

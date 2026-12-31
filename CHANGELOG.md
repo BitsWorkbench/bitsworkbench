@@ -7,6 +7,197 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A mission step that asks you to press Step, with a board on USB, says that it
+  happens in the simulator and has a button to go there. A real board has no
+  Step button. Before, a step to the end of the program did not say so.
+- Copying your program into a folder on the computer takes the whole project:
+  everything in its folder, or the files it imports. Before, only the open
+  program was copied, and one that imports a file of yours stopped working there.
+- When you open a shared project, one button saves it, with all its files, in
+  your folder on the computer, and you go on working there. It never replaces a
+  project of the same name, and you can leave the copy in the browser instead.
+- If a file cannot be saved to the board while a program is running or being
+  stopped, Run can be pressed again, and a CodeBot's wheels are stopped. If the
+  board does not answer, a running program keeps its Stop button.
+- The simulator can always be started again without reloading the page: if a
+  board on USB takes over while it starts, or it cannot start, choose Simulation
+  again.
+- Reset in the simulator, and changing the room, keep the files your program
+  imports, as a real board does. Before, the next Run said it could not find
+  them.
+- Stop and Escape give up a Run that is waiting for the simulator to start, and
+  typing in the terminal meanwhile no longer loses the Run.
+- The reset button on a simulated board never runs a program you ran on another
+  board, and it always works again after the simulator is closed.
+- If Python cannot load when you press Run (you are offline, say), the simulator
+  says so and Run works again. Before, it looked as if the program was running,
+  and Stop did nothing.
+- Run pressed right after you change the simulator's room, or load saved props,
+  waits for it to load. Before, the program could start in the old room and lose
+  its robot when the new one appeared.
+- Two rooms picked quickly in the simulator leave you in the last one.
+- A saved set of props from another room, loaded while your program runs, asks
+  you to press Stop first. Before, the picture changed to the new room and the
+  robot stayed in the old one. The room menu now names the room it brings.
+- Closing the simulator while Python still loads no longer counts as running your
+  program in a mission.
+- Renaming your file while the simulator starts no longer loses the Run that is
+  waiting for it.
+- What you type in a block right after another change is kept, on a slow computer
+  too. In a program typed as Python, it could be undone, and the change before it
+  with it.
+- Share, beside the program's name, makes a link that holds the whole project:
+  your program, the files it uses, and its board. Send it to another person,
+  and it opens in their browser as a new copy, in blocks or Python as you had
+  it. It never replaces what they have open, and nothing runs until they press
+  Run. The program is in the link itself and is not sent to the site. A project
+  too big for a link can be saved to files instead. Any program can be
+  shared, whatever mission or class it was made in: the link holds its code,
+  never the lesson. A very long program that arrives by a link opens as Python.
+- Python you typed stays your Python when you look at it as blocks. Before, some
+  programs came back from blocks saying something else (`if 0 < x < 10` lost its
+  test, a `continue` in a forever loop became `pass`), or gained an import that
+  made a program run that used to stop. Now the file, and what Run sends, stay
+  exactly as you typed them, and changing one block changes only that line: your
+  imports, your function order and `sleep(1)` or `1.0` stay as you wrote them.
+  Python that no block can say stays Python, in a grey block. A block you add
+  still brings the import it needs. A program already changed is not put back.
+  Each change you make in blocks is checked as you make it: one that would change
+  what another line means is undone, and a message says so. Pressing Run, Share or
+  the switch to Python while you are typing a name takes the whole name, on every
+  line that uses it. A change you have finished is saved even if you go straight
+  on to type a name. Python you are still
+  typing in a grey block stays, finished or not. A loop, message or file you
+  add from the palette uses a name of its own, never one your program has, and a
+  state machine's state or task takes its new name everywhere you use it.
+- A function's input can be given a name of more than one letter again: typing
+  one used to leave the editor stuck until the page was reloaded.
+- The − on a function's input takes that input's value off the blocks that call
+  the function. Before, it took off their last value, whichever input it was.
+- Sending a program to a board keeps the terminal clean: the board's own replies
+  to the upload ("raw REPL; CTRL-B to exit", "OK>OK>") no longer show. What your
+  program prints is untouched, whatever it prints.
+- If a board runs out of room partway through a file, the message says so, and
+  the board's own error shows in the terminal. If the cable comes out during an
+  upload, a message says that. Keys pressed in the terminal during an upload no
+  longer end up in the file; Ctrl-C there stops the upload.
+- CodeAIR's starter program and its flying examples no longer take off as soon
+  as they run. They wait for button 0, lit blue, then beep three times, a second
+  apart, before the propellers turn. They look at the button as it is, so a
+  flicker on its wire that is over before they look does not start a flight. The
+  short pulse of each motor after Run is CodeAIR's own self-test.
+- CodeBot's starter program and its driving examples wait for button 0 too, with
+  the front lights on meanwhile, so a CodeBot switched on or plugged in on a
+  desk stays put.
+- A CodeAIR or CodeBot starter program saved in this browser before that, and
+  never changed, is replaced by the new one when it opens, and a message says
+  so. A program with any change in it is left alone, and so is one in a folder
+  on the computer or in a class.
+- That now goes for every CodeAIR starter program there has been, in English or
+  Spanish, whichever language it opens in, and for a saved Python file opened on
+  its own. Some older ones still took off as soon as they ran, or with no beeps.
+  In a second tab, which only shows the program, Run sends the new one too.
+  So too for one saved while another board was connected, which still took off
+  with no beep, and for a project file saved for another board, opened with
+  CodeAIR plugged in.
+- A program paused at a line has the line marked in a file with Windows line
+  endings too.
+- When a CodeAIR program opens that can start the propellers and has no beep in
+  it, a message says so before you run it, with what to do. Your own imported
+  files are looked in too, wherever the file is: in this browser, in a folder
+  on the computer or in a class. Nothing in the file changes, and Run works as
+  ever. It is a reminder: it does not check that a beep comes in time.
+- A Python file with Windows line endings opens in the Python view as it should.
+  Before, the last program stayed on show, and typing then wrote it over the
+  file just opened.
+- A starter program you have not changed is still known as one after you switch
+  between English and Spanish, so picking another board opens that board's
+  starter.
+- A quick tap on a simulated board's button holds it down for a moment, so a
+  program that checks the button now and then does not miss it. That goes for
+  the buttons under the view, the ones drawn on the 3D board and CodeX's keys on
+  the keyboard. A tap while the program is paused is still down for the next
+  Step.
+- **Save code as PDF**, in the ⋯ menu: the program and every file it imports,
+  in the order it imports them, as one PDF ready to hand in (such as the
+  program code an AP Computer Science Principles Create task asks for). The
+  code is exactly as written, comments and all, in a monospaced font at 10,
+  11 or 12 point with line numbers (they can be turned off). A long line
+  wraps with a mark rather than being cut off. The other files in the folder
+  can be added. The PDF is made in the browser, offline too, and holds
+  nothing but the code: no name, no class, no lesson. Emoji, joined ones like
+  👩‍💻 too, are drawn whole and copy out as written (in a reader that keeps
+  what a PDF says its text is; one built on pdf.js, such as Firefox's, can
+  copy 👩‍💻 as 👨‍💻, as both are one drawing), and so are comments in
+  Chinese, Japanese, Korean, Hebrew, Arabic and Hindi: right-to-left text
+  reads right to left, and Arabic and Devanagari letters join as they should.
+  It is marked as browsers mark it; how it copies depends on the reader, as
+  with a PDF a browser prints.
+- The terminal's own lines, such as "CodeBot connected", no longer break into
+  the middle of a line the board is writing (its start-up banner), and wrap
+  at spaces rather than in the middle of a word.
+- Mission packs can say what they teach by the codes of a curriculum
+  framework, starting with AP Computer Science Principles as redesigned for
+  fall 2027: a pack and each mission, objective, journey, quiz and question
+  can carry its learning objectives, essential knowledge and skills, and how
+  fully it teaches each. A code the framework does not have is caught when the pack
+  is read. Students never see these tags. Packs that use them say format 8.
+- The simulated CodeAIR has an SD card: `sdcard.mount()` works, and what a
+  program saves in `/sd` (a flight log, a picture from the camera) stays on
+  the card for the next program. The Files panel lists the card's files
+  under **On the board**, where a log opens as text and a picture as a
+  picture, ready to download. A mission can start with the slot empty, to
+  show what a program does when there is no card.
+- The simulated CodeAIR runs trained neural networks: `tflite_detect` loads a
+  TensorFlow Lite model from the SD card and runs it on camera frames, giving
+  the scores the drone gives, in the time it takes the drone. A mission can
+  put the files it needs on the card as it begins, such as the model that
+  finds Cody and the helipad.
+- A mission's instructions can hold an interactive demo. The first lets the
+  student slide a threshold and watch a camera picture of a line turn black
+  and white, ready for Fly with Code's Line Patrol.
+- In a guided mission, the guide's bubble is headed by the objective the step
+  works toward ("Objective 4: Name that number"), the same number and title as
+  the objective on the right and in the goals list, in place of "Step 12 of
+  19", a count the student could not see anywhere else. Making a variable now
+  counts as soon as it is made: the guide no longer waited, with no next
+  instruction, after **Create variable** until the variable was used. A new
+  **set** block from the Variables palette holds a 0 to change, and an empty
+  slot in **create text with** no longer writes extra Python (a program with
+  one shows `print('')` where it showed `print(str('') + str(''))`). On a
+  phone, what the guide points at is where a tap reaches it: a category is
+  scrolled clear of the palette's size button, and a number at the end of a
+  long block is slid clear of the trash, the zoom buttons and the edge of the
+  blocks area (tapping it opened the trash). A step about **break out of
+  loop** points at it, not at the whole loop around it. A step that puts a
+  block inside an empty **if** shows the outline of the block there.
+- Coding with Robots and Fly with Code: every step is one thing to do, a step
+  in blocks speaks of blocks (and its Python stays with Python), a part to
+  click is ringed in the simulator, and the toolbox shows each board its own
+  examples. A part behind the board is shown from where it can be clicked.
+- In a guided mission, Python with a line indented under nothing no longer
+  counts as a finished step: Python stops at that line, and now so does the
+  check. The guide's bubble keeps off a block just made with **Duplicate**. A
+  name Python has not met is reported as "Python doesn't know this name".
+- Coding with CodeX: every step of missions 3 to 6 is one thing to do, which
+  the guide sees and answers with the next. Steps that asked for two or three
+  changes at once (add a block, then change its color, then its wait) are
+  split, and the guide points at the block each step changes.
+
+- In the Files panel, a file on the board that is not a program, such as a
+  log.txt a program wrote, opens to show what is in it, with a button to copy
+  it; a copy in this browser shows the same way. Clicking a file on the board
+  again no longer makes another copy each time: the copy made before is
+  opened, or kept, while it is unchanged.
+- On a real board over USB, the terminal shows only the student's own
+  program: Run and copying a file to the board no longer show "raw REPL;
+  CTRL-B to exit", the OKs or the soft reboot's lines, and Stop no longer
+  shows a KeyboardInterrupt traceback or CodeBot's line that turns its motors
+  off. With the board's files open, Stop could wait forever and leave
+  CodeBot's motors on; it now always finishes and turns them off.
+- The CodeBot bench checks: the wheel check counts a wheel at full speed
+  (it said "too fast to count" at 75% and 100%), and the buttons check
+  counts a press once even on a switch that bounces, and says when one does.
 - In the simulator, **⤵ Step** now shows beside Run before a program runs. It
   starts the program paused at its first line, so a program that finishes in a
   blink (four colors on one light, two messages on the screen) can be watched
@@ -31,6 +222,34 @@ adds a line under **Unreleased**.
   only while working on that pack's paid missions. Leaving the pack, or the
   page, gives it back at once, so the next class finds the seats free; a tab
   left in the background lets it go after a few minutes.
+- In the simulator, a CodeAIR's downdraft is now as strong as a real one's,
+  from its weight and rotors, and blows along the floor in a thin layer. It
+  blows a new tent card prop across the floor and rolls a paper cup that is
+  lying on its side, and balloons still scatter. Standing things stay up, as
+  they would: the air pushes at their base or presses down on them. The new
+  paper cup and the water bottle go over when a guard hits them.
+
+- In the simulator, a CodeAIR now meets walls, boxes and props with its real
+  shape: its four round prop guards, its body and battery, its arms and its
+  feet. A guard touches a wall where you would expect, a thin post can come in
+  between the front guards, and on a ramp it lands flat on its feet along the
+  slope instead of sitting level. It knocks the water bottle over when a guard
+  hits it; its downdraft alone no longer does, which came from the old, rounder
+  outline. Flying it is unchanged.
+- In the simulator, props can move. A CodeBot pushes the tennis ball and it
+  rolls on; it slides the water bottle along; balloons are a new prop, light
+  and bouncy. A box, cylinder, sphere or ramp has a mass you can set, with an
+  Immovable checkbox for one that should stay put; a heavy one stops a
+  CodeBot as a wall does. CodeAIR's downdraft scatters balloons under it.
+  Shapes in layouts saved before this
+  stay put, as they did.
+- In the simulator, a CodeBot driven off an edge now falls the way a real one
+  does. It tips over once its weight is past the edge, falls, lands nose
+  first and drives on. A big drop can leave it on its back. Before, it
+  dropped to the floor in an instant. A ramp's low end now sits above a line
+  course or mat at its foot, so the mat no longer shows up the ramp's slope.
+  The tennis ball is matte felt instead of shiny, and the water bottle no
+  longer shows a small cube inside it.
 - A CodeBot on USB connects cleanly again. Connecting stopped the robot's own
   program and then turned its motors off with a line its fresh prompt did not
   understand, which raised an error, which turned the motors off again, over
@@ -275,13 +494,17 @@ adds a line under **Unreleased**.
   that stopped with a blade over it no longer blocks the click.
 - A privacy policy (privacy/) and an accessibility statement (accessibility/),
   in English and Spanish, linked from About.
+- **Update my CodeAIR**, in the connection menu: puts CodeAIR's December 2026
+  firmware on the drone from Chrome or Edge on a computer, step by step, and
+  keeps the student's files. The drone then updates its flight controller as it
+  starts.
 
 ### Tested on real hardware
 
 - **CodeX**, over USB: connected as a CodeX, and as an Other Python
   board running the Blink example until Stop.
-- **CodeBot** and **CodeAIR** have been tested in the simulator only, not yet
-  on a real board.
+- **CodeAIR**, over USB: its firmware updated, and programs run.
+- **CodeBot** has been tested in the simulator only, not yet on a real board.
 
 ## 0.1.0-beta.1 (2026-11-25)
 

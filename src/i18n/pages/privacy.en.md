@@ -1,6 +1,6 @@
 # Privacy policy
 
-*Effective December 3, 2026. Last updated December 3, 2026.*
+*Effective December 3, 2026. Last updated December 25, 2026.*
 
 {app} is Firia Labs' free, open-source editor and simulator for the CodeBot, CodeX and CodeAIR.
 It is made to be used by students, including children under 13, so it is built to collect nothing
@@ -23,12 +23,19 @@ Your programs and settings stay with you:
 
 - **In this browser.** {app} saves your programs, the blocks you keep in My blocks, the mission
   packs you open and your place in them, and your settings (language, layout, sound levels) in this
-  browser's own storage on this computer. They never leave it. Clearing the browser's data for the
+  browser's own storage on this computer. They stay there unless you send them somewhere yourself, in
+  one of the ways below. Clearing the browser's data for the
   site removes them.
 - **In a folder you choose.** In Chrome and Edge you can open a folder on your computer and keep your
   programs there. {app} reads and writes only the folder you pick, and only while you let it.
 - **On your board.** When you press Run with a board plugged in, your program is copied to the board
   over the USB cable. It goes from the browser straight to the board.
+- **In a link you share.** When you press Share, {app} makes a link with a copy of your program in
+  the link itself: its code, its name, the files it uses, the board it is for and whether you had it
+  in blocks or Python. The link is made in your browser, and nothing is
+  sent to us: a browser does not send that part of a link to the site when it is opened. Whoever has
+  the link can see the program, and so can the email or chat service you send it with. We cannot take
+  a link back, so do not share a program with personal information in it.
 
 The simulator runs entirely in your browser. Nothing you do in it is sent anywhere.
 
@@ -68,7 +75,7 @@ what you write there is public.
 {app} collects no personal information from anyone, so it collects none from children under 13,
 and there is nothing for a parent or teacher to review or delete with us. A student's programs are
 in their browser, their folders and their board, where they, a parent or a teacher can see, keep or
-delete them at any time.
+delete them at any time. A program they share with a link is also with whoever has the link.
 
 ## Your rights
 

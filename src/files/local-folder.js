@@ -46,6 +46,11 @@ export class LocalFolderStore {
     return this._use(handle)
   }
 
+  /** Ask to allow the open folder again, if the browser no longer does (call from a click); its name, or null. */
+  async allow() {
+    return (await allowed(this.root, true)) ? this.name : null
+  }
+
   async _use(handle) {
     this.root = handle
     this.name = handle.name

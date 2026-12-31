@@ -123,7 +123,13 @@ await page.waitForSelector('#files-panel .files-section[data-store="folder"] .fi
 check(JSON.stringify(await items('folder')) === JSON.stringify(['📁 lib', '🐍 main.py', '🐍 my_program-2.py', '🐍 my_program.py', '📄 notes.txt']), `the folder's files show, folders first, hidden files left out (${(await items('folder')).join(', ')})`)
 await until(() => document.querySelector('#files-panel .files-section[data-store="browser"] .files-item'))
 check((await items('browser')).includes('🐍 my_program.py'), 'and this browser\'s files stay listed below it')
-check(await page.evaluate(() => document.querySelector('.files-item.is-other')?.getAttribute('aria-disabled') === 'true'), 'a file that is not Python cannot be opened')
+await page.click('.files-item.is-other:has-text("notes.txt")')
+await until(() => document.getElementById('modal')?.open)
+check(
+  await page.evaluate(() => document.querySelector('#modal h2')?.textContent === 'notes.txt' && !!document.querySelector('#modal .file-view') && window.openCodeBot.openFile?.path === 'my_program-2.py'),
+  'a file that is not Python is shown as it is, not opened in the editor',
+)
+await page.click('#modal button[value="ok"]')
 await page.click('.files-item:has-text("lib")')
 await page.waitForSelector('.files-item:has-text("helpers.py")')
 check(await page.isVisible('.files-item:has-text("helpers.py")'), 'a folder opens to show what is in it')
@@ -263,6 +269,130 @@ await page.evaluate(() => { delete window.openCodeBot.stores.folder.write })
 check(lost.f.store === 'browser' && lost.f.path === 'my_program.py' && !lost.failed, '"Lose the changes" opens the other file, and the bar is calm again')
 check(!(await readFile('main.py'))?.includes('time.monotonic'), 'and the folder\'s main.py was left as it was last saved')
 await page.click('#btn-files')
+
+// ------------------------------------------------------------ a whole project into a folder
+{
+  const own = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  await own.addInitScript(() => {
+    window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('mine', { create: true })
+  })
+  const p = await own.newPage()
+  p.on('pageerror', (e) => problems.push(`page error (a whole project): ${e.message}`))
+  await fresh(p, false)
+  const put = (all, open) => p.evaluate(async ([all, open]) => {
+    const app = window.openCodeBot
+    for (const [path, text] of Object.entries(all)) await app.stores.browser.write(path, text)
+    await app._openRef({ store: 'browser', path: open }, { view: 'python' })
+  }, [all, open])
+  const onDisk = () => p.evaluate(async () => {
+    const all = {}
+    const walk = async (dir, at) => { for await (const [n, e] of dir.entries()) e.kind === 'directory' ? await walk(e, `${at}${n}/`) : (all[at + n] = await (await e.getFile()).text()) }
+    await walk(await (await navigator.storage.getDirectory()).getDirectoryHandle('mine', { create: true }), '')
+    return all
+  })
+  const attach = async (answer) => {
+    await p.evaluate(() => { window.__attached = false; window.openCodeBot._attachFolder(false).then(() => (window.__attached = true)) })
+    await p.waitForFunction(() => document.getElementById('modal').open)
+    const words = await p.evaluate(() => document.getElementById('modal').innerText)
+    await p.click(`#modal button[value="${answer}"]`)
+    await p.waitForFunction(() => window.__attached)
+    return words
+  }
+  const now = () => p.evaluate(() => `${window.openCodeBot.openFile.store}:${window.openCodeBot.openFile.path}`)
+  const MAIN = 'import helpers\nhelpers.go()\n'
+  await put({ 'robot.py': MAIN, 'helpers.py': 'import more\ndef go():\n    print(more.x)\n', 'more.py': 'x = 1\n', 'other.py': 'print("not of it")\n' }, 'robot.py')
+  let words = await attach('cancel')
+  check(words.includes('helpers.py') && words.includes('more.py') && !words.includes('other.py'), 'a program that imports files: the question names those that go with it')
+  check((await now()) === 'browser:robot.py' && !Object.keys(await onDisk()).length, 'left in the browser: nothing is copied')
+  await attach('ok')
+  let disk = await onDisk()
+  check((await now()) === 'folder:robot/robot.py' && disk['robot/robot.py'] === MAIN && disk['robot/more.py'] === 'x = 1\n' && Object.keys(disk).sort().join() === 'robot/helpers.py,robot/more.py,robot/robot.py', `copied: it is in a folder with the files it imports, and no other (${Object.keys(disk)})`)
+  await put({ 'maze/maze.py': 'import walls\n', 'maze/walls.py': 'w = 1\n', 'maze/unused.py': 'u = 1\n', 'maze/old/first.py': 'f = 1\n' }, 'maze/walls.py')
+  words = await attach('ok')
+  disk = await onDisk()
+  check(words.includes('Everything in maze') && (await now()) === 'folder:maze/walls.py' && ['maze', 'walls', 'unused', 'old/first'].every((n) => disk[`maze/${n}.py`]), `a file in a folder: everything in the folder goes (${Object.keys(disk)})`)
+  await put({ 'maze/walls.py': 'w = 2\n' }, 'maze/walls.py')
+  await attach('ok')
+  disk = await onDisk()
+  check((await now()) === 'folder:maze-2/walls.py' && disk['maze/walls.py'] === 'w = 1\n' && disk['maze-2/walls.py'] === 'w = 2\n', 'copied again: beside the one that is there, which is as it was')
+  // What Run would not copy goes too, with what it imports, and a folder it imports from.
+  await put({ 'art.py': 'import colors\nfrom parts import wheel\n', 'colors.py': 'import palette\n', 'palette.py': 'p = 1\n', 'parts/wheel.py': 'r = 1\n' }, 'art.py')
+  await attach('ok')
+  disk = await onDisk()
+  check((await now()) === 'folder:art/art.py' && ['colors', 'palette', 'parts/wheel'].every((n) => disk[`art/${n}.py`]), `a file Run refuses, what that imports, and a folder go too (${Object.keys(disk).filter((n) => n.startsWith('art/'))})`)
+  // Names differing only in case: one file on many computers.
+  await put({ 'pair/Walls.py': 'BIG = 1\n', 'pair/walls.py': 'small = 1\n', 'pair/walls-2.py': 'two = 1\n' }, 'pair/walls.py')
+  await attach('ok')
+  disk = await onDisk()
+  check((await now()) === 'folder:pair/walls.py' && disk['pair/walls.py'] === 'small = 1\n' && disk['pair/Walls-3.py'] === 'BIG = 1\n' && disk['pair/walls-2.py'] === 'two = 1\n' && !disk['pair/Walls.py'], `two names differing only in case: the open file keeps its name, the other gets one of its own (${Object.keys(disk).filter((n) => n.startsWith('pair/'))})`)
+  check(await p.evaluate(() => [...document.querySelectorAll('.toast')].some((x) => x.innerText.includes('Walls-3.py'))), 'and a message says so')
+  await p.setViewportSize({ width: 360, height: 740 })
+  await put({}, 'robot.py')
+  await p.evaluate(() => { window.__attached = false; window.openCodeBot._attachFolder(false).then(() => (window.__attached = true)) })
+  await p.waitForFunction(() => document.getElementById('modal').open)
+  check(await p.evaluate(() => { const m = document.getElementById('modal').getBoundingClientRect(); return [...document.querySelectorAll('#modal button')].every((b) => { const r = b.getBoundingClientRect(); return r.left >= m.left && r.right <= m.right }) }), 'on a small phone, both answers are inside the question')
+  await p.click('#modal button[value="cancel"]')
+  await p.waitForFunction(() => window.__attached)
+  await p.setViewportSize({ width: 1280, height: 800 })
+  // The browser's files cannot be read: the program on show can still be saved.
+  await p.evaluate(() => { const b = window.openCodeBot.stores.browser; b.list = async () => { throw new Error('broken') } })
+  words = await attach('ok')
+  await p.evaluate(() => { delete window.openCodeBot.stores.browser.list })
+  disk = await onDisk()
+  check(words.includes('only this one') && (await now()) === 'folder:robot.py' && disk['robot.py'] === MAIN, 'the other files cannot be read: the question says so, and the open one is copied')
+  // The program is still on its way to the screen.
+  await put({}, 'robot.py')
+  await p.evaluate(() => { window.openCodeBot._holdSaves = 1; setTimeout(() => (window.openCodeBot._holdSaves = 0), 1000) })
+  await attach('cancel')
+  check((await p.evaluate(() => window.openCodeBot._holdSaves)) === 0, 'a program still opening: the question waits for it')
+  // Another file opens while the question is up: what was asked about is not on show to be copied.
+  const before = await onDisk()
+  await p.evaluate(() => { window.__attached = false; window.openCodeBot._attachFolder(false).then(() => (window.__attached = true)) })
+  await p.waitForFunction(() => document.getElementById('modal').open)
+  await put({}, 'other.py')
+  await p.click('#modal button[value="ok"]')
+  await p.waitForFunction(() => window.__attached)
+  check((await now()) === 'browser:other.py' && Object.keys(await onDisk()).length === Object.keys(before).length, 'another file opened meanwhile: nothing is copied')
+  check(await p.evaluate(() => [...document.querySelectorAll('.toast')].some((x) => x.innerText.includes('robot.py was not copied'))), 'and a message says so')
+  // Another file, on its way since before the answer, opens while the copy is being written.
+  await put({}, 'robot.py')
+  await p.evaluate(() => {
+    const { folder } = window.openCodeBot.stores
+    folder.write = async function (path, text) {
+      delete folder.write
+      await window.openCodeBot._openRef({ store: 'browser', path: 'other.py' }, { left: true, view: 'python', text: 'print("not of it")\n' })
+      return folder.write(path, text)
+    }
+  })
+  await attach('ok')
+  check((await now()) === 'browser:other.py' && Object.keys(await onDisk()).length === Object.keys(before).length, 'another file opened during the copy: it stays the open one, and nothing half made stays')
+  // Another file opens while the program is still on its way: the question is about the one on show.
+  await put({}, 'robot.py')
+  await p.evaluate(() => {
+    const app = window.openCodeBot
+    const warn = app._warnUnread
+    app._warnUnread = function () { delete app._warnUnread; window.__chosen = true; return warn.call(this) } // the folder is chosen
+    app._holdSaves = 1
+    window.__attached = window.__chosen = false
+    app._attachFolder(false).then(() => (window.__attached = true))
+  })
+  await p.waitForFunction(() => window.__chosen)
+  await p.evaluate(async () => {
+    await window.openCodeBot._openRef({ store: 'browser', path: 'other.py' }, { left: true, view: 'python' })
+    window.openCodeBot._holdSaves = 0
+  })
+  await p.waitForFunction(() => document.getElementById('modal').open)
+  check(await p.evaluate(() => { const m = document.getElementById('modal').innerText; return m.includes('other.py') && !m.includes('robot.py') }), 'opened before the question: it asks about the file on show')
+  await p.click('#modal button[value="cancel"]')
+  await p.waitForFunction(() => window.__attached)
+  await put({}, 'robot.py')
+  disk = await onDisk()
+  await p.evaluate(() => { window.openCodeBot.stores.folder.write = async function (path, text) { if (path.endsWith('more.py')) throw new Error('disk full'); return Object.getPrototypeOf(this).write.call(this, path, text) } })
+  await attach('ok')
+  const after = await onDisk()
+  check((await now()) === 'browser:robot.py' && Object.keys(after).length === Object.keys(disk).length && after['robot/robot.py'] === MAIN, 'one that cannot be written whole: nothing half made stays, and work goes on in the browser')
+  await own.close()
+}
 
 // ------------------------------------------------------------ a browser with no folders
 const plain = await browser.newContext({ viewport: { width: 1280, height: 800 } })
@@ -460,6 +590,41 @@ check(rollback.after.main === 'print("keep me")\n' && rollback.after.names === '
 check(!!rollback.after.error && !rollback.after.taken, 'and says what went wrong, not that the name is taken')
 check(rollback.lesson === 'print("lesson")\n' && rollback.listed.includes('lesson.py'), `a copy left by a rename cut short is restored when the folder opens (${rollback.listed})`)
 check(rollback.recovered === 'print("older")\n' && rollback.main === 'print("main")\n', 'beside the file of that name if it is there (main-recovered.py), never over it')
+
+// ------------------------------------------------- Windows line endings, in the Python view
+await p2.evaluate(async () => {
+  const app = window.openCodeBot
+  if (app.workspace.mode !== 'text') await app._toggleView()
+  await app.pythonEditor.load()
+})
+const mine = '# mine\r\nprint("one")\r\nprint("two")\r\nprint("three")\r\n'
+await p2.setInputFiles('#file-input', { name: 'from_windows.py', mimeType: 'text/x-python', buffer: Buffer.from(mine) })
+await p2.waitForFunction(() => window.openCodeBot.openFile?.path === 'from_windows.py')
+await p2.waitForTimeout(1200)
+const shown = await p2.evaluate(() => window.openCodeBot.pythonEditor.value)
+check(shown === mine.replace(/\r\n/g, '\n'), `a file with Windows line endings opens in the Python view (${JSON.stringify(shown.slice(0, 60))})`)
+check((await read2('from_windows.py')) === mine, 'and only opened, it is not written')
+const marked = await p2.evaluate(async () => {
+  const app = window.openCodeBot
+  const { showLine } = app.pythonEditor
+  const lines = []
+  app.pythonEditor.showLine = (line) => lines.push(line)
+  app.device.run = async () => {}
+  await app._run()
+  app._showLine(3)
+  delete app.device.run
+  app.pythonEditor.showLine = showLine
+  return lines.at(-1)
+})
+check(marked === 3, `a program paused at a line of it has the line marked (${marked})`)
+await p2.locator('.cm-content').focus()
+await p2.keyboard.type('x = 4')
+let typed = null
+for (let i = 0; i < 50 && !typed?.includes('x = 4'); i++) {
+  await p2.waitForTimeout(200)
+  typed = await read2('from_windows.py')
+}
+check(typed === `${mine.replace(/\r\n/g, '\n')}x = 4`, `and what is typed goes at the end of it, the rest kept (${JSON.stringify(typed)})`)
 
 // ------------------------------------------------------------ two tabs
 const p3 = await plain.newPage()
