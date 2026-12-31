@@ -338,9 +338,10 @@ mission controller leads. Nothing in the pack says so; it is the shape of its mi
   objective. A done one can be visited again, its steps
   marked done, with Next.
 - **A board on USB** is used as it is, whatever was chosen for the pack. A step only the
-  simulator can meet (its `do` is a `pick`, or a `stepped`, `orbit` or `sim-tool` event) then
-  says so, with a **Use the simulator** button: the mission's board
-  comes up there with its `sim` setup, and the connection menu goes back to USB. (A paid
+  simulator can meet (its `do` is a `pick`, or a `stepped`, `orbit` or `sim-tool` event), or
+  that points at **Step** or **Pause**, which a board on USB does not have, then says so, with
+  a **Use the simulator** button: the mission's board comes up there with its `sim` setup, and
+  the connection menu goes back to USB. (A paid
   step's `do` is judged by the class and not known here, so it makes no such offer: name the
   simulator in its words.)
 - **In order, softly.** Missions and chapters open in order. Picking a locked one warns that

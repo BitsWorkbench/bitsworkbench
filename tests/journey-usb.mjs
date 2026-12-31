@@ -1,8 +1,8 @@
 /**
  * A guided mission with a board on USB (docs/mission-packs.md, "Guided
  * packs"): the goals show over the terminal, ticked as they are met; a step
- * only the simulator can meet (a part to click, the Step button) offers the
- * simulator, and can then be done; asked first only when that stops a running
+ * only the simulator can meet (a part to click, the Step button), or that asks
+ * for Step and is met by a run, offers the simulator, and can then be done; asked first only when that stops a running
  * program. At a Chromebook's size and a phone's. Run after `npm run build`.
  */
 import { spawn } from 'node:child_process'
@@ -67,6 +67,7 @@ const PACK = {
           { id: 'U_run', say: 'Press **Run**.', point: 'run', do: { event: 'started' }, goal: 'Run it', cheer: 'It runs!' },
           { id: 'U_pick', say: 'Click the screen.', point: 'part:^LCD_Shield$', do: { pick: '^LCD_Shield$' }, goal: 'Click the screen', cheer: 'That is it.' },
           { id: 'U_step', say: 'Press **Step**.', point: 'step', do: { event: 'stepped' }, goal: 'Step', cheer: 'One line.' },
+          { id: 'U_steprest', say: 'Keep pressing **Step**, all the way to the end.', point: 'step', do: { runs: true }, goal: 'Step to the end', cheer: 'Done.' },
         ],
       }, {
         // A long mission: its dots take the strip to more than one line.
@@ -115,7 +116,7 @@ for (const [name, width, height, touch] of [['Chromebook 1366x768', 1366, 768, f
   const simReady = () => page.waitForFunction(() => window.openCodeBot.device.simulating && window.openCodeBot.device.state === 'ready', null, { timeout: 30000 }).then(() => true, () => false)
 
   let h = await hud()
-  check(h && !h.inSim && h.strip && !h.underStrip && h.overTerminal && h.boxes === 3 && h.termHeight >= 80, `the mission's strip and the goals show, clear of the terminal (${JSON.stringify(h)})`)
+  check(h && !h.inSim && h.strip && !h.underStrip && h.overTerminal && h.boxes === 4 && h.termHeight >= 80, `the mission's strip and the goals show, clear of the terminal (${JSON.stringify(h)})`)
   check((await offer.count()) === 0, 'a step the board can meet offers no simulator')
   await page.click('#btn-run')
   await page.waitForSelector(next)
@@ -182,6 +183,23 @@ for (const [name, width, height, touch] of [['Chromebook 1366x768', 1366, 768, f
   check(!(await page.evaluate(() => document.getElementById('modal').open)), 'nothing is asked: no program was running')
   await page.click('#btn-step', { timeout: 15000 })
   check(await page.waitForSelector(next, { timeout: 15000 }).then(() => true, () => false), 'Step is there, and meets the step')
+
+  // Stepping to the end is met by a run, which a board can do; but it has no Step button to do it with.
+  await page.evaluate(() => window.openCodeBot.device.connect())
+  await page.click(next)
+  await page.waitForFunction(() => { const j = window.openCodeBot.learn.journey; return j.steps[j.index].id === 'U_steprest' })
+  check(await offer.waitFor({ timeout: 4000 }).then(() => true, () => false), 'with a board on USB, stepping to the end offers the simulator')
+  check(!(await page.isVisible('#btn-step')), 'where there is no Step button')
+  if (await offer.count()) {
+    await offer.click()
+    check(await simReady(), 'and the simulator comes on')
+    check((await offer.count()) === 0, 'where the step no longer offers it')
+    for (let i = 0; i < 12 && !(await page.isVisible(next)); i++) {
+      await page.click('#btn-step', { timeout: 5000 }).catch(() => {})
+      await page.waitForTimeout(400)
+    }
+    check(await page.isVisible(next), 'stepping to the end there meets it')
+  }
   await context.close()
 }
 await browser.close()
