@@ -1124,6 +1124,7 @@ Le acabas de decir a una máquina qué hacer, y te hizo caso. ¡Sigue así!`,
   'props.missionRoom': 'Esta sala es de la misión: lo que coloques aquí no se guarda. Tus objetos vuelven al recargar la página o al cargar uno de tus entornos guardados.',
   'props.roomNotKept': 'El navegador está lleno: estos objetos no estarán aquí al recargar. Descarga un archivo para conservarlos, o usa imágenes más pequeñas.',
   'props.loaded': '{name} está en la sala.',
+  'props.stopFirst': 'Primero pulsa Detener. {name} está en otra sala.',
   'props.badFile': 'Ese archivo no es un entorno de {app}.',
 
   // La cara del CodeX

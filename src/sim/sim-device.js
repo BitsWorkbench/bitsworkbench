@@ -449,6 +449,7 @@ export class SimDevice extends EventTarget {
   setRoom(id) {
     if (!ROOMS[id]) return
     this.room = id
+    this.dispatchEvent(new CustomEvent('room', { detail: id }))
     if (!this.worker || KINDS[this.targetId]?.view !== '3d') return
     this._move({ t: 'room', env: id })
     this.view?.loadRoom(id).catch((err) => console.warn('room', err))

@@ -1153,6 +1153,7 @@ You just told a machine what to do, and it listened. Keep going!`,
   'props.missionRoom': 'This room is the mission\'s: what you place here is not kept. Your own props come back when you reload the page, or load one of your saved environments.',
   'props.roomNotKept': 'The browser is full: these props will not be here after a reload. Download a file to keep them, or use smaller pictures.',
   'props.loaded': '{name} is in the room.',
+  'props.stopFirst': 'Press Stop first. {name} is in another room.',
   'props.badFile': 'That file is not a {app} environment.',
 
   // CodeX's keys in the bar
