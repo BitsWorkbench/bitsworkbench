@@ -254,8 +254,7 @@ export class PropsPanel {
       if (!f) return
       const layout = f.size < MAX_FILE ? readLayoutFile(await f.text()) : null
       if (!layout) return this._say(t('props.badFile'))
-      this.load(layout)
-      if (layout.name) q('.sim-props-name').value = layout.name
+      if (this.load(layout) && layout.name) q('.sim-props-name').value = layout.name
     })
     q('.sim-props-clear').addEventListener('click', () => {
       if (this.sim.props.length && confirm(t('props.clearConfirm'))) {
@@ -467,14 +466,26 @@ export class PropsPanel {
     }).join('') : `<li class="sim-props-none">${tHtml('props.noneSaved')}</li>`
   }
 
-  /** Lay a saved or imported environment: its room, if this board can be in it, and its props. */
+  /**
+   * Lay a saved or imported environment: its room, if this board can be in
+   * it, and its props. One in another room waits for Stop, as the bar's room
+   * menu does: the robot cannot leave its room while its program runs. False
+   * if it was not laid.
+   */
   load(layout) {
+    const name = layout.name || t('props.defaultName')
+    const moves = layout.room && ROOMS[layout.room] && layout.room !== this._room()
+    if (moves && this.sim.state === 'running') {
+      this._say(t('props.stopFirst', { name }))
+      return false
+    }
     this.pick(null)
     // a saved room in place of a mission's: the student's own from here
     this.sim.mission = false
-    if (layout.room && ROOMS[layout.room] && layout.room !== this._room()) this.sim.setRoom(layout.room)
+    if (moves) this.sim.setRoom(layout.room)
     this.sim.setProps(layout.props, { restart: true })
-    this._say(t('props.loaded', { name: layout.name || t('props.defaultName') }))
+    this._say(t('props.loaded', { name }))
+    return true
   }
 
   download(layout) {

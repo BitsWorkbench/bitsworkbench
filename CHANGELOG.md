@@ -36,6 +36,9 @@ adds a line under **Unreleased**.
   waits for it to load. Before, the program could start in the old room and lose
   its robot when the new one appeared.
 - Two rooms picked quickly in the simulator leave you in the last one.
+- A saved set of props from another room, loaded while your program runs, asks
+  you to press Stop first. Before, the picture changed to the new room and the
+  robot stayed in the old one. The room menu now names the room it brings.
 - Closing the simulator while Python still loads no longer counts as running your
   program in a mission.
 - Renaming your file while the simulator starts no longer loses the Run that is
