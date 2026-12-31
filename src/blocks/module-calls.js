@@ -13,7 +13,7 @@ import { defineBlocks } from './define.js'
 import { need } from './context.js'
 import { t } from '../i18n/index.js'
 import { projectModules } from './modules.js'
-import { programNames } from './typed.js'
+import { programNames, takenFrom, typedOf } from './typed.js'
 
 export const MODULE_CALL = 'ocb_module_call'
 export const MODULE_CALL_VALUE = 'ocb_module_call_value'
@@ -94,7 +94,7 @@ export function functionsFlyout(workspace) {
   const items = Blockly.Procedures.flyoutCategory(workspace)
   const own = programNames(workspace)
   for (const [module, all] of projectModules()) {
-    const fns = all.filter((fn) => !own.has(fn.name))
+    const fns = all.filter((fn) => !own.has(fn.name) && !takenFrom(typedOf(workspace), module, fn.name))
     if (!fns.length) continue
     items.push({ kind: 'label', text: t('functions.fromFile', { file: `${module}.py` }) })
     for (const fn of fns) items.push({ kind: 'block', ...moduleCallBlock(module, fn) })
