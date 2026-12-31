@@ -142,8 +142,10 @@ export class App {
       switchMode: (mode) => ((mode === 'python') !== (this.workspace.mode === 'text') ? this._toggleView() : null),
       prepare: (how) => this._prepareRun(how),
       stage: (step, how) => this._stage(step, how),
-      startSim: ({ room, course, camera }) => {
+      startSim: async ({ room, course, camera }) => {
         const sim = this.device.sim
+        // A program from before the mission ends first: the robot cannot be put in a room, or on a course, while one runs.
+        if (sim.state === State.RUNNING) await this._stop()
         if (room) sim.setRoom(room)
         // a mission's course makes the room the mission's; one with none gives the student theirs back
         if (course !== undefined) sim.setCourse(course)

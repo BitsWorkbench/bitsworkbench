@@ -586,6 +586,22 @@ const cases = {
     await close()
   },
 
+  async 'A mission with a room of its own, begun while a program runs'() {
+    const { page, close } = await fresh('?device=sim&board=codebot')
+    await isUp(page)
+    await listen(page)
+    await open(page, 'import time\nprint("it " + "ran")\nwhile True:\n    time.sleep(0.05)\n')
+    await page.click('#btn-run')
+    await said(page, 'it ran')
+    await clock(page)
+    const was = await state(page)
+    await page.evaluate(() => window.openCodeBot.learn.startSim({ room: 'classroom' }))
+    await comes(page, () => window.__clock.rebuilt && window.openCodeBot.device.sim.view.roomId === 'classroom')
+    const now = await page.evaluate(() => ({ menu: document.querySelector('.sim-room').value, drawn: window.openCodeBot.device.sim.view.roomId, state: window.openCodeBot.device.state, ...window.__clock }))
+    check(was === 'running' && now.menu === 'classroom' && now.drawn === 'classroom' && now.rebuilt && !now.whileRunning && now.state === 'ready', `the program ends, and the robot is in the room of the picture (${JSON.stringify(now)})`)
+    await close()
+  },
+
   async 'A layout file that names no room there is'() {
     const { page, close } = await fresh('?device=sim&board=codebot')
     await isUp(page)
