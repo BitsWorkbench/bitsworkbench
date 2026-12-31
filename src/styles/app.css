@@ -178,7 +178,7 @@ kbd {
 }
 .btn:hover:not(:disabled) { filter: brightness(1.04); }
 .btn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 0 0 var(--green-dark); }
-.btn:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+.btn:disabled, .btn[aria-disabled='true'] { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
 .btn-emoji { font-size: 14px; line-height: 1; }
 
 /* Gold, the brand's accent, with dark ink: white on gold falls short of 4.5:1. */
@@ -359,6 +359,18 @@ kbd {
 .file-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .file-dirty { flex: 0 0 auto; color: #a3540a; }
 .file-dirty[hidden] { display: none; }
+/* Share, beside the file's name: a plain icon, like the bar's other one. */
+.share-button { position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 34px; color: var(--ink-soft); }
+.share-button:hover { color: var(--ink); }
+/* A finger gets 44px, with nothing moved. */
+@media (pointer: coarse) {
+  .share-button::after { content: ''; position: absolute; inset: -5px -4px; }
+}
+/* Its panel, in the dialog: the link in a box, to copy. */
+.share-link { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 2px solid var(--line-strong); border-radius: var(--r-xs); font: 500 14px/1.3 var(--font-mono); color: var(--ink); background: var(--paper-2); text-overflow: ellipsis; }
+.share-link:focus { outline: 3px solid var(--green-soft); border-color: var(--green-deep); }
+.share-said { min-height: 1.5em; margin: 4px 0 6px; font-weight: 700; color: var(--green-deep); }
+.share-name { overflow-wrap: anywhere; }
 /* A save that failed is loud: the bar turns coral, with the way to fix it. */
 .editor-bar.is-failed { background: var(--coral-soft); border-bottom-color: var(--coral-strong); }
 .editor-bar.is-failed .file-dirty { color: var(--coral-strong); }
@@ -1157,6 +1169,8 @@ kbd {
 .toast-detail[hidden] { display: none; }
 .toast-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .toast-actions .btn-ghost { color: var(--green-deep); }
+/* (A folder's name can be long.) */
+.toast-actions .btn { max-width: 100%; height: auto; min-height: 32px; padding-block: 5px; white-space: normal; overflow-wrap: anywhere; }
 
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(8px) scale(0.98); }
@@ -1185,7 +1199,7 @@ kbd {
 }
 .modal p, .modal li { line-height: 1.6; }
 .modal ul { padding-left: 20px; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 /* A text file shown as it is (a board's log.txt): scrolls inside the dialog. */
 .file-view {
   max-height: 60vh; overflow: auto; margin: 0; padding: 10px 12px;
@@ -1195,7 +1209,6 @@ kbd {
 }
 /* A picture from the board (a camera's 160 by 120 BMP): large enough to see, its pixels kept sharp. */
 .file-picture { display: block; width: 100%; max-width: 480px; margin: 0 auto; image-rendering: pixelated; border-radius: var(--r-xs); }
-.modal-choices { flex-wrap: wrap; }
 /* A choice that is not the main one is still a button, outlined, at the same size. */
 .modal-choices .btn-ghost { font-size: 15px; padding: 0 18px; color: var(--green-deep); box-shadow: inset 0 0 0 2px var(--green-strong); }
 /* A value typed into a block, on a phone: near the top (value-prompt.js sets its top), clear of the keyboard. */

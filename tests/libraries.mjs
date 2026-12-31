@@ -341,7 +341,7 @@ const opened = (p) => p.evaluate(() => !window.openCodeBot.workspace.unopened &&
 await part('On a cold load, a library loads before what uses it opens', async () => {
   // The program saved above, with Random's block in it.
   const saved = JSON.parse(await page.evaluate(() => localStorage.getItem('opencodebot.project.v1')))
-  check(saved?.blocks && JSON.stringify(saved.blocks).includes('random_below'), 'the saved program has a Random block')
+  check(JSON.stringify(saved?.shown ?? {}).includes('random_below'), 'the saved program has a Random block')
   let c = await cold({ 'opencodebot.project.v1': JSON.stringify(saved) })
   check(c.asked() === 1, 'a saved program with Random blocks loads Random\'s part')
   check((await typesOn(c.page)).includes('random_below'), 'and opens with its Random block')
@@ -377,7 +377,16 @@ await part('On a cold load, a library loads before what uses it opens', async ()
 })
 
 await part('When a library\'s part cannot load, nothing is lost', async () => {
-  const saved = JSON.parse(await page.evaluate(() => localStorage.getItem('opencodebot.project.v1')))
+  const typed = JSON.parse(await page.evaluate(() => localStorage.getItem('opencodebot.project.v1')))
+  // The same blocks as if they came from the palette, with no Python typed for them.
+  const { shown: canvas, knowsTyped, python: itsPython, ...rest } = typed
+  const { typedProgram, ...state } = canvas
+  const saved = { ...rest, mode: 'blocks', blocks: JSON.parse(JSON.stringify(state), (key, value) => (key === 'data' ? undefined : value)) }
+  // A typed program is saved as its Python: that opens, whole, without its blocks.
+  const asPython = await cold({ 'opencodebot.project.v1': JSON.stringify(typed) }, { gone: true })
+  const open = await asPython.page.evaluate(() => ({ unopened: window.openCodeBot.workspace.unopened, view: window.openCodeBot.view, python: window.openCodeBot._currentPython() }))
+  check(!open.unopened && open.view === 'python' && open.python === itsPython, `a typed program whose library did not load opens as its Python, as typed (${JSON.stringify(open)})`)
+  await asPython.context.close()
   // A saved program with Random blocks: kept aside, and the card says what happened.
   let c = await cold({ 'opencodebot.project.v1': JSON.stringify(saved) }, { gone: true })
   check((await c.page.evaluate(() => window.openCodeBot.workspace.unopened)) === 'missing', 'a saved program whose library did not load is not opened')
@@ -591,7 +600,7 @@ await part('Python\'s own blocks: the drawers of Logic, Math and Lists, and the 
   const extrasShown = await page.evaluate(() => window.openCodeBot.workspace.workspace.getToolbox().getFlyout().getWorkspace().getTopBlocks(true).map((b) => b.type))
   check(JSON.stringify(extrasShown) === JSON.stringify(LIBRARIES.find((l) => l.id === 'extras')?.blocks), `the registry names the blocks the extras show (${extrasShown.join(' ')})`)
   const typed = await page.evaluate(() => window.openCodeBot._blocksPython())
-  check(typed.includes('try:\n    a, b = (1, 2)\nexcept:\n    pass'), `and its Python is what was typed (${JSON.stringify(typed)})`)
+  check(typed.includes('try:\n    a, b = 1, 2\nexcept:\n    pass'), `and its Python is what was typed (${JSON.stringify(typed)})`)
 })
 
 await part('On a cold load, the drawers and the extras load before what uses them opens', async () => {
@@ -605,7 +614,7 @@ await part('On a cold load, the drawers and the extras load before what uses the
   }, python)
   await page.waitForFunction(() => (localStorage.getItem('opencodebot.project.v1') || '').includes('ocb_floor_div'), null, { timeout: 8000 })
   const want = await page.evaluate(() => window.openCodeBot._blocksPython())
-  check(['"""Counts down."""\nfrom codex import *', 'def half(n):\n    """Half of n, in whole numbers."""', 'x, y = (3, 4)\nwith open("log.txt") as f:\n    pass\ndisplay.show(round(math.pi, 2))\ndisplay.show(abs(x - y) if x > y else half(y))\n'].every((line) => want.includes(line)), `it is blocks whose Python is the program's (${JSON.stringify(want)})`)
+  check(['"""Counts down."""\nfrom codex import *', 'def half(n):\n    """Half of n, in whole numbers."""', 'x, y = 3, 4\nwith open("log.txt") as f:\n    pass\ndisplay.show(round(math.pi, 2))\ndisplay.show(abs(x - y) if x > y else half(y))\n'].every((line) => want.includes(line)), `it is blocks whose Python is the program's (${JSON.stringify(want)})`)
   const saved = await page.evaluate(() => localStorage.getItem('opencodebot.project.v1'))
   let c = await cold({ 'opencodebot.project.v1': saved })
   check(c.askedFor(DRAWERS_PART) === 1 && c.askedFor(EXTRAS_PART) === 1, 'a saved program with drawer and extras blocks loads both parts')

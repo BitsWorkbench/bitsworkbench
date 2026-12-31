@@ -473,7 +473,7 @@ export class Places {
 
   /** The student's statement blocks, in program order (one per line of code). */
   programBlocks() {
-    const { blockAt } = generateWithLines(this.workspace, this.blocks.targetId)
+    const { blockAt } = generateWithLines(this.workspace, this.blocks.targetId, { now: true })
     const seen = new Set()
     return Object.keys(blockAt).map(Number).sort((a, b) => a - b).map((n) => blockAt[n])
       .filter((id) => id && !seen.has(id) && seen.add(id)).map((id) => this.workspace.getBlockById(id)).filter(Boolean)
@@ -567,7 +567,7 @@ export class Places {
 
   /** The student's block whose statement matches a pattern: the first one, in program order. */
   programBlock(pattern, which = 1) {
-    const { code, blockAt } = generateWithLines(this.workspace, this.blocks.targetId)
+    const { code, blockAt } = generateWithLines(this.workspace, this.blocks.targetId, { now: true })
     // The matches blocks made: blocks declare their variables first (`delay = None`), on lines no block owns.
     let left = which
     for (const node of find(code, pattern)) {

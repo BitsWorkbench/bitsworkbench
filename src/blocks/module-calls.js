@@ -8,11 +8,12 @@
  * (convert/to-blocks.js).
  */
 import * as Blockly from 'blockly/core'
-import { pythonGenerator, Order } from 'blockly/python'
+import { Order } from 'blockly/python'
 import { defineBlocks } from './define.js'
 import { need } from './context.js'
 import { t } from '../i18n/index.js'
 import { projectModules } from './modules.js'
+import { programNames, takenFrom, typedOf } from './typed.js'
 
 export const MODULE_CALL = 'ocb_module_call'
 export const MODULE_CALL_VALUE = 'ocb_module_call_value'
@@ -43,10 +44,10 @@ Blockly.Extensions.registerMutator('ocb_module_call_shape', {
 })
 
 /** The call's Python, and the import it needs. */
-function callCode(block) {
+function callCode(block, gen) {
   // It runs on the board as the student's own Python does, under the board's import (generate.js).
   need('python', `line:from ${block.module_} import *`)
-  const args = block.params_.map((_, i) => pythonGenerator.valueToCode(block, `ARG${i}`, Order.NONE) || 'None')
+  const args = block.params_.map((_, i) => gen.valueToCode(block, `ARG${i}`, Order.NONE) || 'None')
   return `${block.name_}(${args.join(', ')})`
 }
 
@@ -61,7 +62,7 @@ defineBlocks([
       style: 'procedure_blocks',
       mutator: 'ocb_module_call_shape',
     },
-    python: (block) => `${callCode(block)}\n`,
+    python: (block, gen) => `${callCode(block, gen)}\n`,
     byHand: true,
   },
   {
@@ -73,7 +74,7 @@ defineBlocks([
       style: 'procedure_blocks',
       mutator: 'ocb_module_call_shape',
     },
-    python: (block) => [callCode(block), Order.FUNCTION_CALL],
+    python: (block, gen) => [callCode(block, gen), Order.FUNCTION_CALL],
     byHand: true,
   },
 ])
@@ -86,11 +87,15 @@ export function moduleCallBlock(module, fn) {
 /**
  * The Functions category: Blockly's own (make a function, call the program's
  * own), then each of the folder's other files with a block for each of its
- * functions.
+ * functions. Not one whose name the program has for something of its own: the
+ * call would reach that.
  */
 export function functionsFlyout(workspace) {
   const items = Blockly.Procedures.flyoutCategory(workspace)
-  for (const [module, fns] of projectModules()) {
+  const own = programNames(workspace)
+  for (const [module, all] of projectModules()) {
+    const fns = all.filter((fn) => !own.has(fn.name) && !takenFrom(typedOf(workspace), module, fn.name))
+    if (!fns.length) continue
     items.push({ kind: 'label', text: t('functions.fromFile', { file: `${module}.py` }) })
     for (const fn of fns) items.push({ kind: 'block', ...moduleCallBlock(module, fn) })
   }

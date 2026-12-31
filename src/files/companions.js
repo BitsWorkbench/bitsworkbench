@@ -63,7 +63,7 @@ export function copyable(name) {
  */
 export function importsOf(code) {
   const names = new Set()
-  for (const m of code.matchAll(/^[ \t]*(?:from[ \t]+([A-Za-z_]\w*)[\w.]*[ \t]+import\b|import[ \t]+([^\n#;]+))/gm)) {
+  for (const m of code.matchAll(/^[ \t]*(?:from[ \t]+([A-Za-z_]\w*)(?:\.[\w.]*)?[ \t]+import\b|import[ \t]+([^\n#;]+))/gm)) {
     const parts = m[1] ? [m[1]] : m[2].split(',')
     for (const part of parts) {
       const name = /^\s*([A-Za-z_]\w*)/.exec(part)?.[1]
@@ -77,38 +77,44 @@ export function importsOf(code) {
  * The companions of the program `code` at `path` in `store`: { files:
  * [{ name, text }], refused: [name] }, the other `.py` files beside it that
  * it imports, and those they import in turn. A file it does not import is
- * neither copied nor named. `missing`: whether it imports a file that may be
- * there, but the store could not list what it holds (class-store.js, `listed`).
+ * neither copied nor named. `missing`: whether it imports a file that could not
+ * be read, or may be there though the store could not list what it holds now
+ * (class-store.js, `listing`). `old`: whether a text is the one the store last
+ * had, and may have changed since (`look`).
  */
 export async function companionsOf(store, path, code) {
   const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
   const own = path.split('/').pop()
-  const entries = (await store.list(dir)).filter((e) => e.kind === 'file' && isPython(e.name) && e.name !== own)
+  const wanted = importsOf(code)
+  // With no import that could be a file Run copies, a store that is slow to answer is not asked: what it knows will do.
+  const ask = [...wanted].some((name) => copyable(`${name}.py`))
+  const { entries: all, listed } = ask && store.listing ? await store.listing(dir) : { entries: await store.list(dir, { kept: true }), listed: true }
+  const entries = all.filter((e) => e.kind === 'file' && isPython(e.name) && e.name !== own)
   // On the board's drive, names differing only by case are one file: both are refused.
   const count = new Map()
   for (const e of [...entries, { name: own }]) count.set(module(e.name), (count.get(module(e.name)) || 0) + 1)
-  const wanted = importsOf(code)
   const files = []
   const refused = []
   const seen = new Set()
-  for (let more = true; more; ) {
-    more = false
-    for (const e of entries) {
-      if (seen.has(e.name) || !wanted.has(module(e.name))) continue
-      seen.add(e.name)
-      if (!copyable(e.name) || count.get(module(e.name)) > 1) {
-        refused.push(e.name)
-        continue
-      }
-      const text = await store.read(e.path)
+  let unread = false
+  let old = false
+  // The files wanted so far, read together (a store can be slow to answer), then those they import in turn.
+  for (let batch; (batch = entries.filter((e) => !seen.has(e.name) && wanted.has(module(e.name)))).length; ) {
+    for (const e of batch) seen.add(e.name)
+    const fit = batch.filter((e) => copyable(e.name) && count.get(module(e.name)) === 1)
+    refused.push(...batch.filter((e) => !fit.includes(e)).map((e) => e.name))
+    const looks = await Promise.all(fit.map((e) => (store.look ? store.look(e.path) : store.read(e.path).then((text) => ({ text, now: true }))).catch(() => null)))
+    fit.forEach((e, i) => {
+      if (!looks[i]) return void (unread = true)
+      const { text, now } = looks[i]
+      if (!now) old = true
       files.push({ name: e.name, text })
-      // What it imports comes along too.
-      for (const name of importsOf(text)) if (!wanted.has(name)) (wanted.add(name), (more = true))
-    }
+      for (const name of importsOf(text)) wanted.add(name)
+    })
   }
   const found = new Set([...files.map((f) => f.name), ...refused].map(module))
-  const missing = store.listed === false && [...wanted].some((name) => !found.has(name) && copyable(`${name}.py`))
-  return { files, refused, missing }
+  const missing = unread || (!listed && [...wanted].some((name) => !found.has(name) && copyable(`${name}.py`)))
+  return { files, refused, missing, old }
 }
 
 /**

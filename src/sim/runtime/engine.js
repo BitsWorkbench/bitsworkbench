@@ -668,8 +668,11 @@ export class Engine {
         this.replVM = this.mp = mp
         this._flushOutput()
       })()
-      await this._replStarting
-      this._replStarting = null
+      try {
+        await this._replStarting
+      } finally {
+        this._replStarting = null      // (did it not load, the next key tries again)
+      }
     }
     for (const ch of text) {
       const code = ch.charCodeAt(0)

@@ -35,6 +35,7 @@ class Board {
   constructor({ kind, code }) {
     this.kind = kind
     this.sim = new SimDevice()
+    this.sim.tryAgain = 'boards.startFailedDetail'   // here Run starts a board
     this.el = document.createElement('section')
     this.el.className = 'bd-card'
     this.el.innerHTML = `
