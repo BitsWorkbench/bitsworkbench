@@ -32,6 +32,10 @@ adds a line under **Unreleased**.
 - Run pressed right after you change the simulator's room, or load saved props,
   waits for it to load. Before, the program could start in the old room and lose
   its robot when the new one appeared.
+- Stop always ends a program in the simulator within a few seconds, even one
+  stuck in a long calculation. If the simulator itself stops, the page says so,
+  keeps your program, and has a button to start the simulator again. Before, it
+  went on saying the program was running until you reloaded the page.
 - Two rooms picked quickly in the simulator leave you in the last one.
 - A saved set of props from another room, loaded while your program runs, asks
   you to press Stop first. Before, the picture changed to the new room and the
