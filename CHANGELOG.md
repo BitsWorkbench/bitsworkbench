@@ -7,6 +7,9 @@ adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A mission step that asks you to press Step, with a board on USB, says that it
+  happens in the simulator and has a button to go there. A real board has no
+  Step button. Before, a step to the end of the program did not say so.
 - CodeAIR's starter program and its flying examples no longer take off as soon
   as they run. They wait for button 0, lit blue, then beep three times, a second
   apart, before the propellers turn. They look at the button as it is, so a

@@ -16,6 +16,7 @@ import { simOnly } from '../checks.js'
 
 export const FINISHED = '$done' // in a journey's progress: the finish was reached
 const PAN_TIP = 'opencodebot.journey.panTip.v1' // set once the tip on sliding the blocks area has shown
+const SIM_BUTTONS = ['step', 'pause'] // the bar's buttons only the simulator has: a program on a board runs on
 const DROP_ROOM = 56 // px under where a block goes: the block, and the hand dropping it
 
 /** A title as a Python file's stem: "Light Show" is light_show. */
@@ -385,10 +386,12 @@ export class Journey extends EventTarget {
 
   /**
    * The board on USB in the way of step `s`, by name: one only the simulator
-   * can meet, not met yet. Null when there is none. (A paid step's `do` is the class's: not known here.)
+   * can meet, or that asks for a button only it has (stepping to the end is
+   * met by a run, but a board has no Step), not met yet. Null when there is
+   * none. (A paid step's `do` is the class's: not known here.)
    */
   _inTheWay(s) {
-    return s?.do && !this.done.has(s.id) && simOnly(s.do) ? this.boardInstead() : null
+    return s?.do && !this.done.has(s.id) && (SIM_BUTTONS.includes(s.point) || simOnly(s.do)) ? this.boardInstead() : null
   }
 
   /** The side changed size: the strip over it follows. */
