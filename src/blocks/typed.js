@@ -1032,7 +1032,7 @@ export function typedPython(workspace, gen, { header, notes }) {
     // function whose name the program imports from elsewhere.
     const moduleOf = (line) => /^from (\w+) import \*$/.exec(line)?.[1]
     const own = added.filter((line) => projectModules().get(moduleOf(line))?.every((fn) => !takenFrom(program, moduleOf(line), fn.name)))
-    const above = own.length ? new RegExp(`^from[ \\t]+(?:[\\w.]+[ \\t]+import[ \\t]*\\*|(?:${own.map(moduleOf).join('|')})[ \\t]+import\\b[ \\t]*(?:\\([^)]*\\)|(?:\\\\\\n|[^\\n\\\\])*))[^\\n]*(?:\\n|$)`, 'gm') : null
+    const above = own.length ? new RegExp(`^from[ \\t]+(?:[\\w.]+[ \\t]+import[ \\t]*\\*|(?:${own.map(moduleOf).join('|')})[ \\t]+import\\b[ \\t]*(?:\\((?:#[^\\n]*|[^)#])*\\)|(?:\\\\\\n|[^\\n\\\\])*))[^\\n]*(?:\\n|$)`, 'gm') : null
     const last = above && [...top.matchAll(above)].filter((m) => m.index >= at).at(-1)
     const ownAt = last ? last.index + last[0].length : at
     const lines = (text) => (text && !text.endsWith('\n') ? `${text}\n` : text)

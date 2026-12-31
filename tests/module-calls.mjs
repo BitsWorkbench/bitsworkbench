@@ -122,7 +122,7 @@ await page.evaluate(
     'pair/both.py': 'from codeair import *\nfrom helpers import *\nfrom safety import *\n\nbeep_twice(1)\nprint(double(2))\n',
     'fly/plain.py': 'from codeair import *\nimport time\n\ntime.sleep(1)\n',
     'fly/byname.py': 'from codeair import *\nfrom safety import ready\nimport time\n\ntime.sleep(1)\n',
-    'fly/several.py': 'from codeair import *\nfrom safety import (\n    ready,\n)\nimport time\n\ntime.sleep(1)\n',
+    'fly/several.py': 'from codeair import *\nfrom safety import (\n    ready,  # armed :)\n)\nimport time\n\ntime.sleep(1)\n',
     // A later import of the name: that one is called, not safety.py's.
     'fly/later.py': 'from codeair import *\nfrom safety import *\nfrom time import sleep as beep_twice\n\nbeep_twice(1)\nprint(double(2))\n',
   },
