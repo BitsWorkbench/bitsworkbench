@@ -481,6 +481,60 @@ const cases = {
     await close()
   },
 
+  async 'A saved layout in another room, loaded while a program runs'() {
+    const { page, close } = await fresh('?device=sim')
+    await isUp(page)
+    const home = await page.inputValue('.sim-room')
+    await clock(page)
+    await page.selectOption('.sim-room', 'classroom')
+    await comes(page, () => window.__clock.rebuilt)
+    await page.click('.sim-props-btn')
+    await page.click('.sim-props-tab[data-tab="saved"]')
+    await page.fill('.sim-props-name', 'Desks')
+    await page.click('.sim-props-save button[type="submit"], .sim-props-save button:not([type])')
+    await clock(page)
+    await page.selectOption('.sim-room', home)
+    await comes(page, () => window.__clock.rebuilt)
+    await isUp(page)
+
+    // the room the page has, the one its menu shows, and the ones the picture was asked for
+    await page.evaluate(() => {
+      const { view } = window.openCodeBot.device.sim
+      const load = view.loadRoom
+      window.__drawn = []
+      view.loadRoom = function (id) { window.__drawn.push(id); return load.call(this, id) }
+    })
+    const at = () => page.evaluate(() => ({
+      room: window.openCodeBot.device.sim.room, menu: document.querySelector('.sim-room').value, drawn: window.__drawn.join(),
+      says: document.querySelector('.sim-props-status:not([hidden])')?.textContent, state: window.openCodeBot.device.state, ...window.__clock,
+    }))
+    await listen(page)
+    await open(page, 'import time\nprint("it " + "ran")\nwhile True:\n    time.sleep(0.05)\n')
+    await page.click('#btn-run')
+    await said(page, 'it ran')
+    await clock(page)
+    const load = '.sim-props-list button[data-act="load"][data-name="Desks"]'
+    await page.click(load)
+    await page.waitForTimeout(1000)
+    let now = await at()
+    check(now.room === home && now.menu === home && !now.drawn && !now.rebuilt && now.state === 'running', `the program goes on, and the picture stays in the robot's room (${JSON.stringify(now)})`)
+    check(/Stop/.test(now.says) && /Desks/.test(now.says), `and the panel says to press Stop first (${now.says})`)
+
+    const file = { format: 1, kind: 'sim-environment', name: 'From a file', room: 'classroom', board: 'codebot', props: [] }
+    await page.setInputFiles('.sim-props-import input', { name: 'room.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) })
+    await comes(page, () => document.querySelector('.sim-props-status').textContent.includes('From a file'))
+    now = await at()
+    check(now.room === home && !now.drawn && /Stop/.test(now.says), `so too for one from a file (${now.says})`)
+
+    await page.click('#btn-stop')
+    await isUp(page)
+    await page.click(load)
+    await comes(page, () => window.__clock.rebuilt)
+    now = await at()
+    check(now.room === 'classroom' && now.menu === 'classroom' && now.drawn === 'classroom' && now.rebuilt, `once stopped, it loads: the picture and the robot are in its room (${JSON.stringify(now)})`)
+    await close()
+  },
+
   async 'Two rooms, one after the other'() {
     const { page, close } = await fresh('?device=sim')
     await isUp(page)

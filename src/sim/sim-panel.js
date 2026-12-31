@@ -145,6 +145,8 @@ export class SimPanel {
     const room = (this.roomSelect = q('.sim-room'))
     for (const [id, name] of Object.entries(ROOMS)) room.add(new Option(name, id))
     room.addEventListener('change', () => sim.setRoom(room.value))
+    // (a saved layout, or a mission, moves the board too)
+    sim.addEventListener('room', (e) => { room.value = e.detail })
 
     const speed = SPEED_IN_BAR && q('.sim-speed')
     if (speed) {
