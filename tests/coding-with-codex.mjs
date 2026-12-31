@@ -94,7 +94,16 @@ for (const [size, device, touch] of SIZES) for (const mode of MODES) {
   await page.waitForFunction(() => !!window.openCodeBot)
   const cdp = touch ? await context.newCDPSession(page) : null
   const pause = (ms) => page.waitForTimeout(ms)
-  const tap = async (sel) => (touch ? page.tap(sel) : page.click(sel))
+  /** Presses it. Not there in time, it says first what the page shows in its place, or that the page does not answer. */
+  const tap = async (sel) => (touch ? page.tap(sel) : page.click(sel)).catch(async (err) => {
+    const soon = (p) => Promise.race([p, new Promise((go) => setTimeout(go, 5000, 'the page does not answer'))]).catch((e) => e.message)
+    const shows = await soon(page.evaluate(() => {
+      const j = window.openCodeBot.learn.journey
+      return { step: j.steps?.[j.index]?.id, order: j.order, running: j.running, paused: j.paused, bubble: document.querySelector('.journey-bubble')?.outerHTML.slice(-1500) }
+    }))
+    console.log(`  not there: ${sel}. The page: ${JSON.stringify(shows)}. Problems so far: ${JSON.stringify(problems)}`)
+    throw err
+  })
   const tapAt = async (p) => (touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y))
   let shot = 0
   const snap = async (what) => SHOTS && page.screenshot({ path: `${SHOTS}/${touch ? 'phone' : 'desktop'}-${mode}-${String(++shot).padStart(3, '0')}-${what}.png` })
