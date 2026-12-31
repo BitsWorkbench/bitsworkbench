@@ -112,7 +112,7 @@ try {
   check(pointed?.slot === 'math_number', `set delay to comes with a number to change (${pointed?.slot})`)
 
   // The join writes str(x) for one filled slot, nothing for an empty one.
-  const join = await page.evaluate(() => {
+  const join = await page.evaluate(async () => {
     const app = window.openCodeBot
     const ws = app.workspace.workspace
     const start = ws.getTopBlocks(false).find((b) => b.getInput('DO') && !b.previousConnection)
@@ -123,8 +123,11 @@ try {
     for (const b of [show, j, v]) { b.initSvg(); b.render() }
     start.getInput('DO').connection.connect(show.previousConnection)
     show.getInput('THING').connection.connect(j.outputConnection)
+    const settled = async () => { await new Promise((r) => setTimeout(r, 50)); await app.workspace.finish() } // (a change is in the program once it is checked)
+    await settled()
     const empty = app._currentPython()
     j.getInput('ADD0').connection.connect(v.outputConnection)
+    await settled()
     const one = app._currentPython()
     show.dispose(true)
     return { empty: /display\.show\(''\)/.test(empty), one: /display\.show\(str\(delay\)\)/.test(one), noStr: !/str\(''\)/.test(one) }

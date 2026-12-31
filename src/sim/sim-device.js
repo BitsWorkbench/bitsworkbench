@@ -234,7 +234,7 @@ export class SimDevice extends EventTarget {
     this._post({ t: 'run', source, stepFirst })
     // A new program starts running, not held, until the engine says otherwise.
     this._held = false
-    this._setState(State.RUNNING, t('sim.running'))
+    this._setState(State.RUNNING, t('sim.running'), { starting: true })
     return true
   }
 
@@ -691,7 +691,7 @@ export class SimDevice extends EventTarget {
     const slow = this.pace < 0.85 * (this.speed ?? 1)
     if (slow === !!this.slow) return
     this.slow = slow
-    this._setState(State.RUNNING, slow ? t('sim.runningSlow', { percent: Math.round((100 * this.pace) / (this.speed ?? 1)) }) : t('sim.running'))
+    this._setState(State.RUNNING, slow ? t('sim.runningSlow', { percent: Math.round((100 * this.pace) / (this.speed ?? 1)) }) : t('sim.running'), { starting: !this._ran })
   }
 
   _line(line) {

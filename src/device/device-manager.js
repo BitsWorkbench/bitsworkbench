@@ -400,7 +400,8 @@ export class DeviceManager extends EventTarget {
     const kept = keep ? withoutStopChatter(held.slice(0, at)) : ''
     this._quietHeld = ''
     this._quietStop = null
-    return latin1Bytes(kept + held.slice(prompt ? at : at + 4))
+    // (No prompt to show: nor what follows it in the same read, a second one for the second key sent. Nothing of a new program's is on its way yet.)
+    return latin1Bytes(prompt ? kept + held.slice(at) : kept)
   }
 
   /**

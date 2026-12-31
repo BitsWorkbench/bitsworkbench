@@ -347,8 +347,10 @@ export class App {
     this._bindData()
 
     device.addEventListener('state', (e) => {
-      const { state, message } = e.detail
+      const { state, message, neverRan } = e.detail
       this._setStatus(state, message)
+      // (A Step whose program never started has not landed.)
+      if (neverRan) this._stepPending = false
       // A board on USB that goes (unplugged, or no longer answering): the simulator takes over.
       if (this.device.active === this.device.board) {
         const was = this._usbOn
@@ -2160,6 +2162,7 @@ export class App {
     let found
     try {
       found = await companionsOf(store, f.path, code)
+      if (found.missing) throw new Error('a file it imports could not be read')
     } catch (err) {
       console.warn('companions', err)
       toast({ kind: 'warn', title: t('run.folderUnreadTitle'), detail: t('libfile.folderUnreadDetail') })
@@ -2927,8 +2930,8 @@ export class App {
       if (f && store) {
         const dir = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : ''
         const own = baseName(f.path)
-        const entries = (await store.list(dir)).filter((e) => e.kind === 'file' && copyable(e.name) && e.name !== own)
-        // A class's files: only what this computer has already, since a read there marks the file seen.
+        // A class's files: only what this computer has already, since a read there marks the file seen; so its list is not asked for again.
+        const entries = (await store.list(dir, { kept: true })).filter((e) => e.kind === 'file' && copyable(e.name) && e.name !== own)
         const text = (e) => (store.peek ? store.peek(e.path) : store.read(e.path))
         files = (await Promise.all(entries.map(async (e) => ({ name: e.name, text: await text(e) })))).filter((x) => typeof x.text === 'string')
       }

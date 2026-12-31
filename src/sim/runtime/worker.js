@@ -279,7 +279,7 @@ self.onmessage = async (e) => {
   const m = e.data
   // Still starting: a key typed or a button pressed has no board to go to yet.
   // (A program or a file never comes this early: the page holds it.)
-  if (!engine && !['init', 'room', 'props'].includes(m.t)) return
+  if (!engine && !['init', 'room', 'props', 'sd'].includes(m.t)) return
   // The page waits for it, to run a program: told once (moved).
   let moves = m.t === 'room' || (m.t === 'props' && !!(m.restart || m.move))
   const arrived = () => {

@@ -47,7 +47,7 @@ export class GoalWatcher extends EventTarget {
     this.goals = null
     this.done = []
     this.seen = null
-    this.run = null // { started, failed, pressed } while a program runs
+    this.run = null // { started, failed, pressed, told } while a program runs; `told`: it is known to have started
     this.line = ''
     this.decoder = new TextDecoder()
     device.addEventListener('state', (e) => this._state(e.detail))
@@ -65,7 +65,7 @@ export class GoalWatcher extends EventTarget {
     this.done = goals.map((_, i) => !!done[i])
     this.seen = { program: this.program(), runs: [], events: [], printed: new Set(), picked: new Set(), shown: new Set(), lines: [], parts: [] }
     // Already running when the watch begins (Run pressed during the step before): it has started.
-    if (this.run && !this.run.forgotten) this.seen.events.push({ name: 'started' })
+    if (this.run?.told) this.seen.events.push({ name: 'started' })
     if (this.run && !this.run.forgotten && this.run.pressed === null) this.seen.shown.add('*')
     this.remote = goals.some((g) => judgedThere(g.check)) ? remote : null
     this.sent = null
@@ -176,17 +176,21 @@ export class GoalWatcher extends EventTarget {
     this.run = { forgotten: true }
   }
 
-  _state({ state, neverRan }) {
+  // `starting`: sent to run, and not known to have started (the simulator's Python may still have to load); then the same state again without it.
+  _state({ state, neverRan, starting }) {
     if (this.run?.forgotten) {
       if (state !== State.RUNNING) this.run = null
       return
     }
     if (state === State.RUNNING && !this.run) {
       // On a board over USB its buttons can't be seen: null, a run that meets any `pressed`.
-      this.run = { started: performance.now(), failed: false, pressed: this.device.simulating === false ? null : new Set() }
-      // `started`: the program is running, met at once, so a step can say "watch it" before "press Stop".
+      this.run = { started: performance.now(), failed: false, pressed: this.device.simulating === false ? null : new Set(), told: false }
       // Nor its pixels: a run there meets any `pixel`.
       if (this.run.pressed === null && this.seen) this.seen.shown.add('*')
+    }
+    if (state === State.RUNNING && !starting && !this.run.told) {
+      this.run.told = true
+      // `started`: the program is running, met at once, so a step can say "watch it" before "press Stop".
       this.event('started')
     }
     else if (state !== State.RUNNING && this.run) {

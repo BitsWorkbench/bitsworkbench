@@ -232,10 +232,12 @@ export function setupLines(needs) {
  * where blockAt[n] is the id of the block that line n (from 1) belongs to,
  * for showing a running program's line on its blocks. The code is exactly
  * generatePython's: it is generated once more with a marker before each
- * statement, and the markers taken out again.
+ * statement, and the markers taken out again. `now`: the canvas as it is at
+ * this moment (writtenPython), in the middle of a drag too, to find a block on
+ * it; not the program to run.
  */
-export function generateWithLines(workspace, targetId) {
-  const code = generatePython(workspace, targetId)
+export function generateWithLines(workspace, targetId, { now = false } = {}) {
+  const code = now ? writtenPython(workspace, targetId) : generatePython(workspace, targetId)
   const made = typedOf(workspace) ? blocksPython(workspace, targetId) : code
   const blockAt = []
   const marked = markedPython(workspace, targetId)

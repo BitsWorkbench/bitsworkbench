@@ -120,6 +120,7 @@ await page.evaluate(
     'pair/safety.py': SAFETY,
     'pair/helpers.py': 'def double(x):\n    return x + x\n',
     'pair/both.py': 'from codeair import *\nfrom helpers import *\nfrom safety import *\n\nbeep_twice(1)\nprint(double(2))\n',
+    'fly/plain.py': 'from codeair import *\nimport time\n\ntime.sleep(1)\n',
     // A later import of the name: that one is called, not safety.py's.
     'fly/later.py': 'from codeair import *\nfrom safety import *\nfrom time import sleep as beep_twice\n\nbeep_twice(1)\nprint(double(2))\n',
   },
@@ -173,6 +174,7 @@ check(!offered.blocks.some((b) => b.module === 'square'), 'not the open program 
 await open('fly/own.py')
 const beside = await page.evaluate(() => {
   const toolbox = window.openCodeBot.workspace.workspace.getToolbox()
+  toolbox.clearSelection()
   toolbox.setSelectedItem(toolbox.getToolboxItemById('functions'))
   return toolbox.getFlyout().getWorkspace().getTopBlocks(false).map((b) => b.saveExtraState?.()).filter((x) => x?.module === 'safety').map((x) => x.name)
 })
@@ -198,6 +200,29 @@ const python = await page.evaluate((state) => {
   return app._blocksPython()
 }, dragged)
 check(/^from safety import \*$/m.test(python) && /^beep_twice\(5\)$/m.test(python), `on the canvas it writes the import and the call (${JSON.stringify(python)})`)
+
+// In a program opened from Python that does not import safety.py yet, and through Python and back.
+await open('fly/plain.py')
+const put = await page.evaluate(async () => {
+  const app = window.openCodeBot
+  const ws = app.workspace.workspace
+  const block = ws.newBlock('ocb_module_call')
+  block.loadExtraState({ module: 'safety', name: 'beep_twice', params: ['times'] })
+  const five = ws.newBlock('math_number')
+  five.setFieldValue(5, 'NUM')
+  for (const b of [block, five]) (b.initSvg(), b.render())
+  block.getInput('ARG0').connection.connect(five.outputConnection)
+  const wait = ws.getAllBlocks(false).find((b) => b.previousConnection && b !== block && !b.nextConnection?.targetBlock())
+  wait.nextConnection.connect(block.previousConnection)
+  await new Promise((r) => setTimeout(r, 100))
+  await app.workspace.finish()
+  const text = app._currentPython()
+  await app.stores.browser.write('fly/plain2.py', text.replace('sleep(1)', 'sleep(2)'))
+  return text
+})
+check(/^from codeair import \*\nfrom safety import \*\nimport time$/m.test(put) && /^beep_twice\(5\)$/m.test(put), `put in a program from Python, its import goes after the board's (${JSON.stringify(put)})`)
+const again = await open('fly/plain2.py')
+check(again.calls.some((c) => c.name === 'beep_twice'), `and it comes back from Python as its block (${again.types.join(', ')})`)
 
 console.log('In the simulator')
 await open('fly/square.py')

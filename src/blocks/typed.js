@@ -38,6 +38,7 @@ import * as Blockly from 'blockly/core'
 import { parser } from '@lezer/python'
 import { asking, need, allNeeds } from './context.js'
 import { importLines, modulesOf } from './generate.js'
+import { projectModules } from './modules.js'
 import { boundBy, namesIn, usedIn } from './names.js'
 
 const KEY = 'typedProgram'
@@ -741,10 +742,10 @@ function namesOf(workspace) {
   return out
 }
 
-/** The names the program itself gives a meaning: its variables and functions, as typed and as they are now. */
+/** The names the program itself gives a meaning: its variables and functions, as typed and as they are now, and what it imports by name. */
 export function programNames(workspace) {
   const program = typedOf(workspace)
-  const out = new Set([...(program?.names ?? []), ...(program?.defs ?? [])])
+  const out = new Set([...(program?.names ?? []), ...(program?.defs ?? []), ...(program?.taken ?? [])])
   for (const variable of workspace.getVariableMap().getAllVariables()) out.add(pythonName(variable.getName()))
   for (const block of workspace.getAllBlocks(false)) if (/^procedures_def/.test(block.type)) out.add(pythonName(block.getFieldValue('NAME')))
   return out
@@ -1019,12 +1020,20 @@ export function typedPython(workspace, gen, { header, notes }) {
       if (at && top[at] === '\n') at++
       if (first && !added.includes('import radio')) at = Math.max(at, first.index + first[0].length)
     }
+    // The student's own files (`from safety import *`) go after the last `import *`, so their functions are
+    // theirs and not the board's, as they write it; but not one with a function whose name the program imports.
+    const theirs = (line) => projectModules().get(/^from (\w+) import \*$/.exec(line)?.[1])
+    const own = added.filter((line) => theirs(line) && !theirs(line).some((fn) => program.taken?.includes(fn.name)))
+    const star = own.length ? [...top.matchAll(/^from[ \t]+[\w.]+[ \t]+import[ \t]*\*[ \t]*(#.*)?(\n|$)/gm)].filter((m) => m.index >= at).at(-1) : null
+    const ownAt = star ? star.index + star[0].length : at
     const lines = (text) => (text && !text.endsWith('\n') ? `${text}\n` : text)
     const functions = Object.values(definitions).filter((text) => text && !isImport(text))
     const code = [
       lines(top.slice(0, at)),
-      ...added.map(lines),
-      lines(top.slice(at)),
+      ...added.filter((line) => !own.includes(line)).map(lines),
+      lines(top.slice(at, ownAt)),
+      ...own.map(lines),
+      lines(top.slice(ownAt)),
       ...setup.map(lines),
       ...functions.map((text) => `\n${lines(shield(text))}\n`),
       body,

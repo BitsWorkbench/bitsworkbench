@@ -39,9 +39,9 @@ const TRICKY = 'OK\r\n>\r\nOK>OK>OK>\r\nraw REPL; CTRL-B to exit\r\n>OK\r\n>> é
 const NOISE = /raw REPL|OK|\x04|(?<![>e])>(?!>> )/
 
 class Board {
-  /** @param {{read: number, prints: string, goodbye: string, fullAt: number, silentAt: number, forever: boolean, lag: number}} opts */
-  constructor(manager, { read = 64, prints = TRICKY, goodbye = '', fullAt = -1, silentAt = -1, forever = false, lag = 0 } = {}) {
-    Object.assign(this, { manager, read, prints, goodbye, fullAt, silentAt, forever, lag })
+  /** @param {{joined: boolean, read: number, prints: string, goodbye: string, fullAt: number, silentAt: number, forever: boolean, lag: number}} opts */
+  constructor(manager, { joined = false, read = 64, prints = TRICKY, goodbye = '', fullAt = -1, silentAt = -1, forever = false, lag = 0 } = {}) {
+    Object.assign(this, { manager, joined, read, prints, goodbye, fullAt, silentAt, forever, lag })
     this.mode = 'friendly'
     this.line = ''
     this.files = []
@@ -69,7 +69,7 @@ class Board {
     this.pumping = true
     const next = () => {
       if (!this.out.length || this.gone) return (this.pumping = false)
-      this.manager._onBytes(this.out.shift())
+      this.manager._onBytes(this.joined ? Uint8Array.from(this.out.splice(0).flatMap((b) => [...b])) : this.out.shift())
       setImmediate(next)
     }
     setImmediate(next)
@@ -174,6 +174,14 @@ for (const read of [1, 2, 3, 7, 64, 4096]) {
   // The upload and the restart are the app's: only the program is left.
   check(`reads of ${read}: nothing shows but all the program prints, byte for byte`, ok && b.text() === `${TRICKY}\r\nCode done running.\r\n>>> `, JSON.stringify(b.text()))
   check(`reads of ${read}: the file arrives whole`, b.board.files.at(-1).name === 'main.py' && b.board.files.at(-1).text === LONG)
+}
+
+console.log('Answers that come together, in one read')
+for (const id of ['codeair', 'codex', 'codebot', 'generic']) {
+  const b = await connected({ joined: true }, id)
+  const ok = await b.manager.run('print("x")\n')
+  await until(() => b.text().endsWith('>>> '))
+  check(`${id}: no prompt shows before the program's first word`, ok && b.text().startsWith(TRICKY), JSON.stringify(b.text().slice(0, 60)))
 }
 
 console.log('Run on a MicroPython / CircuitPython board')
