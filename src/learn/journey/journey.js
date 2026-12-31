@@ -140,7 +140,7 @@ export class Journey extends EventTarget {
     // Carrying on: in the file of the chapter the student is in (made from the program on show, for work from before journeys had files).
     const again = next === -1 && fromStart
     if (next !== 0 && !again) await this.useFile({ ...fileOf(item, next === -1 ? item.chapters.length - 1 : this.steps[next].chapter), carry: true })
-    // A finished journey picked again (Jill's review: only its end showed): its first step, done, with Next.
+    // A finished journey picked again (its end alone would leave the rest out of reach): its first step, done, with Next.
     if (again && (await this.useFile({ ...fileOf(item, 0), carry: true }))) {
       this.revisit = true
       this._go(0)
@@ -569,7 +569,7 @@ export class Journey extends EventTarget {
     if (s.onward && !this.shownDone && this.index + 1 < this.steps.length) return this._action({ action: 'next' })
     this._strip()
     // A step that offers several tools, met by opening one, keeps its words above the cheer: the others
-    // stay a click away until Next (Jill's review: one click, and the rest were gone).
+    // stay a click away until Next, not gone at the first click.
     const say = s.do?.event === 'tool' && !s.do.name ? this.md(s.say, this.mode) : ''
     const offers = (say.match(/class="tool-chip"/g) || []).length > 1
     const cheer = s.cheer ? this.md(s.cheer, this.mode) : ''

@@ -1,7 +1,7 @@
 /**
  * A mission done before, picked again from the pack's missions, opens at its
- * start, done, with Next (Jill's review: only its "mission complete" showed,
- * and none of its objectives could be reached):
+ * start, done, with Next (not at its "mission complete", from which
+ * none of its objectives can be reached):
  *
  *   - mission 1 finished, mission 2 on show; mission 1 picked: its first
  *     step, done before, with Next, and its progress kept;

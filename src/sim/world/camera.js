@@ -11,7 +11,7 @@
 // lessons say so (a target high in the frame is ahead, one on the left is to
 // the left), as does the helipad tracking demo's control law.
 //
-// The lens sees 66 degrees across its diagonal (David Ewing, Dec 3): about
+// The lens sees 66 degrees across its diagonal: about
 // 54.9 degrees across and 42.6 front to back. CodeSpace's lessons measure a
 // target on the floor with 53.8 and 41.3, within a degree and a half of it.
 export const CAMERA = {

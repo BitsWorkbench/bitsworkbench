@@ -393,8 +393,8 @@ for (const lang of LANGS) for (const [size, width, height, touch] of SIZES) {
   await page.click('#modal[open] button[value="choice:exit"]')
   await page.waitForTimeout(500)
   check(await page.evaluate(() => !window.openCodeBot.learn.isOpen), 'out of the tutorial')
-  // The demo done: a notice says where to go next (Jill's review: a student who went straight to the
-  // demo never saw the one after Let's go!). Not now puts it away.
+  // The demo done: a notice says where to go next (a student who went straight to the
+  // demo has not seen the one after Let's go!). Not now puts it away.
   const after = page.locator('.toast-notice', { hasText: TABLES[lang]['demo.nextTitle'] })
   check(await after.waitFor({ timeout: 5000 }).then(() => true, () => false), 'the demo done, a notice points the way to Learn')
   check((await after.locator('button').allInnerTexts()).join('|') === [TABLES[lang]['welcome.nextLearn'], TABLES[lang]['welcome.nextLater']].join('|'), 'with Open Learn and Not now')

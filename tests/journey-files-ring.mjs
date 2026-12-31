@@ -1,6 +1,6 @@
 /**
- * Making a file in a guided step (Jill's review, CodeX mission 2: the 📄+ in
- * the words read as text, not as a button to look for):
+ * Making a file in a guided step (as in CodeX mission 2, where a plain 📄+ in
+ * the words reads as text, not as a button to look for):
  *
  *   - the step's words draw 📄+ as a button;
  *   - its ring is on the file's name, then, with Files open, on 📄+ (New

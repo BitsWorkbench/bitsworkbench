@@ -135,7 +135,7 @@ for (const device of DEVICES) {
   }
 }
 
-// Jill's reports (Oct 23): else-if must be addable straight from the block,
+// else-if must be addable straight from the block,
 // and CodeBot needs line sensor LED and "was pressed" blocks. Check the
 // Python each one produces, not just that it produces something.
 {
