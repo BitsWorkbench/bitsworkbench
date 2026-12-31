@@ -1,7 +1,7 @@
 /**
  * What the terminal shows of a CodeBot on USB, against a board that answers as
  * CircuitPython really does (tests/fixtures/circuitpython-board.mjs), with no
- * hardware and no browser. From Kathy's checks on real CodeBots (Dec 15 2026):
+ * hardware and no browser. From checks on real CodeBots (Dec 15 2026):
  * the student sees their own program's words, never the app's.
  *
  * Checked: Stop shows no KeyboardInterrupt traceback and no park line, and

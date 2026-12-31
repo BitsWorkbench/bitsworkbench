@@ -38,7 +38,7 @@ test('an Html key escapes its placeholders', () => {
 })
 test('a missing key shows as itself', () => assert.equal(t('no.such.key'), 'no.such.key'))
 test('a list joins as the language does', () => assert.equal(listOf(['CodeX', 'CodeAIR']), 'CodeX and CodeAIR'))
-// Jill's review: "Press − to fold this guide away" read as a dash. The tip calls − a button
+// "Press − to fold this guide away" reads as a dash. The tip calls − a button
 // and names the chip's own word that brings the guide back.
 test('the guide tip says how to hide the guide and bring it back', () => {
   for (const [lang, words] of [['en', en], ['es', es]]) {

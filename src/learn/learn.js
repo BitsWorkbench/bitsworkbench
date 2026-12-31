@@ -438,7 +438,7 @@ export class Learn {
     }
     this.close()
     if (how === 'python') await this.toPython()
-    // The demo done: where to go next (Jill's review: a student who went straight to the demo never heard of Learn).
+    // The demo done: where to go next (a student who went straight to the demo has not been told of Learn).
     if (pack.id === DEMO_PACK) this.onDemoDone()
   }
 

@@ -1,5 +1,5 @@
-// Two CodeBot bench checks against what real CodeBots did (Kathy's session, Dec 15
-// 2026), in the simulator, with no browser.
+// Two CodeBot bench checks against what real CodeBots did (a bench
+// session, Dec 15 2026), in the simulator, with no browser.
 //
 // cb5 (wheels on a stand) said TOO FAST TO COUNT at 75% and 100%: its loop
 // read each wheel through enc.is_slot, which switches the emitter light on and

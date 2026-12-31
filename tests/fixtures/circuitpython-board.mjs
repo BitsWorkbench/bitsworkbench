@@ -1,6 +1,6 @@
 /**
  * A CodeBot-like board for the device tests, faithful to what CircuitPython
- * really says on its serial port (the transcripts from Kathy's sessions with
+ * really says on its serial port (the transcripts from bench sessions with
  * real CodeBots, Dec 2026), so the DeviceManager can be driven with no
  * hardware: its friendly REPL with echo, Ctrl-C stopping a running main.py
  * into "Press any key to enter the REPL" (no prompt until a key comes, and a

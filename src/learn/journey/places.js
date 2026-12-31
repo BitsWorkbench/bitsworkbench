@@ -165,7 +165,7 @@ export class Places {
       let el = document.querySelector(CONTROLS[kind])
       // Run is hidden while a program runs, Stop in its place: pressed first, so it is pointed at.
       if (kind === 'run' && el?.hidden) el = document.querySelector(CONTROLS.stop)
-      // Making a file is three presses: the file's name, then 📄+, then the name box and Create (Jill's review: 📄+ in the words was not found).
+      // Making a file is three presses: the file's name, then 📄+, then the name box and Create, each ringed in turn (📄+ named in the words alone is easy to miss).
       // (The 📄+ of the section beside the open file, where the mission's file is kept, before any other.)
       if (kind === 'files') {
         const store = this.openStore?.()
