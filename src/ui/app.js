@@ -1252,6 +1252,8 @@ export class App {
       })
       return
     }
+    // (The new board starts by itself, or cannot be simulated.)
+    this._simStoppedNotice?.close()
 
     // Nothing asks, and nothing of the student's is thrown away: an empty
     // canvas, or the old board's starter just as it came, becomes the new

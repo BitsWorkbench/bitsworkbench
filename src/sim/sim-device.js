@@ -18,8 +18,8 @@ import { loadWorking, saveWorking } from './props-store.js'
 
 const enc = new TextEncoder()
 
-// How long a program told to stop may leave the page without a word from its worker, in seconds: a running one
-// sends frames all the while (a CodeAIR landing too), one whose Python still loads sends nothing.
+// How long a program told to stop may leave the page without a word from its worker, in seconds. A running one
+// sends frames (a CodeAIR landing too), unless long calculations hold it; one whose Python still loads sends nothing.
 const QUIET = { running: 4, loading: 10 }
 
 export class SimDevice extends EventTarget {
@@ -221,7 +221,8 @@ export class SimDevice extends EventTarget {
     if ((this.state === State.CONNECTING || this._moving) && (!(await this.whenUp()) || this._next !== mine)) return false
     if (this.state === State.RUNNING) {
       const { worker } = this
-      await this._halt()
+      // (One whose Python still loads is only waited for: on a slow line that can take long, and Stop still ends it.)
+      await this._halt(false, this._ran)
       if (this.worker !== worker || this._next !== mine) return false     // closed meanwhile, or no longer wanted
       // (another room, asked for as that program ended)
       if (this._moving && (!(await this.whenUp()) || this._next !== mine)) return false
@@ -244,20 +245,19 @@ export class SimDevice extends EventTarget {
     return this._halt(hard)
   }
 
-  async _halt(hard = false) {
+  // watch: close the simulator if its worker does not answer.
+  async _halt(hard = false, watch = true) {
     if (!this.worker || this.state !== State.RUNNING) return true
     // One wait for all who stop it: a second Stop, or the board's reset button, may come before the program ends.
-    if (!this._stopping) {
-      this._stopping = new Promise((r) => (this._stopped = r))
-      this._watchStop()
-    }
+    this._stopping ??= new Promise((r) => (this._stopped = r))
+    if (watch && !this._stopWatch) this._watchStop()
     this._post({ t: 'stop', hard })
     await this._stopping
     return true
   }
 
   // A worker that says nothing more (it died, or one long calculation holds it) never says that the program ended:
-  // the simulator is closed under it. Counted in ticks, so a page too busy to hear its worker does not count against it.
+  // the simulator is closed under it.
   _watchStop() {
     let quiet = 0
     this._heard = false
@@ -271,6 +271,7 @@ export class SimDevice extends EventTarget {
   // Its program ended, or the simulator closed under it: nobody waits for it to stop any more.
   _ended() {
     clearInterval(this._stopWatch)
+    this._stopWatch = null
     this._stopped?.()
     this._stopping = this._stopped = null
   }

@@ -346,20 +346,27 @@ const cases = {
     await close()
   },
 
-  async 'A page too busy to hear the simulator'() {
-    const { page, close } = await fresh('?device=sim&board=codebot')
+  async 'Run pressed again while Python loads slowly'() {
+    const { page, close } = await fresh('?device=sim')
     await isUp(page)
     await listen(page)
-    // Stop pressed twice cuts off a program that will not stop; the page holds still for longer than Stop waits for a word.
-    await page.evaluate(() => window.openCodeBot.device.run('while True:\n    try:\n        while True:\n            pass\n    except BaseException:\n        pass\n'))
-    await comes(page, () => window.openCodeBot.device.sim._ran)
-    await page.evaluate(() => {
-      const { sim } = window.openCodeBot.device
-      sim.stop()
-      const until = performance.now() + 7000
-      while (performance.now() < until);
-    })
-    check((await isUp(page)) && !(await page.locator('.toast-notice').count()), 'is not taken for one that stopped')
+    await open(page, PROGRAMS[1][1])
+    // Longer than Stop would wait for a word.
+    await page.context().route(/assets\/micropython[^/]*\.wasm/, async (route) => { await new Promise((r) => setTimeout(r, 13000)); await route.continue().catch(() => {}) }, { times: 1 })
+    await page.click('#btn-run')
+    await comes(page, () => window.openCodeBot.device.state === 'running')
+    await page.keyboard.press('Control+Enter')
+    const ran = await said(page, 'it ran', 1, 30000)
+    check(ran && !(await page.locator('.toast-notice').count()), `it is waited for, not taken for one that stopped, and the program runs (${ran}, ${await state(page)})`)
+    // and Stop still ends it
+    await isUp(page)
+    await page.context().route(/assets\/micropython[^/]*\.wasm/, () => {}) // (never answered)
+    await page.click('#btn-run')
+    await comes(page, () => window.openCodeBot.device.state === 'running')
+    await page.keyboard.press('Control+Enter')
+    await page.waitForTimeout(500)
+    await page.click('#btn-stop')
+    check(await comes(page, () => window.openCodeBot.device.state === 'offline' && document.querySelector('.toast-notice'), null, 20000), 'and Stop ends one that never loads')
     await close()
   },
 
