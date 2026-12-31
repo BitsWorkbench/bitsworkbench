@@ -18,6 +18,10 @@ import { loadWorking, saveWorking } from './props-store.js'
 
 const enc = new TextEncoder()
 
+// How long a program told to stop may leave the page without a word from its worker, in seconds. A running one
+// sends frames (a CodeAIR landing too), unless long calculations hold it; one whose Python still loads sends nothing.
+const QUIET = { running: 4, loading: 10 }
+
 export class SimDevice extends EventTarget {
   constructor() {
     super()
@@ -38,6 +42,7 @@ export class SimDevice extends EventTarget {
     this.courseAt = { x: 0, y: 0, z: 0 }   // where props are measured from in this room
     this.room = null               // a room from kinds.js ROOMS; null: the board's own
     this.tryAgain = 'sim.startFailedDetail'   // what to do when it will not start (a string key): the page's own way to start it
+    this.startAgain = 'sim.stoppedDetail'     // and when it stopped by itself
     this.supported = 'WebAssembly' in globalThis && typeof Worker !== 'undefined'
     // The program's output, as a board's would reach the page: the embedded
     // data pipe's records out (no acks: nothing here waits for them), then
@@ -103,11 +108,10 @@ export class SimDevice extends EventTarget {
       console.error(e)
       // A worker whose script would not load, on a page a deploy left behind:
       // the page reloads onto the new build instead.
-      if (!e.message && (await reloadIfStale())) return
+      if (!this._up && !e.message && (await reloadIfStale())) return
       if (gone()) return
-      if (!this._up) return this._startFailed()
-      this._giveUp()
-      this._notice('error', t('sim.stoppedTitle'), e.message || t('sim.stoppedDetail'))
+      if (this._up) this._crashed()
+      else this._startFailed()
     }
     this.targetId = targetId
     const kind = KINDS[targetId]
@@ -191,6 +195,8 @@ export class SimDevice extends EventTarget {
     this.worker = null
     this._giveUp()
     this._ended()
+    this._held = false
+    this._line(null)
     this._source = null              // the next board has no program on it yet
     this._closed?.()
     this.view?.dispose()
@@ -215,7 +221,8 @@ export class SimDevice extends EventTarget {
     if ((this.state === State.CONNECTING || this._moving) && (!(await this.whenUp()) || this._next !== mine)) return false
     if (this.state === State.RUNNING) {
       const { worker } = this
-      await this._halt()
+      // (One whose Python still loads is only waited for: on a slow line that can take long, and Stop still ends it.)
+      await this._halt(false, this._ran)
       if (this.worker !== worker || this._next !== mine) return false     // closed meanwhile, or no longer wanted
       // (another room, asked for as that program ended)
       if (this._moving && (!(await this.whenUp()) || this._next !== mine)) return false
@@ -238,17 +245,33 @@ export class SimDevice extends EventTarget {
     return this._halt(hard)
   }
 
-  async _halt(hard = false) {
+  // watch: close the simulator if its worker does not answer.
+  async _halt(hard = false, watch = true) {
     if (!this.worker || this.state !== State.RUNNING) return true
     // One wait for all who stop it: a second Stop, or the board's reset button, may come before the program ends.
     this._stopping ??= new Promise((r) => (this._stopped = r))
+    if (watch && !this._stopWatch) this._watchStop()
     this._post({ t: 'stop', hard })
     await this._stopping
     return true
   }
 
+  // A worker that says nothing more (it died, or one long calculation holds it) never says that the program ended:
+  // the simulator is closed under it.
+  _watchStop() {
+    let quiet = 0
+    this._heard = false
+    this._stopWatch = setInterval(() => {
+      quiet = this._heard ? 0 : quiet + 1
+      this._heard = false
+      if (quiet >= (this._ran ? QUIET.running : QUIET.loading)) this._crashed()
+    }, 1000)
+  }
+
   // Its program ended, or the simulator closed under it: nobody waits for it to stop any more.
   _ended() {
+    clearInterval(this._stopWatch)
+    this._stopWatch = null
     this._stopped?.()
     this._stopping = this._stopped = null
   }
@@ -294,6 +317,13 @@ export class SimDevice extends EventTarget {
   _startFailed() {
     this.disconnect()
     this._notice('error', t('sim.stoppedTitle'), t(this.tryAgain))
+  }
+
+  // It stopped by itself: closed, so that it can be started again. The program is the page's, and stays there.
+  _crashed() {
+    this._ran = false                // (a mission does not count it as a run)
+    this.disconnect()
+    this._notice('error', t('sim.stoppedTitle'), t(this.startAgain), { stopped: true })
   }
 
   // It failed or closed: the files still being saved, and what waits for it to start, will not be done.
@@ -491,6 +521,7 @@ export class SimDevice extends EventTarget {
   sendRaw(data) {
     const text = typeof data === 'string' ? data : new TextDecoder('latin1').decode(data)
     this._atPrompt = false
+    if (this.state === State.RUNNING && text.includes('\x03')) return this.stop()
     this._post({ t: 'stdin', text })
   }
 
@@ -509,6 +540,7 @@ export class SimDevice extends EventTarget {
   }
 
   _onMessage(m) {
+    this._heard = true
     switch (m.t) {
       // vm: which MicroPython build runs ('jspi' or 'asyncify'), for support.
       case 'ready': this.placed = m.props; this.courseAt = m.at ?? this.courseAt; this.vm = m.vm; this._up = true; this._started?.(m.snapshot); break
@@ -628,8 +660,9 @@ export class SimDevice extends EventTarget {
     this.dispatchEvent(new CustomEvent('state', { detail: { state, message, ...more } }))
   }
 
-  _notice(kind, title, detail) {
-    this.dispatchEvent(new CustomEvent('notice', { detail: { kind, title, detail } }))
+  // more: { stopped }, the simulator stopped by itself, and can be started again.
+  _notice(kind, title, detail, more) {
+    this.dispatchEvent(new CustomEvent('notice', { detail: { kind, title, detail, ...more } }))
   }
 }
 

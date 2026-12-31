@@ -281,6 +281,95 @@ const cases = {
     await close()
   },
 
+  async 'It stops by itself'() {
+    const LOOP = 'import time\nprint("it " + "ran")\nwhile True:\n    time.sleep(0.05)\n'
+    // How it stops, on purpose; whether the page hears of it by itself; and the program.
+    const ways = [
+      ['an error in it', true, LOOP, (page) => page.workers().find((w) => /worker-/.test(w.url())).evaluate(() => void setTimeout(() => { throw new Error('stopped on purpose') }))],
+      ['it dies without a word', false, LOOP, (page) => page.evaluate(() => window.openCodeBot.device.sim.worker.terminate())],
+      ['one long calculation', false, 'print("it " + "ran")\nimport time\ntime.sleep(0.5)\nprint(sum(range(1000000000)))\n', (page) => page.waitForTimeout(2000)],
+    ]
+    for (const [what, heard, main, happens] of ways) {
+      const { page, close } = await fresh('?device=sim&board=codebot')
+      await isUp(page)
+      await listen(page)
+      await open(page, main)
+      await page.evaluate(() => window.openCodeBot.learn.watcher.start([{ check: { runs: true } }]))
+      await page.click('#btn-run')
+      const ran = await said(page, 'it ran')
+      await happens(page)
+      if (!heard) {
+        check(ran && (await state(page)) === 'running', `${what}: its program is still running, to the page`)
+        await page.click('#btn-stop')
+      }
+      const t0 = Date.now()
+      const says = await comes(page, () => /The simulator stopped[^]*Your program is still here/.test(document.querySelector('.toast-notice')?.innerText), null, 15000)
+      const at = await page.evaluate(() => ({ state: window.openCodeBot.device.state, stop: !document.querySelector('#btn-stop').hidden, goal: window.openCodeBot.learn.watcher.done[0], text: window.openCodeBot.workspace.pythonText }))
+      check(says && at.state === 'offline' && !at.stop, `${what}: ${heard ? 'the page says so at once' : 'Stop ends it, and the page says so'} (${Math.round((Date.now() - t0) / 1000)} s, ${at.state}, Stop shown ${at.stop})`)
+      check(at.text === main && !at.goal, 'the program is still there, and a mission does not count it as a run')
+      await page.waitForTimeout(heard ? 11000 : 0) // (longer than any other message stays)
+      await page.click('.toast-notice button')
+      check((await isUp(page)) && !(await page.locator('.toast-notice').count()), 'the button in the message starts it again, and the message goes')
+      await page.click('#btn-run')
+      check(await said(page, 'it ran', 2), 'and Run runs the program')
+      await close()
+    }
+  },
+
+  async 'Stopped by itself on the boards page'() {
+    const context = await browser.newContext({ serviceWorkers: 'block' })
+    const page = await context.newPage()
+    await page.goto(BASE + 'boards.html')
+    const main = 'while True:\n    pass\n'
+    await page.fill('.bd-code', main)
+    const running = () => comes(page, () => !document.querySelector('.bd-stop').disabled, null, STARTS)
+    await page.click('.bd-run')
+    await running()
+    const worker = page.workers()[0]
+    await worker.evaluate(() => void setTimeout(() => { throw new Error('stopped on purpose') }))
+    const off = await comes(page, () => document.querySelector('.bd-stop').disabled && document.querySelector('.bd-stage').dataset.on === 'false')
+    const says = await comes(page, () => /Press Run to start this board/.test(document.querySelector('.bd-term').innerText.replace(/\s+/g, ' ')))
+    check(off && says && (await page.inputValue('.bd-code')) === main, `its board goes off and says how to start it, its program still there (${off}, ${says})`)
+    await page.click('.bd-run')
+    check(await running(), 'and Run starts it')
+    await context.close()
+  },
+
+  async 'Stop while Python loads'() {
+    const { page, close } = await fresh('?device=sim')
+    await isUp(page)
+    await open(page, PROGRAMS[1][1])
+    await page.context().route(/assets\/micropython[^/]*\.wasm/, () => {}) // (never answered)
+    await page.click('#btn-run')
+    await page.click('#btn-stop')
+    check(await comes(page, () => window.openCodeBot.device.state === 'offline' && document.querySelector('.toast-notice'), null, 20000), 'Stop ends it too')
+    await close()
+  },
+
+  async 'Run pressed again while Python loads slowly'() {
+    const { page, close } = await fresh('?device=sim')
+    await isUp(page)
+    await listen(page)
+    await open(page, PROGRAMS[1][1])
+    // Longer than Stop would wait for a word.
+    await page.context().route(/assets\/micropython[^/]*\.wasm/, async (route) => { await new Promise((r) => setTimeout(r, 13000)); await route.continue().catch(() => {}) }, { times: 1 })
+    await page.click('#btn-run')
+    await comes(page, () => window.openCodeBot.device.state === 'running')
+    await page.keyboard.press('Control+Enter')
+    const ran = await said(page, 'it ran', 1, 30000)
+    check(ran && !(await page.locator('.toast-notice').count()), `it is waited for, not taken for one that stopped, and the program runs (${ran}, ${await state(page)})`)
+    // and Stop still ends it
+    await isUp(page)
+    await page.context().route(/assets\/micropython[^/]*\.wasm/, () => {}) // (never answered)
+    await page.click('#btn-run')
+    await comes(page, () => window.openCodeBot.device.state === 'running')
+    await page.keyboard.press('Control+Enter')
+    await page.waitForTimeout(500)
+    await page.click('#btn-stop')
+    check(await comes(page, () => window.openCodeBot.device.state === 'offline' && document.querySelector('.toast-notice'), null, 20000), 'and Stop ends one that never loads')
+    await close()
+  },
+
   async 'Closed while Python loads for a Run'() {
     const { page, close } = await fresh('?device=sim')
     await isUp(page)

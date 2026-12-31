@@ -253,6 +253,12 @@ export class App {
     if (kind === 'sim' || (this.alwaysOn && panels().sim)) this._useSim({ show: kind === 'sim', quiet: true })
   }
 
+  /** The simulator stopped by itself: it says so until it is started again, here or from the connection menu. */
+  _simStopped({ kind, title, detail }) {
+    this._simStoppedNotice?.close()
+    this._simStoppedNotice = notice({ kind, title, detail, actions: [{ label: t('sim.startAgain'), primary: true, run: () => void this._useSim() }] })
+  }
+
   /** Nothing connected (a board on USB unplugged, or none paired): the simulator takes over. */
   async _ensureConnection() {
     if (!this.alwaysOn) return
@@ -290,6 +296,7 @@ export class App {
         if (was && !this._usbOn && !this._leavingSim) this._ensureConnection()
       }
       keepPanels({ sim: this.device.simulating })
+      if (state !== State.OFFLINE) this._simStoppedNotice?.close()
       this._refreshButtons()
       this._refreshDeviceChip()
       this._refreshSide()
@@ -311,7 +318,7 @@ export class App {
       this._refreshButtons()
     })
 
-    device.addEventListener('notice', (e) => toast(e.detail))
+    device.addEventListener('notice', (e) => (e.detail.stopped ? this._simStopped(e.detail) : toast(e.detail)))
 
     device.addEventListener('program-error', (e) => {
       const { name, message, line } = e.detail
@@ -1245,6 +1252,8 @@ export class App {
       })
       return
     }
+    // (The new board starts by itself, or cannot be simulated.)
+    this._simStoppedNotice?.close()
 
     // Nothing asks, and nothing of the student's is thrown away: an empty
     // canvas, or the old board's starter just as it came, becomes the new

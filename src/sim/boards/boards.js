@@ -36,6 +36,7 @@ class Board {
     this.kind = kind
     this.sim = new SimDevice()
     this.sim.tryAgain = 'boards.startFailedDetail'   // here Run starts a board
+    this.sim.startAgain = 'boards.stoppedDetail'
     this.el = document.createElement('section')
     this.el.className = 'bd-card'
     this.el.innerHTML = `
@@ -139,8 +140,6 @@ class Board {
     // The program follows the board while it is still the example.
     const wasExample = this.code.value === exampleFor(this.kind, boards.indexOf(this))
     await this.sim.disconnect()
-    this.stage.dataset.on = 'false'
-    this.bar.hidden = true
     this.kind = kind
     this._fillExamples()
     if (wasExample) this.code.value = exampleFor(kind, boards.indexOf(this))
@@ -159,6 +158,9 @@ class Board {
     const running = state === 'running'
     this.stopButton.disabled = !running
     this.status.textContent = message ?? ''
+    if (state !== 'offline') return
+    this.stage.dataset.on = 'false'
+    this.bar.hidden = true
   }
 }
 
