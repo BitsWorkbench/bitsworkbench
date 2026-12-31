@@ -180,7 +180,8 @@ export class SimDevice extends EventTarget {
         }
         this.view = new SimView(this.viewHost, { assetsBase, onPick, onOrbit, hand, propHand, buttons: { keys: {}, onButton: (n, down) => this.press(n, down) } })
         this.view.setCamera(this.cameraMode, this.cameraOpts)
-        await this.view.loadRoom(room).catch((err) => console.warn('room', err))
+        // (Another room may have been asked for while the view's code loaded.)
+        await this.view.loadRoom(this.room ?? room).catch((err) => console.warn('room', err))
       }
     }
   }

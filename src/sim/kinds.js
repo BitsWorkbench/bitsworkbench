@@ -41,8 +41,10 @@ export function driveFiles(kind, sounds = {}) {
 }
 
 // The rooms a 3D board can be in (built by sim/tools/build-env.mjs), in the
-// picker's order. A room is fetched only when it is chosen.
+// picker's order. A room is fetched only when it is chosen. (No prototype: a
+// layout file can name any room, and `constructor` is not one.)
 export const ROOMS = {
+  __proto__: null,
   gym: t('room.gym'),
   classroom: t('room.classroom'),
   cafeteria: t('room.cafeteria'),

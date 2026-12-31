@@ -564,6 +564,45 @@ const cases = {
     await close()
   },
 
+  async 'A mission names its room before the picture has its code'() {
+    const { page, close } = await fresh('?device=loopback&board=codebot')
+    let held = null
+    await page.context().route(/assets\/view-[^/]*\.js/, async (route) => {
+      await new Promise((go) => (held = go))
+      await route.continue().catch(() => {})
+    })
+    await connect(page, '#btn-sim', { leave: true })
+    for (let i = 0; i < 400 && !held; i++) await page.waitForTimeout(50)
+    // as the app does for a mission's `sim` (startSim)
+    const early = await page.evaluate(() => {
+      const { sim } = window.openCodeBot.device
+      sim.setRoom('classroom')
+      return !sim.view
+    })
+    held?.()
+    await isUp(page)
+    const now = await page.evaluate(() => ({ menu: document.querySelector('.sim-room').value, room: window.openCodeBot.device.sim.room, drawn: window.openCodeBot.device.sim.view.roomId }))
+    check(early && now.menu === 'classroom' && now.room === 'classroom' && now.drawn === 'classroom', `the picture is of that room, as the menu and the robot are (${JSON.stringify(now)})`)
+    await close()
+  },
+
+  async 'A layout file that names no room there is'() {
+    const { page, close } = await fresh('?device=sim&board=codebot')
+    await isUp(page)
+    const before = await page.inputValue('.sim-room')
+    await page.click('.sim-props-btn')
+    await page.click('.sim-props-tab[data-tab="saved"]')
+    for (const room of ['attic', 'constructor']) {
+      const file = { format: 1, kind: 'sim-environment', name: `In ${room}`, room, board: 'codebot', props: [] }
+      await page.setInputFiles('.sim-props-import input', { name: 'room.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) })
+      await comes(page, (name) => document.querySelector('.sim-props-status').textContent.includes(name), file.name)
+      await page.waitForTimeout(300) // some frames
+      const now = await page.evaluate(() => ({ menu: document.querySelector('.sim-room').value, room: window.openCodeBot.device.sim.room, drawn: window.openCodeBot.device.sim.view.roomId, says: document.querySelector('.sim-props-status').textContent }))
+      check(now.menu === before && now.room === null && now.drawn === before && now.says.includes(file.name), `"${room}": its props are laid in the room the board is in (${JSON.stringify(now)})`)
+    }
+    await close()
+  },
+
   async 'Stop and Escape while it starts'() {
     for (const [what, main] of PROGRAMS) {
       for (const how of ['Stop', 'Escape']) {
