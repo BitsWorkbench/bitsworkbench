@@ -98,6 +98,19 @@
 .sim-hands[aria-pressed='true'], .sim-cardtog[aria-pressed='true'] { background: var(--sky); color: #fff; }
 .sim-group input[type='range'] { width: 72px; }
 
+/* While the board's speaker sounds (sim-panel.js showSound): a note at the view's foot, right (a
+   tutorial's strip lies along its top), over the goals' card; at the top, in the middle, clear of
+   the compass, while one of CodeX's overlays is along the foot. Muted, it says so. */
+.sim-sound {
+  position: absolute; right: 8px; bottom: 8px; z-index: 6; margin: 0; max-width: calc(100% - 16px);
+  padding: 4px 10px; border-radius: 999px; pointer-events: none;
+  background: rgba(255, 255, 255, 0.92); color: var(--ink); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  font: 700 13px var(--font-body, system-ui, sans-serif);
+}
+.sim-sound[data-state='muted'] { background: #fff4d6; }
+.sim-stage:has(.sim-ovs:not([hidden]) .sim-ov:not([hidden])) .sim-sound { bottom: auto; top: 8px; right: 50%; transform: translateX(50%); white-space: nowrap; }
+.sim-stage[data-off='true'] .sim-sound { display: none; }
+
 /* CodeX's overlays (sim-panel.js), shown and hidden from the bar: along the
    view's foot, rotation and light at the left, the buttons at the right; on
    a narrow view they wrap upward, the first on the bottom line. Between

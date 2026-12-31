@@ -231,6 +231,17 @@ POSSIBILITY OF SUCH DAMAGE.
 - **Licence:** Apache License 2.0, copyright Google LLC
   (<https://www.apache.org/licenses/LICENSE-2.0>).
 
+### TensorFlow Lite's and gemmlowp's 8-bit arithmetic
+
+- **Files:** `src/sim/tflite.js` (its fixed-point steps and kernels: the rounding
+  multiply, the quantized convolution, depthwise convolution, add and pad, and the
+  softmax with its exponential and reciprocal, written in JavaScript from TensorFlow
+  Lite's reference kernels and gemmlowp's fixed-point functions, with their constants).
+- **Origin:** TensorFlow (<https://github.com/tensorflow/tensorflow>, `tensorflow/lite/kernels/internal/`)
+  and gemmlowp (<https://github.com/google/gemmlowp>, `fixedpoint/fixedpoint.h`).
+- **Licence:** Apache License 2.0, copyright The TensorFlow Authors and Google Inc.
+  (<https://www.apache.org/licenses/LICENSE-2.0>).
+
 ### The showroom's sky: "Chinese Garden"
 
 - **Files:** `sim/assets/showroom/sky.jpg`, and the copy the build serves at
@@ -554,7 +565,11 @@ index 99104d5..906f6de 100644
 | markdown-it, and its helpers `mdurl`, `uc.micro`, `linkify-it`, `punycode.js` | MIT |
 | `entities` (markdown-it's) | BSD-2-Clause |
 | esptool-js (Espressif's, the firmware updater's), loaded only when an update starts | Apache-2.0 |
-| pako (esptool-js's) | MIT and Zlib |
+| pako (esptool-js's, and pdf-lib's) | MIT and Zlib |
+| pdf-lib, and its `@pdf-lib/fontkit`, `@pdf-lib/standard-fonts`, `@pdf-lib/upng`, loaded only when a student saves code as PDF | MIT |
+| tslib (pdf-lib's) | 0BSD |
+| regenerator-runtime (for `@pdf-lib/fontkit`'s shaping), and bidi-js, loaded only when a student saves code as PDF | MIT |
+| Noto Sans Mono, Noto Sans Hebrew, Arabic, Devanagari, SC, JP and KR, and Noto Emoji fonts (`@fontsource`), loaded only when a student saves code as PDF, and embedded in the PDF | SIL Open Font License 1.1 |
 | atob-lite (esptool-js's) | MIT |
 
 Each package's licence text is in its folder under `node_modules/` after `npm ci`.

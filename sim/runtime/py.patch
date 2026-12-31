@@ -1,17 +1,235 @@
+diff --git a/py/compile.c b/py/compile.c
+index 90704eaea..d29b6aca5 100644
+--- a/py/compile.c
++++ b/py/compile.c
+@@ -1397,14 +1397,17 @@ static void compile_while_stmt(compiler_t *comp, mp_parse_node_struct_t *pns) {
+     START_BREAK_CONTINUE_BLOCK
+ 
+     if (!mp_parse_node_is_const_false(pns->nodes[0])) { // optimisation: don't emit anything for "while False"
+-        uint top_label = comp_next_label(comp);
+-        if (!mp_parse_node_is_const_true(pns->nodes[0])) { // optimisation: don't jump to cond for "while True"
+-            EMIT_ARG(jump, continue_label);
++        // The condition at the top, compiled under the while's own line (the
++        // line table only counts up): each turn of the loop reports the while
++        // line, never the body's last line, for stepping by line.
++        uint else_label = comp_next_label(comp);
++        EMIT_ARG(label_assign, continue_label);
++        if (!mp_parse_node_is_const_true(pns->nodes[0])) { // optimisation: no condition for "while True"
++            c_if_cond(comp, pns->nodes[0], false, else_label); // condition
+         }
+-        EMIT_ARG(label_assign, top_label);
+         compile_node(comp, pns->nodes[1]); // body
+-        EMIT_ARG(label_assign, continue_label);
+-        c_if_cond(comp, pns->nodes[0], true, top_label); // condition
++        EMIT_ARG(jump, continue_label);
++        EMIT_ARG(label_assign, else_label);
+     }
+ 
+     // break/continue apply to outer loop (if any) in the else block
+@@ -1434,8 +1437,8 @@ static void compile_while_stmt(compiler_t *comp, mp_parse_node_struct_t *pns) {
+ static void compile_for_stmt_optimised_range(compiler_t *comp, mp_parse_node_t pn_var, mp_parse_node_t pn_start, mp_parse_node_t pn_end, mp_parse_node_t pn_step, mp_parse_node_t pn_body, mp_parse_node_t pn_else) {
+     START_BREAK_CONTINUE_BLOCK
+ 
+-    uint top_label = comp_next_label(comp);
+     uint entry_label = comp_next_label(comp);
++    uint done_label = comp_next_label(comp);
+ 
+     // put the end value on the stack if it's not a small-int constant
+     bool end_on_stack = !MP_PARSE_NODE_IS_SMALL_INT(pn_end);
+@@ -1446,16 +1449,10 @@ static void compile_for_stmt_optimised_range(compiler_t *comp, mp_parse_node_t p
+     // compile: start
+     compile_node(comp, pn_start);
+ 
++    // The step and the test at the top, compiled under the for's own line
++    // (the line table only counts up): each turn of the loop reports the for
++    // line, never the body's last line, for stepping by line.
+     EMIT_ARG(jump, entry_label);
+-    EMIT_ARG(label_assign, top_label);
+-
+-    // duplicate next value and store it to var
+-    EMIT(dup_top);
+-    c_assign(comp, pn_var, ASSIGN_STORE);
+-
+-    // compile body
+-    compile_node(comp, pn_body);
+-
+     EMIT_ARG(label_assign, continue_label);
+ 
+     // compile: var + step
+@@ -1478,7 +1475,16 @@ static void compile_for_stmt_optimised_range(compiler_t *comp, mp_parse_node_t p
+     } else {
+         EMIT_ARG(binary_op, MP_BINARY_OP_MORE);
+     }
+-    EMIT_ARG(pop_jump_if, true, top_label);
++    EMIT_ARG(pop_jump_if, false, done_label);
++
++    // duplicate next value and store it to var
++    EMIT(dup_top);
++    c_assign(comp, pn_var, ASSIGN_STORE);
++
++    // compile body
++    compile_node(comp, pn_body);
++    EMIT_ARG(jump, continue_label);
++    EMIT_ARG(label_assign, done_label);
+ 
+     // break/continue apply to outer loop (if any) in the else block
+     END_BREAK_CONTINUE_BLOCK
 diff --git a/py/profile.c b/py/profile.c
-index 0523a18..8e42c0a 100644
+index 0523a1806..dd667a038 100644
 --- a/py/profile.c
 +++ b/py/profile.c
-@@ -280,7 +280,11 @@ mp_obj_t mp_prof_instr_tick(mp_code_state_t *code_state, bool is_exception) {
+@@ -249,6 +249,73 @@ mp_obj_t mp_prof_frame_update(const mp_code_state_t *code_state) {
+     return MP_OBJ_FROM_PTR(o);
+ }
+ 
++// For stepping by line: whether the instruction at `at` is code no statement
++// starts with, reached from the instruction at `prev`. Such code carries the
++// line compiled before it (the last line of a loop's or a block's body), so a
++// line event there would seem to run a line that does not: an if's branch
++// running on into its else. It is a loop's or a block's own code: its jump back
++// or its pops when a jump lands there (a `continue`, `break` or bare `except`
++// line, run into, starts with them), a cleanup, the None that starts one, or
++// the function's own return at its end.
++static bool sim_jumped(const byte *ops, size_t prev, size_t at) {
++    const byte *ip = ops + prev;
++    byte op = *ip++;
++    // A break or continue leaving a with or a finally arrives from its cleanup.
++    if (op == MP_BC_END_FINALLY || op == MP_BC_WITH_CLEANUP) {
++        return true;
++    }
++    bool sign = op == MP_BC_JUMP || op == MP_BC_POP_JUMP_IF_TRUE || op == MP_BC_POP_JUMP_IF_FALSE || op == MP_BC_UNWIND_JUMP;
++    if (!sign && op != MP_BC_FOR_ITER && op != MP_BC_POP_EXCEPT_JUMP) {
++        return false;
++    }
++    size_t lab;
++    if (ip[0] & 0x80) {
++        lab = (ip[0] & 0x7f) | (ip[1] << 7);
++        ip += 2;
++        if (sign) {
++            lab -= 0x4000;
++        }
++    } else {
++        lab = ip[0];
++        ip += 1;
++        if (sign) {
++            lab -= 0x40;
++        }
++    }
++    // (UNWIND_JUMP's depth byte follows its label, not counted in it.)
++    return (size_t)(ip - ops) + lab == at;
++}
++
++static bool sim_no_line(const mp_raw_code_t *rc, const byte *ops, size_t prev, size_t at) {
++    byte op = ops[at];
++    if (op == MP_BC_POP_EXCEPT_JUMP || op == MP_BC_WITH_CLEANUP || op == MP_BC_END_FINALLY) {
++        return true;
++    }
++    if (op == MP_BC_JUMP || op == MP_BC_POP_TOP) {
++        return sim_jumped(ops, prev, at);
++    }
++    if (op == MP_BC_LOAD_CONST_NONE) {
++        const byte *end = (const byte *)rc->fun_data + rc->fun_data_len;
++        if (ops + at + 2 > end) {
++            return false;
++        }
++        byte next = ops[at + 1];
++        // The return no statement wrote, at the very end of the code (an explicit `return` has it after it).
++        if (next == MP_BC_RETURN_VALUE) {
++            return ops + at + 2 == end;
++        }
++        // A with's or a finally's cleanup, or an `except ... as` name's (None stored in the name),
++        // starts with None. `x = None`, `a.b = None` and `[None, None]` do too, but go on in its line.
++        if (next == MP_BC_LOAD_CONST_NONE && ops + at + 3 <= end) {
++            byte store = ops[at + 2];
++            return store == MP_BC_STORE_NAME || store == MP_BC_STORE_DEREF || store == MP_BC_STORE_GLOBAL
++                   || store == MP_BC_STORE_FAST_N || (store >= MP_BC_STORE_FAST_MULTI && store < MP_BC_STORE_FAST_MULTI + MP_BC_STORE_FAST_MULTI_NUM);
++        }
++        return next == MP_BC_WITH_CLEANUP || mp_prof_bytecode_lineno(rc, at + 1) != mp_prof_bytecode_lineno(rc, at);
++    }
++    return false;
++}
++
+ mp_obj_t mp_prof_instr_tick(mp_code_state_t *code_state, bool is_exception) {
+     // Detect execution recursion
+     assert(!mp_prof_is_executing);
+@@ -280,7 +347,16 @@ mp_obj_t mp_prof_instr_tick(mp_code_state_t *code_state, bool is_exception) {
      const mp_bytecode_prelude_t *prelude = &rc->prelude;
      size_t prev_line_no = args->frame->lineno;
      size_t current_line_no = mp_prof_bytecode_lineno(rc, code_state->ip - prelude->opcodes);
 -    if (prev_line_no != current_line_no) {
 +    // A jump back starts the line again (the next turn of a loop), as in CPython.
 +    size_t at = code_state->ip - prelude->opcodes;
-+    bool back = at < args->frame->lasti;
++    size_t prev = args->frame->lasti;
++    bool back = at < prev;
 +    args->frame->lasti = at;
-+    if (prev_line_no != current_line_no || back) {
++    if ((prev_line_no != current_line_no || back) && sim_no_line(rc, prelude->opcodes, prev, at)) {
++        // Code no statement starts with, carrying the line compiled before it:
++        // its line is taken without a line event.
++        args->frame->lineno = current_line_no;
++    } else if (prev_line_no != current_line_no || back) {
          args->frame->lineno = current_line_no;
          args->event = MP_OBJ_NEW_QSTR(MP_QSTR_line);
          top = mp_prof_callback_invoke(callback, args);
+diff --git a/py/vm.c b/py/vm.c
+index ed0ddd693..1ed9d26d1 100644
+--- a/py/vm.c
++++ b/py/vm.c
+@@ -36,6 +36,34 @@
+ #include "py/bc0.h"
+ #include "py/profile.h"
+ 
++#if MICROPY_SIM
++// A while or range loop's test is compiled at its top (compile.c), so staying
++// in the loop takes the test's conditional jump and the jump back at the
++// bottom. The device's own build tests at the bottom and takes one branch a
++// round, and simulated time is charged by the branch (MICROPY_VM_HOOK_LOOP):
++// so a conditional jump not taken is free when its target follows the jump
++// back to or before it, which is a loop's test at its top. ip is just after
++// its label, slab is the label, and code the start of the function's bytecode
++// (the jump back must land in it).
++static bool sim_loop_stays(const byte *code, const byte *ip, size_t slab) {
++    if ((mp_int_t)slab <= 0) {
++        return false;
++    }
++    const byte *t = ip + slab;
++    mp_int_t back;
++    if (t[-2] == MP_BC_JUMP && !(t[-1] & 0x80)) {
++        back = (mp_int_t)t[-1] - 0x40;
++    } else if (t[-3] == MP_BC_JUMP && (t[-2] & 0x80)) {
++        back = (mp_int_t)((t[-2] & 0x7f) | (t[-1] << 7)) - 0x4000;
++    } else {
++        return false;
++    }
++    // where the jump back lands, from ip: at or before the conditional, within the code
++    mp_int_t land = (mp_int_t)slab + back;
++    return land <= -2 && -land <= ip - code;
++}
++#endif
++
+ // *FORMAT-OFF*
+ 
+ #if 0
+@@ -580,6 +608,11 @@ dispatch_loop:
+                     if (mp_obj_is_true(POP())) {
+                         ip += slab;
+                     }
++                    #if MICROPY_SIM
++                    else if (sim_loop_stays(code_state->fun_bc->bytecode, ip, slab)) {
++                        DISPATCH();
++                    }
++                    #endif
+                     DISPATCH_WITH_PEND_EXC_CHECK();
+                 }
+ 
+@@ -588,6 +621,11 @@ dispatch_loop:
+                     if (!mp_obj_is_true(POP())) {
+                         ip += slab;
+                     }
++                    #if MICROPY_SIM
++                    else if (sim_loop_stays(code_state->fun_bc->bytecode, ip, slab)) {
++                        DISPATCH();
++                    }
++                    #endif
+                     DISPATCH_WITH_PEND_EXC_CHECK();
+                 }
+ 

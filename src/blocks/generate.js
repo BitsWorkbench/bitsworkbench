@@ -13,6 +13,7 @@ import { flavorOf } from '../device/flavor.js'
 import { pinSetupLines } from './pins.js'
 import { notesPython } from './comments.js'
 import { BRAND } from '../brand.js'
+import { projectModules } from './modules.js'
 import { COLOR_CHOICES } from './basics.js'
 import { leavingAside, typedOf, typedPython, markOf } from './typed.js'
 import { linesIn } from './words.js'
@@ -148,7 +149,11 @@ export function blocksPython(workspace, targetId) {
   header.push('')
   // The program's docstring, before any import: a `docstring:` need (blocks/comments.js provideDocstrings).
   header.push(...[...needs].filter((key) => key.startsWith('docstring:')).map((key) => key.slice('docstring:'.length)))
-  header.push(...imports, ...extra.filter((line) => !imports.includes(line)))
+  // The student's own files' imports (`from safety import *`) last, as they write them: a module
+  // imported after another wins a name both have.
+  const own = (line) => projectModules().has(/^from (\w+) import \*$/.exec(line)?.[1])
+  const rest = extra.filter((line) => !imports.includes(line))
+  header.push(...imports, ...rest.filter((line) => !own(line)), ...rest.filter(own))
   const setup = setupLines(needs)
 
   if (!program) {
@@ -227,23 +232,42 @@ export function setupLines(needs) {
  * where blockAt[n] is the id of the block that line n (from 1) belongs to,
  * for showing a running program's line on its blocks. The code is exactly
  * generatePython's: it is generated once more with a marker before each
- * statement, and the markers taken out again.
+ * statement, and the markers taken out again. `now`: the canvas as it is at
+ * this moment (writtenPython), in the middle of a drag too, to find a block on
+ * it; not the program to run.
  */
-export function generateWithLines(workspace, targetId) {
-  const code = generatePython(workspace, targetId)
+export function generateWithLines(workspace, targetId, { now = false } = {}) {
+  const code = now ? writtenPython(workspace, targetId) : generatePython(workspace, targetId)
   const made = typedOf(workspace) ? blocksPython(workspace, targetId) : code
   const blockAt = []
   const marked = markedPython(workspace, targetId)
   const out = []
+  const indent = (s) => s.match(/^\s*/)[0].length
   let pending = null
   for (const line of marked.split('\n')) {
     const m = /^\s*#@@'(.*)'$/.exec(line)
-    if (m) { pending = m[1]; continue }
+    // break and continue mark their line twice, their own id and then their loop's (Blockly's
+    // generator, for a loop's highlighting): the line is theirs, not the loop's around them.
+    if (m) {
+      const around = pending && workspace.getBlockById(pending)?.getSurroundParent?.()
+      let inside = false
+      for (let b = around; b && !inside; b = b.getSurroundParent()) inside = b.id === m[1]
+      if (!inside) pending = m[1]
+      continue
+    }
     out.push(line)
-    if (pending) { blockAt[out.length] = pending; pending = null }
-    // A line with no marker (the rest of a statement's code, an `else:`)
-    // belongs to the block before it.
-    else if (blockAt[out.length - 1]) blockAt[out.length] = blockAt[out.length - 1]
+    if (pending) { blockAt[out.length] = pending; pending = null; continue }
+    // A line with no marker belongs to the block of the nearest line above
+    // it at its indent or less: the rest of a statement's code to that
+    // statement's block, an `elif` or `else:` to its if block (not to the
+    // last block of the branch above it, as if that branch ran).
+    if (!line.trim()) continue
+    for (let at = out.length - 1; at > 0; at--) {
+      const above = out[at - 1]
+      if (!above.trim() || indent(above) > indent(line)) continue
+      if (blockAt[at]) blockAt[out.length] = blockAt[at]
+      break
+    }
   }
   if (out.join('\n') !== made) return { code, blockAt: [] }
   if (made === code) return { code, blockAt }

@@ -22,6 +22,7 @@ import './codebot.js'
 import './codeair.js'
 import './radio.js'
 import './pins.js'
+import './module-calls.js'
 // A library's part, when it loads, defines its blocks with these (libraries.js).
 import * as Blockly from 'blockly/core'
 import { defineBlocks, value, body } from './define.js'

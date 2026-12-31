@@ -270,6 +270,18 @@ const cases = {
     const t0 = await page.evaluate(() => window.openCodeBot.device.sim.lastFrame.t)
     check(await comes(page, (t0) => window.openCodeBot.device.sim.lastFrame.t > t0, t0), 'the room goes on meanwhile')
     check(!(await goal()), 'a mission does not count it as a run')
+    const events = await page.evaluate(async () => {
+      const { learn } = window.openCodeBot
+      const heard = []
+      const { event } = learn
+      learn.event = function (name, ...rest) { heard.push(name); return event.call(this, name, ...rest) }
+      await window.openCodeBot._step()
+      await new Promise((r) => setTimeout(r, 100))
+      for (let i = 0; i < 100 && window.openCodeBot.device.state !== 'ready'; i++) await new Promise((r) => setTimeout(r, 100))
+      delete learn.event
+      return heard.concat(window.openCodeBot._steppedToEnd ? 'to its end' : [])
+    })
+    check(!events.includes('stepped') && !events.includes('to its end'), `nor a Step of it as stepped (${events})`)
     // A key typed in the terminal needs Python too.
     await page.evaluate(() => window.openCodeBot.device.sendRaw('1'))
     check(await comes(page, () => [...document.querySelectorAll('.toast')].some((x) => /Type again to try again/.test(x.innerText))), 'a key typed in the terminal says to type again')
@@ -287,14 +299,14 @@ const cases = {
     await page.context().route(/assets\/micropython[^/]*\.wasm/, () => {}) // (never answered)
     const ticked = () => page.evaluate(async () => {
       const { device, learn } = window.openCodeBot
-      learn.watcher.start([{ check: { runs: true } }])
+      learn.watcher.start([{ check: { runs: true } }, { check: { event: 'started' } }])
       await device.run('print(1)')
       const was = device.state
       await device.sim.disconnect()
-      return [was, learn.watcher.done[0]].join()
+      return [was, ...learn.watcher.done].join()
     })
     const never = await ticked()
-    check(never === 'running,false', `a mission does not count it as a run (${never})`)
+    check(never === 'running,false,false', `a mission does not count it as a run, nor as started (${never})`)
     await close()
   },
 
@@ -325,8 +337,9 @@ const cases = {
     })
     await page.click('#modal .btn:not(.btn-ghost)')
     await comes(page, () => window.__notices === 1)
-    const toasts = await page.$$eval('.toast', (all) => all.map((x) => x.innerText))
-    check(asked === 2 && toasts.length === 1, `it is said once, though the page tries again by itself (tried ${asked}, said ${toasts.length})`)
+    // (The notice that points a newcomer to Learn, once the welcome is answered, is not about this.)
+    const toasts = await page.$$eval('.toast', (all) => all.map((x) => x.innerText).filter((x) => /simulator/i.test(x)))
+    check(asked === 2 && toasts.length === 1, `it is said once, though the page tries again by itself (tried ${asked}, said ${JSON.stringify(toasts)})`)
     await close()
   },
 

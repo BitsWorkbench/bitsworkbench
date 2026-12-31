@@ -34,7 +34,7 @@ const check = (ok, label) => {
 }
 
 const SAY = 'from codex import *\n\ndisplay.show("Hi there!")\n'
-const run = (id) => ({ id, say: 'Press **Run**.', point: 'run', do: { runs: true }, cheer: 'It ran!' })
+const run = (id) => ({ id, say: 'Press **Run**.', more: '--Python--A colon comes first.--/Python--', point: 'run', do: { runs: true }, cheer: 'It ran!' })
 const journey = (m, chapters) => ({
   type: 'journey',
   id: `GUIDED_${m}_J`,
@@ -145,6 +145,7 @@ for (const [name, width, height, touch] of SIZES) {
   check(!(await page.evaluate(() => document.getElementById('modal').open)), 'beginning asks nothing about files')
   check((await page.evaluate(() => window.openCodeBot.openFile.path)) === 'journey_1/journey_1.py', 'the mission works in a file named for it, in a folder of its own')
   check((await state()).current === 0, 'the first objective is the current one')
+  check((await page.locator('.journey-bubble .journey-more-read').count()) === 0, 'a `more` with words for Python only is not offered in blocks')
   await pressRun()
   check(await onScreen('.journey-bubble [data-journey="next"]'), 'Next is on screen')
   await page.click('.journey-bubble [data-journey="next"]')

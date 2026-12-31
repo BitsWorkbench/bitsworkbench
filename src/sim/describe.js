@@ -106,11 +106,17 @@ export class Describer {
     this.motion = 'still'
   }
 
-  // A snapshot from the world; looked at no more than once a second.
+  // A snapshot from the world; looked at no more than once a second, and the
+  // latest always, a second on (paused, a step's last frame is the only one).
   frame(snapshot, room) {
     const s = snapshot.devices[0]
     const now = performance.now()
-    if (!s || now - this.at < 1000) return
+    if (!s) return
+    clearTimeout(this.later)
+    if (now - this.at < 1000) {
+      this.later = setTimeout(() => this.frame(snapshot, room), 1000 - (now - this.at))
+      return
+    }
     // simulated seconds, so a run at 4x reads as the same motion
     const dt = this.prev ? (snapshot.t - this.t) / 1e6 : 0
     const m = dt > 0 ? motion(this.prev, s, dt) : this.motion
@@ -124,6 +130,7 @@ export class Describer {
   }
 
   dispose() {
+    clearTimeout(this.later)
     this.desc.remove()
     this.say.remove()
   }

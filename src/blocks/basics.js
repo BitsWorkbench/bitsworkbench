@@ -8,6 +8,10 @@ registerFieldMultilineInput()
 import { need, currentFlavor } from './context.js'
 import { t } from '../i18n/index.js'
 import * as Blockly from 'blockly/core'
+import { loops } from 'blockly/blocks'
+// forever is a loop: break and continue inside it are allowed, and write
+// their code (Blockly greys them out anywhere but a loop it knows).
+loops.loopTypes.add('ocb_forever')
 // The + and - the join and list blocks have (blocks/index.js), for print's values.
 import { createPlusField } from '@blockly/block-plus-minus/src/field_plus.js'
 import { createMinusField } from '@blockly/block-plus-minus/src/field_minus.js'

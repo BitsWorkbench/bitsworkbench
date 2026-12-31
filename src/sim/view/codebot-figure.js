@@ -29,6 +29,10 @@ const USER = [18.9, 13.8, 8.7, 3.6, -3.6, -8.7, -13.8, -18.9].map((x) => [x / 10
 const LS = [19.1, 9.7, 0, -9.7, -19.1].map((x) => [x / 100, 0.61])
 const PROX = [[0.358, 0.596], [-0.358, 0.596]]
 const PWR = [0.333, -0.386]
+// The wheel encoders' slotted discs, in model units: they are part of the
+// wheel's model (they turn with it), so the body's parts do not name them.
+const disc = (x0, x1) => new THREE.Box3(new THREE.Vector3(x0, -0.2575, -0.4853), new THREE.Vector3(x1, 0.0033, -0.2245))
+const DISCS = { ENCODER_L: disc(0.1117, 0.1639), ENCODER_R: disc(-0.1639, -0.1117) }
 // The CB3's colours: red user LEDs, green line sensor and battery LEDs, and
 // CodeSpace's amber for the proximity emitters.
 const RED = 0xff1a10, GREEN = 0x22ff33, AMBER = 0xffb040
@@ -55,7 +59,7 @@ export class CodeBotFigure {
   // The part of the body a ray meets, by the CAD's name, or null (parts.js).
   // The LEDs are the figure's own, not the model's: one the ray passes within
   // 3 mm of is LED_<group>_<n> (LED_user_0 to 7, LED_ls_0 to 4, LED_prox_0 and 1,
-  // LED_pwr_0), the nearest first.
+  // LED_pwr_0), the nearest first. A wheel encoder's disc is ENCODER_L or ENCODER_R.
   partAt(raycaster) {
     let best = null
     let nearest = 0.003
@@ -69,7 +73,33 @@ export class CodeBotFigure {
         }
       })
     }
-    return best ?? this.parts?.at(raycaster) ?? null
+    return best ?? this._discAt(raycaster) ?? this.parts?.at(raycaster) ?? null
+  }
+
+  // The encoder disc a ray meets before the body, or null.
+  _discAt(raycaster) {
+    if (!this.parts || !this.wheels) return null
+    const [hit] = raycaster.intersectObjects(this.wheels, true)
+    if (!hit) return null
+    const at = this.parts.model.worldToLocal(hit.point.clone())
+    const name = Object.keys(DISCS).find((n) => DISCS[n].clone().expandByScalar(this.parts.slack).containsPoint(at))
+    if (!name) return null
+    const [body] = raycaster.intersectObject(this.parts.model, true)
+    return !body || hit.distance <= body.distance ? name : null
+  }
+
+  // What partAt names, each with its box (parts.js pickables): an LED's is
+  // the cube about its centre that its 3 mm reach holds from any side (3.4 mm
+  // across), so a tap on its box on the page is a tap on the LED.
+  pickables() {
+    const leds = Object.entries(this.leds).flatMap(([group, list]) => list.map((led, n) => ({
+      name: `LED_${group}_${n}`,
+      box: new THREE.Box3().setFromCenterAndSize(led.mesh.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(0.0034, 0.0034, 0.0034)),
+      space: null,
+    })))
+    if (!this.parts) return leds
+    const discs = Object.entries(DISCS).map(([name, box]) => ({ name, box, space: this.parts.model }))
+    return [...leds, ...discs, ...this.parts.pickables()]
   }
 
   // env: studio light for the metal to reflect (view.js)

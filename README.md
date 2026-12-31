@@ -183,8 +183,11 @@ npm run preview  # serve dist/ locally
   after a reload, and a slow regex stopped without hanging the page.
 
 The suite's list is in `tests/run.mjs`, which runs it; a new test goes there.
-`npm test -- --shard 2/5` runs one of five parts of about the same length,
+`npm test -- --shard 2/11` runs one of eleven parts of about the same length,
 as CI runs them side by side, and the run ends with how long each test took.
+`npm test -- --plan 11` prints each part's planned minutes; a part may plan no
+more than 22, so a test that takes more than a few minutes gives its time in
+`tests/run.mjs`.
 
 ### Deploying your own copy
 
@@ -231,7 +234,7 @@ the whole suite on the live commit afterwards: a fix is live in about a
 minute, and a failure turns the run red and says so in its summary. Unset, or
 anything else, and it tests before publishing. CI gives each pull request from a
 branch of this repository a preview address, posted on the pull request and
-kept a week, or until the pull request closes (`preview-cleanup.yml`, which
+kept 30 days, or until the pull request closes (`preview-cleanup.yml`, which
 also sweeps every closed pull request's channel when run by hand: Firebase
 allows a site 50). Both run only in `BitsWorkbench/bitsworkbench`, so a fork never tries to
 deploy as Firia, and only once the repository has:
@@ -392,4 +395,4 @@ This project uses three kinds of terms:
 | **Mission packs**: the curriculum text, code and pictures in `public/learn/packs/` (not `index.json`) | CC BY-NC 4.0, copyright Firia Labs. See that folder's `LICENSE`. |
 | **Firia Labs names, logos and the mascot** (including everything in `brand/`, the `firia-bot` icons in `public/icons/` and `public/social-card.png`) | Trademarks of Firia Labs. Neither licence above covers them. See [TRADEMARKS.md](TRADEMARKS.md). |
 | **Others' code** the repository or the site carries: MicroPython (MIT); and, only in a site built with CodeAIR flight, part of Bitcraze's Crazyflie library as CodeAIR's firmware carries it, fetched at build time (**GPL-2.0-or-later**, not MIT; `sim/README.md`, "CodeAIR flight") | See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The built site serves the notices and licence texts at `licenses/`. |
-| **Firmware images** in `public/firmware/`, which the updater offers (CodeAIR's is listed): whole-flash images Firia Labs built, each carrying CircuitPython (MIT), Espressif's ESP-IDF (Apache-2.0) and lwIP (BSD-3-Clause); in CodeBot's and CodeX's, Firia Labs' own modules (MIT) and the Helix MP3 decoder (**RPSL-1.0**, with Firia Labs' change in `licenses/helix-mp3-firia.patch`); in CodeAIR's, its flight library (**GPL-2.0-or-later**), the module that talks to its flight controller (`mod_crtp.c`, with Bitcraze's code, **GPL-3.0**) and the flight controller's firmware (**GPL-3.0**), with its complete source at [firialabs/codeair-circuitpython](https://github.com/firialabs/codeair-circuitpython/tree/CodeAIR-12092026) | Not wholly MIT. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), "In a CodeBot or CodeX firmware image" and "In a CodeAIR firmware image", for each part's terms and source. |
+| **Firmware images** in `public/firmware/`, which the updater offers (CodeAIR's, CodeBot's and CodeX's are listed, the last two for previews only): whole-flash images Firia Labs built, each carrying CircuitPython (MIT), Espressif's ESP-IDF (Apache-2.0) and lwIP (BSD-3-Clause); in CodeBot's and CodeX's, Firia Labs' own modules (MIT) and the Helix MP3 decoder (**RPSL-1.0**, with Firia Labs' change in `licenses/helix-mp3-firia.patch`); in CodeAIR's, its flight library (**GPL-2.0-or-later**), the module that talks to its flight controller (`mod_crtp.c`, with Bitcraze's code, **GPL-3.0**) and the flight controller's firmware (**GPL-3.0**), with its complete source at [firialabs/codeair-circuitpython](https://github.com/firialabs/codeair-circuitpython/tree/CodeAIR-12092026) | Not wholly MIT. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), "In a CodeBot or CodeX firmware image" and "In a CodeAIR firmware image", for each part's terms and source. |

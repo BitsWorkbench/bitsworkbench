@@ -171,7 +171,7 @@ await test('a box set down on a slope, turned any way, then pushed out along its
 console.log('props that move, against still ones')
 
 await test('a bottle pushed against a ramp\'s side stays out of it', async () => {
-  // the picture David sent: a bottle on the floor beside a ramp, pushed into its side
+  // as a student might lay it: a bottle on the floor beside a ramp, pushed into its side
   const { world, bot, env, body } = room([
     { kind: 'ramp', x: 0.2, y: 0.4, set: { size: [0.6, 0.3, 0.12] } },
     { kind: 'bottle', x: 0.25, y: 0.2, id: 'b' },

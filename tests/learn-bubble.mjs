@@ -47,7 +47,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 
 const PACKS = [
   ['the demo', read('../public/learn/demo/DEMO.json')],
-  ['Python with CodeX', read('../public/learn/packs/LCX.json')],
+  ['Coding with CodeX', read('../public/learn/packs/LCX.json')],
   ['CodeBot Square Dance', read('./fixtures/square-dance.json')],
 ].filter(([title]) => !process.env.OCB_PACKS || title.includes(process.env.OCB_PACKS))
 const SIZES = [
@@ -180,6 +180,7 @@ for (const [size, device, touch] of SIZES) {
       let target = null
       const [kind, arg] = (s.to || '').split(/:(.*)/s)
       if (kind === 'after') target = places.programBlock(arg)?.nextConnection
+      else if (kind === 'start') target = places.resolve('start')?.block?.getInput('DO')?.connection
       else if (kind === 'field') target = places.resolve(s.to)?.field?.getSourceBlock()?.outputConnection?.targetConnection
       else if (kind === 'block') {
         const b = places.resolve(s.to)?.block
@@ -308,8 +309,16 @@ for (const [size, device, touch] of SIZES) {
               if (!met) await page.evaluate(() => window.openCodeBot.learn.journey._met())
             }
           } else if (w.do) {
-            // Met as the student would leave it: only where the bubble sits is this test's.
-            await page.evaluate(() => window.openCodeBot.learn.journey._met())
+            // Met as the student would leave it: only where the bubble sits is this test's. A variable the
+            // step asks for is made, and a block it asks to be rid of (`"max": 0`) is gone, so the steps
+            // after it find the palette and the program as the student does.
+            await page.evaluate(() => {
+              const j = window.openCodeBot.learn.journey
+              const want = j.steps[j.index].do
+              if (want?.event === 'variable' && want.name) j.places.workspace.getVariableMap().createVariable(want.name)
+              for (const c of want?.all ?? [want]) if (c?.has && c.max === 0) j.places.programBlock(c.has)?.dispose(true)
+              j._met()
+            })
           }
         }
         await page.waitForTimeout(150)

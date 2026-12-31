@@ -52,8 +52,10 @@ duty and frequency, an I2C register, an SPI write. A device's C modules
 get small Python stand-ins beside its modules: `cb3_drivers` on the CB3;
 `bitmap`, `canvas`, `tft`, `codex_drivers` (with `funcgen`), `radio` and the
 CircuitPython audio modules on CodeX; `crtp`, `codeair_drivers`, `img_utils`,
-`stm_fw` and CircuitPython's `espcamera` (sees nothing), `sdcardio` and
-`storage` (no card), `supervisor` and `traceback` on CodeAIR. Adafruit's
+`tflite_detect` (its models run by `src/sim/tflite.js`, with the drone's
+8-bit arithmetic), `stm_fw` and CircuitPython's `espcamera` (the simulated
+drone's view), `sdcardio` and `storage` (a simulated card), `supervisor` and
+`traceback` on CodeAIR. Adafruit's
 `neopixel` is replaced by a small equivalent.
 
 CodeAIR's flight controller is not Python: the device's `crtp` module talks

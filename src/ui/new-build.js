@@ -13,6 +13,9 @@
  * saved first. If a reload would cost something (a running program, a
  * connected board, a file that could not be saved), Update says so and waits
  * for Update anyway. In a class, a deploy never reloads every open tab at once.
+ * A page the student only just opened and has not touched (a plain reload,
+ * which the old build serves while the new one installs) reloads onto the
+ * new build at once instead.
  *
  * Until then, a part the page loads only when it is first needed (the
  * simulator's picture, its worker, their styles) may be gone with the old
@@ -27,6 +30,8 @@ import { notice } from './notify.js'
 const LAST_RELOAD = 'opencodebot.newBuildReload'
 const QUIET_MS = 60_000
 const CHECK_EVERY_MS = 30 * 60_000
+// A page this new, not yet touched, is one the student only just opened.
+const UNTOUCHED_MS = 2 * 60_000
 
 // Chrome, Firefox and Safari say a module failed to load in these words.
 const MISSING_PART = /dynamically imported module|Importing a module script failed|error loading dynamically imported module/i
@@ -119,6 +124,34 @@ export function followNewBuilds({ save, costs, reload = () => location.reload() 
   else window.addEventListener('load', checkSheets, { once: true })
 }
 
+const TOUCHES = ['pointerdown', 'keydown']
+
+// True when the page a reload would get is another build than this one: its
+// entry script differs (each build names its own). Asked of the service
+// worker, as a reload would be; unanswered, it is not.
+async function servedNewer() {
+  const mine = document.querySelector('script[type="module"][src]')?.src
+  if (!mine) return false
+  try {
+    const page = await (await fetch(new URL('./', document.baseURI))).text()
+    const entry = /<script\b[^>]*\btype="module"[^>]*\bsrc="([^"]+)"/.exec(page)?.[1]
+    return !!entry && new URL(entry, document.baseURI).href !== mine
+  } catch {
+    return false
+  }
+}
+
+// True when a reload costs nothing now; a costs() that fails or does not
+// answer soon counts as a cost, and the notice is shown instead.
+async function costsNone(costs) {
+  try {
+    const owed = await Promise.race([costs(), new Promise((r) => setTimeout(() => r(null), 3000))])
+    return Array.isArray(owed) && owed.length === 0
+  } catch {
+    return false
+  }
+}
+
 /** Asks for new builds while the page is open, and offers the reload when one takes over. */
 function offerNewBuilds({ save, costs, reload }) {
   const sw = navigator.serviceWorker
@@ -154,10 +187,27 @@ function offerNewBuilds({ save, costs, reload }) {
     reload()
   }
 
-  sw.addEventListener('controllerchange', () => {
-    const isNew = known
-    known = true
-    if (!isNew) return
+  // Untouched since it opened: no key, click or tap yet.
+  const opened = performance.now()
+  let touched = false
+  const touch = () => {
+    touched = true
+    for (const type of TOUCHES) window.removeEventListener(type, touch, true)
+  }
+  for (const type of TOUCHES) window.addEventListener(type, touch, true)
+
+  // A reload served the old build from the service worker while the new one
+  // installed (a plain reload always does, once, after a deploy): when the
+  // student has done nothing on it yet, it goes onto the new build at once,
+  // and never asks. A page in use is only offered the update. The new worker
+  // may have taken the page over before this ran (a deploy that changed
+  // little installs at once), so the page asks what build it would get now.
+  // reloadOnce saves first, and never reloads twice in a minute, so a site
+  // that serves two builds in turn cannot reload the page forever.
+  const untouched = () => !touched && performance.now() - opened < UNTOUCHED_MS
+  const ontoNewBuild = async () =>
+    untouched() && (await servedNewer()) && untouched() && (await costsNone(costs)) && untouched() && reloadOnce()
+  const offer = () => {
     shown?.close()
     shown = notice({
       kind: 'update',
@@ -168,6 +218,20 @@ function offerNewBuilds({ save, costs, reload }) {
         { label: t('update.later') },
       ],
     })
+  }
+  // Taken over before this ran, and so on an old build: onto the new one,
+  // or the notice, as the takeover would have given.
+  if (sw.controller) {
+    servedNewer().then(async (newer) => {
+      if (newer && !(await ontoNewBuild())) offer()
+    })
+  }
+
+  sw.addEventListener('controllerchange', async () => {
+    const isNew = known
+    known = true
+    if (!isNew) return
+    if (!(await ontoNewBuild())) offer()
   })
 
   const check = () => {

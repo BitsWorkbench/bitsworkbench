@@ -5,6 +5,20 @@
       "date": "2026-12-09",
       "size": 2274048,
       "sha256": "cc4198e1a931a4549994b860fa1cf08fc3b587f13e1fe7f6abc2fa6d5a7ac36a"
+    },
+    "codebot": {
+      "trial": true,
+      "file": "codebot-2021-10-20.bin",
+      "date": "2021-10-20",
+      "size": 1426512,
+      "sha256": "1fc66f82ca2efeb3523363ba07acaa867eb6cd34eb0a56569cd13381947fc2fc"
+    },
+    "codex": {
+      "trial": true,
+      "file": "codex-2024-05-21.bin",
+      "date": "2024-05-21",
+      "size": 1572864,
+      "sha256": "0b40d1b3d1639ee9aae71233047b9ecdd5f8119c049e23869c0ef0c54bced6a6"
     }
   }
 }

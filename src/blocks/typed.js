@@ -38,6 +38,7 @@ import * as Blockly from 'blockly/core'
 import { parser } from '@lezer/python'
 import { asking, need, allNeeds } from './context.js'
 import { importLines, modulesOf } from './generate.js'
+import { projectModules } from './modules.js'
 import { boundBy, namesIn, usedIn } from './names.js'
 
 const KEY = 'typedProgram'
@@ -736,15 +737,25 @@ function withImports(code, { asked, definitions }, block, gen, kept) {
 /** Every name the program uses for something, as typed and as it is now. */
 let every = null
 function namesOf(workspace) {
-  const program = typedOf(workspace)
-  const out = new Set(usedIn(program.text ?? ''))
-  for (const name of [...program.names, ...program.defs, ...renamed.values()]) out.add(name)
-  for (const variable of workspace.getVariableMap().getAllVariables()) out.add(pythonName(variable.getName()))
-  for (const block of workspace.getAllBlocks(false)) {
-    if (/^ocb_python/.test(block.type)) usedIn(block.getFieldValue('CODE')).forEach((name) => out.add(name))
-    if (/^procedures_def/.test(block.type)) out.add(pythonName(block.getFieldValue('NAME')))
-  }
+  const out = new Set([...usedIn(typedOf(workspace).text ?? ''), ...renamed.values(), ...programNames(workspace)])
+  for (const block of workspace.getAllBlocks(false)) if (/^ocb_python/.test(block.type)) usedIn(block.getFieldValue('CODE')).forEach((name) => out.add(name))
   return out
+}
+
+/** The names the program itself gives a meaning: its variables and functions, as typed and as they are now. */
+export function programNames(workspace) {
+  const program = typedOf(workspace)
+  const out = new Set([...(program?.names ?? []), ...(program?.defs ?? [])])
+  for (const variable of workspace.getVariableMap().getAllVariables()) out.add(pythonName(variable.getName()))
+  for (const block of workspace.getAllBlocks(false)) if (/^procedures_def/.test(block.type)) out.add(pythonName(block.getFieldValue('NAME')))
+  return out
+}
+
+/** Whether a typed program has this name for something other than the function of `module` (a student's file): imported from elsewhere, or a class. */
+export function takenFrom(program, module, name) {
+  if (!program?.taken?.includes(name)) return false
+  const lines = program.has.filter((line) => line.endsWith(` import ${name}`) || line.endsWith(` as ${name}`))
+  return !lines.length || lines.some((line) => line !== `from ${module} import ${name}`)
 }
 
 const bound = new WeakMap() // what a block keeps -> the names its words give a value
@@ -1016,12 +1027,22 @@ export function typedPython(workspace, gen, { header, notes }) {
       if (at && top[at] === '\n') at++
       if (first && !added.includes('import radio')) at = Math.max(at, first.index + first[0].length)
     }
+    // The student's own files (`from safety import *`) go after the last `import *`, and what the program imports
+    // from them by name, so their functions are theirs and not the board's, as they write it; but not one with a
+    // function whose name the program imports from elsewhere.
+    const moduleOf = (line) => /^from (\w+) import \*$/.exec(line)?.[1]
+    const own = added.filter((line) => projectModules().get(moduleOf(line))?.every((fn) => !takenFrom(program, moduleOf(line), fn.name)))
+    const above = own.length ? new RegExp(`^from[ \\t]+(?:[\\w.]+[ \\t]+import[ \\t]*\\*|(?:${own.map(moduleOf).join('|')})[ \\t]+import\\b[ \\t]*(?:\\((?:#[^\\n]*|[^)#])*\\)|(?:\\\\\\n|[^\\n\\\\])*))[^\\n]*(?:\\n|$)`, 'gm') : null
+    const last = above && [...top.matchAll(above)].filter((m) => m.index >= at).at(-1)
+    const ownAt = last ? last.index + last[0].length : at
     const lines = (text) => (text && !text.endsWith('\n') ? `${text}\n` : text)
     const functions = Object.values(definitions).filter((text) => text && !isImport(text))
     const code = [
       lines(top.slice(0, at)),
-      ...added.map(lines),
-      lines(top.slice(at)),
+      ...added.filter((line) => !own.includes(line)).map(lines),
+      lines(top.slice(at, ownAt)),
+      ...own.map(lines),
+      lines(top.slice(ownAt)),
       ...setup.map(lines),
       ...functions.map((text) => `\n${lines(shield(text))}\n`),
       body,

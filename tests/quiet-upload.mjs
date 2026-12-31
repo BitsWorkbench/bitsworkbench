@@ -30,6 +30,8 @@ const until = async (fn, ms = 4000) => {
 
 const BANNER = 'Adafruit CircuitPython 9.2.1 on 2026-11-12; Test board with ESP32S3'
 const FULL = 'Traceback (most recent call last):\r\n  File "<stdin>", line 1, in <module>\r\nOSError: 28'
+// What a Firia Labs board says of its own restart, before main.py's first word.
+const RESTART = '\r\nsoft reboot\r\n\r\nmain.py output:\r\n'
 const INTERRUPTED = 'Traceback (most recent call last):\r\n  File "main.py", line 4, in <module>\r\nKeyboardInterrupt: '
 // A program that prints everything the upload says, and a character cut by any split.
 const TRICKY = 'OK\r\n>\r\nOK>OK>OK>\r\nraw REPL; CTRL-B to exit\r\n>OK\r\n>> é 💚 done\r\n'
@@ -37,9 +39,9 @@ const TRICKY = 'OK\r\n>\r\nOK>OK>OK>\r\nraw REPL; CTRL-B to exit\r\n>OK\r\n>> é
 const NOISE = /raw REPL|OK|\x04|(?<![>e])>(?!>> )/
 
 class Board {
-  /** @param {{read: number, prints: string, fullAt: number, silentAt: number, forever: boolean, lag: number}} opts */
-  constructor(manager, { read = 64, prints = TRICKY, fullAt = -1, silentAt = -1, forever = false, lag = 0 } = {}) {
-    Object.assign(this, { manager, read, prints, fullAt, silentAt, forever, lag })
+  /** @param {{joined: boolean, read: number, prints: string, goodbye: string, fullAt: number, silentAt: number, forever: boolean, lag: number}} opts */
+  constructor(manager, { joined = false, read = 64, prints = TRICKY, goodbye = '', fullAt = -1, silentAt = -1, forever = false, lag = 0 } = {}) {
+    Object.assign(this, { manager, joined, read, prints, goodbye, fullAt, silentAt, forever, lag })
     this.mode = 'friendly'
     this.line = ''
     this.files = []
@@ -67,7 +69,7 @@ class Board {
     this.pumping = true
     const next = () => {
       if (!this.out.length || this.gone) return (this.pumping = false)
-      this.manager._onBytes(this.out.shift())
+      this.manager._onBytes(this.joined ? Uint8Array.from(this.out.splice(0).flatMap((b) => [...b])) : this.out.shift())
       setImmediate(next)
     }
     setImmediate(next)
@@ -87,7 +89,7 @@ class Board {
         this.say(`\x04${INTERRUPTED}\r\n\x04>`)
       } else if (ch === '\x03') {
         this.mode = 'friendly'
-        this.say(`${INTERRUPTED}\r\n>>> `)
+        this.say(`${this.goodbye}${INTERRUPTED}\r\n>>> `)
       }
     } else if (this.mode === 'raw') {
       if (ch === '\x02') {
@@ -108,7 +110,7 @@ class Board {
     else if (ch === '\x03' || ch === '\r') this.say('\r\n>>> ')
     else if (ch === '\x04') {
       if (this.forever) this.mode = 'running'
-      this.say(`\r\nsoft reboot\r\n${this.prints}${this.forever ? '' : '\r\nCode done running.\r\n>>> '}`)
+      this.say(`${RESTART}${this.prints}${this.forever ? '' : '\r\nCode done running.\r\n>>> '}`)
     } else this.say(ch) // echo
   }
 
@@ -169,10 +171,17 @@ for (const read of [1, 2, 3, 7, 64, 4096]) {
   const b = await connected({ read })
   const ok = await b.manager.run(LONG)
   await until(() => b.text().endsWith('Code done running.\r\n>>> '))
-  const [before, after] = b.text().split('soft reboot\r\n')
-  check(`reads of ${read}: nothing of the upload shows`, ok && !NOISE.test(before), JSON.stringify(before))
-  check(`reads of ${read}: all the program prints does, byte for byte`, after === `${TRICKY}\r\nCode done running.\r\n>>> `, JSON.stringify(after))
+  // The upload and the restart are the app's: only the program is left.
+  check(`reads of ${read}: nothing shows but all the program prints, byte for byte`, ok && b.text() === `${TRICKY}\r\nCode done running.\r\n>>> `, JSON.stringify(b.text()))
   check(`reads of ${read}: the file arrives whole`, b.board.files.at(-1).name === 'main.py' && b.board.files.at(-1).text === LONG)
+}
+
+console.log('Answers that come together, in one read')
+for (const id of ['codeair', 'codex', 'codebot', 'generic']) {
+  const b = await connected({ joined: true }, id)
+  const ok = await b.manager.run('print("x")\n')
+  await until(() => b.text().endsWith('>>> '))
+  check(`${id}: no prompt shows before the program's first word`, ok && b.text().startsWith(TRICKY), JSON.stringify(b.text().slice(0, 60)))
 }
 
 console.log('Run on a MicroPython / CircuitPython board')
@@ -196,7 +205,7 @@ console.log('Files, then Run')
   check('which shows nothing at all', b.text() === '', JSON.stringify(b.text()))
   await b.manager.run('print(1)\n')
   await until(() => b.text().endsWith('Code done running.\r\n>>> '))
-  check('Run after them shows the restart first', b.text().startsWith('\r\nsoft reboot'), JSON.stringify(b.text().slice(0, 80)))
+  check('Run after them shows the program, and not the restart', b.text().startsWith(TRICKY), JSON.stringify(b.text().slice(0, 80)))
   b.clear()
   b.manager.sendRaw('a')
   await sleep(40)
@@ -205,13 +214,14 @@ console.log('Files, then Run')
 
 console.log('A program running when Run is pressed')
 {
-  const b = await connected({ forever: true, prints: 'tick\r\n' })
+  const b = await connected({ forever: true, prints: 'tick\r\n', goodbye: 'Bye from finally\r\n' })
   await b.manager.run('while True: pass\n')
   await until(() => b.text().includes('tick'))
   b.clear()
   await b.manager.run('while True: pass\n')
   await until(() => b.text().includes('tick'))
-  check('its last words still show', b.text().startsWith(INTERRUPTED), JSON.stringify(b.text()))
+  check('its last words still show', b.text().startsWith('Bye from finally'), JSON.stringify(b.text()))
+  check('but not the traceback of being stopped, which is the app\'s doing', !b.text().includes('KeyboardInterrupt'), JSON.stringify(b.text()))
   check('and nothing of the upload', !NOISE.test(b.text()), JSON.stringify(b.text()))
 }
 
@@ -364,7 +374,7 @@ console.log('A long upload soon after one stopped as it began')
   await b.manager.run(longer)
   clearInterval(keys)
   await until(() => b.text().endsWith('Code done running.\r\n>>> '))
-  check('nothing of it shows', !NOISE.test(b.text().split('soft reboot')[0]), JSON.stringify(b.text().slice(0, 80)))
+  check('nothing of it shows', b.text().startsWith(TRICKY), JSON.stringify(b.text().slice(0, 80)))
   check('and no key gets into the file', b.board.files.at(-1).text === longer)
 }
 

@@ -74,7 +74,7 @@ export const PACK = {
               steps: [
                 { id: 'J_palette', say: 'Open **Lights**.', point: 'palette:lights', do: { event: 'palette', name: 'lights' } },
                 { id: 'J_add', say: 'Drag **set all neopixels** under your show block.', point: 'palette-item:pixels.fill(...)', palette: 'lights', to: 'after:display.show(...)', do: { has: 'pixels.fill(...)' }, fx: ['ghost', 'pulse part:^Neo_', 'morph'], show: { card: 'compare', caption: 'Each block is a line of Python.' } },
-                { id: 'J_ask', ask: 'Which line lights CodeX up?', answers: [{ a: '`display.show(...)`' }, { a: '`pixels.fill(...)`', correct: true }] },
+                { id: 'J_ask', ask: 'Which lines light CodeX up?', answers: [{ a: '`display.show(...)`' }, { a: '`pixels.fill(...)`', correct: true }, { a: '`pixels.set(...)`', correct: true }] },
               ],
             },
           ],
@@ -209,7 +209,7 @@ for (const [name, width, height, touch, motion = 'no-preference'] of SIZES) {
   await page.reload({ waitUntil: 'networkidle' })
   await page.waitForFunction(() => !document.getElementById('learn-pane').hidden)
   await page.waitForSelector('.journey-bubble:not([hidden])', { timeout: 10000 }).catch(() => {})
-  check((await page.locator('.journey-n').first().innerText().catch(() => '')).includes('4'), 'after a reload, the guide comes back at step 4')
+  check((await page.locator('.journey-n').first().textContent().catch(() => '')) === 'Objective 2: Light it', 'after a reload, the guide comes back at step 4, headed by its objective')
   await page.click('#btn-conn')
   await page.click('#btn-sim')
 
@@ -263,7 +263,14 @@ for (const [name, width, height, touch, motion = 'no-preference'] of SIZES) {
   // 6: the question
   await page.click('.journey-answers [data-value="0"]')
   check(await page.locator('.journey-again').isVisible(), 'a wrong answer says try again')
+  // Two right answers: the first is right but not the end, the student finds the other.
   await page.click('.journey-answers [data-value="1"]')
+  check(await page.locator('.journey-more').isVisible(), 'one right answer of two says find the others')
+  check(!(await page.locator('.journey-again').isVisible()), 'and no longer says try again')
+  check((await page.locator('.journey-bubble .journey-next').count()) === 0 && !(await page.locator('.journey-answers [data-value="2"]').isDisabled()), 'it is not solved yet: no Next, the other answer still there to pick')
+  await page.click('.journey-answers [data-value="2"]')
+  const solved = await page.waitForSelector('.journey-bubble .journey-next', { timeout: 5000 }).then(() => true, () => false)
+  check(solved && !(await page.locator('.journey-more').isVisible()), 'the second right answer solves it')
   await next()
   check((await page.locator('.journey-centre h2').innerText()).includes('Mission complete'), 'the finish card')
   check((await page.locator('.journey-fx-confetti').count() > 0) === !reduced, reduced ? 'no confetti under reduced motion' : 'confetti')
@@ -309,7 +316,7 @@ for (const [name, width, height, touch, motion = 'no-preference'] of SIZES) {
   const py = await python()
   check(py.includes("Hi, I'm Sam!") && !py.includes('pixels.fill'), 'saving theirs starts chapter 2 from its program')
   check((await page.evaluate(() => window.openCodeBot.openFile.path)) === 'hello/hello.py', 'in the journey\'s file')
-  check((await page.locator('.journey-n').first().innerText()).includes('4'), 'and points at its first step')
+  check((await page.locator('.journey-n').first().textContent()) === 'Objective 2: Light it', 'and points at its first step, headed by its objective')
   const files = await browserFiles()
   const kept = Object.keys(files).filter((p) => !filesBefore.includes(p))
   check(kept.join() === 'hello/my_lights.py' && files[kept[0]].includes('pixels.fill(RED)'), `theirs is saved under the name they gave, made one a board takes (${kept.join(', ')})`)

@@ -25,9 +25,10 @@ export class ClassroomError extends Error {
 
 export class ClassroomClient {
   /** `base`: the student API's address, ending in client/v1. */
-  constructor(base, { fetch: f = (...a) => fetch(...a) } = {}) {
+  constructor(base, { fetch: f = (...a) => fetch(...a), beacon = (url, data) => globalThis.navigator?.sendBeacon?.(url, data) ?? false } = {}) {
     this.base = base
     this.fetch = f
+    this.beacon = beacon
   }
 
   /** The class a join code opens: { app, subjects: [{ key, label, pin }] }. */
@@ -105,6 +106,19 @@ export class ClassroomClient {
    */
   check(token, pack, mission, body) {
     return this._json('POST', `/packs/${encodeURIComponent(pack)}/missions/${encodeURIComponent(mission)}/check`, { token, body })
+  }
+
+  /**
+   * Give back the student's seat of a pack's paid missions (seats float: a
+   * seat is a student on the pack now). As the page goes away (`beacon`) it
+   * goes by sendBeacon, the one request sure to get out then: no
+   * Authorization header there, so the token is the whole text/plain body,
+   * which needs no preflight. A seat not given back frees itself in minutes.
+   */
+  async leave(token, pack, { beacon = false } = {}) {
+    const path = `/packs/${encodeURIComponent(pack)}/leave`
+    if (beacon && this.beacon(`${this.base}${path}`, new Blob([token], { type: 'text/plain' }))) return
+    await this._json('POST', path, { token, keepalive: beacon })
   }
 
   async _file(token, path, etag) {
